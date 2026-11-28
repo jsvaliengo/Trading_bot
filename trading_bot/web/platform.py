@@ -95,6 +95,18 @@ CREATE TABLE IF NOT EXISTS assistant_messages (
     output_tokens INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_assistant_msgs_conv ON assistant_messages (conversation_id, id);
+CREATE TABLE IF NOT EXISTS assistant_reports (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES accounts(id),
+    day TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL,
+    facts_json TEXT NOT NULL DEFAULT '{}',
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (account_id, day)
+);
 """
 
 
@@ -391,6 +403,22 @@ class PlatformStore:
         rows = self._select("SELECT COUNT(*) AS n FROM assistant_messages m JOIN assistant_conversations c ON c.id = m.conversation_id"
                             " WHERE c.user_id = ? AND m.role = 'user' AND substr(m.ts, 1, 10) = ?", (user_id, day))
         return int(rows[0]["n"])
+
+    # ---- relatório diário (1 por conta por dia) ----
+    def report(self, account_id: int, day: str) -> Optional[Dict[str, Any]]:
+        rows = self._select("SELECT * FROM assistant_reports WHERE account_id = ? AND day = ?", (account_id, day))
+        return dict(rows[0]) if rows else None
+
+    def save_report(self, account_id: int, day: str, model: str, content: str, facts_json: str,
+                    input_tokens: int = 0, output_tokens: int = 0, replace: bool = False) -> bool:
+        """INSERT OR IGNORE (idempotente por conta/dia); `replace` troca o existente (regenerar do admin)."""
+        verb = "INSERT OR REPLACE" if replace else "INSERT OR IGNORE"
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                f"{verb} INTO assistant_reports (account_id, day, created_at, model, content, facts_json, input_tokens, output_tokens)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (account_id, day, datetime.now(timezone.utc).isoformat(), model, content, facts_json, int(input_tokens), int(output_tokens)))
+            return cur.rowcount > 0
 
     # ---- seed ----
     def seed_from_env(self, config) -> Dict[str, int]:

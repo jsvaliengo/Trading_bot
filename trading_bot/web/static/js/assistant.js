@@ -14,6 +14,33 @@
     if (!hasBot) return;
     btn.hidden = false;
 
+    // Card "Resumo de ontem": GET /api/report/daily (gravado ou gerado agora); 3 blocos pelos títulos; sem IA = fallback do código.
+    const card = $('report-card');
+    async function loadReport(force) {
+        if (!card) return;
+        try {
+            const r = await fetch('/api/report/daily' + (force ? '?force=1' : ''), { credentials: 'include' });
+            const d = await r.json(); if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+            const blocks = $('report-blocks'); blocks.innerHTML = '';
+            const lines = String(d.content || '').split('\n').map(s => s.trim()).filter(Boolean);
+            let cur = null;
+            lines.forEach(line => {
+                const title = line.replace(/[:：]$/, '');
+                if (['ONTEM', 'ATENÇÃO', 'HOJE'].includes(title)) { cur = document.createElement('div'); cur.className = 'report-block'; cur.innerHTML = '<h3></h3><p></p>'; cur.querySelector('h3').textContent = title; blocks.appendChild(cur); return; }
+                if (!cur) { cur = document.createElement('div'); cur.className = 'report-block'; cur.innerHTML = '<h3>RESUMO</h3><p></p>'; blocks.appendChild(cur); }
+                const p = cur.querySelector('p'); p.textContent += (p.textContent ? ' ' : '') + line;
+            });
+            $('report-sub').textContent = 'dia ' + String(d.day).split('-').reverse().join('/');
+            const at = d.generated_at ? new Date(d.generated_at) : null;
+            $('report-foot').textContent = d.fallback ? 'resumo automático (sem IA)'
+                : `gerado às ${at ? at.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—'} · ${d.model || 'modelo'}`;
+            card.hidden = false;
+        } catch (e) { console.warn('resumo de ontem falhou:', e); if (card) card.hidden = true; }
+    }
+    const regen = $('report-regen');
+    if (regen) regen.addEventListener('click', (e) => { e.preventDefault(); regen.textContent = 'gerando…'; loadReport(true).then(() => { regen.textContent = 'regenerar'; }); });
+    loadReport(false);
+
     const CSRF = document.body.dataset.csrf || '';
     const KEY = 'tradingbot-assistant-conv:' + (sel ? sel.value : '1');
     let conversationId = null, quotaHit = false;

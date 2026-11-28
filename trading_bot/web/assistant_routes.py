@@ -17,6 +17,7 @@ from typing import Any, Dict, Optional
 
 from flask import Flask, abort, current_app, jsonify, request
 
+from ..ai import daily_report
 from ..ai.assistant import AccountTools, AnthropicProvider, Assistant
 from ..core.config import config
 from ..observability.log_redaction import redact
@@ -44,6 +45,15 @@ def _provider() -> Optional[Any]:
         return injected
     key = str(getattr(config, "ANTHROPIC_API_KEY", "") or "")
     return AnthropicProvider(key) if key else None
+
+
+def report_provider() -> Optional[Any]:
+    """Provider do relatório diário (Haiku): injetado (testes) ou o SDK com a chave do env; None sem chave."""
+    injected = current_app.config.get("REPORT_PROVIDER")
+    if injected is not None:
+        return injected
+    key = str(getattr(config, "ANTHROPIC_API_KEY", "") or "")
+    return daily_report.AnthropicReportProvider(key) if key else None
 
 
 def register(app: Flask) -> None:
@@ -123,3 +133,24 @@ def register(app: Flask) -> None:
         rows = app.config["PLATFORM"].messages(conversation_id, 50)
         return jsonify({"ok": True, "conversation_id": conversation_id,
                         "messages": [{k: m[k] for k in ("id", "ts", "role", "content", "tool_calls")} for m in rows]})
+
+    @app.route("/api/report/daily")
+    @login_required
+    def report_daily():
+        """Resumo de ontem (ou de ?day=) da conta: gravado, ou gerado agora (1 chamada ao modelo; fallback sem IA
+        não grava). ?force=1 só para admin: regenera e substitui."""
+        bot, account_id, user = scoped()
+        day = request.args.get("day") or daily_report.yesterday()
+        try:
+            daily_report.day_bounds(day)
+        except ValueError:
+            return _bad("day inválido (YYYY-MM-DD)", 400)
+        force = request.args.get("force") == "1"
+        if force and user["role"] != "admin":
+            return _bad("só o operador regenera o relatório", 403)
+        try:
+            out = _EXECUTOR.submit(daily_report.generate, bot, app.config["PLATFORM"], account_id, day, report_provider(), force).result()
+        except Exception as exc:
+            logger.warning(f"📝 Relatório conta {account_id} dia {day}: {redact(str(exc))[:300]}")
+            return _bad("relatório indisponível no momento", 502)
+        return jsonify({"ok": True, **out})

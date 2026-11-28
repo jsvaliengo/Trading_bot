@@ -139,22 +139,32 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         acc = next((a for a in mine if a["id"] == account_id), None)
         if acc is None:
             abort(404)
+        if control and account_id not in app.config["BOTS"] and accounts.worker_runtime_dir(account_id) is None:
+            abort(409)
+        handle = account_handle(acc)
+        if handle is None:
+            abort(404)   # sem chaves não há o que ler
+        return handle
+
+    def account_handle(acc):
+        """Handle da conta já validada (sem auth: também usado pelo daemon do relatório diário): bot deste processo,
+        WorkerAccount (runtime/accounts/N) ou só-leitura; None sem chaves."""
+        account_id = acc["id"]
         if account_id in app.config["BOTS"]:
             return app.config["BOTS"][account_id]
         worker_dir = accounts.worker_runtime_dir(account_id)
-        if control and worker_dir is None:
-            abort(409)
         handles = app.config["HANDLES"]
         # handle só-leitura criado antes do worker aparecer é trocado pelo WorkerAccount
         if type(handles.get(account_id)) is not (accounts.WorkerAccount if worker_dir else accounts.ReadOnlyAccount):
             creds = app.config["PLATFORM"].account_credentials(account_id)
             if not all(creds.values()):
-                abort(404)   # sem chaves não há o que ler
+                return None
             client = accounts.exchange_client(acc["exchange"], creds, acc["environment"])
             handles[account_id] = accounts.WorkerAccount(client, worker_dir, account_id) if worker_dir else accounts.ReadOnlyAccount(client)
         return handles[account_id]
 
     app.config["ACCOUNT_BOT"] = account_bot   # outras rotas de conta (assistant_routes) resolvem a conta do mesmo jeito
+    app.config["ACCOUNT_HANDLE"] = account_handle
 
     @app.route("/")
     @login_required

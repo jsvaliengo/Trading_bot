@@ -234,6 +234,13 @@
         </div>
     </section>
 
+    {% if assistant_enabled %}<!-- Resumo de ontem (IA, PR B): fatos por código, prosa do modelo; preenchido pelo assistant.js -->
+    <section class="card" id="report-card" aria-labelledby="report-h" hidden>
+        <header class="ch"><h2 id="report-h">Resumo de ontem</h2><span class="cs" id="report-sub">—</span></header>
+        <div class="report-blocks" id="report-blocks"></div>
+        <p class="cs report-foot"><span id="report-foot">—</span>{% if user.role == 'admin' %} · <a href="#" id="report-regen">regenerar</a>{% endif %}</p>
+    </section>{% endif %}
+
     <!-- Equity + Performance (ocultos no martingale: curva/tabela são do forward test Donchian) -->
     <section class="two" id="eqperf-row">
         <!-- Equity + drawdown -->
