@@ -568,13 +568,17 @@
         <section class="card" id="sim-card" aria-labelledby="sim-h">
             <header class="ch"><div><h2 id="sim-h">Simulações de renda</h2><p class="cs" id="sim-sub">responde em passos: quanto precisa ganhar por dia para sacar a meta, quanto o bot ganha hoje, quanto capital falta e em quantos dias se chega lá reinvestindo (sem depositar) · líquido de fees da corretora; impostos não incluídos · simulação, não recomendação</p></div></header>
             <form class="filters sim-form" id="sim-form">
-                <label>Meta mensal (R$) <input type="number" id="sim-brl" value="6000" min="0" step="100" inputmode="decimal"></label>
-                <label>Câmbio USD/BRL <input type="number" id="sim-fx" min="0.01" step="0.01" inputmode="decimal" placeholder="—"></label>
-                <label>Dias/mês <select id="sim-days"><option value="30">30 corridos</option><option value="22">22 úteis</option></select></label>
-                <label>Capital (US$) <input type="number" id="sim-capital" min="0" step="1" inputmode="decimal" placeholder="equity atual"></label>
-                <span class="sim-derived">Precisa ganhar por dia <b id="sim-target">—</b></span>
-                <button class="btn btn-quiet btn-xs" type="submit">Simular</button>
-                <button class="btn btn-quiet btn-xs" type="button" id="sim-plan-btn" disabled title="Congela a meta e o capital necessário desta simulação e acompanha os dias que faltam">Criar plano com esta simulação</button>
+                <div class="sim-fields">
+                    <label>Meta mensal (R$) <input type="number" id="sim-brl" value="6000" min="0" step="100" inputmode="decimal"></label>
+                    <label>Câmbio USD/BRL <input type="number" id="sim-fx" min="0.01" step="0.01" inputmode="decimal" placeholder="—"></label>
+                    <label>Dias/mês <select id="sim-days"><option value="30">30 corridos</option><option value="22">22 úteis</option></select></label>
+                    <label>Capital (US$) <input type="number" id="sim-capital" min="0" step="1" inputmode="decimal" placeholder="equity atual"></label>
+                </div>
+                <div class="sim-actions" id="sim-actions">
+                    <span class="sim-derived">Precisa ganhar por dia <b id="sim-target">—</b></span>
+                    <button class="btn btn-primary btn-xs" type="submit">Simular</button>
+                    <button class="btn btn-quiet btn-xs" type="button" id="sim-plan-btn" disabled title="Congela a meta e o capital necessário desta simulação e acompanha os dias que faltam">Criar plano com esta simulação</button>
+                </div>
             </form>
             <div class="sim-kpis" id="sim-kpis"></div>
             <div class="ch"><h3>Equity projetada reinvestindo tudo</h3><span class="cs" id="sim-chart-sub">—</span></div>
