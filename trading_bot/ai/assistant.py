@@ -216,18 +216,21 @@ class AccountTools:
 class Assistant:
     """Loop tool-use: até MAX_TOOL_CALLS leituras por mensagem; devolve texto final + nomes das ferramentas + tokens."""
 
-    def __init__(self, provider: Provider, tools: AccountTools) -> None:
+    def __init__(self, provider: Provider, tools: Any, system: Optional[str] = None,
+                 tool_schemas: Optional[List[Dict[str, Any]]] = None) -> None:
+        """`system`/`tool_schemas` só para outro agente sobre o mesmo loop (ai/operator.py); default = conta."""
         self.provider, self.tools = provider, tools
+        self.system, self.tool_schemas = system, tool_schemas if tool_schemas is not None else TOOL_SCHEMAS
 
     def ask(self, history: List[Dict[str, str]], message: str) -> Dict[str, Any]:
-        system = SYSTEM_PROMPT.format(account_id=self.tools.account_id)
+        system = self.system if self.system is not None else SYSTEM_PROMPT.format(account_id=self.tools.account_id)
         messages: List[Dict[str, Any]] = [{"role": m["role"], "content": m["content"]} for m in history[-HISTORY_TURNS:] if m.get("content")]
         messages.append({"role": "user", "content": message})
         calls: List[str] = []
         usage = {"input_tokens": 0, "output_tokens": 0}
         reply = "Não consegui reunir os dados para responder; tente perguntar de outro jeito."
         for _ in range(MAX_TOOL_CALLS + 1):          # cada volta = 1 chamada ao modelo
-            resp = self.provider.create(system=system, messages=messages, tools=TOOL_SCHEMAS)
+            resp = self.provider.create(system=system, messages=messages, tools=self.tool_schemas)
             u = getattr(resp, "usage", None)
             usage["input_tokens"] += int(getattr(u, "input_tokens", 0) or 0)
             usage["output_tokens"] += int(getattr(u, "output_tokens", 0) or 0)
