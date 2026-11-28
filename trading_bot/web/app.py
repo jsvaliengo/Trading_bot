@@ -228,6 +228,21 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             session.clear()
         return redirect("/login")
 
+    @app.route("/termos")
+    @login_required
+    def termos():
+        """Termos de uso (docs/TERMOS.md) renderizados no cliente por assistant-md.js a partir de /api/docs/termos."""
+        return render_template("termos.html", environment="testnet" if getattr(config, "USE_TESTNET", False) else "mainnet")
+
+    @app.route("/api/docs/termos")
+    @login_required
+    def docs_termos():
+        from ..ai.assistant import _DOCS
+        try:
+            return Response((_DOCS / "TERMOS.md").read_text(encoding="utf-8"), mimetype="text/markdown; charset=utf-8")
+        except OSError:
+            abort(404)
+
     @app.route("/api/healthz")
     def healthz():
         # Health check público (sem auth) — útil para readiness probes.

@@ -113,14 +113,14 @@ def test_route_operator_scope_admin_only_and_stored_as_account_0(monkeypatch, tm
     app, client, aid, plain, d = _runtime(monkeypatch, tmp_path)
     app.config["OPERATOR_PROVIDER"] = provider
     app.config["ASSISTANT_PROVIDER"] = ai.FakeProvider([_text("não devia chegar aqui")])
-    # maria (user) não vê o toggle e leva 403 no escopo operador, sem tocar no provider
-    assert 'id="assistant-scope"' not in client.get("/").get_data(as_text=True)
+    # maria (user) não vê o chip Operador e leva 403 no escopo operador, sem tocar no provider
+    assert 'data-scope="operator"' not in client.get("/").get_data(as_text=True)
     assert _post(client, f"/api/assistant?account={aid}", {"message": "oi", "scope": "operator"}).status_code == 403
     assert client.get("/api/assistant/history?scope=operator&conversation_id=1").status_code == 403
     assert provider.calls == []
     admin = app.test_client()
     _login(admin)
-    assert 'id="assistant-scope"' in admin.get("/").get_data(as_text=True)
+    assert 'data-scope="operator"' in admin.get("/").get_data(as_text=True)
     r = _post(admin, "/api/assistant", {"message": "como estão os workers?", "scope": "operator"})
     assert r.status_code == 200, r.get_json()
     body = r.get_json()

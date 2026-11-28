@@ -353,3 +353,24 @@ operador pode verificar/rodar **à mão** (comandos citados como texto). Sem dad
 
 **Custo.** ≈ **US$ 0,003 por pergunta** (Haiku 5.5: ~15–20k tokens de entrada com 2 leituras de log de 200 linhas,
 system em cache, ≤ 1,5k de saída). Teto pela cota diária do admin.
+
+### Agente de onboarding (PR G)
+
+Mesmo painel, chip **Primeiros passos** (todo usuário logado vê; o chip **Conta**/**Minha conta** só aparece numa conta
+com bot, e **Operador** só para o admin — botão **Assistente** visível para qualquer usuário, mesmo sem conta ou robô). O
+escopo `onboarding` manda `POST /api/assistant {message, conversation_id?, scope: "onboarding"}` (e
+`GET /api/assistant/history?scope=onboarding`) para o agente de `trading_bot/ai/onboarding.py`: mesmo loop do
+`Assistant`, mesmo modelo/provider do operador (`claude-haiku-5-5`, effort low, `max_tokens` 1500) e **uma só
+ferramenta**, `docs`, que lê `docs/TERMOS.md` (prioridade no desempate), `docs/MARTINGALE_HEDGE.md` e, de
+`docs/PLATAFORMA.md`, só a §6 (assistente e sua cobrança) — nada de conta, nada fora de `docs/`; a busca por seção é a
+mesma função `search_docs` do assistente da conta. O system fala com um cliente novo: serviço, riscos, créditos (20% do
+lucro líquido, pré-pagos, não devolvidos), o que fazer (conta Bitget, chave só-trade, 90 USDT), pausar/retomar, suporte
+(WhatsApp); cita a seção dos Termos nas regras; nunca promete retorno, nunca minimiza perda total, não dá conselho;
+fora dos docs → "não sei" + suporte. Sem `account_bot()`: não exige conta nem bot. Conversas gravadas com
+`account_id = -1` (`onboarding.ACCOUNT_ID`); `platform.conversation(cid, user, account_id)` segue isolando — o escopo
+da conta passa id ≥ 1 e o operador 0, então uma conversa de onboarding não abre em outro escopo (404). **Cobrança:**
+`decide` roda com o id -1, não acha conta (`credit_pct` 0) → **nunca cobra crédito** e **nunca 402**; mas a mensagem
+entra na mesma cota de **20/dia** do usuário → 21ª = **429**. Rate limit e 409 iguais. Custo ≈ US$ 0,002 por pergunta.
+
+Página **`/termos`** (`login_required`): `docs/TERMOS.md` servido por `GET /api/docs/termos` (markdown, `login_required`)
+e renderizado no cliente pelo `assistant-md.js` (sem `innerHTML`), link **Termos de uso** no menu do perfil.

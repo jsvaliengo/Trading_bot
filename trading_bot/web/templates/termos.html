@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="dark light">
+    <meta name="theme-color" content="#1f1c19">
+    <title>Termos de uso · Trading Bot</title>
+    <link rel="stylesheet" href="{{ static_url('css/style.css') }}">
+    <script>try{var t=localStorage.getItem('tradingbot-theme');if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
+    <style>.termos { max-width:820px; margin:24px auto; padding:24px; } .termos .msg-bubble { background:transparent; padding:0; font-size:14.5px; }</style>
+</head>
+<body data-environment="{{ environment }}">
+<!-- docs/TERMOS.md vem de /api/docs/termos e vira DOM pelo mesmo renderer do assistente (sem innerHTML com texto do servidor). -->
+<main class="card termos" aria-labelledby="termos-h">
+    <header class="ch"><h2 id="termos-h">Termos de uso</h2><a class="btn btn-quiet btn-xs" href="/">Voltar ao painel</a></header>
+    <div class="msg-bubble" id="termos"></div>
+</main>
+<script src="{{ static_url('js/assistant-md.js') }}"></script>
+<script>
+fetch('/api/docs/termos', { credentials: 'include' }).then(r => r.ok ? r.text() : Promise.reject(r.status))
+    .then(md => { document.getElementById('termos').appendChild(window.renderAssistantMarkdown(md)); })
+    .catch(() => { document.getElementById('termos').textContent = 'Não foi possível carregar os termos; tente de novo.'; });
+</script>
+</body>
+</html>

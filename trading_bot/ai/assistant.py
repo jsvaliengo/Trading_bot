@@ -135,6 +135,35 @@ def _num(v: Any) -> Optional[float]:
         return None
 
 
+def search_docs(topico: Any, files: Any, keep: Any = None, first_wins: bool = False) -> Dict[str, Any]:
+    """Seções (## / ###) de `files` (nomes em docs/) que contêm as palavras do tópico, da mais relevante à menos (ordem
+    dos arquivos desempata), somando até RESULT_CAP chars. `keep(nome, seção)` filtra seções e `first_wins` põe todas
+    as seções do 1º arquivo antes das dos outros, seja qual for o score (ai/onboarding.py: Termos primeiro)."""
+    words = [w for w in re.findall(r"\w+", str(topico or "").lower()) if len(w) >= 4]
+    sections = []
+    for order, name in enumerate(files):
+        try:
+            text = (_DOCS / name).read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for chunk in re.split(r"(?m)^(?=#{2,3} )", text):
+            if keep is not None and not keep(name, chunk):
+                continue
+            score = sum(chunk.lower().count(w) for w in words)
+            if score:
+                sections.append(((order if first_wins else 0, -score, order), name, chunk.strip()))
+    sections.sort(key=lambda s: s[0])
+    out, used = [], 0
+    for _, name, chunk in sections:
+        if used + len(chunk) > RESULT_CAP:
+            chunk = chunk[: max(0, RESULT_CAP - used)]
+        if not chunk:
+            break
+        out.append({"doc": name, "trecho": chunk})
+        used += len(chunk)
+    return {"trechos": out}
+
+
 class AccountTools:
     """Ferramentas de leitura amarradas a UM handle (`account_bot()`) e à conta dele. Nenhum método recebe account_id
     do modelo; o escopo foi resolvido pela rota antes da primeira chamada."""
@@ -214,27 +243,7 @@ class AccountTools:
         return {**s, "ledger": s.get("ledger", [])[:10]}
 
     def tool_docs(self, topico: Any = "") -> Dict[str, Any]:
-        words = [w for w in re.findall(r"\w+", str(topico or "").lower()) if len(w) >= 4]
-        sections = []
-        for name in DOC_FILES:
-            try:
-                text = (_DOCS / name).read_text(encoding="utf-8")
-            except OSError:
-                continue
-            for chunk in re.split(r"(?m)^(?=#{2,3} )", text):
-                score = sum(chunk.lower().count(w) for w in words)
-                if score:
-                    sections.append((score, name, chunk.strip()))
-        sections.sort(key=lambda s: -s[0])
-        out, used = [], 0
-        for _, name, chunk in sections:
-            if used + len(chunk) > RESULT_CAP:
-                chunk = chunk[: max(0, RESULT_CAP - used)]
-            if not chunk:
-                break
-            out.append({"doc": name, "trecho": chunk})
-            used += len(chunk)
-        return {"trechos": out}
+        return search_docs(topico, DOC_FILES)
 
 
 class Assistant:

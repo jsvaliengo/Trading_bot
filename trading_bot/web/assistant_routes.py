@@ -5,7 +5,9 @@ Guardrails aqui, antes de qualquer chamada ao modelo: flag `TRADING_BOT_ASSISTAN
 `login_required` + CSRF no POST, escopo da conta por `account_bot()` (404 se a conta não é do usuário),
 rate limit e cobrança em `ai_billing` (429/402: 20 grátis/dia, depois ledger de créditos), 1 pedido em voo por
 usuário (409). `scope: "operator"` (só admin, 403 senão) troca ferramentas/system/modelo pelo agente do operador
-(ai/operator.py) e grava a conversa com account_id 0; admin é isento de cobrança. A chamada ao
+(ai/operator.py) e grava a conversa com account_id 0; admin é isento de cobrança. `scope: "onboarding"` (qualquer
+usuário logado, sem conta/bot) usa o agente de boas-vindas (ai/onboarding.py, só a ferramenta docs) com account_id -1:
+`decide` não acha conta → nunca cobra crédito, mas a cota de 20/dia vale (429, nunca 402). A chamada ao
 modelo roda num ThreadPoolExecutor(2) do módulo: mais que 2 ao mesmo tempo enfileira, sem ocupar
 todos os workers do Flask. Erro do provedor → 502 e nada é gravado (a mensagem não conta na cota).
 """
@@ -19,7 +21,7 @@ from typing import Any, Dict, Optional
 
 from flask import Flask, abort, current_app, jsonify, request
 
-from ..ai import daily_report, operator, pricing
+from ..ai import daily_report, onboarding, operator, pricing
 from ..ai.assistant import MODEL, AccountTools, AnthropicProvider, Assistant
 from ..core.config import config
 from ..observability.log_redaction import redact
@@ -40,15 +42,19 @@ def _bad(msg: str, status: int) -> Any:
     return jsonify({"ok": False, "error": msg}), status
 
 
-def _provider(operator_scope: bool = False) -> Optional[Any]:
-    """Provider injetado (testes) ou o SDK com a chave do env; None sem chave. Operador = Haiku."""
-    injected = current_app.config.get("OPERATOR_PROVIDER" if operator_scope else "ASSISTANT_PROVIDER")
+_AGENTS = {0: ("OPERATOR_PROVIDER", operator), onboarding.ACCOUNT_ID: ("ONBOARDING_PROVIDER", onboarding)}   # account_id → agente
+
+
+def _provider(account_id: int) -> Optional[Any]:
+    """Provider injetado (testes) ou o SDK com a chave do env; None sem chave. Operador e onboarding = Haiku."""
+    key_name, module = _AGENTS.get(account_id, ("ASSISTANT_PROVIDER", None))
+    injected = current_app.config.get(key_name)
     if injected is not None:
         return injected
     key = str(getattr(config, "ANTHROPIC_API_KEY", "") or "")
     if not key:
         return None
-    return operator.AnthropicOperatorProvider(key) if operator_scope else AnthropicProvider(key)
+    return AnthropicProvider(key) if module is None else module.AnthropicOperatorProvider(key)
 
 
 def report_provider() -> Optional[Any]:
@@ -64,7 +70,8 @@ def register(app: Flask) -> None:
 
     def scoped() -> tuple:
         """(bot, account_id, user) já validados; 404 com a flag desligada ou conta que não é do usuário.
-        scope=operator (body no POST, query no GET): só admin (403), bot None e account_id 0."""
+        scope=operator (body no POST, query no GET): só admin (403), bot None e account_id 0;
+        scope=onboarding: qualquer usuário, bot None e account_id -1 (sem tocar em account_bot)."""
         if not bool(getattr(config, "ASSISTANT_ENABLED", False)):
             abort(404)
         user = auth.current_user()
@@ -73,6 +80,8 @@ def register(app: Flask) -> None:
             if user["role"] != "admin":
                 abort(403)
             return None, 0, user
+        if scope == "onboarding":
+            return None, onboarding.ACCOUNT_ID, user
         bot = app.config["ACCOUNT_BOT"]()          # 400/404 como as demais rotas de conta
         raw = request.args.get("account")
         account_id = int(raw) if raw else next(a["id"] for a in app.config["PLATFORM"].accounts_for(user["id"]) if a["active"])
@@ -100,10 +109,10 @@ def register(app: Flask) -> None:
         wait = ai_billing.retry_after(user["id"])
         if wait:
             return jsonify({"ok": False, "error": "muitas mensagens; aguarde um instante"}), 429, {"Retry-After": str(wait)}
-        bill = ai_billing.decide(platform, user, account_id)   # operador (account 0) é sempre admin → exempt
+        bill = ai_billing.decide(platform, user, account_id)   # operador (0) é admin → exempt; onboarding (-1) sem conta → só cota
         if bill["error"]:
             return _bad(bill["error"], bill["status"])
-        provider = _provider(bot is None)
+        provider = _provider(account_id)
         if provider is None:
             return _bad("assistente indisponível (sem chave configurada)", 502)
         with _busy_lock:
@@ -112,8 +121,12 @@ def register(app: Flask) -> None:
             _busy.add(user["id"])
         try:
             history = platform.messages(conversation_id) if conversation_id is not None else []
-            assistant = Assistant(provider, operator.OperatorTools(platform), operator.SYSTEM_PROMPT, operator.TOOL_SCHEMAS) \
-                if bot is None else Assistant(provider, AccountTools(bot, platform, account_id))
+            if account_id == onboarding.ACCOUNT_ID:
+                assistant = Assistant(provider, onboarding.OnboardingTools(), onboarding.SYSTEM_PROMPT, onboarding.TOOL_SCHEMAS)
+            elif bot is None:
+                assistant = Assistant(provider, operator.OperatorTools(platform), operator.SYSTEM_PROMPT, operator.TOOL_SCHEMAS)
+            else:
+                assistant = Assistant(provider, AccountTools(bot, platform, account_id))
             try:
                 out = _EXECUTOR.submit(assistant.ask, history, message).result()
             except Exception as exc:
@@ -125,7 +138,7 @@ def register(app: Flask) -> None:
         if conversation_id is None:
             conversation_id = platform.create_conversation(user["id"], account_id, message[:80])
         platform.add_message(conversation_id, "user", message)
-        model = operator.MODEL if bot is None else MODEL
+        model = operator.MODEL if bot is None else MODEL   # onboarding usa o modelo do operador
         cost = pricing.cost_usd(model, out["usage"]["input_tokens"], out["usage"]["output_tokens"], out["usage"].get("cache_read_input_tokens", 0))
         message_id = platform.add_message(conversation_id, "assistant", out["reply"], out["tool_calls"],
                                           out["usage"]["input_tokens"], out["usage"]["output_tokens"], model, cost)
