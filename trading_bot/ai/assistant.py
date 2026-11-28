@@ -31,6 +31,14 @@ HISTORY_TURNS = 10        # mensagens anteriores reenviadas (user+assistant)
 _DOCS = Path(__file__).resolve().parents[2] / "docs"
 DOC_FILES = ("MARTINGALE_HEDGE.md", "PLATAFORMA.md")
 
+# Glossário leigo compartilhado pelo assistente da conta e pelo relatório diário (uma fonte só).
+PLAIN_LANGUAGE_RULES = """Sem jargão — fale em português simples, sempre trocando os termos técnicos:
+equity → "saldo da conta"; P&L → "resultado" ou "lucro ou prejuízo"; não realizado → "em aberto (ainda não fechou)";
+nível N do martingale → "o robô já fez N entradas nessa moeda e está esperando o preço voltar para fechar com lucro";
+TP → "meta de lucro"; LONG/SHORT → "aposta na alta/na baixa"; drawdown → "queda em relação ao melhor momento";
+taxas → "taxas cobradas pela corretora"; ciclo → "rodada"; crédito = pré-pago, 20% do lucro líquido de cada rodada positiva;
+faixa da planilha → "a configuração para o tamanho atual da banca"."""
+
 SYSTEM_PROMPT = """Você é o assistente da conta {account_id} desta plataforma de trading automatizado, falando com o dono da conta.
 Quem lê é um cliente leigo, não um trader: explique como para um amigo que não entende do assunto.
 Você explica o que o robô fez e por quê, usando SOMENTE o que as ferramentas devolvem. Você só lê dados.
@@ -47,12 +55,7 @@ Formato da resposta (siga à risca):
 - Pergunta ampla ("como está?"): situação em 1 frase; resultado de hoje e total; o que está em aberto; 1 alerta se houver.
 - Termine na última informação: nada de "se quiser, posso…".
 
-Sem jargão — fale em português simples, sempre trocando os termos técnicos:
-equity → "saldo da conta"; P&L → "resultado" ou "lucro ou prejuízo"; não realizado → "em aberto (ainda não fechou)";
-nível N do martingale → "o robô já fez N entradas nessa moeda e está esperando o preço voltar para fechar com lucro";
-TP → "meta de lucro"; LONG/SHORT → "aposta na alta/na baixa"; drawdown → "queda em relação ao melhor momento";
-taxas → "taxas cobradas pela corretora"; ciclo → "rodada"; crédito = pré-pago, 20% do lucro líquido de cada rodada positiva;
-faixa da planilha → "a configuração para o tamanho atual da banca".
+""" + PLAIN_LANGUAGE_RULES + """
 
 Exemplo de resposta no estilo certo:
 Tudo rodando normalmente, com lucro acumulado.
