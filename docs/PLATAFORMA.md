@@ -296,3 +296,31 @@ primeira passagem após 00:10 do dia — uma passagem por dia, então o card abr
 erro/timeout do provedor ou resposta sem os três títulos, o mesmo dict vira um texto fixo gerado por código
 ("resumo automático (sem IA)") e **não é gravado**, para a próxima tentativa usar o modelo. Custo ≈ **US$ 0,0005 por
 relatório** (≈ 2–4k tokens de entrada, ≤ 300 de saída no Haiku 5.5): 10 contas × 365 dias < US$ 2/ano.
+
+### Agente do operador (PR C)
+
+Mesmo painel do assistente, com um toggle **Conta | Operador** que só o `admin` vê: o escopo `operator` manda
+`POST /api/assistant {message, conversation_id?, scope: "operator"}` (e `GET /api/assistant/history?scope=operator`)
+para o agente de `trading_bot/ai/operator.py`, que roda o mesmo loop do `Assistant` (≤ 4 leituras por mensagem) com
+outro system e outras ferramentas, no modelo `claude-haiku-5-5` (thinking adaptativo default, effort low, `max_tokens`
+1500). Não-admin com `scope=operator` → 403 antes de tocar no modelo. Conversas gravadas nas mesmas tabelas com
+`account_id = 0`; a cota de 20 mensagens/dia é a mesma do usuário admin. Tudo atrás de `TRADING_BOT_ASSISTANT_ENABLED`.
+
+**Ferramentas (só-leitura, arquivos de `RUNTIME_DIR` com nomes fixos; a conta é um inteiro validado no `platform.db`,
+o modelo nunca passa caminho).** `contas` (id, usuário, ambiente, ativa, pasta/`worker.enabled`, pausada pelo
+`bot_state`, rodando = log do bot escrito há < 5 min, saldo de créditos); `log_bot(conta, linhas≤200, filtro?)` (cauda
+de `trading_bot.*.log` da conta — `runtime/` para a 1, `runtime/accounts/N/` para as outras — com filtro de substring
+antes da cauda); `log_worker_out(conta, linhas≤200)` (`worker.out.log` do wrapper; conta 1 → `restart.log`);
+`reinicios(conta)` (entradas do `restart.log` das últimas 48 h + contagem de "Iniciando bot"); `heartbeat`
+(`heartbeat_state.json` + 20 linhas de `heartbeat.log`); `controle(conta>1)` (`control.json` via `read_control` +
+últimos acks); `deploy` (`deploy_info.json`); `erros(conta, horas≤48)` (linhas ERROR/Traceback/WARNING na janela,
+agrupadas pelos 80 primeiros chars da mensagem, top 15 com contagem e último horário; horário do log = hora local da
+VM). Toda saída passa por `redact()` de novo (arquivos antigos podem ser anteriores ao filtro) e é cortada pela cauda em
+6k chars.
+
+**O que nunca faz.** Não executa comando (sem `subprocess`), não reinicia, não faz deploy, não escreve `control.json`
+nem qualquer arquivo, não sugere mudar parâmetros de trading. Explica o que o log mostra, a causa provável e o que o
+operador pode verificar/rodar **à mão** (comandos citados como texto). Sem dado no log, diz que não mostra.
+
+**Custo.** ≈ **US$ 0,003 por pergunta** (Haiku 5.5: ~15–20k tokens de entrada com 2 leituras de log de 200 linhas,
+system em cache, ≤ 1,5k de saída). Teto pela cota diária do admin.

@@ -42,9 +42,23 @@
     loadReport(false);
 
     const CSRF = document.body.dataset.csrf || '';
-    const KEY = 'tradingbot-assistant-conv:' + (sel ? sel.value : '1');
-    let conversationId = null, quotaHit = false;
-    try { conversationId = parseInt(sessionStorage.getItem(KEY), 10) || null; } catch (e) { /* storage bloqueado */ }
+    // Escopo: "account" (padrão) ou "operador" (só admin: toggle Conta|Operador, lê logs/workers/heartbeat); conversa separada por escopo.
+    let scope = 'account', conversationId = null, quotaHit = false;
+    const HINT = { account: 'Só lê os dados desta conta e explica; não opera nem recomenda ordens.',
+                  operator: 'Lê logs, reinícios, heartbeat e control.json de todas as contas; não executa nada.' };
+    const PLACEHOLDER = { account: 'Pergunte sobre a conta…', operator: 'pergunte sobre logs, workers, reinícios, heartbeat…' };
+    const key = () => 'tradingbot-assistant-conv:' + (scope === 'operator' ? 'operator' : (sel ? sel.value : '1'));
+    const qs = () => (scope === 'operator' ? '&scope=operator' : '');
+    function loadConversation() { conversationId = null; try { conversationId = parseInt(sessionStorage.getItem(key()), 10) || null; } catch (e) { /* storage bloqueado */ } }
+    loadConversation();
+    const scopeTabs = $('assistant-scope');
+    if (scopeTabs) scopeTabs.addEventListener('click', (e) => {
+        const b = e.target.closest('.chip'); if (!b || b.dataset.scope === scope) return;
+        scope = b.dataset.scope;
+        scopeTabs.querySelectorAll('.chip').forEach(c => { const on = c === b; c.classList.toggle('on', on); c.setAttribute('aria-selected', on ? 'true' : 'false'); });
+        $('assistant-hint').textContent = HINT[scope]; input.placeholder = PLACEHOLDER[scope];
+        msgs.innerHTML = ''; err.hidden = true; loadConversation(); loadHistory(); input.focus();
+    });
 
     function bubble(role, text, tools) {
         const el = document.createElement('div');
@@ -64,7 +78,7 @@
 
     async function loadHistory() {
         if (!conversationId) return;
-        const r = await fetch('/api/assistant/history?conversation_id=' + conversationId, { credentials: 'include' });
+        const r = await fetch('/api/assistant/history?conversation_id=' + conversationId + qs(), { credentials: 'include' });
         if (!r.ok) { conversationId = null; return; }
         const d = await r.json();
         msgs.innerHTML = '';
@@ -86,7 +100,7 @@
         try {
             const r = await fetch('/api/assistant', { method: 'POST', credentials: 'include',
                 headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF },
-                body: JSON.stringify({ message, conversation_id: conversationId }) });
+                body: JSON.stringify({ message, conversation_id: conversationId, scope }) });
             const d = await r.json().catch(() => ({}));
             pending.remove();
             if (!r.ok) {
@@ -95,7 +109,7 @@
                 return;
             }
             conversationId = d.conversation_id;
-            try { sessionStorage.setItem(KEY, String(conversationId)); } catch (e2) { /* storage bloqueado */ }
+            try { sessionStorage.setItem(key(), String(conversationId)); } catch (e2) { /* storage bloqueado */ }
             bubble('assistant', d.reply, d.tool_calls);
             if (typeof d.remaining_today === 'number') quota.textContent = d.remaining_today + ' mensagens hoje';
         } catch (e3) {

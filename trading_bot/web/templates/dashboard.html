@@ -660,8 +660,8 @@
 {% if assistant_enabled %}
 <!-- Assistente da conta: painel lateral só-leitura (POST /api/assistant). Mostrado só quando a conta exibida tem bot. -->
 <aside class="assistant" id="assistant" aria-label="Assistente da conta" hidden>
-    <header class="assistant-head"><h3>Assistente</h3><small class="dim" id="assistant-quota"></small><button type="button" class="btn btn-quiet btn-xs" id="assistant-close" aria-label="Fechar">✕</button></header>
-    <p class="cs">Só lê os dados desta conta e explica; não opera nem recomenda ordens.</p>
+    <header class="assistant-head"><h3>Assistente</h3>{% if user.role == 'admin' %}<div class="chips" id="assistant-scope" role="tablist" aria-label="Escopo do assistente"><button class="chip on" type="button" role="tab" data-scope="account" aria-selected="true">Conta</button><button class="chip" type="button" role="tab" data-scope="operator" aria-selected="false">Operador</button></div>{% endif %}<small class="dim" id="assistant-quota"></small><button type="button" class="btn btn-quiet btn-xs" id="assistant-close" aria-label="Fechar">✕</button></header>
+    <p class="cs" id="assistant-hint">Só lê os dados desta conta e explica; não opera nem recomenda ordens.</p>
     <div class="assistant-msgs" id="assistant-msgs" aria-live="polite"></div>
     <p class="login-error" id="assistant-error" role="alert" hidden></p>
     <form class="assistant-form" id="assistant-form">

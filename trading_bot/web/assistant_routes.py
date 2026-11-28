@@ -3,7 +3,9 @@ Rotas do assistente da conta (docs/PLATAFORMA.md §6): POST /api/assistant e GET
 
 Guardrails aqui, antes de qualquer chamada ao modelo: flag `TRADING_BOT_ASSISTANT_ENABLED` (off → 404),
 `login_required` + CSRF no POST, escopo da conta por `account_bot()` (404 se a conta não é do usuário),
-cota de DAILY_QUOTA mensagens/usuário/dia UTC (429), 1 pedido em voo por usuário (409). A chamada ao
+cota de DAILY_QUOTA mensagens/usuário/dia UTC (429), 1 pedido em voo por usuário (409). `scope: "operator"`
+(só admin, 403 senão) troca ferramentas/system/modelo pelo agente do operador (ai/operator.py) e grava a
+conversa com account_id 0; a cota é a mesma do usuário. A chamada ao
 modelo roda num ThreadPoolExecutor(2) do módulo: mais que 2 ao mesmo tempo enfileira, sem ocupar
 todos os workers do Flask. Erro do provedor → 502 e nada é gravado (a mensagem não conta na cota).
 """
@@ -17,7 +19,7 @@ from typing import Any, Dict, Optional
 
 from flask import Flask, abort, current_app, jsonify, request
 
-from ..ai import daily_report
+from ..ai import daily_report, operator
 from ..ai.assistant import AccountTools, AnthropicProvider, Assistant
 from ..core.config import config
 from ..observability.log_redaction import redact
@@ -38,13 +40,15 @@ def _bad(msg: str, status: int) -> Any:
     return jsonify({"ok": False, "error": msg}), status
 
 
-def _provider() -> Optional[Any]:
-    """Provider injetado (testes) ou o SDK com a chave do env; None sem chave."""
-    injected = current_app.config.get("ASSISTANT_PROVIDER")
+def _provider(operator_scope: bool = False) -> Optional[Any]:
+    """Provider injetado (testes) ou o SDK com a chave do env; None sem chave. Operador = Haiku."""
+    injected = current_app.config.get("OPERATOR_PROVIDER" if operator_scope else "ASSISTANT_PROVIDER")
     if injected is not None:
         return injected
     key = str(getattr(config, "ANTHROPIC_API_KEY", "") or "")
-    return AnthropicProvider(key) if key else None
+    if not key:
+        return None
+    return operator.AnthropicOperatorProvider(key) if operator_scope else AnthropicProvider(key)
 
 
 def report_provider() -> Optional[Any]:
@@ -59,10 +63,16 @@ def report_provider() -> Optional[Any]:
 def register(app: Flask) -> None:
 
     def scoped() -> tuple:
-        """(bot, account_id, user) já validados; 404 com a flag desligada ou conta que não é do usuário."""
+        """(bot, account_id, user) já validados; 404 com a flag desligada ou conta que não é do usuário.
+        scope=operator (body no POST, query no GET): só admin (403), bot None e account_id 0."""
         if not bool(getattr(config, "ASSISTANT_ENABLED", False)):
             abort(404)
         user = auth.current_user()
+        scope = (request.get_json(silent=True) or {}).get("scope") if request.method == "POST" else request.args.get("scope")
+        if scope == "operator":
+            if user["role"] != "admin":
+                abort(403)
+            return None, 0, user
         bot = app.config["ACCOUNT_BOT"]()          # 400/404 como as demais rotas de conta
         raw = request.args.get("account")
         account_id = int(raw) if raw else next(a["id"] for a in app.config["PLATFORM"].accounts_for(user["id"]) if a["active"])
@@ -89,7 +99,7 @@ def register(app: Flask) -> None:
                 return _bad("conversa não existe", 404)
         if platform.user_messages_today(user["id"]) >= DAILY_QUOTA:
             return _bad(f"limite de {DAILY_QUOTA} mensagens por dia atingido; volte amanhã", 429)
-        provider = _provider()
+        provider = _provider(bot is None)
         if provider is None:
             return _bad("assistente indisponível (sem chave configurada)", 502)
         with _busy_lock:
@@ -98,7 +108,8 @@ def register(app: Flask) -> None:
             _busy.add(user["id"])
         try:
             history = platform.messages(conversation_id) if conversation_id is not None else []
-            assistant = Assistant(provider, AccountTools(bot, platform, account_id))
+            assistant = Assistant(provider, operator.OperatorTools(platform), operator.SYSTEM_PROMPT, operator.TOOL_SCHEMAS) \
+                if bot is None else Assistant(provider, AccountTools(bot, platform, account_id))
             try:
                 out = _EXECUTOR.submit(assistant.ask, history, message).result()
             except Exception as exc:
