@@ -29,6 +29,8 @@ simple-websocket>=1.0.0
 cryptography>=42.0.0
 # Assistente da conta (chat no dashboard): SDK oficial da Anthropic
 anthropic>=2.14,<3
+# QR code do PIX de compra de créditos (Python puro, sem dependências)
+segno>=1.6,<2
 
 # Para testes (opcional)
 pytest>=7.0.0

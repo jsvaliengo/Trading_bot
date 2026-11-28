@@ -25,7 +25,7 @@ from flask import Flask, current_app, jsonify, request
 from ..core import control_file
 from ..core.bot_state_serde import BotStatePersistence
 from ..core.config import config
-from . import auth, credits
+from . import auth, credits, fx
 from .auth import admin_required, login_required
 from .platform import ENVIRONMENTS
 
@@ -335,30 +335,65 @@ def register(app: Flask) -> None:
         store = current_app.config["PLATFORM"]
         if _owned(store, account_id) is None:
             return _bad("conta não existe", 404)
-        return jsonify({"ok": True, **credits.summary(store, account_id)})
+        return jsonify({"ok": True, **credits.summary(store, account_id), "rate_brl": fx.usd_brl()["usd_brl"]})
 
     @app.route("/api/accounts/<int:account_id>/credits", methods=["POST"])
     @admin_required
     def account_credits_topup(account_id: int):
-        """Recarga manual (admin, após PIX/USDT): {amount, note, credit_pct?}. amount 0 só troca o percentual.
+        """Recarga manual (admin): {amount_brl, note, credit_pct?} após o PIX — converte pela cotação USDT/BRL do
+        momento (fx.usd_brl; sem cotação → 503, nunca chuta) e lança o USDT com R$ e cotação no ledger. {amount} em
+        USDT segue valendo (lançamento manual). amount 0 só troca o percentual.
         Reaplica a trava na hora: saldo > 0 religa new_cycles no control.json."""
         store = current_app.config["PLATFORM"]
         if store.account(account_id) is None:
             return _bad("conta não existe", 404)
         body = request.get_json(silent=True) or {}
+        topup = None
         try:
             amount, pct = float(body.get("amount") or 0), body.get("credit_pct")
-            if amount < 0:
+            amount_brl = float(body.get("amount_brl") or 0)
+            if amount < 0 or amount_brl < 0:
                 raise ValueError("valor precisa ser positivo")
+            if 0 < amount_brl < credits.MIN_TOPUP_BRL:
+                raise ValueError(f"recarga mínima R$ {credits.MIN_TOPUP_BRL:.2f}".replace(".", ","))
             if pct is not None:
                 store.set_credit_pct(account_id, float(pct))
-            if amount > 0:
-                store.add_credit(account_id, "topup", amount, str(body.get("ref") or "manual"), str(body.get("note") or ""))
+            note = str(body.get("note") or "")
+            if amount_brl > 0:
+                q = fx.usd_brl()
+                rate = q["usd_brl"]
+                if not rate:
+                    return _bad("cotação indisponível; tente de novo", 503)
+                amount = round(amount_brl / rate, 4)
+                topup = {"amount_brl": amount_brl, "rate": rate, "amount_usdt": amount}
+                pix = f"PIX R$ {amount_brl:.2f} @ {rate:.4f} ({q['source']}, {q['fetched_at']}) → {amount:.4f} USDT"
+                store.add_credit(account_id, "topup", amount, "pix", pix + (f" · {note}" if note else ""), amount_brl=amount_brl, rate=rate)
+            elif amount > 0:
+                store.add_credit(account_id, "topup", amount, str(body.get("ref") or "manual"), note)
         except (TypeError, ValueError) as exc:
             return _bad(str(exc) or "valor inválido")
         who = auth.current_user()["username"]
-        logger.info(f"🪙 Conta {account_id}: recarga {amount:.2f} USDT" + (f", pct {pct}" if pct is not None else "") + f" por {who!r}")
-        return jsonify({"ok": True, **credits.settle_credits(store, account_id, worker_runtime_dir(account_id))})
+        logger.info(f"🪙 Conta {account_id}: recarga {amount:.2f} USDT" + (f" (R$ {amount_brl:.2f})" if topup else "")
+                    + (f", pct {pct}" if pct is not None else "") + f" por {who!r}")
+        return jsonify({"ok": True, **credits.settle_credits(store, account_id, worker_runtime_dir(account_id)), "topup": topup})
+
+    @app.route("/api/pix/credits")
+    @login_required
+    def pix_credits():
+        """Como pagar: BR Code PIX estático com valor (copia-e-cola + QR em SVG) para o cliente comprar créditos.
+        ?amount_brl=X (mínimo credits.MIN_TOPUP_BRL). 404 enquanto TRADING_BOT_PIX_KEY está vazio."""
+        from . import pix
+        if not config.PIX_KEY:
+            return _bad("chave PIX não configurada", 404)
+        try:
+            amount = float(request.args.get("amount_brl") or 0)
+        except ValueError:
+            return _bad("valor inválido")
+        if amount < credits.MIN_TOPUP_BRL:
+            return _bad(f"recarga mínima R$ {credits.MIN_TOPUP_BRL:.2f}".replace(".", ","))
+        code = pix.br_code(config.PIX_KEY, config.PIX_NAME, config.PIX_CITY, amount)
+        return jsonify({"ok": True, "amount_brl": amount, "code": code, "key": config.PIX_KEY, "name": config.PIX_NAME,
+                        "qr_svg": pix.qr_svg(code)})
 
     @app.route("/api/accounts/<int:account_id>/test", methods=["POST"])
     @login_required

@@ -114,9 +114,37 @@
         const el = $('credits-tag'); if (!el) return;
         if (!c || !(c.credit_pct > 0)) { el.hidden = true; return; }
         el.hidden = false;
-        el.textContent = c.exhausted ? `sem crédito — ciclos novos não abrem · ${fmt._usd(c.balance)}` : `créditos ${fmt._usd(c.balance)} · ${c.credit_pct}%`;
+        const bal = fmt._usd(c.balance) + (inBrl() ? ` (≈ ${fmt._brl(c.balance)})` : '');   // saldo em USDT; com o toggle em R$, o equivalente
+        el.textContent = c.exhausted ? `sem crédito — ciclos novos não abrem · ${bal}` : `créditos ${bal} · ${c.credit_pct}%`;
         el.className = 'tag ' + (c.exhausted ? 'off' : c.low ? 'warn' : 'on');
+        el.style.cursor = 'pointer'; el.title = 'Comprar créditos: chave PIX, QR code e copia-e-cola';
     }
+    const MIN_TOPUP_BRL = 50;
+    const fmtBrl = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    // Cliente: como pagar. Valor em R$ → BR Code com valor gerado no servidor (QR em SVG + copia-e-cola); sem chave PIX no env só a instrução.
+    async function buyCredits() {
+        const rate = fxRate(), usdt = (v) => rate ? `≈ ${fmt.num(v / rate, 2)} USDT pela cotação de agora (${fmt.num(rate)})` : 'cotação indisponível no momento';
+        const body = `<div id="pix-box" class="cs"><div id="pix-qr" style="text-align:center"></div><label>Copia e cola<textarea id="pix-code" readonly rows="4" style="width:100%;font:inherit;font-size:12px"></textarea></label><button type="button" class="btn btn-quiet btn-xs" id="pix-copy">Copiar</button><p id="pix-who" class="dim"></p><p>Depois do PIX, avise o operador pelo WhatsApp (11) 98590-9902 com o comprovante; a recarga é lançada manualmente e aparece no painel.</p></div>`;
+        const pending = formModal({ title: 'Comprar créditos', hint: `Você paga em reais por PIX (mínimo ${esc(fmtBrl(MIN_TOPUP_BRL))}); o saldo vira USDT pela cotação do dia. Saldo ≤ 0 = o robô não abre rodada nova.`,
+            fields: [{ name: 'amount_brl', label: 'Valor em R$', value: String(MIN_TOPUP_BRL), hint: `<span id="pix-usdt">${esc(usdt(MIN_TOPUP_BRL))}</span>` }], body });
+        const f = $('ff-amount_brl'), box = $('pix-box'); let timer = null;
+        const load = async () => {
+            const v = Number(f.value.replace(',', '.')) || 0; $('pix-usdt').textContent = v >= MIN_TOPUP_BRL ? usdt(v) : `mínimo ${fmtBrl(MIN_TOPUP_BRL)}`;
+            if (v < MIN_TOPUP_BRL) return;
+            try {
+                const r = await fetch(`/api/pix/credits?amount_brl=${encodeURIComponent(v)}`, { credentials: 'include' }); const d = await r.json();
+                if (r.status === 404) { box.innerHTML = '<p>Chave PIX ainda não configurada: combine a recarga com o operador pelo WhatsApp (11) 98590-9902.</p>'; return; }
+                if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+                $('pix-qr').innerHTML = d.qr_svg; $('pix-code').value = d.code;   // SVG gerado no servidor
+                $('pix-who').textContent = `Chave: ${d.key} · Recebedor: ${d.name} · ${fmtBrl(d.amount_brl)}`;
+            } catch (err) { $('pix-who').textContent = err.message || String(err); }
+        };
+        f.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 400); });
+        $('pix-copy').addEventListener('click', async () => { const b = $('pix-copy'); try { await navigator.clipboard.writeText($('pix-code').value); b.textContent = 'Copiado'; } catch (e) { $('pix-code').select(); b.textContent = 'Selecione e copie'; } });
+        load();
+        await pending;
+    }
+    { const el = $('credits-tag'); if (el) el.addEventListener('click', buyCredits); }
     const BAR_MS = 4 * 3600e3;
     function renderTop(s, h, e) {
         const pill = $('state-pill');
@@ -1643,13 +1671,22 @@
                 if (await formModal({ title: `Substituir chaves de ${name}`, hint: 'As três chaves são trocadas juntas; as antigas deixam de valer no painel.', submit: 'Substituir', fields: KEY_FIELDS, onSubmit: (v) => apiPost(`/api/accounts/${id}/keys`, v) })) loadAccounts();
             } else if (act === 'credits') {
                 let cur = null; try { const r = await fetch(`/api/accounts/${id}/credits`, { credentials: 'include' }); cur = await r.json(); } catch (e) { cur = null; }
-                const ledger = cur && cur.ledger && cur.ledger.length ? '<br>Últimos lançamentos: ' + cur.ledger.slice(0, 5).map(e => `${e.kind === 'topup' ? '+' : '−'}${esc(fmt._usd(e.amount))} <small class="dim">${esc(fmt.dateTime(e.ts))}${e.note ? ' · ' + esc(e.note) : ''}</small>`).join('; ') : '';
-                const out = await formModal({ title: `Créditos de ${name}`, hint: `Saldo atual <b>${cur ? esc(fmt._usd(cur.balance)) : '—'}</b> (USDT). A recarga é manual, depois do PIX/USDT; com saldo ≤ 0 o martingale não abre ciclo novo.${ledger}`, submit: 'Lançar',
-                    fields: [{ name: 'amount', label: 'Recarga (USDT)', value: '0', hint: '0 = só alterar o percentual' },
+                const rate = cur && isNum(cur.rate_brl) ? cur.rate_brl : fxRate();
+                const brl = fmtBrl;
+                const line = (e) => e.kind === 'topup' && isNum(e.amount_brl) ? `${brl(e.amount_brl)} → ${fmt.num(e.amount, 2)} USDT @ ${fmt.num(e.rate)}` : `${e.kind === 'topup' ? '+' : '−'}${fmt._usd(e.amount)}`;
+                const ledger = cur && cur.ledger && cur.ledger.length ? '<br>Últimos lançamentos: ' + cur.ledger.slice(0, 5).map(e => `${esc(line(e))} <small class="dim">${esc(fmt.dateTime(e.ts))}${e.note && !isNum(e.amount_brl) ? ' · ' + esc(e.note) : ''}</small>`).join('; ') : '';
+                const pending = formModal({ title: `Créditos de ${name}`, hint: `Saldo atual <b>${cur ? esc(fmt._usd(cur.balance)) : '—'}</b> USDT${cur && rate ? ` (≈ ${esc(brl(cur.balance * rate))})` : ''}. O cliente paga em reais por PIX (mínimo R$ 50,00); o valor vira USDT pela cotação de agora. Com saldo ≤ 0 o martingale não abre ciclo novo.${ledger}`, submit: 'Lançar',
+                    fields: [{ name: 'amount_brl', label: 'Valor em R$', value: '', placeholder: '0,00', hint: rate ? `cotação ${esc(fmt.num(rate))} · ≈ <span id="ff-brl-usdt">0,00</span> USDT · <a href="#" id="ff-adv">avançado: valor em USDT</a>` : 'cotação indisponível; tente de novo · <a href="#" id="ff-adv">avançado: valor em USDT</a>' },
+                             { name: 'amount', label: 'Valor em USDT (manual)', value: '0', hint: 'sem conversão; 0 = só alterar o percentual' },
                              { name: 'credit_pct', label: '% do lucro líquido por ciclo positivo', value: b.dataset.pct },
                              { name: 'note', label: 'Observação', placeholder: 'ex.: PIX 28/11' }],
-                    onSubmit: (v) => apiPost(`/api/accounts/${id}/credits`, { amount: Number(v.amount) || 0, credit_pct: Number(v.credit_pct), note: v.note }) });
-                if (out) { formModal({ title: `Créditos de ${name}`, hint: `Saldo agora <b>${esc(fmt._usd(out.balance))}</b> · ${out.credit_pct}% por ciclo${out.exhausted ? ' · <b>sem crédito: ciclos novos não abrem</b>' : ''}.` }); loadAccounts(); }
+                    onSubmit: (v) => apiPost(`/api/accounts/${id}/credits`, { amount_brl: Number(v.amount_brl.replace(',', '.')) || 0, amount: Number(v.amount) || 0, credit_pct: Number(v.credit_pct), note: v.note }) });
+                const fBrl = $('ff-amount_brl'), fUsd = $('ff-amount');
+                fBrl.disabled = !rate; fUsd.closest('label').hidden = true;
+                fBrl.addEventListener('input', () => { const u = $('ff-brl-usdt'); if (u) u.textContent = fmt.num((Number(fBrl.value.replace(',', '.')) || 0) / rate, 2); });
+                $('ff-adv').addEventListener('click', (e) => { e.preventDefault(); fUsd.closest('label').hidden = false; fUsd.focus(); });
+                const out = await pending;
+                if (out) { const t = out.topup; formModal({ title: `Créditos de ${name}`, hint: `${t ? `Recarga ${esc(brl(t.amount_brl))} → <b>${esc(fmt.num(t.amount_usdt, 2))} USDT</b> @ ${esc(fmt.num(t.rate))}. ` : ''}Saldo agora <b>${esc(fmt._usd(out.balance))}</b> · ${out.credit_pct}% por ciclo${out.exhausted ? ' · <b>sem crédito: ciclos novos não abrem</b>' : ''}.` }); loadAccounts(); }
             } else if (act === 'active') {
                 const off = b.textContent === 'Desativar';
                 ask(off ? `Desativar ${name}` : `Ativar ${name}`, off ? 'Some do seletor e das rotas de dados; as chaves ficam guardadas. Dá pra reativar depois.' : 'Volta ao seletor e às rotas de dados.', async () => { try { await apiPost(`/api/accounts/${id}/active`, { active: !off }); loadAccounts(); } catch (err) { formModal({ title: 'Não deu', hint: esc(err.message) }); } });
