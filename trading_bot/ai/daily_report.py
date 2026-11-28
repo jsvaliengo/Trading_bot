@@ -22,7 +22,7 @@ from ..core.config import config
 from ..core.trade_store import trading_day_start
 from ..observability.log_redaction import redact
 from . import pricing
-from .assistant import AccountTools, FakeProvider  # noqa: F401  (FakeProvider reexportado para os testes)
+from .assistant import PLAIN_LANGUAGE_RULES, AccountTools, FakeProvider  # noqa: F401  (FakeProvider reexportado para os testes)
 
 logger = logging.getLogger(__name__)
 
@@ -33,10 +33,30 @@ PREGEN_AFTER_S = 600          # daemon só gera depois de 00:10 do dia de tradin
 DAEMON_EVERY_S = 300.0
 BLOCKS = ("ONTEM", "ATENÇÃO", "HOJE")
 
-SYSTEM_PROMPT = """Você escreve o resumo de ontem de uma conta de trading automatizado (martingale) para o dono da conta, em português do Brasil.
+SYSTEM_PROMPT = """Você escreve o resumo de ontem de uma conta de trading automatizado para o dono da conta, em português do Brasil.
+Quem lê é um cliente leigo, não um trader: explique como para um amigo que não entende do assunto.
 Use SOMENTE os fatos do JSON; se um fato faltar, não invente e não estime (sem dado é sem dado, não zero).
-Escreva três blocos, cada um começando numa linha só com o título: ONTEM (o que o robô fez, com números), ATENÇÃO (o que merece olhar: nível alto, perda, crédito baixo, reinícios — ou "nada"), HOJE (o que o dono pode fazer no painel; "monitorar" não é ação). Até 6 frases por bloco, sem saudação, sem markdown.
-Sem conselho de investimento, sem previsão de preço, sem promessa de resultado; números com 2 casas e USDT."""
+
+Escreva três blocos, cada um começando numa linha só com o título, exatamente assim: ONTEM, ATENÇÃO, HOJE. Sem saudação, sem markdown, sem negrito.
+Cada bloco tem no máximo 4 frases curtas. Números com 2 casas; "USDT" uma vez por linha.
+- ONTEM: o que o robô fez (quantas rodadas fechou, quantas deram lucro, o resultado líquido já descontadas as taxas) e o que ficou em aberto, em palavras.
+- ATENÇÃO: só alertas reais — posição em aberto com prejuízo há um tempo, créditos baixos ou esgotados, reinícios do robô, dia negativo. Sem nada disso, escreva só: Nada de especial.
+- HOJE: só o que o cliente pode fazer no painel: olhar as posições em aberto, conferir o saldo de créditos, pausar ou retomar o robô se quiser. Sem nada a fazer, escreva só: Nada a fazer hoje; o robô segue sozinho.
+
+Proibido em qualquer bloco: sugerir ou pedir decisão sobre stop, alavancagem, moedas/pares, tamanho de ordem, número de níveis ou qualquer parâmetro do robô — isso é do operador, nunca do cliente.
+Proibido escrever "PnL", "P&L", "perna(s)", "nível N", "LONG"/"SHORT" ou quantidade de contratos/moedas (não escreva "544 de quantidade"); a posição é "aposta na alta/na baixa em ADA" e o nível é "o robô já fez N entradas".
+Sem conselho de investimento, sem previsão de preço, sem promessa de resultado.
+
+""" + PLAIN_LANGUAGE_RULES + """
+
+Exemplo no estilo certo:
+ONTEM
+O robô fechou 11 rodadas, todas com lucro, somando 13.80 USDT já descontadas as taxas da corretora (1.74 USDT).
+Ficaram 4 posições em aberto: em ADA e BNB o robô já fez 4 entradas e espera o preço voltar para fechar com lucro; juntas estão com -2.10 USDT ainda não fechados.
+ATENÇÃO
+As posições em aberto estão com pequeno prejuízo, normal nessa fase; nenhum alerta de créditos ou reinício.
+HOJE
+Nada a fazer hoje; o robô segue sozinho. Se quiser, veja as posições em aberto no painel."""
 
 _done_day: Optional[str] = None   # daemon: último dia já varrido (1 passagem por dia)
 
@@ -141,30 +161,33 @@ def collect(bot, platform, account_id: int, day: str) -> Dict[str, Any]:
 # ---- texto ----
 
 def fallback_text(facts: Dict[str, Any]) -> str:
-    """Resumo fixo gerado por código a partir dos mesmos fatos (sem IA)."""
+    """Resumo fixo gerado por código a partir dos mesmos fatos (sem IA), no mesmo vocabulário leigo do prompt."""
+    lado = {"LONG": "aposta na alta", "SHORT": "aposta na baixa"}
     t = facts.get("closed_trades")
-    ontem = ["Sem dado de trades fechados."] if t is None else (
-        ["Nenhum ciclo fechado."] if not t["count"] else
-        [f"{t['count']} ciclo(s) fechado(s): {t['wins']} ganho(s) e {t['losses']} perda(s), resultado líquido {t['pnl_net']:.2f} USDT, taxas {t['fees']:.2f} USDT.",
-         f"Melhor: {t['best']['symbol']} {t['best']['side']} {t['best']['pnl_net']:.2f} USDT; pior: {t['worst']['symbol']} {t['worst']['side']} {t['worst']['pnl_net']:.2f} USDT."])
+    ontem = ["Sem dado de rodadas fechadas."] if t is None else (
+        ["Nenhuma rodada fechada."] if not t["count"] else
+        [f"O robô fechou {t['count']} rodada(s): {t['wins']} com lucro e {t['losses']} com prejuízo, resultado líquido {t['pnl_net']:.2f} USDT, "
+         f"já descontadas as taxas da corretora ({t['fees']:.2f} USDT).",
+         f"Melhor rodada: {lado.get(t['best']['side'], '')} em {t['best']['symbol']} {t['best']['pnl_net']:.2f} USDT; "
+         f"pior: {lado.get(t['worst']['side'], '')} em {t['worst']['symbol']} {t['worst']['pnl_net']:.2f} USDT."])
     atencao = []
     for leg in facts.get("open_legs") or []:
         if (leg.get("level") or 0) >= 3:
-            atencao.append(f"{leg['symbol']} {leg['side']} está no nível {leg['level']}.")
+            atencao.append(f"Em {leg['symbol']} ({lado.get(leg['side'], leg['side'])}) o robô já fez {leg['level']} entradas e está esperando o preço voltar para fechar com lucro.")
     cred = facts.get("credits")
     if cred and cred.get("exhausted"):
-        atencao.append("Créditos esgotados: o robô não abre ciclo novo.")
+        atencao.append("Créditos esgotados: o robô não começa rodada nova.")
     elif cred and cred.get("low"):
         atencao.append(f"Créditos baixos: {_f(cred.get('balance')):.2f} USDT.")
     if facts.get("restarts"):
-        atencao.append(f"O worker reiniciou {facts['restarts']} vez(es).")
+        atencao.append(f"O robô reiniciou {facts['restarts']} vez(es).")
     if t and t["count"] and t["pnl_net"] < 0:
-        atencao.append("O dia fechou negativo.")
-    hoje = ["O robô está pausado: Retomar no painel religa as entradas." if facts.get("paused") else
-            "Acompanhe as pernas abertas no card Posições abertas; Pausar interrompe entradas novas."]
+        atencao.append("O dia fechou com prejuízo.")
+    hoje = ["O robô está pausado: o botão Retomar no painel religa as entradas." if facts.get("paused") else
+            "Nada a fazer hoje; o robô segue sozinho. Se quiser, veja as posições em aberto no painel."]
     if cred and (cred.get("low") or cred.get("exhausted")):
-        hoje.append("Peça recarga de créditos ao operador.")
-    return "\n".join(["ONTEM", *ontem, "ATENÇÃO", *(atencao or ["Nada."]), "HOJE", *hoje])
+        hoje.append("Confira o saldo de créditos no painel e peça recarga ao operador.")
+    return "\n".join(["ONTEM", *ontem, "ATENÇÃO", *(atencao or ["Nada de especial."]), "HOJE", *hoje])
 
 
 def render(provider, facts: Dict[str, Any]) -> Dict[str, Any]:

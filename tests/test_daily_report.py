@@ -60,6 +60,8 @@ def test_collect_counts_only_yesterday_with_best_worst_fees_credits_restarts(mon
     # texto sem IA a partir dos mesmos fatos: três títulos + o líquido
     txt = dr.fallback_text(facts)
     assert all(b in txt for b in dr.BLOCKS) and "1.30 USDT" in txt and "reiniciou 2 vez(es)" in txt and "pausado" in txt
+    # vocabulário leigo: "rodada", nunca "ciclo"/"nível"/"perna"/"PnL"
+    assert "rodada" in txt and not any(w in txt.lower() for w in ("ciclo", "nível", "perna", "pnl"))
 
 
 def test_get_generates_once_then_serves_stored_and_force_is_admin_only(monkeypatch, tmp_path, on):
@@ -71,6 +73,8 @@ def test_get_generates_once_then_serves_stored_and_force_is_admin_only(monkeypat
     assert body["content"] == REPLY and body["fallback"] is False and body["model"] == dr.MODEL and body["day"] == dr.yesterday()
     call = provider.calls[0]
     assert call["system"] == dr.SYSTEM_PROMPT and "tools" not in call and f'"account_id": {aid}' in call["messages"][0]["content"]
+    # prompt leigo: glossário compartilhado com o assistente + proibição de sugerir parâmetro + títulos exatos
+    assert "Sem jargão" in call["system"] and "qualquer parâmetro do robô" in call["system"] and "Nada a fazer hoje" in call["system"]
     row = app.config["PLATFORM"].report(aid, dr.yesterday())
     assert (row["model"], row["input_tokens"], row["output_tokens"]) == (dr.MODEL, 900, 80) and '"closed_trades"' in row["facts_json"]
     # 2ª leitura vem do banco, sem chamar o modelo; force como usuária comum → 403, sem chamada
@@ -99,7 +103,7 @@ def test_provider_failure_returns_code_fallback_and_stores_nothing(monkeypatch, 
     app.config["REPORT_PROVIDER"] = FakeProvider([_text("só prosa solta")])
     assert client.get(f"/api/report/daily?account={aid}").get_json()["fallback"] is True
     assert app.config["PLATFORM"].report(aid, dr.yesterday()) is None
-    assert dr.render(None, {"account_id": 1, "day": "2026-11-27"})["content"].startswith("ONTEM\nSem dado de trades fechados.")
+    assert dr.render(None, {"account_id": 1, "day": "2026-11-27"})["content"].startswith("ONTEM\nSem dado de rodadas fechadas.")
 
 
 def test_scope_and_flag(monkeypatch, tmp_path):
