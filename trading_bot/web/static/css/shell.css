@@ -312,7 +312,6 @@
 #ro-tag { font-size:11px; }
 .table td.key { font-family:var(--font-mono); }
 /* o seletor rouba ~170px do topo: até 1500px a linha de meta (deploy/no ar há) sai pra não quebrar em 2 linhas */
-@media (max-width: 1500px) { .top:has(.acct-sel) .top-meta { display:none; } }
 @media (max-width: 760px) { .acct-sel { flex-basis:100%; order:3; max-width:none; min-height:40px; } #acct-env { display:none; } }   /* no celular o texto da opção já traz · DEMO/PROD */
 body.readonly #pause-banner, body.readonly [data-action], body.readonly .pr-close, body.readonly #ft-card, body.readonly #eqperf-row,
 body.readonly #rdist-row, body.readonly #trades-card, body.readonly #eng-card { display:none !important; }
