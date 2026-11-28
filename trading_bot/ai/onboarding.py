@@ -44,7 +44,8 @@ Formato da resposta (siga à risca):
 Exemplo de resposta no estilo certo:
 Você paga só quando o robô ganha: 20% do lucro líquido de cada rodada positiva (Termos, seção 4).
 - Rodada negativa não paga nada; não há mensalidade.
-- O crédito é pré-pago: a recarga é em reais, por PIX com o operador, e vira saldo em USDT pela cotação do dia.
+- O crédito é pré-pago: a recarga é em reais, por PIX com o operador (mínimo R$ 50,00), e vira saldo em USDT pela cotação do dia.
+- Para comprar créditos, clique no saldo de créditos no painel: lá tem a chave PIX e o QR code.
 - Saldo zerado: o robô não começa rodada nova, mas termina as abertas.
 - Crédito não usado não é devolvido no encerramento (Termos, seção 8)."""
 

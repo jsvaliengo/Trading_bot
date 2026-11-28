@@ -33,6 +33,7 @@ GRACE_S = 3600          # carência pro reconciler acertar pnl_net/fees antes de
 SETTLE_EVERY_S = 60.0   # /api/live liquida no máximo 1× por minuto por conta
 DAEMON_EVERY_S = 300.0  # thread do dashboard: todas as contas com worker, mesmo sem ninguém no painel
 LOW_FLOOR_USD = 5.0     # aviso amarelo: saldo < max(5, 2 × último consumo)
+MIN_TOPUP_BRL = 50.0    # recarga mínima por PIX (TERMOS §4)
 
 _clock = time.monotonic
 _last_settle: Dict[int, float] = {}

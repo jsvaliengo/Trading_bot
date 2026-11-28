@@ -218,7 +218,14 @@ Operação: créditos. O cliente paga **em reais, por PIX**, fora da plataforma 
 entre contas de terceiros); o admin lança o valor em R$ e o painel converte para USDT pela cotação USDT/BRL de
 `fx.usd_brl()` no ato (a mesma do badge de câmbio): `amount_usdt = round(amount_brl / rate, 4)`, ledger com
 `ref 'pix'`, colunas `amount_brl`/`rate` e note `PIX R$ 50.00 @ 5.6200 (binance, <horário>) → 8.8968 USDT`. Sem
-cotação em nenhuma fonte → **503** e nada é lançado (nunca chuta cotação). O saldo e o consumo seguem em USDT.
+cotação em nenhuma fonte → **503** e nada é lançado (nunca chuta cotação). Recarga mínima `credits.MIN_TOPUP_BRL`
+(R$ 50) → abaixo disso **400**. O saldo e o consumo seguem em USDT.
+**Como o cliente paga:** clicando no chip de créditos do topo abre "Comprar créditos": valor em R$ (mínimo 50),
+equivalente em USDT pela cotação de agora, QR code e copia-e-cola gerados no servidor por `GET
+/api/pix/credits?amount_brl=X` (`trading_bot/web/pix.py`: BR Code EMV estático com valor, CRC16-CCITT; QR via
+`segno`), mais a chave e o nome do recebedor e a instrução de mandar o comprovante no WhatsApp. Os dados do
+recebedor vêm SÓ do env (`TRADING_BOT_PIX_KEY/NAME/CITY`, §5): com a chave vazia a rota responde 404 e o modal só
+explica que a recarga é combinada com o operador.
 Pelo painel: Contas › Créditos › Valor em R$ (mostra cotação e o equivalente em USDT) › Lançar; "avançado: valor
 em USDT" lança USDT direto, sem conversão. Por API, com o cookie de sessão de um admin e o CSRF da página
 (`X-CSRF-Token`, o mesmo das outras rotas `/api/accounts`):
@@ -251,6 +258,9 @@ por conta, perfil por conta, Socket.IO para workers, systemd no lugar do screen.
 | `TRADING_BOT_PLATFORM_SECRET` | segredo da cifra das chaves | cai em `TRADING_BOT_DASHBOARD_SECRET_KEY` |
 | `TRADING_BOT_ASSISTANT_ENABLED` | liga o assistente de IA do painel (§6) | `false` |
 | `ANTHROPIC_API_KEY` | chave do SDK `anthropic` usada só pelo assistente (processo do dashboard) | vazio → rotas respondem 502 |
+| `TRADING_BOT_PIX_KEY` | chave PIX do recebedor para a compra de créditos (§4) | vazio → `/api/pix/credits` 404 e o painel não mostra como pagar |
+| `TRADING_BOT_PIX_NAME` | nome do recebedor no BR Code (ASCII, ≤ 25) | vazio |
+| `TRADING_BOT_PIX_CITY` | cidade do recebedor no BR Code (≤ 15) | vazio |
 
 Sem segredo nenhum, o seed cria a conta 1 **sem** as chaves e avisa no log (o bot continua usando o
 .env normalmente; só a tabela fica sem elas).

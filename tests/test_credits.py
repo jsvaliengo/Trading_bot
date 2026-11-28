@@ -163,3 +163,52 @@ def test_low_balance_flag_and_settle_all_skips_account_one(monkeypatch, tmp_path
     out = credits.summary(store, aid)
     assert out["balance"] == pytest.approx(4.65) and out["low"] is True and out["exhausted"] is False   # < max(5, 2×0.6)
     assert store.credit_ledger(1) == [] and cf.read_control(str(d))["new_cycles"] is True
+
+
+# ---- compra de créditos pelo cliente: BR Code PIX + QR (trading_bot/web/pix.py, GET /api/pix/credits) ----
+SAMPLE_KEY = "9bb5fa79-b376-4fc8-875b-f922c532c38b"   # dado de teste: reproduz o copia-e-cola de referência do operador
+SAMPLE = ("00020101021126700014br.gov.bcb.pix0136" + SAMPLE_KEY + "0208Creditos520400005303986540550.005802BR"
+          "5920JOSIAS DE S VALIENGO6007DIADEMA62070503***6304F67D")
+
+
+def test_br_code_reproduces_reference_sample():
+    from trading_bot.web import pix
+    assert pix.br_code(SAMPLE_KEY, "JOSIAS DE S VALIENGO", "DIADEMA", 50.0) == SAMPLE
+    assert pix.br_code(SAMPLE_KEY, "Josias de S Valiengo", "diadema", 50).endswith("6304F67D")   # normaliza nome/cidade
+    long = pix.br_code(SAMPLE_KEY, "Nome Com Acentuação Muito Grande Mesmo", "São José dos Campos", 123.4)
+    assert "5925NOME COM ACENTUACAO MUITO" in long and "6015SAO JOSE DOS CA" in long and "5406123.40" in long
+
+
+def test_pix_credits_route(monkeypatch, tmp_path):
+    from trading_bot.core.config import config as cfg
+    app, client, aid, plain, d = _setup(monkeypatch, tmp_path)
+    monkeypatch.setattr(cfg, "PIX_KEY", "", raising=False)
+    assert client.get("/api/pix/credits?amount_brl=50").status_code == 404   # sem chave no env: nada a mostrar
+    monkeypatch.setattr(cfg, "PIX_KEY", SAMPLE_KEY, raising=False)
+    monkeypatch.setattr(cfg, "PIX_NAME", "JOSIAS DE S VALIENGO", raising=False)
+    monkeypatch.setattr(cfg, "PIX_CITY", "DIADEMA", raising=False)
+    r = client.get("/api/pix/credits?amount_brl=49.99")
+    assert r.status_code == 400 and r.get_json()["error"] == "recarga mínima R$ 50,00"
+    assert client.get("/api/pix/credits?amount_brl=abc").status_code == 400
+    r = client.get("/api/pix/credits?amount_brl=50")
+    assert r.status_code == 200
+    j = r.get_json()
+    assert j["code"] == SAMPLE and j["amount_brl"] == 50.0 and j["key"] == SAMPLE_KEY and j["name"] == "JOSIAS DE S VALIENGO"
+    assert j["qr_svg"].startswith("<svg") and "</svg>" in j["qr_svg"]
+    assert app.test_client().get("/api/pix/credits?amount_brl=50").status_code == 401   # anônimo
+
+
+def test_topup_below_minimum_is_400(monkeypatch, tmp_path):
+    app, client, aid, plain, d = _setup(monkeypatch, tmp_path)
+    monkeypatch.setattr(fx, "usd_brl", lambda: RATE)
+    admin = app.test_client()
+    _login(admin)
+    r = _post(admin, f"/api/accounts/{aid}/credits", {"amount_brl": 49.9})
+    assert r.status_code == 400 and r.get_json()["error"] == "recarga mínima R$ 50,00"
+    assert client.get(f"/api/accounts/{aid}/credits").get_json()["ledger"] == []
+
+
+def test_buy_credits_modal_markup():
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert "Comprar créditos" in js and "id=\"pix-copy\">Copiar" in js and "/api/pix/credits?amount_brl=" in js
+    assert "addEventListener('click', buyCredits)" in js   # o chip de créditos abre o modal

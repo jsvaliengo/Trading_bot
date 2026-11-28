@@ -354,6 +354,8 @@ def register(app: Flask) -> None:
             amount_brl = float(body.get("amount_brl") or 0)
             if amount < 0 or amount_brl < 0:
                 raise ValueError("valor precisa ser positivo")
+            if 0 < amount_brl < credits.MIN_TOPUP_BRL:
+                raise ValueError(f"recarga mínima R$ {credits.MIN_TOPUP_BRL:.2f}".replace(".", ","))
             if pct is not None:
                 store.set_credit_pct(account_id, float(pct))
             note = str(body.get("note") or "")
@@ -374,6 +376,24 @@ def register(app: Flask) -> None:
         logger.info(f"🪙 Conta {account_id}: recarga {amount:.2f} USDT" + (f" (R$ {amount_brl:.2f})" if topup else "")
                     + (f", pct {pct}" if pct is not None else "") + f" por {who!r}")
         return jsonify({"ok": True, **credits.settle_credits(store, account_id, worker_runtime_dir(account_id)), "topup": topup})
+
+    @app.route("/api/pix/credits")
+    @login_required
+    def pix_credits():
+        """Como pagar: BR Code PIX estático com valor (copia-e-cola + QR em SVG) para o cliente comprar créditos.
+        ?amount_brl=X (mínimo credits.MIN_TOPUP_BRL). 404 enquanto TRADING_BOT_PIX_KEY está vazio."""
+        from . import pix
+        if not config.PIX_KEY:
+            return _bad("chave PIX não configurada", 404)
+        try:
+            amount = float(request.args.get("amount_brl") or 0)
+        except ValueError:
+            return _bad("valor inválido")
+        if amount < credits.MIN_TOPUP_BRL:
+            return _bad(f"recarga mínima R$ {credits.MIN_TOPUP_BRL:.2f}".replace(".", ","))
+        code = pix.br_code(config.PIX_KEY, config.PIX_NAME, config.PIX_CITY, amount)
+        return jsonify({"ok": True, "amount_brl": amount, "code": code, "key": config.PIX_KEY, "name": config.PIX_NAME,
+                        "qr_svg": pix.qr_svg(code)})
 
     @app.route("/api/accounts/<int:account_id>/test", methods=["POST"])
     @login_required

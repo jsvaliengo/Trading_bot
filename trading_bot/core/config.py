@@ -975,6 +975,11 @@ class TradingConfig:
     ASSISTANT_ENABLED: bool = _env_bool("TRADING_BOT_ASSISTANT_ENABLED", False)
     ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "").strip()
 
+    # Recebedor do PIX de compra de créditos (docs/PLATAFORMA.md §4). Chave vazia = o painel não mostra como pagar.
+    PIX_KEY: str = os.getenv("TRADING_BOT_PIX_KEY", "").strip()
+    PIX_NAME: str = os.getenv("TRADING_BOT_PIX_NAME", "").strip()   # nome do recebedor, ASCII, ≤ 25 chars
+    PIX_CITY: str = os.getenv("TRADING_BOT_PIX_CITY", "").strip()   # ≤ 15 chars
+
     # ============================================
     # RESILIÊNCIA DE API (retry/backoff)
     # ============================================

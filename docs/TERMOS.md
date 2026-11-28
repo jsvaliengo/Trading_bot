@@ -47,7 +47,7 @@ O operador (Josias) configura o robô, acompanha o funcionamento e atualiza o so
 
 ## 4. Cobrança
 
-- **Créditos pré-pagos.** O cliente recarrega um saldo com o operador. Forma de pagamento: **PIX, em reais**, combinado diretamente com o operador. Após a confirmação do pagamento, o operador lança a recarga no painel e o valor em reais é **convertido para USDT pela cotação USDT/BRL do momento do lançamento** (a mesma cotação mostrada no painel); o saldo, a cobrança e o extrato ficam em USDT. A recarga vale na hora e o extrato guarda o valor em reais e a cotação usada.
+- **Créditos pré-pagos.** O cliente recarrega um saldo com o operador. Forma de pagamento: **PIX, em reais**, combinado diretamente com o operador. Após a confirmação do pagamento, o operador lança a recarga no painel e o valor em reais é **convertido para USDT pela cotação USDT/BRL do momento do lançamento** (a mesma cotação mostrada no painel); o saldo, a cobrança e o extrato ficam em USDT. A recarga vale na hora e o extrato guarda o valor em reais e a cotação usada. **Recarga mínima: R$ 50,00.** A chave PIX e o QR code ficam no painel, ao clicar no saldo de créditos.
 - **20% do lucro líquido de cada rodada positiva.** Rodada (ciclo) = abertura da ordem base até o fechamento no alvo. Líquido = já descontadas as taxas e o funding da corretora. A cobrança acontece pelo menos 1 hora após o fechamento, para as taxas serem conferidas.
 - **Rodada negativa não paga nada** e não gera abatimento. **Não há mensalidade** nem taxa fixa.
 - **Saldo zerado ou negativo:** o robô **não começa rodada nova**, mas as rodadas já abertas continuam (podem adicionar níveis) e fecham normalmente no alvo. Por isso o saldo pode ficar **negativo uma vez**: uma rodada fecha positiva quando o saldo já estava pequeno e consome mais do que havia. A próxima recarga cobre essa diferença.
@@ -95,5 +95,5 @@ Versão dos termos: **1.1 — 28/11/2026**
 
 ## Histórico de versões
 
-- 1.1 (28/11/2026): recarga em reais via PIX, convertida para USDT pela cotação do dia.
+- 1.1 (28/11/2026): recarga em reais via PIX (mínimo R$ 50,00), convertida para USDT pela cotação do dia.
 - 1.0 (28/11/2026): primeira versão.
