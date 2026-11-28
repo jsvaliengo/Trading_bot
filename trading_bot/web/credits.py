@@ -79,7 +79,7 @@ def settle_credits(platform, account_id: int, runtime_dir: Optional[str], now: O
         if platform.add_credit(account_id, "consume", round(net * pct / 100.0, 4), ref, f"ciclo {ref}: líquido {net:.4f}"):
             logger.info(f"🪙 Conta {account_id}: ciclo {ref} líquido {net:.4f} → consumo {net * pct / 100.0:.4f} ({pct:g}%)")
     out = summary(platform, account_id)
-    want = out["balance"] > 0
+    want = platform.credit_balance(account_id, trading_only=True) > 0   # consumo do assistente (ref ia:) nunca trava ciclo
     if control_file.read_control(runtime_dir)["new_cycles"] is not want:
         control_file.write_control(runtime_dir, new_cycles=want)
         logger.warning(f"🪫 Conta {account_id}: saldo {out['balance']:.2f} USDT → new_cycles={want}")

@@ -270,9 +270,38 @@ não tem. Nunca roda dentro do bot/worker (só no processo web) e nunca vê chav
 autenticado; `ANTHROPIC_API_KEY` fica no cliente do SDK).
 
 **Limites.** `login_required` + CSRF (`X-CSRF-Token`) no POST; conta que não é do usuário → 404 antes de tocar no
-modelo; cota de **20 mensagens/usuário/dia UTC** (`role='user'` em `assistant_messages`) → 429 (PR D troca por
-débito no ledger de créditos); 1 pedido em voo por usuário → 409; erro/timeout do provedor → 502 e nada gravado.
-A chamada roda num `ThreadPoolExecutor(2)` do módulo para não ocupar os workers do Flask.
+modelo; cota e cobrança abaixo (429/402); 1 pedido em voo por usuário → 409; erro/timeout do provedor → 502 e nada
+gravado. A chamada roda num `ThreadPoolExecutor(2)` do módulo para não ocupar os workers do Flask.
+
+### Cobrança do assistente (PR D)
+
+Regra em `trading_bot/web/ai_billing.py`, aplicada na rota antes de tocar no modelo (`decide`) e depois da resposta
+(`charge`); preços em `trading_bot/ai/pricing.py`.
+
+- **20 mensagens grátis por usuário por dia UTC** (`role='user'` em `assistant_messages`, todas as contas do
+  usuário). Da 21ª em diante a mensagem é **cobrada do ledger de créditos da conta** (`credit_ledger`, mesmo saldo
+  que o robô consome: um número só), e só é aceita se o saldo era **> 0 antes** da chamada; sem saldo → **402**
+  `sem crédito para o assistente; recarregue créditos` e o provedor não é chamado.
+- **Valor** = `max(custo × IA_MARKUP, IA_MIN_CHARGE)` USDT, com `IA_MARKUP = 2.0` (cobre a API e a margem) e
+  `IA_MIN_CHARGE = 0.01`; 1 USDT = 1 USD. Linha `kind='consume'`, `ref='ia:<conversa>:<mensagem>'` (idempotente pelo
+  índice único: repetir a cobrança não dobra), `note='assistente IA (N tokens, modelo)'` — aparece no extrato de
+  `GET /api/accounts/<id>/credits` como qualquer consumo. Cada mensagem do assistente grava `model` e `cost_usd` em
+  `assistant_messages` (o relatório diário grava `cost_usd` em `assistant_reports`: custo do operador, não cobrado).
+- **Isentos.** Admin (operador): ilimitado, nunca cobra. Conta com `credit_pct ≤ 0` (conta 1): nunca cobra, mas a
+  cota de 20/dia continua valendo para usuário não-admin → 429 como antes.
+- **IA nunca trava ciclo.** A trava `new_cycles` do `settle_credits` olha `credit_balance(trading_only=True)`, que
+  ignora as linhas `ia:`; saldo zerado pela IA só para o chat (402), o martingale segue. O caminho 402 não escreve
+  `control.json`.
+- **Resposta** ganha `billing: {free_remaining, charged_usdt, balance}` (`free_remaining` `null` para admin;
+  `balance` só quando a mensagem foi cobrada). O painel mostra "N grátis restantes hoje" e, zerado, "cobrando dos
+  créditos (≈ $X por mensagem · saldo Y)"; 402 mostra a mensagem e desliga o Enviar.
+- **Rate limit.** 10 POSTs por usuário por minuto (janela deslizante em memória, por processo) → 429 com
+  `Retry-After`, além do 409 de pedido em voo. Login é obrigatório na rota, então não há limite por IP.
+- **Tabela de preços** (USD por 1M tokens, conferida em 2026-11-28 na tabela da skill `claude-api`, cache
+  2026-11-03): `claude-sonnet-5-5` 2,00 / 10,00 / cache-read 0,10; `claude-haiku-5-5` 0,10 / 0,50 / cache-read 0,01
+  (10% da entrada, razão padrão; a skill não lista). Modelo fora da tabela → custo `None`, cobra o mínimo e avisa no
+  log (nunca zero). A rota ainda não soma `cache_read_input_tokens` (o loop do PR A agrega só input/output), então o
+  custo gravado é um teto: tokens lidos do cache entram a preço de entrada cheia.
 
 **Custo (estimativa do desenho).** ≈ US$ 0,10–0,15 por conversa de 6 mensagens com Sonnet 5.5 (system+tools em
 cache, ~2 leituras/turno); 20 msgs/dia × 10 contas ≈ US$ 3–5/dia no pior caso (teto pela cota).

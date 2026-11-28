@@ -3,9 +3,9 @@ Rotas do assistente da conta (docs/PLATAFORMA.md §6): POST /api/assistant e GET
 
 Guardrails aqui, antes de qualquer chamada ao modelo: flag `TRADING_BOT_ASSISTANT_ENABLED` (off → 404),
 `login_required` + CSRF no POST, escopo da conta por `account_bot()` (404 se a conta não é do usuário),
-cota de DAILY_QUOTA mensagens/usuário/dia UTC (429), 1 pedido em voo por usuário (409). `scope: "operator"`
-(só admin, 403 senão) troca ferramentas/system/modelo pelo agente do operador (ai/operator.py) e grava a
-conversa com account_id 0; a cota é a mesma do usuário. A chamada ao
+rate limit e cobrança em `ai_billing` (429/402: 20 grátis/dia, depois ledger de créditos), 1 pedido em voo por
+usuário (409). `scope: "operator"` (só admin, 403 senão) troca ferramentas/system/modelo pelo agente do operador
+(ai/operator.py) e grava a conversa com account_id 0; admin é isento de cobrança. A chamada ao
 modelo roda num ThreadPoolExecutor(2) do módulo: mais que 2 ao mesmo tempo enfileira, sem ocupar
 todos os workers do Flask. Erro do provedor → 502 e nada é gravado (a mensagem não conta na cota).
 """
@@ -19,16 +19,16 @@ from typing import Any, Dict, Optional
 
 from flask import Flask, abort, current_app, jsonify, request
 
-from ..ai import daily_report, operator
-from ..ai.assistant import AccountTools, AnthropicProvider, Assistant
+from ..ai import daily_report, operator, pricing
+from ..ai.assistant import MODEL, AccountTools, AnthropicProvider, Assistant
 from ..core.config import config
 from ..observability.log_redaction import redact
-from . import auth
+from . import ai_billing, auth
 from .auth import login_required
 
 logger = logging.getLogger(__name__)
 
-DAILY_QUOTA = 20          # mensagens do usuário por dia UTC (PR D troca por débito no ledger)
+DAILY_QUOTA = ai_billing.FREE_PER_DAY   # mensagens grátis do usuário por dia UTC; depois cobra do ledger (ai_billing)
 MESSAGE_MAX_CHARS = 2000
 
 _EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="assistant")
@@ -97,8 +97,12 @@ def register(app: Flask) -> None:
                 return _bad("conversation_id inválido", 400)
             if platform.conversation(conversation_id, user["id"], account_id) is None:
                 return _bad("conversa não existe", 404)
-        if platform.user_messages_today(user["id"]) >= DAILY_QUOTA:
-            return _bad(f"limite de {DAILY_QUOTA} mensagens por dia atingido; volte amanhã", 429)
+        wait = ai_billing.retry_after(user["id"])
+        if wait:
+            return jsonify({"ok": False, "error": "muitas mensagens; aguarde um instante"}), 429, {"Retry-After": str(wait)}
+        bill = ai_billing.decide(platform, user, account_id)   # operador (account 0) é sempre admin → exempt
+        if bill["error"]:
+            return _bad(bill["error"], bill["status"])
         provider = _provider(bot is None)
         if provider is None:
             return _bad("assistente indisponível (sem chave configurada)", 502)
@@ -121,12 +125,18 @@ def register(app: Flask) -> None:
         if conversation_id is None:
             conversation_id = platform.create_conversation(user["id"], account_id, message[:80])
         platform.add_message(conversation_id, "user", message)
-        platform.add_message(conversation_id, "assistant", out["reply"], out["tool_calls"],
-                             out["usage"]["input_tokens"], out["usage"]["output_tokens"])
+        model = operator.MODEL if bot is None else MODEL
+        cost = pricing.cost_usd(model, out["usage"]["input_tokens"], out["usage"]["output_tokens"], out["usage"].get("cache_read_input_tokens", 0))
+        message_id = platform.add_message(conversation_id, "assistant", out["reply"], out["tool_calls"],
+                                          out["usage"]["input_tokens"], out["usage"]["output_tokens"], model, cost)
+        charged = ai_billing.charge(platform, account_id, conversation_id, message_id, model, out["usage"], cost) if bill["mode"] == "paid" else 0.0
         logger.info(f"🤖 Assistente conta {account_id} usuário {user['id']}: conversa {conversation_id} ferramentas={out['tool_calls']} "
-                    f"tokens in={out['usage']['input_tokens']} out={out['usage']['output_tokens']}")
+                    f"tokens in={out['usage']['input_tokens']} out={out['usage']['output_tokens']} custo={cost} cobrado={charged}")
+        free_remaining = None if bill["free_remaining"] is None else max(0, bill["free_remaining"] - 1)
+        billing = {"free_remaining": free_remaining, "charged_usdt": charged,
+                   "balance": round(platform.credit_balance(account_id), 4) if bill["mode"] == "paid" else bill["balance"]}
         return jsonify({"ok": True, "conversation_id": conversation_id, "reply": out["reply"], "tool_calls": out["tool_calls"],
-                        "usage": out["usage"], "remaining_today": max(0, DAILY_QUOTA - platform.user_messages_today(user["id"]))})
+                        "usage": out["usage"], "remaining_today": free_remaining, "billing": billing})
 
     @app.route("/api/assistant/history")
     @login_required
