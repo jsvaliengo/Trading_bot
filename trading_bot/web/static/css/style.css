@@ -419,6 +419,10 @@ details.card > :not(summary):first-of-type { margin-top:10px; }
 .assistant { position:fixed; top:env(safe-area-inset-top,0px); right:0; bottom:0; width:min(400px,100%); z-index:90; display:flex; flex-direction:column; gap:10px;
     padding:16px; background:var(--bg-card); border-left:1px solid var(--border); box-shadow:var(--shadow-nav); }
 .assistant-head { display:flex; align-items:center; gap:8px; } .assistant-head h3 { font-size:16px; font-weight:600; } .assistant-head .btn { margin-left:auto; }
+.report-blocks { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px 20px; }
+.report-block h3 { font-size:11px; font-weight:700; letter-spacing:.08em; color:var(--text-muted); margin-bottom:4px; }
+.report-block p { font-size:13.5px; line-height:1.5; color:var(--text); }
+.report-foot { margin-top:12px; } .report-foot a { color:var(--accent-text); }
 .assistant-msgs { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding-right:4px; }
 .assistant-msg { max-width:92%; padding:8px 12px; border-radius:14px; background:var(--bg-elevated); white-space:pre-wrap; font-size:13.5px; }
 .assistant-msg.user { align-self:flex-end; background:var(--accent-soft); color:var(--text); }

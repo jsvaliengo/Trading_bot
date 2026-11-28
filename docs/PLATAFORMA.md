@@ -280,3 +280,19 @@ cache, ~2 leituras/turno); 20 msgs/dia × 10 contas ≈ US$ 3–5/dia no pior ca
 **Deploy.** `update_server.sh` roda `pip install -r requirements.txt` (nova dependência `anthropic`). Com a flag
 desligada (default) nada muda no painel; ligar = `TRADING_BOT_ASSISTANT_ENABLED=true` + `ANTHROPIC_API_KEY` no `.env`
 da VM e restart do dashboard (~1 min de 502, como todo PR que mexe no processo).
+
+### Relatório diário (PR B)
+
+Card **Resumo de ontem** no painel (só com a flag do assistente e numa conta com bot/worker): três blocos **ONTEM /
+ATENÇÃO / HOJE** sobre o dia de trading anterior (fuso de `DAILY_PNL_TZ_OFFSET_HOURS`, 0 = UTC, o mesmo do P&L).
+Padrão da LeituraHead do CRM: o código (`trading_bot/ai/daily_report.py::collect`) junta os fatos — ciclos fechados
+(contagem, ganhos/perdas, líquido, taxas, melhor/pior), pernas abertas (nível, não realizado), equity/pausado, créditos
+(saldo, consumo do dia; não na conta 1) e reinícios do worker (`restart.log`) — e o modelo `claude-haiku-5-5` só escreve
+a prosa (system de 3 linhas, `max_tokens` 400, effort low, sem ferramentas). `GET /api/report/daily?account=N[&day=]`
+devolve `{day, content, generated_at, model, fallback}`: gravado em `assistant_reports` (1 por conta/dia, `INSERT OR
+IGNORE`) ou gerado na hora; `?force=1` (só admin, link "regenerar") substitui. Um daemon no processo do dashboard
+(`daily_report.start_daemon`, a cada 5 min) pré-gera o de ontem para a conta 1 e para cada conta com worker na
+primeira passagem após 00:10 do dia — uma passagem por dia, então o card abre instantâneo. **Fallback:** sem chave,
+erro/timeout do provedor ou resposta sem os três títulos, o mesmo dict vira um texto fixo gerado por código
+("resumo automático (sem IA)") e **não é gravado**, para a próxima tentativa usar o modelo. Custo ≈ **US$ 0,0005 por
+relatório** (≈ 2–4k tokens de entrada, ≤ 300 de saída no Haiku 5.5): 10 contas × 365 dias < US$ 2/ano.

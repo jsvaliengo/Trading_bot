@@ -89,6 +89,15 @@ class DashboardServer:
             self._thread.start()
             from .credits import start_daemon
             start_daemon(self._app.config["PLATFORM"])   # trava de crédito das contas com worker, painel aberto ou não
+            if bool(getattr(config, "ASSISTANT_ENABLED", False)):
+                from ..ai.daily_report import start_daemon as start_report_daemon
+                from .assistant_routes import report_provider
+                app = self._app
+
+                def _factory():
+                    with app.app_context():   # report_provider lê current_app (provider injetado nos testes)
+                        return report_provider()
+                start_report_daemon(app, _factory)   # resumo de ontem pronto antes do 1º acesso ao painel
             self._started = True
             logger.info(f"📊 Dashboard ativo em http://{host}:{port}/ (auth Basic obrigatória)")
             return True
