@@ -73,10 +73,10 @@
     </div>
     <time class="clock" id="clock" aria-label="Hora em São Paulo">--:--:--</time>
     <button class="icon-btn" id="theme-toggle" type="button" aria-label="Alternar tema claro/escuro" title="Tema">◐</button>
-    {% if assistant_enabled %}<button class="btn btn-quiet btn-xs" id="assistant-btn" type="button" title="Assistente da conta: pergunte sobre estado, trades, P&amp;L, taxas e créditos (só leitura)" hidden>Assistente</button>{% endif %}
+    {% if assistant_enabled %}<button class="btn btn-quiet btn-xs" id="assistant-btn" type="button" title="Assistente: explica o serviço e os termos; numa conta com robô, também lê estado, trades, P&amp;L, taxas e créditos (só leitura)">Assistente</button>{% endif %}
     {% if accounts|length > 1 %}<select class="acct-sel" id="acct-sel" aria-label="Conta" title="Conta exibida no painel">{% for a in accounts %}<option value="{{ a.id }}" data-has-bot="{{ '1' if a.id in bots else '0' }}" data-env="{{ a.environment }}">{{ a.label }} · {{ 'PROD' if a.environment == 'prod' else 'DEMO' }}</option>{% endfor %}</select><span class="tag" id="acct-env" title="Ambiente da conta exibida"></span>{% endif %}
     <div class="profile" id="profile"><button class="profile-btn" id="profile-btn" type="button" title="Meu perfil: trocar a senha"><span class="avatar" aria-hidden="true">{{ (user.display_name or user.username or '?')[:1]|upper }}</span><span class="profile-name">{{ user.display_name or user.username }}<small>{{ 'admin · ' if user.role == 'admin' else '' }}{{ accounts|length }} conta(s)</small></span></button>
-        <form class="user-menu" action="/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn btn-quiet btn-xs" type="submit">Sair</button></form></div>
+        <form class="user-menu" action="/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><a class="btn btn-quiet btn-xs" href="/termos">Termos de uso</a> <button class="btn btn-quiet btn-xs" type="submit">Sair</button></form></div>
 </header>
 
 <div class="banner" id="pause-banner" hidden role="status"></div>
@@ -657,12 +657,12 @@
 </div><!-- /.shell -->
 
 {% if assistant_enabled %}
-<!-- Assistente da conta: painel lateral só-leitura (POST /api/assistant). Mostrado só quando a conta exibida tem bot. -->
-<aside class="assistant" id="assistant" aria-label="Assistente da conta" hidden>
+<!-- Assistente: painel lateral só-leitura (POST /api/assistant). Escopos: conta (só com bot), operador (admin), primeiros passos (todos). -->
+<aside class="assistant" id="assistant" aria-label="Assistente" hidden>
     <header class="assistant-head">
         <span class="ai-avatar" aria-hidden="true">IA</span>
         <h3>Assistente</h3>
-        {% if user.role == 'admin' %}<div class="chips" id="assistant-scope" role="tablist" aria-label="Escopo do assistente"><button class="chip on" type="button" role="tab" data-scope="account" aria-selected="true">Conta</button><button class="chip" type="button" role="tab" data-scope="operator" aria-selected="false">Operador</button></div>{% endif %}
+        <div class="chips" id="assistant-scope" role="tablist" aria-label="Escopo do assistente">{% if bots %}<button class="chip" type="button" role="tab" data-scope="account" aria-selected="false">{{ 'Conta' if user.role == 'admin' else 'Minha conta' }}</button>{% endif %}{% if user.role == 'admin' %}<button class="chip" type="button" role="tab" data-scope="operator" aria-selected="false">Operador</button>{% endif %}<button class="chip" type="button" role="tab" data-scope="onboarding" aria-selected="false">Primeiros passos</button></div>
         <button type="button" class="btn btn-quiet btn-xs" id="assistant-new" title="Começar uma conversa nova">Nova conversa</button>
         <button type="button" class="assistant-close" id="assistant-close" aria-label="Fechar (Esc)" title="Fechar (Esc)">×</button>
     </header>

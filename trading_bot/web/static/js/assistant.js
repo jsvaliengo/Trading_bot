@@ -1,6 +1,7 @@
 /*
- * Assistente da conta: painel lateral que conversa com POST /api/assistant (só leitura).
- * Carregado só com TRADING_BOT_ASSISTANT_ENABLED; o botão aparece só quando a conta exibida tem bot.
+ * Assistente: painel lateral que conversa com POST /api/assistant (só leitura).
+ * Carregado só com TRADING_BOT_ASSISTANT_ENABLED; visível para todo usuário. Escopos: "account" (conta com bot),
+ * "operator" (admin) e "onboarding" (primeiros passos: só docs, qualquer usuário; padrão quando a conta exibida não tem bot).
  * `fetch` já vem patchado pelo main.js (anexa ?account=N e trata 401).
  */
 (function () {
@@ -11,8 +12,6 @@
     if (!btn || !panel) return;
     const sel = document.getElementById('acct-sel');
     const hasBot = (sel ? sel.selectedOptions[0].dataset.hasBot : document.body.dataset.hasBot) === '1';
-    if (!hasBot) return;
-    btn.hidden = false;
 
     // Card "Resumo de ontem": GET /api/report/daily (gravado ou gerado agora); 3 blocos pelos títulos; sem IA = fallback do código.
     const card = $('report-card');
@@ -39,31 +38,39 @@
     }
     const regen = $('report-regen');
     if (regen) regen.addEventListener('click', (e) => { e.preventDefault(); regen.textContent = 'gerando…'; loadReport(true).then(() => { regen.textContent = 'regenerar'; }); });
-    loadReport(false);
+    if (hasBot) loadReport(false);
 
     const CSRF = document.body.dataset.csrf || '';
-    // Escopo: "account" (padrão) ou "operador" (só admin: toggle Conta|Operador, lê logs/workers/heartbeat); conversa separada por escopo.
-    let scope = 'account', conversationId = null, quotaHit = false;
+    // Escopo: "account" (conta com bot), "operator" (admin: logs/workers/heartbeat) ou "onboarding" (só docs); conversa separada por escopo.
+    let scope = hasBot ? 'account' : 'onboarding', conversationId = null, quotaHit = false;
     const HINT = { account: 'Só lê os dados desta conta e explica; não opera nem recomenda ordens.',
-                  operator: 'Lê logs, reinícios, heartbeat e control.json de todas as contas; não executa nada.' };
-    const PLACEHOLDER = { account: 'Pergunte sobre a conta…', operator: 'pergunte sobre logs, workers, reinícios, heartbeat…' };
-    const key = () => 'tradingbot-assistant-conv:' + (scope === 'operator' ? 'operator' : (sel ? sel.value : '1'));
-    const qs = () => (scope === 'operator' ? '&scope=operator' : '');
+                  operator: 'Lê logs, reinícios, heartbeat e control.json de todas as contas; não executa nada.',
+                  onboarding: 'Explica o serviço, os riscos e os termos; não acessa dados da sua conta.' };
+    const PLACEHOLDER = { account: 'Pergunte sobre a conta…', operator: 'pergunte sobre logs, workers, reinícios, heartbeat…', onboarding: 'Pergunte como o serviço funciona…' };
+    const key = () => 'tradingbot-assistant-conv:' + (scope === 'account' ? (sel ? sel.value : '1') : scope);
+    const qs = () => (scope === 'account' ? '' : '&scope=' + scope);
     function loadConversation() { conversationId = null; try { conversationId = parseInt(sessionStorage.getItem(key()), 10) || null; } catch (e) { /* storage bloqueado */ } }
     loadConversation();
     const scopeTabs = $('assistant-scope');
-    if (scopeTabs) scopeTabs.addEventListener('click', (e) => {
-        const b = e.target.closest('.chip'); if (!b || b.dataset.scope === scope) return;
-        scope = b.dataset.scope;
-        scopeTabs.querySelectorAll('.chip').forEach(c => { const on = c === b; c.classList.toggle('on', on); c.setAttribute('aria-selected', on ? 'true' : 'false'); });
+    function showScope() {
+        scopeTabs.querySelectorAll('.chip').forEach(c => { const on = c.dataset.scope === scope; c.classList.toggle('on', on); c.setAttribute('aria-selected', on ? 'true' : 'false'); });
         $('assistant-hint').textContent = HINT[scope]; input.placeholder = PLACEHOLDER[scope];
+    }
+    const acctChip = scopeTabs.querySelector('[data-scope="account"]');
+    if (acctChip) acctChip.hidden = !hasBot;   // conta exibida sem robô: só primeiros passos (e operador para o admin)
+    showScope();
+    scopeTabs.addEventListener('click', (e) => {
+        const b = e.target.closest('.chip'); if (!b || b.dataset.scope === scope) return;
+        scope = b.dataset.scope; showScope();
         loadConversation(); loadHistory(); input.focus();
     });
 
     const SUGGEST = { account: ['Como está minha conta hoje?', 'Quanto já ganhei desde o início?', 'Por que tem posição aberta com prejuízo?'],
-                      operator: ['Algum erro nas últimas 24 h?', 'Os workers estão rodando?', 'O que diz o heartbeat?'] };
+                      operator: ['Algum erro nas últimas 24 h?', 'Os workers estão rodando?', 'O que diz o heartbeat?'],
+                      onboarding: ['Como funciona o robô?', 'Quais são os riscos?', 'Como funcionam os créditos?', 'O que preciso fazer para começar?'] };
     const WELCOME = { account: 'Olá. Eu leio os dados desta conta e explico em português simples o que o robô está fazendo. Pergunte à vontade.',
-                      operator: 'Olá. Leio logs, reinícios, heartbeat e control.json das contas. Pergunte à vontade.' };
+                      operator: 'Olá. Leio logs, reinícios, heartbeat e control.json das contas. Pergunte à vontade.',
+                      onboarding: 'Olá. Eu explico como o serviço funciona, os riscos, os créditos e os termos de uso. Pergunte à vontade.' };
     const fmtTime = (ts) => (ts ? new Date(ts) : new Date()).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const scrollDown = () => { msgs.scrollTop = msgs.scrollHeight; };
 
