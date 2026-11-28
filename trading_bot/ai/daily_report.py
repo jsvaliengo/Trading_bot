@@ -27,7 +27,7 @@ from .assistant import AccountTools, FakeProvider  # noqa: F401  (FakeProvider r
 logger = logging.getLogger(__name__)
 
 MODEL = "claude-haiku-5-5"
-MAX_TOKENS = 400
+MAX_TOKENS = 1500   # Haiku 5.5 pensa por padrão e o thinking conta aqui; 400 cortava antes dos 3 blocos (visto em prod 28/11)
 TIMEOUT_S = 30.0
 PREGEN_AFTER_S = 600          # daemon só gera depois de 00:10 do dia de trading (reconciler acerta fees/pnl)
 DAEMON_EVERY_S = 300.0
@@ -43,7 +43,7 @@ _done_day: Optional[str] = None   # daemon: último dia já varrido (1 passagem 
 
 class AnthropicReportProvider:
     """1 chamada ao Messages API, sem ferramentas. Haiku 5.5: thinking adaptativo (default) e effort low — a prosa
-    vem de fatos já prontos; max_tokens 400 (≤ 300 de saída no desenho)."""
+    vem de fatos já prontos; max_tokens 1500 porque o thinking entra no teto (≤ 300 de texto no desenho)."""
 
     def __init__(self, api_key: str) -> None:
         import anthropic
