@@ -147,7 +147,8 @@ class PlatformStore:
                 if col not in acols:
                     self._conn.execute(f"ALTER TABLE accounts ADD COLUMN {col} {ddl}")
             self._conn.execute("UPDATE accounts SET credit_pct = 0 WHERE id = 1")   # a conta do operador não paga
-            for table, cols in (("assistant_messages", ("model TEXT", "cost_usd REAL")), ("assistant_reports", ("cost_usd REAL",))):
+            for table, cols in (("assistant_messages", ("model TEXT", "cost_usd REAL")), ("assistant_reports", ("cost_usd REAL",)),
+                                ("credit_ledger", ("amount_brl REAL", "rate REAL"))):
                 have = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
                 for ddl in cols:
                     if ddl.split()[0] not in have:
@@ -314,16 +315,18 @@ class PlatformStore:
         with self._lock, self._conn:
             self._conn.execute("UPDATE accounts SET credit_pct = ? WHERE id = ?", (float(pct), account_id))
 
-    def add_credit(self, account_id: int, kind: str, amount: float, ref: str = "", note: str = "") -> bool:
-        """Lança topup/consume (amount > 0). consume é idempotente por (account_id, ref): repetido → False."""
+    def add_credit(self, account_id: int, kind: str, amount: float, ref: str = "", note: str = "",
+                   amount_brl: Optional[float] = None, rate: Optional[float] = None) -> bool:
+        """Lança topup/consume (amount em USDT > 0). consume é idempotente por (account_id, ref): repetido → False.
+        amount_brl/rate: o que o cliente pagou em R$ e a cotação USDT/BRL usada (só recarga por PIX)."""
         if kind not in ("topup", "consume"):
             raise ValueError("kind precisa ser topup ou consume")
         if not amount > 0:
             raise ValueError("valor precisa ser positivo")
         with self._lock, self._conn:
             cur = self._conn.execute(
-                "INSERT OR IGNORE INTO credit_ledger (account_id, ts, kind, amount, ref, note) VALUES (?, ?, ?, ?, ?, ?)",
-                (account_id, datetime.now(timezone.utc).isoformat(), kind, float(amount), ref, note[:200]))
+                "INSERT OR IGNORE INTO credit_ledger (account_id, ts, kind, amount, ref, note, amount_brl, rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (account_id, datetime.now(timezone.utc).isoformat(), kind, float(amount), ref, note[:200], amount_brl, rate))
             return cur.rowcount > 0
 
     def credit_balance(self, account_id: int, trading_only: bool = False) -> float:
@@ -335,7 +338,7 @@ class PlatformStore:
         return float(rows[0]["bal"])
 
     def credit_ledger(self, account_id: int, limit: int = 50) -> List[Dict[str, Any]]:
-        rows = self._select("SELECT id, ts, kind, amount, ref, note FROM credit_ledger WHERE account_id = ?"
+        rows = self._select("SELECT id, ts, kind, amount, ref, note, amount_brl, rate FROM credit_ledger WHERE account_id = ?"
                             " ORDER BY id DESC LIMIT ?", (account_id, int(limit)))
         return [dict(r) for r in rows]
 

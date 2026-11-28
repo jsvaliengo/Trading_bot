@@ -214,16 +214,24 @@ consomem nem são travadas. Painel: chip no topo da conta com worker — verde `
 saldo < max($5, 2× o último consumo), vermelho `sem crédito — ciclos novos não abrem`; conta 1 não mostra nada.
 Admin: botão **Créditos** na página Contas (saldo, últimos lançamentos, recarga, percentual).
 
-Operação: créditos. A recarga é manual, depois do PIX/USDT fora da plataforma (a API da Bitget não transfere
-entre contas de terceiros). Pelo painel: Contas › Créditos › valor + observação › Lançar. Por API, com o cookie
-de sessão de um admin e o CSRF da página (`X-CSRF-Token`, o mesmo das outras rotas `/api/accounts`):
+Operação: créditos. O cliente paga **em reais, por PIX**, fora da plataforma (a API da Bitget não transfere
+entre contas de terceiros); o admin lança o valor em R$ e o painel converte para USDT pela cotação USDT/BRL de
+`fx.usd_brl()` no ato (a mesma do badge de câmbio): `amount_usdt = round(amount_brl / rate, 4)`, ledger com
+`ref 'pix'`, colunas `amount_brl`/`rate` e note `PIX R$ 50.00 @ 5.6200 (binance, <horário>) → 8.8968 USDT`. Sem
+cotação em nenhuma fonte → **503** e nada é lançado (nunca chuta cotação). O saldo e o consumo seguem em USDT.
+Pelo painel: Contas › Créditos › Valor em R$ (mostra cotação e o equivalente em USDT) › Lançar; "avançado: valor
+em USDT" lança USDT direto, sem conversão. Por API, com o cookie de sessão de um admin e o CSRF da página
+(`X-CSRF-Token`, o mesmo das outras rotas `/api/accounts`):
 
 ```bash
-# saldo, percentual e extrato (dono da conta ou admin)
+# saldo, percentual, extrato (dono da conta ou admin) e rate_brl (cotação atual ou null)
 curl -b cookies.txt https://trader.adityve.com.br/api/accounts/2/credits
-# recarga de 50 USDT (admin); credit_pct é opcional, amount 0 só troca o percentual
+# recarga de R$ 50 por PIX (admin): vira USDT pela cotação de agora; a resposta traz topup {amount_brl, rate, amount_usdt}
 curl -b cookies.txt -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
-     -d '{"amount": 50, "note": "PIX 28/11", "credit_pct": 20}' https://trader.adityve.com.br/api/accounts/2/credits
+     -d '{"amount_brl": 50, "note": "PIX 28/11", "credit_pct": 20}' https://trader.adityve.com.br/api/accounts/2/credits
+# lançamento manual em USDT (sem conversão); amount 0 só troca o percentual
+curl -b cookies.txt -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
+     -d '{"amount": 10, "note": "ajuste"}' https://trader.adityve.com.br/api/accounts/2/credits
 ```
 
 A recarga liquida na hora: se o saldo voltar a > 0 o `control.json` recebe `new_cycles: true` na mesma resposta e o

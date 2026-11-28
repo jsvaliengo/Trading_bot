@@ -114,7 +114,8 @@
         const el = $('credits-tag'); if (!el) return;
         if (!c || !(c.credit_pct > 0)) { el.hidden = true; return; }
         el.hidden = false;
-        el.textContent = c.exhausted ? `sem crédito — ciclos novos não abrem · ${fmt._usd(c.balance)}` : `créditos ${fmt._usd(c.balance)} · ${c.credit_pct}%`;
+        const bal = fmt._usd(c.balance) + (inBrl() ? ` (≈ ${fmt._brl(c.balance)})` : '');   // saldo em USDT; com o toggle em R$, o equivalente
+        el.textContent = c.exhausted ? `sem crédito — ciclos novos não abrem · ${bal}` : `créditos ${bal} · ${c.credit_pct}%`;
         el.className = 'tag ' + (c.exhausted ? 'off' : c.low ? 'warn' : 'on');
     }
     const BAR_MS = 4 * 3600e3;
@@ -1643,13 +1644,22 @@
                 if (await formModal({ title: `Substituir chaves de ${name}`, hint: 'As três chaves são trocadas juntas; as antigas deixam de valer no painel.', submit: 'Substituir', fields: KEY_FIELDS, onSubmit: (v) => apiPost(`/api/accounts/${id}/keys`, v) })) loadAccounts();
             } else if (act === 'credits') {
                 let cur = null; try { const r = await fetch(`/api/accounts/${id}/credits`, { credentials: 'include' }); cur = await r.json(); } catch (e) { cur = null; }
-                const ledger = cur && cur.ledger && cur.ledger.length ? '<br>Últimos lançamentos: ' + cur.ledger.slice(0, 5).map(e => `${e.kind === 'topup' ? '+' : '−'}${esc(fmt._usd(e.amount))} <small class="dim">${esc(fmt.dateTime(e.ts))}${e.note ? ' · ' + esc(e.note) : ''}</small>`).join('; ') : '';
-                const out = await formModal({ title: `Créditos de ${name}`, hint: `Saldo atual <b>${cur ? esc(fmt._usd(cur.balance)) : '—'}</b> (USDT). A recarga é manual, depois do PIX/USDT; com saldo ≤ 0 o martingale não abre ciclo novo.${ledger}`, submit: 'Lançar',
-                    fields: [{ name: 'amount', label: 'Recarga (USDT)', value: '0', hint: '0 = só alterar o percentual' },
+                const rate = cur && isNum(cur.rate_brl) ? cur.rate_brl : fxRate();
+                const brl = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+                const line = (e) => e.kind === 'topup' && isNum(e.amount_brl) ? `${brl(e.amount_brl)} → ${fmt.num(e.amount, 2)} USDT @ ${fmt.num(e.rate)}` : `${e.kind === 'topup' ? '+' : '−'}${fmt._usd(e.amount)}`;
+                const ledger = cur && cur.ledger && cur.ledger.length ? '<br>Últimos lançamentos: ' + cur.ledger.slice(0, 5).map(e => `${esc(line(e))} <small class="dim">${esc(fmt.dateTime(e.ts))}${e.note && !isNum(e.amount_brl) ? ' · ' + esc(e.note) : ''}</small>`).join('; ') : '';
+                const pending = formModal({ title: `Créditos de ${name}`, hint: `Saldo atual <b>${cur ? esc(fmt._usd(cur.balance)) : '—'}</b> USDT${cur && rate ? ` (≈ ${esc(brl(cur.balance * rate))})` : ''}. O cliente paga em reais por PIX; o valor vira USDT pela cotação de agora. Com saldo ≤ 0 o martingale não abre ciclo novo.${ledger}`, submit: 'Lançar',
+                    fields: [{ name: 'amount_brl', label: 'Valor em R$', value: '', placeholder: '0,00', hint: rate ? `cotação ${esc(fmt.num(rate))} · ≈ <span id="ff-brl-usdt">0,00</span> USDT · <a href="#" id="ff-adv">avançado: valor em USDT</a>` : 'cotação indisponível; tente de novo · <a href="#" id="ff-adv">avançado: valor em USDT</a>' },
+                             { name: 'amount', label: 'Valor em USDT (manual)', value: '0', hint: 'sem conversão; 0 = só alterar o percentual' },
                              { name: 'credit_pct', label: '% do lucro líquido por ciclo positivo', value: b.dataset.pct },
                              { name: 'note', label: 'Observação', placeholder: 'ex.: PIX 28/11' }],
-                    onSubmit: (v) => apiPost(`/api/accounts/${id}/credits`, { amount: Number(v.amount) || 0, credit_pct: Number(v.credit_pct), note: v.note }) });
-                if (out) { formModal({ title: `Créditos de ${name}`, hint: `Saldo agora <b>${esc(fmt._usd(out.balance))}</b> · ${out.credit_pct}% por ciclo${out.exhausted ? ' · <b>sem crédito: ciclos novos não abrem</b>' : ''}.` }); loadAccounts(); }
+                    onSubmit: (v) => apiPost(`/api/accounts/${id}/credits`, { amount_brl: Number(v.amount_brl.replace(',', '.')) || 0, amount: Number(v.amount) || 0, credit_pct: Number(v.credit_pct), note: v.note }) });
+                const fBrl = $('ff-amount_brl'), fUsd = $('ff-amount');
+                fBrl.disabled = !rate; fUsd.closest('label').hidden = true;
+                fBrl.addEventListener('input', () => { const u = $('ff-brl-usdt'); if (u) u.textContent = fmt.num((Number(fBrl.value.replace(',', '.')) || 0) / rate, 2); });
+                $('ff-adv').addEventListener('click', (e) => { e.preventDefault(); fUsd.closest('label').hidden = false; fUsd.focus(); });
+                const out = await pending;
+                if (out) { const t = out.topup; formModal({ title: `Créditos de ${name}`, hint: `${t ? `Recarga ${esc(brl(t.amount_brl))} → <b>${esc(fmt.num(t.amount_usdt, 2))} USDT</b> @ ${esc(fmt.num(t.rate))}. ` : ''}Saldo agora <b>${esc(fmt._usd(out.balance))}</b> · ${out.credit_pct}% por ciclo${out.exhausted ? ' · <b>sem crédito: ciclos novos não abrem</b>' : ''}.` }); loadAccounts(); }
             } else if (act === 'active') {
                 const off = b.textContent === 'Desativar';
                 ask(off ? `Desativar ${name}` : `Ativar ${name}`, off ? 'Some do seletor e das rotas de dados; as chaves ficam guardadas. Dá pra reativar depois.' : 'Volta ao seletor e às rotas de dados.', async () => { try { await apiPost(`/api/accounts/${id}/active`, { active: !off }); loadAccounts(); } catch (err) { formModal({ title: 'Não deu', hint: esc(err.message) }); } });
