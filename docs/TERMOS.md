@@ -1,7 +1,9 @@
 # Termos de uso da plataforma — rascunho
 
+**Versão 1.0 — 28/11/2026**
+
 > **Rascunho para revisão do operador e de um advogado; não é aconselhamento jurídico.**
-> Os trechos marcados `[A DEFINIR]` ainda não têm decisão. Os números vêm de `docs/PLATAFORMA.md`,
+> Os números vêm de `docs/PLATAFORMA.md`,
 > `docs/MARTINGALE_HEDGE.md` e do código (`trading_bot/web/credits.py`, `ai_billing.py`).
 
 ## Resumo em 1 minuto
@@ -10,7 +12,7 @@
 - A estratégia é **martingale com hedge**: abre LONG e SHORT, dobra a ordem a cada queda contra a posição, até 9 níveis, com alavancagem 20×.
 - **Você pode perder todo o capital.** O stop de portfólio ajuda, mas não garante. Não existe promessa de retorno.
 - Cobrança: **20% do lucro líquido** de cada rodada que fecha no positivo. Rodada negativa não paga nada. Sem mensalidade.
-- Os créditos são **pré-pagos**. Saldo zerado = o robô não começa rodada nova, mas termina as que estão abertas.
+- Os créditos são **pré-pagos** e **não são devolvidos no encerramento**: use-os antes de pedir o desligamento. Saldo zerado = o robô não começa rodada nova, mas termina as que estão abertas.
 - Você controla tudo pelo painel: pausar, retomar, fechar posições. Revogar a chave de API encerra o serviço na hora.
 
 ## 1. O que é o serviço
@@ -27,7 +29,7 @@ O operador (Josias) configura o robô, acompanha o funcionamento e atualiza o so
 
 - Ter uma conta própria na Bitget, com futuros habilitados e em **Hedge Mode** (posições LONG e SHORT ao mesmo tempo).
 - Criar uma **chave de API só de negociação**, **sem permissão de saque**, e cadastrá-la no painel. A chave é guardada cifrada e nunca é exibida de volta (só os 4 últimos caracteres).
-- Depositar o capital na própria Bitget. A planilha de referência começa na faixa de 90 USDT; depósito mínimo recomendado: `[A DEFINIR]`.
+- Depositar o capital na própria Bitget. A planilha de referência começa na faixa de 90 USDT; depósito mínimo recomendado: **90 USDT** (primeira faixa da planilha).
 - Manter a chave válida (não revogar, não expirar, não trocar permissões) enquanto quiser o serviço ativo. Chave inválida = robô parado.
 - Não operar manualmente no mesmo par enquanto o robô roda: posições abertas à mão confundem a escada.
 
@@ -45,7 +47,7 @@ O operador (Josias) configura o robô, acompanha o funcionamento e atualiza o so
 
 ## 4. Cobrança
 
-- **Créditos pré-pagos.** O cliente recarrega um saldo em USDT com o operador. Forma de pagamento: `[A DEFINIR]`. A recarga é lançada manualmente pelo operador no painel e vale na hora.
+- **Créditos pré-pagos.** O cliente recarrega um saldo em USDT com o operador. Forma de pagamento: **PIX**, combinado diretamente com o operador. Após a confirmação do pagamento, a recarga é lançada manualmente pelo operador no painel e vale na hora.
 - **20% do lucro líquido de cada rodada positiva.** Rodada (ciclo) = abertura da ordem base até o fechamento no alvo. Líquido = já descontadas as taxas e o funding da corretora. A cobrança acontece pelo menos 1 hora após o fechamento, para as taxas serem conferidas.
 - **Rodada negativa não paga nada** e não gera abatimento. **Não há mensalidade** nem taxa fixa.
 - **Saldo zerado ou negativo:** o robô **não começa rodada nova**, mas as rodadas já abertas continuam (podem adicionar níveis) e fecham normalmente no alvo. Por isso o saldo pode ficar **negativo uma vez**: uma rodada fecha positiva quando o saldo já estava pequeno e consome mais do que havia. A próxima recarga cobre essa diferença.
@@ -75,13 +77,13 @@ Quem vê: o cliente vê só os dados da própria conta. O operador (admin) vê t
 
 Tratamento conforme a LGPD (Lei 13.709/2018): os dados servem apenas para prestar o serviço e o cliente pode pedir acesso ou exclusão.
 
-Retenção após o encerramento: `[A DEFINIR]`.
+Retenção após o encerramento: **3 meses**. Depois disso a chave de API é apagada e o histórico removido.
 
 ## 8. Encerramento, suporte e alterações
 
-- Qualquer lado pode encerrar a qualquer momento (cliente: revogando a chave ou pedindo; operador: pausando/desligando o robô). Créditos não usados: `[A DEFINIR]` (reembolso ou não).
-- Suporte: `[A DEFINIR]` (canal e horário).
-- Estes termos podem mudar. Mudanças serão avisadas com antecedência de `[A DEFINIR]`; continuar usando a plataforma após o aviso é aceitar a nova versão.
+- Qualquer lado pode encerrar a qualquer momento (cliente: revogando a chave ou pedindo; operador: pausando/desligando o robô). **Créditos pré-pagos não utilizados não são devolvidos no encerramento do serviço; use-os antes de pedir o desligamento.** Os dados ficam guardados por 3 meses após o encerramento (seção 7).
+- Suporte: **WhatsApp (11) 98590-9902**, em horário comercial, de segunda a sexta, das 9h às 18h (horário de Brasília).
+- Estes termos podem mudar. Mudanças serão avisadas pelo painel com pelo menos **7 dias** de antecedência; continuar usando a plataforma após esse prazo é aceitar a nova versão.
 
 ## 9. Aceite
 
@@ -89,4 +91,8 @@ Li e entendi os termos acima, inclusive a seção de riscos, e aceito usar o ser
 
 Data: ____/____/______  Nome: ______________________________  Conta (id/rótulo): ______________
 
-Versão dos termos: `[A DEFINIR]`
+Versão dos termos: **1.0 — 28/11/2026**
+
+## Histórico de versões
+
+- 1.0 (28/11/2026): primeira versão.
