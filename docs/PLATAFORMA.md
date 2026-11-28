@@ -269,9 +269,9 @@ responde 400 `cadastre o CPF` e o modal pede para falar com o operador.
   Status: `pending` → `paid` (ou `paid_pending_fx` enquanto não há cotação) · `expired`.
 - `POST /api/pix/webhook` (sem login, sem CSRF): exige header `asaas-access-token` igual a
   `TRADING_BOT_ASAAS_WEBHOOK_TOKEN` (comparação em tempo constante; token vazio no env = recusa tudo, 401). Deduplica
-  por `event.id` (`asaas_webhook_events`). Só `PAYMENT_CONFIRMED`/`PAYMENT_RECEIVED` com `billingType PIX` interessam;
+  por `event.id` (`asaas_webhook_events`). Só `PAYMENT_RECEIVED` com `billingType PIX` (conta PF: `CONFIRMED` pode ficar em cautela até 72 h e ser estornado, por isso não credita) interessam;
   acha a cobrança por `payment.id` (ou `externalReference`); desconhecida → 200 e log. **Re-consulta** `GET
-  /v3/payments/{id}` e só credita se a API disser `CONFIRMED`/`RECEIVED` (nunca pelo payload). Responde 200 para tudo
+  /v3/payments/{id}` e só credita se a API disser `RECEIVED` (nunca pelo payload). Responde 200 para tudo
   que não é nosso/repetido/ainda pendente, **500 só em erro nosso** (o Asaas retenta até 15× e aí interrompe a fila).
 - `credit_paid_charge(platform, charge, payment, rate)` (webhook e poller): `net = netValue` (líquido após a tarifa
   do Asaas; fallback `value`), `rate = fx.usd_brl()`, `usdt = round(net / rate, 4)`, `add_credit(..., "topup", ref
@@ -290,7 +290,7 @@ Setup do operador:
    `openssl rand -hex 24`), `TRADING_BOT_ASAAS_SANDBOX`. Reiniciar o dashboard.
 3. Painel Asaas › Integrações › Webhooks › novo: URL `https://trader.adityve.com.br/api/pix/webhook`, **Token de
    autenticação** = o mesmo valor do env, API v3, fila **não sequencial**, e-mail do operador, eventos
-   `PAYMENT_CONFIRMED` e `PAYMENT_RECEIVED` (os demais são ignorados com 200). Caddy já termina TLS; a rota não exige
+   `PAYMENT_RECEIVED` (pode habilitar `PAYMENT_CONFIRMED` também; é ignorado com 200). Caddy já termina TLS; a rota não exige
    cookie nem Bearer (o Asaas não manda — exigir derruba a fila com 403).
 4. Cadastrar o CPF do titular de cada conta cliente (Contas › Editar › CPF).
 5. Teste em sandbox: gerar uma cobrança pelo modal, pagar com uma segunda conta sandbox via `POST

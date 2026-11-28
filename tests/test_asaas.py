@@ -132,8 +132,8 @@ def test_webhook_credits_net_value_once(monkeypatch, tmp_path):
     pay = fake.payments["pay_1"]
     assert _hook(app, _event(pay), token="errado").status_code == 401
     assert _hook(app, _event(pay)).status_code == 200 and store.credit_ledger(aid)[0]["kind"] == "consume"   # API diz PENDING: nada
-    fake.pay("pay_1", "CONFIRMED")
-    r = _hook(app, _event({**pay, "status": "CONFIRMED", "value": 999999}, "PAYMENT_CONFIRMED", "evt_2"))   # payload adulterado
+    fake.pay("pay_1", "RECEIVED")
+    r = _hook(app, _event({**pay, "status": "RECEIVED", "value": 999999}, "PAYMENT_RECEIVED", "evt_2"))   # payload adulterado
     assert r.status_code == 200 and r.get_json() == {"ok": True}
     row = store.credit_ledger(aid)[0]
     assert (row["kind"], row["ref"], row["amount_brl"], row["rate"]) == ("topup", "asaas:pay_1", 98.01, 5.62)
@@ -143,7 +143,7 @@ def test_webhook_credits_net_value_once(monkeypatch, tmp_path):
     ch = store.pix_charge(1)
     assert ch["status"] == "paid" and ch["credited_ref"] == "asaas:pay_1" and ch["paid_at"] and ch["net_brl"] == 98.01
     # evento repetido, e evento novo RECEIVED pro mesmo pagamento: nenhum crédito a mais
-    assert _hook(app, _event(pay, "PAYMENT_CONFIRMED", "evt_2")).get_json() == {"ok": True, "duplicate": True}
+    assert _hook(app, _event(pay, "PAYMENT_RECEIVED", "evt_2")).get_json() == {"ok": True, "duplicate": True}
     fake.pay("pay_1", "RECEIVED")
     assert _hook(app, _event(pay, "PAYMENT_RECEIVED", "evt_3")).status_code == 200
     assert len([e for e in store.credit_ledger(aid) if e["kind"] == "topup"]) == 1

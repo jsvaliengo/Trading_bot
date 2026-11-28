@@ -34,8 +34,8 @@ MAX_TOPUP_BRL = 5000.0
 CHARGE_TTL_S = 30 * 60          # validade da cobrança no painel/poller (o QR do Asaas vale mais; pagamento tardio ainda credita)
 POLL_MIN_AGE_S = 120            # o poller só consulta cobranças com > 2 min (o webhook é o caminho rápido)
 TIMEOUT_S = 15
-CREDIT_EVENTS = ("PAYMENT_CONFIRMED", "PAYMENT_RECEIVED")
-PAID_STATUSES = ("CONFIRMED", "RECEIVED")
+CREDIT_EVENTS = ("PAYMENT_RECEIVED",)   # conta Asaas PF: CONFIRMED pode ficar em cautela até 72 h e ser estornado; só credita no RECEIVED
+PAID_STATUSES = ("RECEIVED",)
 BASE_URL = {False: "https://api.asaas.com/v3", True: "https://api-sandbox.asaas.com/v3"}
 _BR = ZoneInfo("America/Sao_Paulo")
 
