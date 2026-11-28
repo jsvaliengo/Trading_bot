@@ -77,7 +77,6 @@ button { font:inherit; color:inherit; }
 .state { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:500; color:var(--text-dim); }
 .state::before { content:""; width:8px; height:8px; border-radius:50%; background:currentColor; }
 .state.ok { color:var(--good); } .state.warn { color:var(--warn); } .state.bad { color:var(--bad); }
-.top-meta { margin-left:auto; font-size:12px; color:var(--text-muted); }
 .fx { display:inline-flex; align-items:center; gap:8px; font-size:12px; color:var(--text-dim); white-space:nowrap; }
 .fx b { font-family:var(--font-mono); font-weight:500; color:var(--text); }
 .fx-toggle { font:inherit; font-size:11px; padding:2px 8px; border-radius:999px; border:1px solid var(--border-strong); background:none; color:var(--text-dim); cursor:pointer; }
@@ -86,7 +85,7 @@ button { font:inherit; color:inherit; }
 .fx-pill.warn { background:var(--warn-soft); color:var(--warn); }
 /* equivalente em BRL embaixo do valor em USD (brlTag no main.js) */
 .brl { display:block; font-family:var(--font-mono); font-size:11px; font-weight:400; letter-spacing:0; color:var(--text-muted); line-height:1.3; }
-.clock { font-family:var(--font-mono); font-variant-numeric:tabular-nums; font-size:13px; color:var(--text-dim); white-space:nowrap; }
+.clock { margin-left:auto; font-family:var(--font-mono); font-variant-numeric:tabular-nums; font-size:13px; color:var(--text-dim); white-space:nowrap; }
 /* hero (equity + hoje no topo fixo) e barra inferior existem só no celular: mobile.css liga os dois. */
 .hero, .tabbar { display:none; }
 .card { scroll-margin-top:calc(var(--top-h, 56px) + 8px); }
@@ -351,7 +350,6 @@ details.card > :not(summary):first-of-type { margin-top:10px; }
 }
 @media (max-width: 760px) {
     .top { gap:10px; padding:10px 16px; }
-    .top-meta { display:none; }
     .top-id { flex-wrap:wrap; }
     .fx { flex-basis:100%; font-size:11px; gap:6px; }
     .clock { margin-left:auto; }

@@ -124,7 +124,6 @@
         pill.textContent = ro ? 'conta' : s.paused ? 'pausado' : (run ? 'rodando' : 'parado');
         pill.className = 'state ' + (ro ? 'ok' : s.paused ? 'warn' : (run ? 'ok' : 'bad'));
         $('top-title').textContent = s.strategy === 'donchian_4h' ? 'Forward test · Donchian 4h' : `Trading bot · ${s.strategy || 'pullback'}`;
-        $('top-meta').textContent = `sinais ${s.signal_data_source || '—'} · deploy ${(h && h.deploy_sha) || '—'} · no ar há ${h ? fmt.ago(h.uptime_seconds) : '—'} · ${connLabel()} · atualizado ${fmt.time(state.live.server_time)}`;
         const fx = state.fx || {}; $('fx-badge').hidden = !isNum(fx.usd_brl);
         if (isNum(fx.usd_brl)) {
             // fonte intradiária congela fora do horário de mercado: > 15 min sem cotação nova vira "atrasado" (amarelo)
