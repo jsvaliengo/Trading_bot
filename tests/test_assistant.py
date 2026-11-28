@@ -41,6 +41,16 @@ def test_flag_off_routes_404_and_no_button(monkeypatch, tmp_path):
     assert "assistant-btn" not in html and "assistant.js" not in html
 
 
+def test_template_has_chat_ids(monkeypatch, tmp_path, on):
+    """PR E: o painel virou chat; o JS procura estes ids (e o escopo admin continua em #assistant-scope)."""
+    app, client, aid, plain, d = _setup(monkeypatch, tmp_path, ai.FakeProvider([_text("oi")]))
+    html = client.get("/").get_data(as_text=True)
+    for el in ("assistant-btn", "assistant", "assistant-messages", "assistant-input", "assistant-send", "assistant-new",
+               "assistant-close", "assistant-hint", "assistant-quota"):
+        assert f'id="{el}"' in html, el
+    assert "assistant-md.js" in html
+
+
 def test_post_runs_tool_loop_and_persists_history(monkeypatch, tmp_path, on):
     provider = ai.FakeProvider([_tool_use("estado"), _text("Pausado, equity 96,50 USDT.")])
     app, client, aid, plain, d = _setup(monkeypatch, tmp_path, provider)
@@ -53,7 +63,7 @@ def test_post_runs_tool_loop_and_persists_history(monkeypatch, tmp_path, on):
     assert body["usage"] == {"input_tokens": 300, "output_tokens": 50} and body["remaining_today"] == 19
     # 1ª chamada: system da conta certa + 6 ferramentas; 2ª chamada: tool_result com JSON do estado
     first, second = provider.calls
-    assert f"assistente da conta {aid}" in first["system"] and [t["name"] for t in first["tools"]] == ["estado", "trades", "pnl", "taxas_planilha", "creditos", "docs"]
+    assert f"assistente da conta {aid}" in first["system"] and "Sem jargão" in first["system"] and [t["name"] for t in first["tools"]] == ["estado", "trades", "pnl", "taxas_planilha", "creditos", "docs"]
     result = second["messages"][-1]["content"][0]
     assert result["type"] == "tool_result" and result["tool_use_id"] == "tu_1" and '"paused": true' in result["content"]
     h = client.get(f"/api/assistant/history?account={aid}&conversation_id={body['conversation_id']}").get_json()

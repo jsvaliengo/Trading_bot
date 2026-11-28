@@ -6,8 +6,8 @@
 (function () {
     'use strict';
     const $ = (id) => document.getElementById(id);
-    const btn = $('assistant-btn'), panel = $('assistant'), msgs = $('assistant-msgs'), form = $('assistant-form'),
-        input = $('assistant-input'), send = $('assistant-send'), err = $('assistant-error'), quota = $('assistant-quota');
+    const btn = $('assistant-btn'), panel = $('assistant'), msgs = $('assistant-messages'), form = $('assistant-form'),
+        input = $('assistant-input'), send = $('assistant-send'), quota = $('assistant-quota');
     if (!btn || !panel) return;
     const sel = document.getElementById('acct-sel');
     const hasBot = (sel ? sel.selectedOptions[0].dataset.hasBot : document.body.dataset.hasBot) === '1';
@@ -57,46 +57,89 @@
         scope = b.dataset.scope;
         scopeTabs.querySelectorAll('.chip').forEach(c => { const on = c === b; c.classList.toggle('on', on); c.setAttribute('aria-selected', on ? 'true' : 'false'); });
         $('assistant-hint').textContent = HINT[scope]; input.placeholder = PLACEHOLDER[scope];
-        msgs.innerHTML = ''; err.hidden = true; loadConversation(); loadHistory(); input.focus();
+        loadConversation(); loadHistory(); input.focus();
     });
 
-    function bubble(role, text, tools) {
+    const SUGGEST = { account: ['Como está minha conta hoje?', 'Quanto já ganhei desde o início?', 'Por que tem posição aberta com prejuízo?'],
+                      operator: ['Algum erro nas últimas 24 h?', 'Os workers estão rodando?', 'O que diz o heartbeat?'] };
+    const WELCOME = { account: 'Olá. Eu leio os dados desta conta e explico em português simples o que o robô está fazendo. Pergunte à vontade.',
+                      operator: 'Olá. Leio logs, reinícios, heartbeat e control.json das contas. Pergunte à vontade.' };
+    const fmtTime = (ts) => (ts ? new Date(ts) : new Date()).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const scrollDown = () => { msgs.scrollTop = msgs.scrollHeight; };
+
+    // Bolha (estrutura da conversa de chamados do CRM): usuário à direita, IA à esquerda com avatar; rodapé "leu: …" + hora.
+    function bubble(role, text, tools, ts) {
         const el = document.createElement('div');
-        el.className = 'assistant-msg ' + role;
-        el.textContent = text;
-        msgs.appendChild(el);
-        if (tools && tools.length) {
-            const t = document.createElement('div');
-            t.className = 'assistant-tools';
-            t.textContent = 'leu: ' + tools.join(', ');
-            msgs.appendChild(t);
+        el.className = 'msg msg-' + role;   // prefixo: 'assistant' sozinho colidiria com .assistant (o painel)
+        if (role === 'assistant') { const av = document.createElement('span'); av.className = 'ai-avatar'; av.setAttribute('aria-hidden', 'true'); av.textContent = 'IA'; el.appendChild(av); }
+        const body = document.createElement('div'); body.className = 'msg-body';
+        const b = document.createElement('div'); b.className = 'msg-bubble';
+        if (role === 'assistant') b.appendChild(window.renderAssistantMarkdown(text)); else b.textContent = text;
+        body.appendChild(b);
+        if (role !== 'system') {
+            const meta = document.createElement('div'); meta.className = 'msg-meta';
+            meta.textContent = (tools && tools.length ? 'leu: ' + tools.join(', ') + ' · ' : '') + fmtTime(ts);
+            body.appendChild(meta);
         }
-        msgs.scrollTop = msgs.scrollHeight;
+        el.appendChild(body); msgs.appendChild(el); scrollDown();
         return el;
     }
-    function fail(text) { err.textContent = text; err.hidden = false; }
-
-    async function loadHistory() {
-        if (!conversationId) return;
-        const r = await fetch('/api/assistant/history?conversation_id=' + conversationId + qs(), { credentials: 'include' });
-        if (!r.ok) { conversationId = null; return; }
-        const d = await r.json();
+    function typing() {
+        const el = bubble('assistant', '');
+        el.classList.add('msg-typing');
+        const b = el.querySelector('.msg-bubble'); b.textContent = '';
+        for (let i = 0; i < 3; i++) b.appendChild(document.createElement('i'));
+        el.querySelector('.msg-meta').textContent = 'pensando…';
+        scrollDown();
+        return el;
+    }
+    const fail = (text) => bubble('system', text);
+    function emptyState() {
         msgs.innerHTML = '';
-        (d.messages || []).forEach(m => bubble(m.role, m.content, m.tool_calls));
+        const el = bubble('assistant', WELCOME[scope]);
+        const wrap = document.createElement('div'); wrap.className = 'assistant-suggest';
+        SUGGEST[scope].forEach((q) => {
+            const c = document.createElement('button'); c.type = 'button'; c.className = 'suggest'; c.textContent = q;
+            c.addEventListener('click', () => { input.value = q; form.requestSubmit(); });
+            wrap.appendChild(c);
+        });
+        el.querySelector('.msg-body').appendChild(wrap);
     }
 
+    async function loadHistory() {
+        if (!conversationId) { emptyState(); return; }
+        const r = await fetch('/api/assistant/history?conversation_id=' + conversationId + qs(), { credentials: 'include' });
+        if (!r.ok) { conversationId = null; emptyState(); return; }
+        const d = await r.json();
+        const list = d.messages || [];
+        if (!list.length) { emptyState(); return; }
+        msgs.innerHTML = '';
+        list.forEach(m => bubble(m.role, m.content, m.tool_calls, m.ts));
+    }
+    function newConversation() {
+        conversationId = null;
+        try { sessionStorage.removeItem(key()); } catch (e) { /* storage bloqueado */ }
+        emptyState(); input.focus();
+    }
+    // Textarea cresce com o texto (até ~6 linhas); volta a 1 linha depois de enviar.
+    const autoGrow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 160) + 'px'; };
+    input.addEventListener('input', autoGrow);
+
     btn.addEventListener('click', () => { panel.hidden = !panel.hidden; if (!panel.hidden) { loadHistory(); input.focus(); } });
-    $('assistant-close').addEventListener('click', () => { panel.hidden = true; });
+    const close = () => { panel.hidden = true; btn.focus(); };
+    $('assistant-close').addEventListener('click', close);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) close(); });
+    $('assistant-new').addEventListener('click', newConversation);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
 
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
         const message = input.value.trim();
         if (!message || send.disabled) return;
-        err.hidden = true;
+        const suggest = msgs.querySelector('.assistant-suggest'); if (suggest) suggest.remove();
         bubble('user', message);
-        const pending = bubble('assistant pending', 'pensando…');
-        input.value = ''; send.disabled = true; input.disabled = true;
+        const pending = typing();
+        input.value = ''; autoGrow(); send.disabled = true; input.disabled = true;
         try {
             const r = await fetch('/api/assistant', { method: 'POST', credentials: 'include',
                 headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF },
