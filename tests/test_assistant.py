@@ -24,6 +24,7 @@ def _tool_use(name, args=None, uid="tu_1"):
 def on(monkeypatch):
     monkeypatch.setattr(global_config, "ASSISTANT_ENABLED", True, raising=False)
     monkeypatch.setattr(assistant_routes, "_busy", set())
+    monkeypatch.setattr(assistant_routes.ai_billing, "_hits", {})
 
 
 def _setup(monkeypatch, tmp_path, provider):
@@ -78,7 +79,9 @@ def test_scope_other_users_account_is_404_before_provider(monkeypatch, tmp_path,
     assert _post(client, f"/api/assistant?account={plain}", {"message": "oi", "conversation_id": cid}).status_code == 404
 
 
-def test_daily_quota_429_on_21st_message(monkeypatch, tmp_path, on):
+def test_daily_quota_402_on_21st_message_without_credit(monkeypatch, tmp_path, on):
+    """PR D: a 21ª mensagem passa a ser cobrada do ledger; sem saldo → 402 (a cota 429 ficou só para conta isenta,
+    coberta em test_ai_billing.py)."""
     provider = ai.FakeProvider([_text("ok")] * 21)
     app, client, aid, plain, d = _setup(monkeypatch, tmp_path, provider)
     store = app.config["PLATFORM"]
@@ -89,8 +92,8 @@ def test_daily_quota_429_on_21st_message(monkeypatch, tmp_path, on):
     r = _post(client, f"/api/assistant?account={aid}", {"message": "20ª"})
     assert r.status_code == 200 and r.get_json()["remaining_today"] == 0
     r = _post(client, f"/api/assistant?account={aid}", {"message": "21ª"})
-    assert r.status_code == 429 and len(provider.calls) == 1
-    assert "mensagens por dia" in r.get_json()["error"]
+    assert r.status_code == 402 and len(provider.calls) == 1
+    assert "sem crédito" in r.get_json()["error"]
 
 
 def test_busy_user_gets_409(monkeypatch, tmp_path, on):

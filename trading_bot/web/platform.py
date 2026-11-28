@@ -92,7 +92,9 @@ CREATE TABLE IF NOT EXISTS assistant_messages (
     content TEXT NOT NULL,
     tool_calls_json TEXT NOT NULL DEFAULT '[]',
     input_tokens INTEGER NOT NULL DEFAULT 0,
-    output_tokens INTEGER NOT NULL DEFAULT 0
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    model TEXT,
+    cost_usd REAL
 );
 CREATE INDEX IF NOT EXISTS idx_assistant_msgs_conv ON assistant_messages (conversation_id, id);
 CREATE TABLE IF NOT EXISTS assistant_reports (
@@ -105,6 +107,7 @@ CREATE TABLE IF NOT EXISTS assistant_reports (
     facts_json TEXT NOT NULL DEFAULT '{}',
     input_tokens INTEGER NOT NULL DEFAULT 0,
     output_tokens INTEGER NOT NULL DEFAULT 0,
+    cost_usd REAL,
     UNIQUE (account_id, day)
 );
 """
@@ -144,6 +147,11 @@ class PlatformStore:
                 if col not in acols:
                     self._conn.execute(f"ALTER TABLE accounts ADD COLUMN {col} {ddl}")
             self._conn.execute("UPDATE accounts SET credit_pct = 0 WHERE id = 1")   # a conta do operador não paga
+            for table, cols in (("assistant_messages", ("model TEXT", "cost_usd REAL")), ("assistant_reports", ("cost_usd REAL",))):
+                have = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
+                for ddl in cols:
+                    if ddl.split()[0] not in have:
+                        self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {ddl}")
             # a coluna acabou de nascer: o seed ajusta a conta do bot ao ambiente do processo (fase 2b)
             self._environment_added = "environment" not in acols
 
@@ -318,9 +326,12 @@ class PlatformStore:
                 (account_id, datetime.now(timezone.utc).isoformat(), kind, float(amount), ref, note[:200]))
             return cur.rowcount > 0
 
-    def credit_balance(self, account_id: int) -> float:
+    def credit_balance(self, account_id: int, trading_only: bool = False) -> float:
+        """Saldo = topup − consume. `trading_only` ignora o consumo do assistente (ref `ia:`): a trava new_cycles
+        olha só o que o robô consumiu, IA nunca trava ciclo (docs/PLATAFORMA.md §6, PR D)."""
+        extra = " AND ref NOT LIKE 'ia:%'" if trading_only else ""
         rows = self._select("SELECT COALESCE(SUM(CASE kind WHEN 'topup' THEN amount ELSE -amount END), 0) AS bal"
-                            " FROM credit_ledger WHERE account_id = ?", (account_id,))
+                            f" FROM credit_ledger WHERE account_id = ?{extra}", (account_id,))
         return float(rows[0]["bal"])
 
     def credit_ledger(self, account_id: int, limit: int = 50) -> List[Dict[str, Any]]:
@@ -377,13 +388,14 @@ class PlatformStore:
         return dict(rows[0]) if rows else None
 
     def add_message(self, conversation_id: int, role: str, content: str, tool_calls: Optional[List[str]] = None,
-                    input_tokens: int = 0, output_tokens: int = 0) -> int:
+                    input_tokens: int = 0, output_tokens: int = 0, model: Optional[str] = None,
+                    cost_usd: Optional[float] = None) -> int:
         with self._lock, self._conn:
             cur = self._conn.execute(
-                "INSERT INTO assistant_messages (conversation_id, ts, role, content, tool_calls_json, input_tokens, output_tokens)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO assistant_messages (conversation_id, ts, role, content, tool_calls_json, input_tokens, output_tokens,"
+                " model, cost_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (conversation_id, datetime.now(timezone.utc).isoformat(), role, content, json.dumps(tool_calls or []),
-                 int(input_tokens), int(output_tokens)))
+                 int(input_tokens), int(output_tokens), model, cost_usd))
             return int(cur.lastrowid)
 
     def messages(self, conversation_id: int, limit: int = 50) -> List[Dict[str, Any]]:
@@ -410,14 +422,16 @@ class PlatformStore:
         return dict(rows[0]) if rows else None
 
     def save_report(self, account_id: int, day: str, model: str, content: str, facts_json: str,
-                    input_tokens: int = 0, output_tokens: int = 0, replace: bool = False) -> bool:
+                    input_tokens: int = 0, output_tokens: int = 0, replace: bool = False,
+                    cost_usd: Optional[float] = None) -> bool:
         """INSERT OR IGNORE (idempotente por conta/dia); `replace` troca o existente (regenerar do admin)."""
         verb = "INSERT OR REPLACE" if replace else "INSERT OR IGNORE"
         with self._lock, self._conn:
             cur = self._conn.execute(
-                f"{verb} INTO assistant_reports (account_id, day, created_at, model, content, facts_json, input_tokens, output_tokens)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (account_id, day, datetime.now(timezone.utc).isoformat(), model, content, facts_json, int(input_tokens), int(output_tokens)))
+                f"{verb} INTO assistant_reports (account_id, day, created_at, model, content, facts_json, input_tokens, output_tokens,"
+                " cost_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (account_id, day, datetime.now(timezone.utc).isoformat(), model, content, facts_json, int(input_tokens),
+                 int(output_tokens), cost_usd))
             return cur.rowcount > 0
 
     # ---- seed ----

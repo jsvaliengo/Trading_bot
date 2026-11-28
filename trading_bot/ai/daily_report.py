@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 from ..core.config import config
 from ..core.trade_store import trading_day_start
 from ..observability.log_redaction import redact
+from . import pricing
 from .assistant import AccountTools, FakeProvider  # noqa: F401  (FakeProvider reexportado para os testes)
 
 logger = logging.getLogger(__name__)
@@ -193,7 +194,8 @@ def generate(bot, platform, account_id: int, day: str, provider, force: bool = F
     now = datetime.now(timezone.utc).isoformat()
     if not out["fallback"]:
         platform.save_report(account_id, day, out["model"], out["content"], json.dumps(facts, ensure_ascii=False, default=str),
-                             out["input_tokens"], out["output_tokens"], replace=force)
+                             out["input_tokens"], out["output_tokens"], replace=force,
+                             cost_usd=pricing.cost_usd(out["model"], out["input_tokens"], out["output_tokens"]))
         logger.info(f"📝 Relatório conta {account_id} dia {day}: tokens in={out['input_tokens']} out={out['output_tokens']}")
     return {"day": day, "content": out["content"], "generated_at": now, "model": out["model"], "fallback": out["fallback"]}
 

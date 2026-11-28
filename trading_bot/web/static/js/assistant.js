@@ -104,14 +104,17 @@
             const d = await r.json().catch(() => ({}));
             pending.remove();
             if (!r.ok) {
-                fail(d.error || ({ 429: 'limite diário de mensagens atingido', 409: 'aguarde a resposta anterior', 502: 'assistente indisponível agora' }[r.status] || ('HTTP ' + r.status)));
-                if (r.status === 429) quotaHit = true;
+                fail(d.error || ({ 429: 'limite diário de mensagens atingido', 402: 'sem crédito para o assistente; recarregue créditos', 409: 'aguarde a resposta anterior', 502: 'assistente indisponível agora' }[r.status] || ('HTTP ' + r.status)));
+                if (r.status === 402 || (r.status === 429 && !r.headers.get('Retry-After'))) quotaHit = true;   // rate limit (Retry-After) é passageiro
                 return;
             }
             conversationId = d.conversation_id;
             try { sessionStorage.setItem(key(), String(conversationId)); } catch (e2) { /* storage bloqueado */ }
             bubble('assistant', d.reply, d.tool_calls);
-            if (typeof d.remaining_today === 'number') quota.textContent = d.remaining_today + ' mensagens hoje';
+            const b = d.billing || {};
+            if (typeof b.free_remaining !== 'number') quota.textContent = '';
+            else if (b.free_remaining > 0) quota.textContent = b.free_remaining + ' grátis restantes hoje';
+            else quota.textContent = 'cobrando dos créditos' + (b.charged_usdt > 0 ? ' (≈ $' + b.charged_usdt.toFixed(2) + ' por mensagem · saldo ' + Number(b.balance).toFixed(2) + ')' : '');
         } catch (e3) {
             pending.remove();
             fail('sem resposta do servidor');
