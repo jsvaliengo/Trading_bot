@@ -77,6 +77,30 @@ CREATE TABLE IF NOT EXISTS credit_ledger (
     note TEXT NOT NULL DEFAULT ''
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_consume ON credit_ledger (account_id, ref) WHERE kind = 'consume';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_asaas ON credit_ledger (account_id, ref) WHERE ref LIKE 'asaas:%';
+CREATE TABLE IF NOT EXISTS pix_charges (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES accounts(id),
+    asaas_payment_id TEXT NOT NULL UNIQUE,
+    amount_brl REAL NOT NULL,
+    net_brl REAL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    external_reference TEXT NOT NULL UNIQUE,
+    payload TEXT NOT NULL DEFAULT '',
+    qr_image TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    paid_at TEXT,
+    credited_ref TEXT,
+    last_event TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS asaas_webhook_events (
+    event_id TEXT PRIMARY KEY,
+    received_at TEXT NOT NULL,
+    event TEXT NOT NULL DEFAULT '',
+    payment_id TEXT NOT NULL DEFAULT '',
+    processed INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS assistant_conversations (
     id INTEGER PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id),
@@ -143,7 +167,7 @@ class PlatformStore:
             for col, ddl in (("active", "INTEGER NOT NULL DEFAULT 1"), ("last_check_at", "TEXT"),
                              ("last_check_ok", "INTEGER"), ("last_check_msg", "TEXT NOT NULL DEFAULT ''"),
                              ("environment", "TEXT NOT NULL DEFAULT 'demo'"),
-                             ("credit_pct", "REAL NOT NULL DEFAULT 20.0")):
+                             ("credit_pct", "REAL NOT NULL DEFAULT 20.0"), ("cpf", "TEXT"), ("asaas_customer_id", "TEXT")):
                 if col not in acols:
                     self._conn.execute(f"ALTER TABLE accounts ADD COLUMN {col} {ddl}")
             self._conn.execute("UPDATE accounts SET credit_pct = 0 WHERE id = 1")   # a conta do operador não paga
@@ -248,13 +272,15 @@ class PlatformStore:
             return int(cur.lastrowid)
 
     _ACCOUNT_COLS = ("a.id, a.user_id, a.exchange, a.label, a.created_at, a.active, a.last_check_at, a.last_check_ok,"
-                     " a.last_check_msg, a.environment, a.credit_pct, a.api_key_enc, u.username AS owner")
+                     " a.last_check_msg, a.environment, a.credit_pct, a.cpf, a.asaas_customer_id, a.api_key_enc, u.username AS owner")
 
     def _account_row(self, row) -> Dict[str, Any]:
         """Linha pública da conta: nunca secret/passphrase; da key só os 4 últimos caracteres."""
         key = self.decrypt(row["api_key_enc"])
-        out = {k: row[k] for k in row.keys() if k != "api_key_enc"}
+        out = {k: row[k] for k in row.keys() if k not in ("api_key_enc", "cpf")}
+        cpf = row["cpf"] or ""
         out.update(active=bool(row["active"]), has_keys=bool(key), key_last4=key[-4:] if key else "",
+                   cpf=f"***.{cpf[3:6]}.{cpf[6:9]}-**" if cpf else "", has_cpf=bool(cpf),
                    last_check_ok=None if row["last_check_ok"] is None else bool(row["last_check_ok"]))
         return out
 
@@ -294,6 +320,19 @@ class PlatformStore:
     def set_account_active(self, account_id: int, active: bool) -> None:
         with self._lock, self._conn:
             self._conn.execute("UPDATE accounts SET active = ? WHERE id = ?", (1 if active else 0, account_id))
+
+    def set_account_cpf(self, account_id: int, cpf: str) -> None:
+        """CPF só dígitos (já validado pela rota); vazio apaga. Nunca sai inteiro em `account()` (só mascarado)."""
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE accounts SET cpf = ? WHERE id = ?", (cpf or None, account_id))
+
+    def account_cpf(self, account_id: int) -> str:
+        rows = self._select("SELECT cpf FROM accounts WHERE id = ?", (account_id,))
+        return (rows[0]["cpf"] or "") if rows else ""
+
+    def set_asaas_customer(self, account_id: int, customer_id: str) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE accounts SET asaas_customer_id = ? WHERE id = ?", (customer_id, account_id))
 
     def record_account_check(self, account_id: int, ok: bool, msg: str) -> None:
         with self._lock, self._conn:
@@ -341,6 +380,55 @@ class PlatformStore:
         rows = self._select("SELECT id, ts, kind, amount, ref, note, amount_brl, rate FROM credit_ledger WHERE account_id = ?"
                             " ORDER BY id DESC LIMIT ?", (account_id, int(limit)))
         return [dict(r) for r in rows]
+
+    def credit_by_ref(self, account_id: int, ref: str) -> Optional[float]:
+        rows = self._select("SELECT amount FROM credit_ledger WHERE account_id = ? AND ref = ? LIMIT 1", (account_id, ref))
+        return float(rows[0]["amount"]) if rows else None
+
+    # ---- cobranças PIX do Asaas (docs/PLATAFORMA.md §4b): 1 linha por QR gerado; crédito idempotente por ref asaas:<pay_id> ----
+    def create_pix_charge(self, account_id: int, asaas_payment_id: str, amount_brl: float, external_reference: str,
+                          payload: str, qr_image: str, expires_at: str) -> int:
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                "INSERT INTO pix_charges (account_id, asaas_payment_id, amount_brl, external_reference, payload, qr_image, created_at,"
+                " expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (account_id, asaas_payment_id, float(amount_brl), external_reference, payload, qr_image,
+                 datetime.now(timezone.utc).isoformat(), expires_at))
+            return int(cur.lastrowid)
+
+    def pix_charge(self, charge_id: int) -> Optional[Dict[str, Any]]:
+        rows = self._select("SELECT * FROM pix_charges WHERE id = ?", (charge_id,))
+        return dict(rows[0]) if rows else None
+
+    def pix_charge_by_payment(self, asaas_payment_id: str, external_reference: str = "") -> Optional[Dict[str, Any]]:
+        """Pelo id da cobrança no Asaas; na falta, pelo nosso externalReference (ambos únicos)."""
+        rows = self._select("SELECT * FROM pix_charges WHERE asaas_payment_id = ? OR (external_reference = ? AND ? != '')",
+                            (asaas_payment_id, external_reference or "", external_reference or ""))
+        return dict(rows[0]) if rows else None
+
+    def pix_charges_open(self) -> List[Dict[str, Any]]:
+        rows = self._select("SELECT * FROM pix_charges WHERE status IN ('pending', 'paid_pending_fx') ORDER BY id")
+        return [dict(r) for r in rows]
+
+    def update_pix_charge(self, charge_id: int, **fields: Any) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(f"UPDATE pix_charges SET {', '.join(f'{k} = ?' for k in fields)} WHERE id = ?",
+                               (*fields.values(), charge_id))
+
+    def record_webhook_event(self, event_id: str, event: str, payment_id: str) -> bool:
+        """True na primeira vez ou se a anterior não chegou a `processed` (nosso 500 → o Asaas reenvia o mesmo id);
+        False se já foi processado (entrega at-least-once do Asaas)."""
+        with self._lock, self._conn:
+            cur = self._conn.execute("INSERT OR IGNORE INTO asaas_webhook_events (event_id, received_at, event, payment_id)"
+                                     " VALUES (?, ?, ?, ?)", (event_id, datetime.now(timezone.utc).isoformat(), event, payment_id))
+            if cur.rowcount > 0:
+                return True
+            row = self._conn.execute("SELECT processed FROM asaas_webhook_events WHERE event_id = ?", (event_id,)).fetchone()
+            return not row["processed"]
+
+    def mark_webhook_processed(self, event_id: str) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE asaas_webhook_events SET processed = 1 WHERE event_id = ?", (event_id,))
 
     # ---- plano de saque (um ativo por conta; criar outro cancela o anterior) ----
     _PLAN_FIELDS = ("monthly_target_brl", "fx_at_creation", "days_per_month", "daily_target_usd", "monthly_target_usd",

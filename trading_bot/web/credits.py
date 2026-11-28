@@ -99,9 +99,12 @@ def settle_throttled(platform, account_id: int, runtime_dir: Optional[str]) -> O
         return None
 
 
-def settle_all(platform) -> None:
-    """Todas as contas com worker (runtime/accounts/N com worker.enabled ou bot_state), menos a 1."""
+def settle_all(platform, asaas_client=None) -> None:
+    """Todas as contas com worker (runtime/accounts/N com worker.enabled ou bot_state), menos a 1; depois reconcilia
+    as cobranças PIX do Asaas em aberto (webhook perdido, cotação que faltou, cobrança vencida)."""
     from .accounts import worker_runtime_dir
+    from .asaas import reconcile_pending_charges
+    reconcile_pending_charges(platform, asaas_client)
     base = os.path.join(str(getattr(config, "RUNTIME_DIR", "runtime")), "accounts")
     for name in sorted(os.listdir(base)) if os.path.isdir(base) else []:
         if not name.isdigit() or int(name) == 1:
@@ -114,12 +117,12 @@ def settle_all(platform) -> None:
                 logger.warning(f"⚠️ Créditos da conta {name}: liquidação falhou: {exc}")
 
 
-def start_daemon(platform, every_s: float = DAEMON_EVERY_S) -> threading.Thread:
+def start_daemon(platform, every_s: float = DAEMON_EVERY_S, asaas_client=None) -> threading.Thread:
     """Thread daemon do processo do dashboard: a trava vale mesmo com o painel fechado."""
     def run():
         while True:
             time.sleep(every_s)
-            settle_all(platform)
+            settle_all(platform, asaas_client)
     t = threading.Thread(target=run, name="credits-settle", daemon=True)
     t.start()
     return t

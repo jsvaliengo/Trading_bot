@@ -88,7 +88,7 @@ class DashboardServer:
             self._thread = threading.Thread(target=_run, name="dashboard-server", daemon=True)
             self._thread.start()
             from .credits import start_daemon
-            start_daemon(self._app.config["PLATFORM"])   # trava de crédito das contas com worker, painel aberto ou não
+            start_daemon(self._app.config["PLATFORM"], asaas_client=self._app.config.get("ASAAS_CLIENT"))   # trava de crédito + PIX pendentes
             if bool(getattr(config, "ASSISTANT_ENABLED", False)):
                 from ..ai.daily_report import start_daemon as start_report_daemon
                 from .assistant_routes import report_provider

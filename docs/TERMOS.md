@@ -1,6 +1,6 @@
 # Termos de uso da plataforma — rascunho
 
-**Versão 1.1 — 28/11/2026**
+**Versão 1.2 — 28/11/2026**
 
 > **Rascunho para revisão do operador e de um advogado; não é aconselhamento jurídico.**
 > Os números vêm de `docs/PLATAFORMA.md`,
@@ -48,6 +48,7 @@ O operador (Josias) configura o robô, acompanha o funcionamento e atualiza o so
 ## 4. Cobrança
 
 - **Créditos pré-pagos.** O cliente recarrega um saldo com o operador. Forma de pagamento: **PIX, em reais**, combinado diretamente com o operador. Após a confirmação do pagamento, o operador lança a recarga no painel e o valor em reais é **convertido para USDT pela cotação USDT/BRL do momento do lançamento** (a mesma cotação mostrada no painel); o saldo, a cobrança e o extrato ficam em USDT. A recarga vale na hora e o extrato guarda o valor em reais e a cotação usada. **Recarga mínima: R$ 50,00.** A chave PIX e o QR code ficam no painel, ao clicar no saldo de créditos.
+- **Recarga automática via Asaas.** Quando o pagamento automático está ativo, o painel gera uma cobrança PIX pelo **Asaas** (intermediador de pagamentos) e o crédito é lançado sozinho assim que o banco confirma, sem comprovante. Regras: **mínimo R$ 50,00 e máximo R$ 5.000,00 por cobrança**; a cobrança **vale 30 minutos** (depois é preciso gerar outra; um pagamento atrasado ainda é creditado); é preciso **informar o CPF do titular ao operador** (o Asaas exige CPF para emitir a cobrança; fica guardado só com dígitos e aparece mascarado no painel); o crédito é pelo **valor líquido após a tarifa do Asaas** — hoje **R$ 1,99 por PIX recebido** (ex.: R$ 100,00 pagos → R$ 98,01 creditados) — convertido para USDT pela cotação do momento do pagamento. Se a cotação estiver indisponível na hora, o pagamento fica registrado e o crédito é lançado automaticamente em alguns minutos.
 - **20% do lucro líquido de cada rodada positiva.** Rodada (ciclo) = abertura da ordem base até o fechamento no alvo. Líquido = já descontadas as taxas e o funding da corretora. A cobrança acontece pelo menos 1 hora após o fechamento, para as taxas serem conferidas.
 - **Rodada negativa não paga nada** e não gera abatimento. **Não há mensalidade** nem taxa fixa.
 - **Saldo zerado ou negativo:** o robô **não começa rodada nova**, mas as rodadas já abertas continuam (podem adicionar níveis) e fecham normalmente no alvo. Por isso o saldo pode ficar **negativo uma vez**: uma rodada fecha positiva quando o saldo já estava pequeno e consome mais do que havia. A próxima recarga cobre essa diferença.
@@ -91,9 +92,10 @@ Li e entendi os termos acima, inclusive a seção de riscos, e aceito usar o ser
 
 Data: ____/____/______  Nome: ______________________________  Conta (id/rótulo): ______________
 
-Versão dos termos: **1.1 — 28/11/2026**
+Versão dos termos: **1.2 — 28/11/2026**
 
 ## Histórico de versões
 
+- 1.2 (28/11/2026): recarga automática via Asaas (PIX dinâmico): CPF necessário, cobrança válida 30 min, R$ 50 a R$ 5.000, crédito pelo líquido após a tarifa do Asaas (R$ 1,99).
 - 1.1 (28/11/2026): recarga em reais via PIX (mínimo R$ 50,00), convertida para USDT pela cotação do dia.
 - 1.0 (28/11/2026): primeira versão.

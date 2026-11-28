@@ -980,6 +980,11 @@ class TradingConfig:
     PIX_NAME: str = os.getenv("TRADING_BOT_PIX_NAME", "").strip()   # nome do recebedor, ASCII, ≤ 25 chars
     PIX_CITY: str = os.getenv("TRADING_BOT_PIX_CITY", "").strip()   # ≤ 15 chars
 
+    # PIX automático via Asaas (docs/PLATAFORMA.md §4b). Chave vazia = recurso desligado (fica o PIX estático acima).
+    ASAAS_API_KEY: str = os.getenv("TRADING_BOT_ASAAS_API_KEY", "").strip()
+    ASAAS_SANDBOX: bool = _env_bool("TRADING_BOT_ASAAS_SANDBOX", False)
+    ASAAS_WEBHOOK_TOKEN: str = os.getenv("TRADING_BOT_ASAAS_WEBHOOK_TOKEN", "").strip()   # authToken do webhook; vazio = webhook recusa
+
     # ============================================
     # RESILIÊNCIA DE API (retry/backoff)
     # ============================================

@@ -22,7 +22,7 @@ from flask import Flask, Response, abort, jsonify, redirect, render_template, re
 from flask_socketio import SocketIO
 
 from ..core.config import config, exchange_label
-from . import accounts, assistant_routes, auth, credits, klines, users
+from . import accounts, asaas, assistant_routes, auth, credits, klines, users
 from .auth import login_required
 from .data import _deploy_info, collect_history, collect_live, collect_snapshot, collect_summary
 from .platform import PlatformStore
@@ -113,6 +113,7 @@ def create_app(bot) -> tuple[Flask, SocketIO]:
     klines.register(app)
     users.register(app)
     accounts.register(app)
+    asaas.register(app)
     assistant_routes.register(app)
     _register_sockets(socketio)
     return app, socketio
@@ -253,7 +254,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
     def me():
         user = auth.current_user()
         rows = [{**a, "has_bot": accounts.has_bot(a["id"])} for a in app.config["PLATFORM"].accounts_for(user["id"])]
-        return jsonify({"user": user, "accounts": rows})
+        return jsonify({"user": user, "accounts": rows, "asaas": app.config.get("ASAAS_CLIENT") is not None})
 
     @app.route("/api/snapshot")
     @login_required

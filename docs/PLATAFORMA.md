@@ -246,6 +246,64 @@ worker libera a base no ciclo seguinte do monitor. Para zerar a cobrança de uma
 `reset_bot_state.py` apaga o `trades.db` da conta, mas o extrato vive no `platform.db` e sobrevive; um `trades.db`
 novo recomeça os ids em 1, por isso o `ref` leva o `opened_at` junto — ciclos novos continuam sendo cobrados.
 
+### 4b. Pagamento automático via Asaas (PR I)
+
+Com `TRADING_BOT_ASAAS_API_KEY` no env o botão do chip de créditos troca o PIX estático por uma **cobrança dinâmica
+do Asaas** (`trading_bot/web/asaas.py`): o cliente digita o valor (R$ 50 a R$ 5.000), clica **Gerar cobrança
+PIX**, paga o QR/copia-e-cola e o crédito cai sozinho. Sem a chave nada muda (fica o fluxo de §4).
+
+Desenho (pesquisa em `docs.asaas.com`, API v3): 1 conta da plataforma = 1 `customer` no Asaas (criado na primeira
+compra com `name` = display name do dono, `cpfCnpj` = **CPF da conta**, `externalReference acct:<id>`,
+`notificationDisabled`; o `cus_...` fica em `accounts.asaas_customer_id`). O CPF é obrigatório para criar cliente no
+Asaas, por isso **o operador cadastra o CPF do titular** na página Contas (Editar › CPF, ou na criação); validado
+pelos dígitos verificadores, guardado só com dígitos, devolvido sempre mascarado (`***.456.789-**`). Sem CPF a rota
+responde 400 `cadastre o CPF` e o modal pede para falar com o operador.
+
+- `POST /api/pix/charges[?account=N]` `{amount_brl}` (dono ou admin; CSRF): `POST /v3/payments` com `billingType
+  PIX`, `value`, `dueDate` = hoje (BRT), `description "Créditos trading bot"`, `externalReference
+  credits:<account>:<uuid4>`; depois `GET /v3/payments/{id}/pixQrCode`. Linha em `pix_charges` (status `pending`,
+  `expires_at` = agora + 30 min: validade **no painel e no poller**; o QR do Asaas vale mais e um pagamento tardio ainda
+  credita pelo webhook). Resposta `{charge_id, amount_brl, payload, qr_image (data URI PNG), expires_at}`.
+  404 com Asaas desligado, 400 fora da faixa/sem CPF, 502 se o Asaas falhar.
+- `GET /api/pix/charges/<id>` → `{status, amount_brl, net_brl, credited_usdt, expires_at}`; o modal consulta a cada 5 s.
+  Status: `pending` → `paid` (ou `paid_pending_fx` enquanto não há cotação) · `expired`.
+- `POST /api/pix/webhook` (sem login, sem CSRF): exige header `asaas-access-token` igual a
+  `TRADING_BOT_ASAAS_WEBHOOK_TOKEN` (comparação em tempo constante; token vazio no env = recusa tudo, 401). Deduplica
+  por `event.id` (`asaas_webhook_events`). Só `PAYMENT_CONFIRMED`/`PAYMENT_RECEIVED` com `billingType PIX` interessam;
+  acha a cobrança por `payment.id` (ou `externalReference`); desconhecida → 200 e log. **Re-consulta** `GET
+  /v3/payments/{id}` e só credita se a API disser `CONFIRMED`/`RECEIVED` (nunca pelo payload). Responde 200 para tudo
+  que não é nosso/repetido/ainda pendente, **500 só em erro nosso** (o Asaas retenta até 15× e aí interrompe a fila).
+- `credit_paid_charge(platform, charge, payment, rate)` (webhook e poller): `net = netValue` (líquido após a tarifa
+  do Asaas; fallback `value`), `rate = fx.usd_brl()`, `usdt = round(net / rate, 4)`, `add_credit(..., "topup", ref
+  "asaas:<pay_id>", note "PIX Asaas R$ 100.00 (líquido R$ 98.01) @ 5.6200 → 17.4395 USDT", amount_brl=net,
+  rate=rate)`. Índice único em `credit_ledger (account_id, ref) WHERE ref LIKE 'asaas:%'`: repetido não dobra.
+  Sem cotação → `paid_pending_fx` (nunca perde pagamento). Depois `settle_credits` religa `new_cycles` na hora.
+- Poller: o daemon de créditos (5 min) chama `reconcile_pending_charges`: `pending` vencida → `expired`; `pending`
+  com > 2 min → `GET /v3/payments/{id}` e credita se pago (webhook perdido/fila interrompida); `paid_pending_fx` →
+  tenta creditar de novo com a cotação atual.
+
+Setup do operador:
+1. Conta Asaas (produção) com chave PIX cadastrada; gerar a chave de API em Integrações › API. Para testar, conta
+   separada em `sandbox.asaas.com` com chave própria e `TRADING_BOT_ASAAS_SANDBOX=true` (base
+   `https://api-sandbox.asaas.com/v3`).
+2. `.env` da VM: `TRADING_BOT_ASAAS_API_KEY`, `TRADING_BOT_ASAAS_WEBHOOK_TOKEN` (≥ 32 chars aleatórios, ex.
+   `openssl rand -hex 24`), `TRADING_BOT_ASAAS_SANDBOX`. Reiniciar o dashboard.
+3. Painel Asaas › Integrações › Webhooks › novo: URL `https://trader.adityve.com.br/api/pix/webhook`, **Token de
+   autenticação** = o mesmo valor do env, API v3, fila **não sequencial**, e-mail do operador, eventos
+   `PAYMENT_CONFIRMED` e `PAYMENT_RECEIVED` (os demais são ignorados com 200). Caddy já termina TLS; a rota não exige
+   cookie nem Bearer (o Asaas não manda — exigir derruba a fila com 403).
+4. Cadastrar o CPF do titular de cada conta cliente (Contas › Editar › CPF).
+5. Teste em sandbox: gerar uma cobrança pelo modal, pagar com uma segunda conta sandbox via `POST
+   /v3/pix/qrCodes/pay` `{"qrCode": {"payload": "<copia e cola>"}, "value": 50}` (chave da conta pagadora) e conferir
+   o crédito no extrato; se o pagamento do QR dinâmico não for aceito no sandbox, usar "Confirmar recebimento" no painel
+   sandbox (vira `RECEIVED_IN_CASH`, que **não** credita: só confirma a entrega do webhook) e validar o crédito pelo
+   poller com a cobrança marcada `RECEIVED`.
+
+Atenção: após **15 falhas consecutivas** o Asaas **interrompe a fila** daquele webhook e para de enviar (eventos
+ficam guardados 14 dias); reativar em Integrações › Webhooks (ou `PUT /v3/webhooks/{id}` `{"interrupted": false}`).
+O poller cobre o período sem webhook. Tarifa atual do Asaas: R$ 1,99 por PIX recebido, já descontada no `netValue`
+que é creditado (TERMOS §4).
+
 Ainda exige (fora do código): **faturamento/termos** — responsabilidade por ordens em conta de terceiros é
 jurídica antes de técnica; definir antes de abrir a plataforma a terceiros. Opcional (PR 7): Prometheus/Telegram
 por conta, perfil por conta, Socket.IO para workers, systemd no lugar do screen.
@@ -261,6 +319,9 @@ por conta, perfil por conta, Socket.IO para workers, systemd no lugar do screen.
 | `TRADING_BOT_PIX_KEY` | chave PIX do recebedor para a compra de créditos (§4) | vazio → `/api/pix/credits` 404 e o painel não mostra como pagar |
 | `TRADING_BOT_PIX_NAME` | nome do recebedor no BR Code (ASCII, ≤ 25) | vazio |
 | `TRADING_BOT_PIX_CITY` | cidade do recebedor no BR Code (≤ 15) | vazio |
+| `TRADING_BOT_ASAAS_API_KEY` | chave da API do Asaas: liga o PIX automático (§4b) | vazio → desligado, fica o PIX estático |
+| `TRADING_BOT_ASAAS_SANDBOX` | `true` usa `api-sandbox.asaas.com` (chave do sandbox) | `false` (produção) |
+| `TRADING_BOT_ASAAS_WEBHOOK_TOKEN` | `authToken` do webhook no painel Asaas; o endpoint compara com o header `asaas-access-token` | vazio → webhook responde 401 |
 
 Sem segredo nenhum, o seed cria a conta 1 **sem** as chaves e avisa no log (o bot continua usando o
 .env normalmente; só a tabela fica sem elas).

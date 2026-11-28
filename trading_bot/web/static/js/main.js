@@ -122,7 +122,50 @@
     const MIN_TOPUP_BRL = 50;
     const fmtBrl = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     // Cliente: como pagar. Valor em R$ → BR Code com valor gerado no servidor (QR em SVG + copia-e-cola); sem chave PIX no env só a instrução.
+    let asaasOn = null;   // /api/me.asaas: PIX automático (cobrança dinâmica + webhook) ligado no servidor
     async function buyCredits() {
+        if (asaasOn === null) { try { const r = await fetch('/api/me', { credentials: 'include' }); asaasOn = !!(await r.json()).asaas; } catch (e) { asaasOn = false; } }
+        return asaasOn ? buyCreditsAsaas() : buyCreditsStatic();
+    }
+    // Asaas: valor → POST /api/pix/charges (QR + copia-e-cola válidos 30 min) → polling do status a cada 5 s até paid/expired.
+    async function buyCreditsAsaas() {
+        const rate = fxRate(), usdt = (v) => rate ? `≈ ${fmt.num(v / rate, 2)} USDT pela cotação de agora (${fmt.num(rate)}); o crédito usa a cotação do momento do pagamento, sobre o líquido após a tarifa do Asaas` : 'cotação indisponível no momento';
+        const body = `<div id="pix-box" class="cs"><button type="button" class="btn good" id="pix-gen">Gerar cobrança PIX</button><div id="pix-out" hidden><div id="pix-qr" style="text-align:center"></div><label>Copia e cola<textarea id="pix-code" readonly rows="4" style="width:100%;font:inherit;font-size:12px"></textarea></label><button type="button" class="btn btn-quiet btn-xs" id="pix-copy">Copiar</button><p id="pix-until" class="dim"></p></div><p id="pix-msg"></p></div>`;
+        const pending = formModal({ title: 'Comprar créditos', hint: `Você paga em reais por PIX (de ${esc(fmtBrl(MIN_TOPUP_BRL))} a ${esc(fmtBrl(5000))}); o crédito cai sozinho em USDT assim que o banco confirma. Saldo ≤ 0 = o robô não abre rodada nova.`,
+            fields: [{ name: 'amount_brl', label: 'Valor em R$', value: String(MIN_TOPUP_BRL), hint: `<span id="pix-usdt">${esc(usdt(MIN_TOPUP_BRL))}</span>` }], body });
+        const f = $('ff-amount_brl'), msg = $('pix-msg'); let timer = null;
+        f.addEventListener('input', () => { const v = Number(f.value.replace(',', '.')) || 0; $('pix-usdt').textContent = v >= MIN_TOPUP_BRL && v <= 5000 ? usdt(v) : `entre ${fmtBrl(MIN_TOPUP_BRL)} e ${fmtBrl(5000)}`; });
+        const poll = async (id) => {
+            try {
+                const r = await fetch(`/api/pix/charges/${id}`, { credentials: 'include' }); const d = await r.json();
+                if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+                if (d.status === 'paid') { $('pix-out').hidden = true; msg.className = 'pos'; msg.textContent = `Pagamento recebido! Crédito de ${fmt.num(d.credited_usdt, 2)} USDT lançado.`; pollOnce(); return; }
+                if (d.status === 'paid_pending_fx') { msg.textContent = 'Pagamento recebido; aguardando a cotação para lançar o crédito (automático em alguns minutos).'; }
+                else if (d.status === 'expired') { $('pix-out').hidden = true; msg.className = 'neg'; msg.textContent = 'Cobrança expirada. Gere uma nova para pagar.'; $('pix-gen').hidden = false; return; }
+            } catch (err) { msg.textContent = err.message || String(err); }
+            if (!fm.hidden) timer = setTimeout(() => poll(id), 5000);
+        };
+        $('pix-gen').addEventListener('click', async () => {
+            const v = Number(f.value.replace(',', '.')) || 0; msg.className = ''; msg.textContent = '';
+            if (v < MIN_TOPUP_BRL || v > 5000) { msg.textContent = `Valor entre ${fmtBrl(MIN_TOPUP_BRL)} e ${fmtBrl(5000)}.`; return; }
+            $('pix-gen').disabled = true; $('pix-gen').textContent = 'Gerando…';
+            try {
+                const d = await apiPost('/api/pix/charges', { amount_brl: v })   // o wrapper do fetch põe ?account=N quando há seletor;
+                $('pix-qr').innerHTML = `<img alt="QR code PIX" src="${esc(d.qr_image)}" style="max-width:240px">`; $('pix-code').value = d.payload;
+                $('pix-until').textContent = `${fmtBrl(d.amount_brl)} · válido até ${fmt.time(d.expires_at)}`;
+                $('pix-out').hidden = false; $('pix-gen').hidden = true; msg.textContent = 'Aguardando o pagamento…';
+                timer = setTimeout(() => poll(d.charge_id), 5000);
+            } catch (err) {
+                msg.className = 'neg';
+                msg.textContent = /cadastre o CPF/.test(err.message) ? 'Peça ao operador para cadastrar seu CPF (necessário para o PIX) pelo WhatsApp (11) 98590-9902.' : (err.message || String(err));
+            }
+            $('pix-gen').disabled = false; $('pix-gen').textContent = 'Gerar cobrança PIX';
+        });
+        $('pix-copy').addEventListener('click', async () => { const b = $('pix-copy'); try { await navigator.clipboard.writeText($('pix-code').value); b.textContent = 'Copiado'; } catch (e) { $('pix-code').select(); b.textContent = 'Selecione e copie'; } });
+        await pending; clearTimeout(timer);
+    }
+    // Sem Asaas: BR Code estático do operador + comprovante pelo WhatsApp (recarga lançada à mão).
+    async function buyCreditsStatic() {
         const rate = fxRate(), usdt = (v) => rate ? `≈ ${fmt.num(v / rate, 2)} USDT pela cotação de agora (${fmt.num(rate)})` : 'cotação indisponível no momento';
         const body = `<div id="pix-box" class="cs"><div id="pix-qr" style="text-align:center"></div><label>Copia e cola<textarea id="pix-code" readonly rows="4" style="width:100%;font:inherit;font-size:12px"></textarea></label><button type="button" class="btn btn-quiet btn-xs" id="pix-copy">Copiar</button><p id="pix-who" class="dim"></p><p>Depois do PIX, avise o operador pelo WhatsApp (11) 98590-9902 com o comprovante; a recarga é lançada manualmente e aparece no painel.</p></div>`;
         const pending = formModal({ title: 'Comprar créditos', hint: `Você paga em reais por PIX (mínimo ${esc(fmtBrl(MIN_TOPUP_BRL))}); o saldo vira USDT pela cotação do dia. Saldo ≤ 0 = o robô não abre rodada nova.`,
@@ -1611,6 +1654,7 @@
                         { name: 'api_secret', label: 'Secret', type: 'password', required: true, autocomplete: 'off' },
                         { name: 'passphrase', label: 'Passphrase', type: 'password', required: true, autocomplete: 'off', hint: 'chave só-leitura basta: o painel não envia ordens por esta conta' }];
     const ENV_FIELD = { name: 'environment', label: 'Ambiente', type: 'select', value: 'demo', options: [['demo', 'Demo (paper trading da Bitget)'], ['prod', 'Produção (dinheiro real)']], hint: 'as chaves de demo e de produção são diferentes na Bitget' };
+    const CPF_FIELD = { name: 'cpf', label: 'CPF', placeholder: '000.000.000-00', hint: 'do titular, para o PIX automático (Asaas); fica guardado só com dígitos e aparece mascarado' };
     let usersForOwner = null;
     async function loadAccounts() {
         try {
@@ -1623,7 +1667,7 @@
         if (!list.length) { tb.innerHTML = `<tr><td colspan="${cols}" class="empty">Nenhuma conta. Cadastre a primeira em "+ Nova conta".</td></tr>`; return; }
         tb.innerHTML = list.map(a => {
             const chk = a.last_check_at ? `<span class="tag ${a.last_check_ok ? 'on' : 'off'}">${a.last_check_ok ? 'ok' : 'erro'}</span> <small class="dim">${esc(fmt.dateTime(a.last_check_at))}</small>${a.last_check_ok ? '' : `<br><small class="neg">${esc(a.last_check_msg)}</small>`}` : '<span class="dim">nunca</span>';
-            return `<tr class="${a.active ? '' : 'off'}" data-id="${a.id}" data-label="${esc(a.label)}" data-env="${a.environment}" data-bot="${a.has_bot ? 1 : 0}">
+            return `<tr class="${a.active ? '' : 'off'}" data-id="${a.id}" data-label="${esc(a.label)}" data-env="${a.environment}" data-bot="${a.has_bot ? 1 : 0}" data-cpf="${esc(a.cpf || '')}">
                 <td class="who"><b>${esc(a.label)}</b><small class="dim">${esc(a.exchange)} · #${a.id}</small></td>
                 ${IS_ADMIN ? `<td class="sans">${esc(a.owner)}</td>` : ''}
                 <td class="key">${a.has_keys ? '····' + esc(a.key_last4) : '<span class="tag warn">sem chaves</span>'}</td>
@@ -1647,6 +1691,7 @@
                             { name: 'label', label: 'Rótulo', placeholder: 'ex.: Bitget principal', hint: 'como a conta aparece no seletor do topo' },
                             ENV_FIELD];
             if (IS_ADMIN && usersForOwner.length) fields.push({ name: 'user_id', label: 'Dono', type: 'select', value: String(ME_ID), options: usersForOwner.map(u => [String(u.id), `${u.display_name || u.username} (${u.username})`]) });
+            if (IS_ADMIN) fields.push(CPF_FIELD);
             const out = await formModal({ title: 'Nova conta', hint: 'As chaves são cifradas ao salvar e não são exibidas depois.', submit: 'Cadastrar', fields: fields.concat(KEY_FIELDS), onSubmit: (v) => apiPost('/api/accounts', v) });
             if (out) { loadAccounts(); formModal({ title: 'Conta cadastrada', hint: 'Use "Testar conexão" para validar as chaves. O seletor de conta no topo aparece depois de recarregar a página.' }); }
         });
@@ -1662,9 +1707,11 @@
                 // a conta do bot segue o ambiente do processo: só o rótulo é editável nela
                 const fields = [{ name: 'label', label: 'Rótulo', value: name, required: true }];
                 if (tr.dataset.bot !== '1') fields.push({ ...ENV_FIELD, value: tr.dataset.env });
+                if (IS_ADMIN) fields.push({ ...CPF_FIELD, value: tr.dataset.cpf, hint: tr.dataset.cpf ? 'mascarado; digite o CPF completo para trocar, apague para remover' : CPF_FIELD.hint });
                 const ok = await formModal({ title: `Editar ${name}`, fields, submit: 'Salvar', onSubmit: async (v) => {
                     const r = await apiPost(`/api/accounts/${id}/label`, { label: v.label });
                     if (v.environment && v.environment !== tr.dataset.env) await apiPost(`/api/accounts/${id}/environment`, { environment: v.environment });
+                    if (IS_ADMIN && v.cpf !== tr.dataset.cpf && !/\*/.test(v.cpf)) await apiPost(`/api/accounts/${id}/cpf`, { cpf: v.cpf });   // valor mascarado = não mexeu
                     return r; } });
                 if (ok) loadAccounts();
             } else if (act === 'keys') {
