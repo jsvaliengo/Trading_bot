@@ -1040,7 +1040,8 @@ def test_resume_sets_paused_false(caplog):
         r = client.post("/api/control/resume", headers=_basic_auth("admin", "secret"))
     assert r.status_code == 200
     assert bot.paused is False
-    assert "Bot retomado via dashboard /api/control/resume" in [r.getMessage() for r in caplog.records if r.levelname == "WARNING"][0]
+    # filtra pela mensagem: threads de fundo (ex.: restart do user stream) podem logar WARNING antes
+    assert any("Bot retomado via dashboard /api/control/resume" in r.getMessage() for r in caplog.records if r.levelname == "WARNING")
 
 
 def test_close_all_invokes_bot_method_with_reason():
@@ -1697,13 +1698,14 @@ def test_fx_fetches_and_caches(monkeypatch, caplog):
     with caplog.at_level("INFO", logger="trading_bot.web.fx"):
         out = fx.usd_brl()
     assert out == {"usd_brl": 5.508, "source": "binance", "pair": "USDT/BRL", "fetched_at": "2026-11-27T14:20:43+00:00"}
-    assert [r.getMessage() for r in caplog.records] == [
+    fx_msgs = lambda: [r.getMessage() for r in caplog.records if r.name == "trading_bot.web.fx"]  # noqa: E731
+    assert fx_msgs() == [
         "Cotação dólar/BRL via binance: USDT/BRL = 5.5080 (2026-11-27T14:20:43+00:00)"
     ]
     clock["t"] += fx.TTL_INTRADAY - 1
     with caplog.at_level("INFO", logger="trading_bot.web.fx"):
         assert fx.usd_brl() is out and calls == [fx.TIMEOUT]  # dentro do TTL de 60 s não vai à rede
-    assert len(caplog.records) == 1  # cache hit não loga
+    assert len(fx_msgs()) == 1  # cache hit não loga
     clock["t"] += 2
     monkeypatch.setattr(fx.requests, "get", lambda url, timeout: calls.append(timeout) or _fx_response("5.61"))
     assert fx.usd_brl()["usd_brl"] == 5.61 and len(calls) == 2  # TTL vencido: cotação nova
