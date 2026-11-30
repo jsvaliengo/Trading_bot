@@ -174,6 +174,7 @@ class MartingaleRunner:
         self.double_first: bool = config.MARTINGALE_DOUBLE_FIRST
         self.stop_usdt: float = config.MARTINGALE_STOP_LOSS_USDT
         self._sheet_row: Optional[int] = None
+        self._stop_row: Optional[int] = None    # faixa do pico (stop)
         self.capital: float = 0.0
         self.peak: float = 0.0
         self.pairs: Dict[str, PairPlan] = {}
@@ -267,7 +268,7 @@ class MartingaleRunner:
         symbols = list(self.saved_pairs) if c.MARTINGALE_AUTO_PAIRS and self.saved_pairs else list(c.MARTINGALE_PAIRS or [])
         self.first_order, self.double_first, self.stop_usdt = (c.MARTINGALE_FIRST_ORDER_USDT, c.MARTINGALE_DOUBLE_FIRST,
                                                                c.MARTINGALE_STOP_LOSS_USDT)
-        self._sheet_row = None
+        self._sheet_row = self._stop_row = None
         fixed = self.first_order > 0
         if fixed:
             src = "planilha" if self._follow_sheet(self.capital, announce=False) else "env"
@@ -317,21 +318,30 @@ class MartingaleRunner:
             for side in SIDES}, since=since)
 
     def _follow_sheet(self, equity: float, *, announce: bool = True) -> bool:
-        """FOLLOW_SHEET + sizing fixo: 1ª ordem, stop e double first da linha da planilha pela equity.
-        Troca só quando a faixa muda; abaixo da 1ª faixa mantém o que está (env no start). Devolve
-        True se os valores em uso vêm da planilha."""
+        """FOLLOW_SHEET + sizing fixo: 1ª ordem e double first da linha da planilha pela equity (ciclo
+        novo); stop da linha do PICO de equity, pra não apertar no drawdown (stop pela equity atual
+        subia o piso ao cruzar a fronteira de faixa e disparava na hora). Troca só quando a faixa
+        muda; abaixo da 1ª faixa mantém o que está (env no start). Devolve True se os valores em uso
+        vêm da planilha."""
         c = config
         if not (c.MARTINGALE_FOLLOW_SHEET and c.MARTINGALE_FIRST_ORDER_USDT > 0):
             return False
-        row = sheet_row_index(equity)
-        if row is None:
+        row, stop_row = sheet_row_index(equity), sheet_row_index(max(self.peak, equity))
+        if row is None and stop_row is None:
             return self._sheet_row is not None
-        if row != self._sheet_row:
-            self._sheet_row = row
-            label, _, _, first, _, _, stop, double, _ = COINTECH2U_SHEET[row]
-            self.first_order, self.double_first, self.stop_usdt = float(first), bool(double), float(stop)
+        changed = False
+        if row is not None and row != self._sheet_row:
+            self._sheet_row, changed = row, True
+            first, double = COINTECH2U_SHEET[row][3], COINTECH2U_SHEET[row][7]
+            self.first_order, self.double_first = float(first), bool(double)
             self.base = fixed_base_notional(first, c.MARTINGALE_LEVERAGE, c.MARTINGALE_FIRST_ORDER_IS_NOTIONAL)
-            msg = f"planilha: faixa {label} → 1ª ordem ${first:g}, stop ${stop:g}, double first {'ON' if double else 'OFF'}"
+        if stop_row is not None and stop_row != self._stop_row:
+            self._stop_row, changed = stop_row, True
+            self.stop_usdt = float(COINTECH2U_SHEET[stop_row][6])
+        if changed:
+            label = COINTECH2U_SHEET[self._sheet_row][0] if self._sheet_row is not None else "env"
+            msg = (f"planilha: faixa {label} (pico ${max(self.peak, equity):.0f} → stop ${self.stop_usdt:g}) · "
+                   f"1ª ordem ${self.first_order:g}, double first {'ON' if self.double_first else 'OFF'}")
             if announce:
                 self._announce(msg)
             else:
