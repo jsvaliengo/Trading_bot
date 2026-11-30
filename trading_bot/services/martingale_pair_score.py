@@ -172,16 +172,19 @@ class PairScoreCache:
 
     def refresh(self) -> None:
         now = datetime.now(timezone.utc).isoformat()
+        # Calcula numa cópia e publica tudo de uma vez: get() nunca vê uma rodada parcial
+        # (o runner escolhia a vaga livre pelo ranking de 3 moedas durante a 1ª rodada).
+        new = dict(self.scores)
         for sym in self.symbols:
             # get_klines_raw já loga e devolve [] em erro; o último candle está aberto.
             d1 = (self.exchange.get_klines_raw(sym, "1d", limit=KLINES_1D_LIMIT) or [])[:-1]
             h4 = (self.exchange.get_klines_raw(sym, "4h", limit=KLINES_4H_LIMIT) or [])[:-1]
             score = score_pair(d1, h4)
-            with self._lock:
-                if score["color"] == "unknown" and sym in self.scores:
-                    continue
-                self.scores[sym] = {**score, "updated_at": now}
+            if score["color"] == "unknown" and sym in new:
+                continue
+            new[sym] = {**score, "updated_at": now}
         with self._lock:
+            self.scores = new
             self.updated_at = now
         logger.info("📊 Score da planilha CoinTech2u atualizado: "
-                    + ", ".join(f"{s}={v['color']}" for s, v in sorted(self.scores.items())))
+                    + ", ".join(f"{s}={v['color']}" for s, v in sorted(new.items())))
