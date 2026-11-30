@@ -1767,7 +1767,7 @@ def test_collect_martingale_sheet_row_for_equity(equity, expected):
     assert all(r[3] >= 5 and r[4] >= 5 for r in sheet["rows"])  # mínimo de ordem da Bitget ($5 notional)
     assert sheet["rows"][12][3:9] == (28, 28, 20, 1680, True, 12)
     assert "ADA" in sheet["green"] and "AVAX" in sheet["green"] and "DOGE" in sheet["red"]
-    assert {r[2] for r in sheet["rows"]} == {"Valiengo's Strategy"}
+    assert {r[2] for r in sheet["rows"]} == {"Basic Strategy"}
 
 
 def test_api_live_exposes_sheet_scores_from_cache(monkeypatch):
