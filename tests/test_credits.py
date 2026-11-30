@@ -127,7 +127,7 @@ def test_account_one_and_zero_pct_never_consume_nor_gate(monkeypatch, tmp_path):
     app, client, aid, plain, d = _setup(monkeypatch, tmp_path)
     store = app.config["PLATFORM"]
     out = credits.settle_credits(store, 1, str(d))   # mesmo com um runtime_dir cheio de ciclos
-    assert out == {"balance": 0.0, "credit_pct": 0.0, "exhausted": False, "low": False, "ledger": []}
+    assert out == {"balance": 0.0, "credit_pct": 0.0, "exhausted": False, "low": False, "ledger": [], "pending_charges": []}
     store.set_credit_pct(aid, 0)
     assert credits.settle_credits(store, aid, str(d))["ledger"] == [] and cf.read_control(str(d))["new_cycles"] is None
     admin = app.test_client()
@@ -163,6 +163,11 @@ def test_low_balance_flag_and_settle_all_skips_account_one(monkeypatch, tmp_path
     out = credits.summary(store, aid)
     assert out["balance"] == pytest.approx(4.65) and out["low"] is True and out["exhausted"] is False   # < max(5, 2×0.6)
     assert store.credit_ledger(1) == [] and cf.read_control(str(d))["new_cycles"] is True
+    # cobrança PIX em aberto da conta aparece no summary (Atividade recente); a de outra conta não
+    store.create_pix_charge(aid, "pay_1", 50.0, "ref1", "payload", "", "2099-01-01T00:00:00+00:00")
+    store.create_pix_charge(plain, "pay_2", 70.0, "ref2", "payload", "", "2099-01-01T00:00:00+00:00")
+    pend = credits.summary(store, aid)["pending_charges"]
+    assert [(c["amount_brl"], c["status"]) for c in pend] == [(50.0, "pending")]
 
 
 # ---- compra de créditos pelo cliente: BR Code PIX + QR (trading_bot/web/pix.py, GET /api/pix/credits) ----

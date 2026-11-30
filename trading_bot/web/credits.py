@@ -57,15 +57,18 @@ def _positive_cycles(runtime_dir: str, now: datetime) -> List[Tuple[str, float]]
 
 
 def summary(platform, account_id: int) -> Dict[str, Any]:
-    """{balance, credit_pct, exhausted, low, ledger (últimos 50)} da conta."""
+    """{balance, credit_pct, exhausted, low, ledger (últimos 50), pending_charges (PIX em aberto)} da conta."""
     acc = platform.account(account_id) or {}
     pct = float(acc.get("credit_pct") or 0.0)
     balance = round(platform.credit_balance(account_id), 4)
     ledger = platform.credit_ledger(account_id)
     last = next((e["amount"] for e in ledger if e["kind"] == "consume"), 0.0)
     exhausted = pct > 0 and balance <= 0
+    pending = [{"id": c["id"], "ts": c.get("created_at"), "amount_brl": c.get("amount_brl"), "status": c.get("status")}
+               for c in platform.pix_charges_open() if c.get("account_id") == account_id]
     return {"balance": balance, "credit_pct": pct, "exhausted": exhausted,
-            "low": pct > 0 and not exhausted and balance < max(LOW_FLOOR_USD, 2 * last), "ledger": ledger}
+            "low": pct > 0 and not exhausted and balance < max(LOW_FLOOR_USD, 2 * last), "ledger": ledger,
+            "pending_charges": pending}
 
 
 def settle_credits(platform, account_id: int, runtime_dir: Optional[str], now: Optional[datetime] = None) -> Dict[str, Any]:
