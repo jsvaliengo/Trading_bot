@@ -218,7 +218,7 @@ def register(app: Flask) -> None:
                     owner.get("display_name") or owner.get("username") or acc["label"], cpf, ext)
                 store.set_asaas_customer(account_id, customer)
             ext_ref = f"credits:{account_id}:{uuid.uuid4()}"
-            pay = client.create_pix_payment(customer, amount, "Créditos trading bot", ext_ref, datetime.now(_BR).strftime("%Y-%m-%d"))
+            pay = client.create_pix_payment(customer, amount, "Créditos Orbe", ext_ref, datetime.now(_BR).strftime("%Y-%m-%d"))
             qr = client.get_pix_qr(str(pay["id"]))
         except (AsaasError, requests.RequestException, KeyError) as exc:
             logger.warning(f"⚠️ Conta {account_id}: cobrança PIX no Asaas falhou: {exc}")
