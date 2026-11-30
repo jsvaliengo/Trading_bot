@@ -53,13 +53,14 @@
         num(v, d = 2) { if (!isNum(v)) return '—'; return Number(v).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d }); },
         price(v) { if (!isNum(v)) return '—'; const a = Math.abs(v); const d = a >= 1000 ? 1 : a >= 10 ? 2 : a >= 1 ? 3 : a >= 0.01 ? 5 : 7; return Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); },
         r(v) { if (!isNum(v)) return '—'; const z = sgn(v); return (z < 0 ? '−' : z > 0 ? '+' : '') + Math.abs(v).toFixed(2).replace('.', ',') + 'R'; },
-        // Horários no fuso do dia de trading (snapshot.tz_offset_hours), não no do navegador:
-        // desloca o instante e formata como UTC, porque toLocale* só aceita nomes IANA.
+        // _tz: instante deslocado p/ o fuso do dia de trading (snapshot.tz_offset_hours) — só p/ agrupar por dia
+        // (dayKey/lastDays). Horários EXIBIDOS (time/dateTime/date) ficam no fuso do navegador, como o relógio.
         _tz(iso) { const d = new Date(iso); return isNaN(d) ? null : new Date(d.getTime() + (fmt.tzOffset || 0) * 3600e3); },
-        tzLabel() { const o = fmt.tzOffset || 0; return o === -3 ? 'BRT' : o ? `UTC${o > 0 ? '+' : '−'}${Math.abs(o)}` : 'UTC'; },
-        time(iso) { if (!iso) return '—'; const d = fmt._tz(iso); return d ? d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'UTC' }) : iso; },
-        dateTime(iso) { if (!iso) return '—'; const d = fmt._tz(iso); return d ? d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'UTC' }) : iso; },
-        date(iso) { if (!iso) return '—'; const d = fmt._tz(iso); return d ? d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }) : iso; },
+        _d(iso) { const d = new Date(iso); return isNaN(d) ? null : d; },
+        tzLabel() { return (new Intl.DateTimeFormat('pt-BR', { timeZoneName: 'short' }).formatToParts(new Date()).find(p => p.type === 'timeZoneName') || {}).value || ''; },
+        time(iso) { if (!iso) return '—'; const d = fmt._d(iso); return d ? d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: false }) : iso; },
+        dateTime(iso) { if (!iso) return '—'; const d = fmt._d(iso); return d ? d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : iso; },
+        date(iso) { if (!iso) return '—'; const d = fmt._d(iso); return d ? d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : iso; },
         day(ymd) { return /^\d{4}-\d{2}-\d{2}$/.test(ymd || '') ? `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}/${ymd.slice(0, 4)}` : '—'; },   // data pura (dia de trading), sem deslocar fuso
         dur(h) {
             if (!isNum(h)) return '—';
@@ -826,7 +827,7 @@
         };
         const groups = new Map();
         (days || []).forEach(d => { const k = key(d.day); const g = groups.get(k) || { net: 0, trades: 0, wins: 0 }; g.net += d.net; g.trades += d.trades; g.wins += d.wins; groups.set(k, g); });
-        const label = (k) => state.agg === 'month' ? new Date(k + '-01T00:00:00Z').toLocaleDateString('pt-BR', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : `semana de ${fmt.date(k)}`;
+        const label = (k) => state.agg === 'month' ? new Date(k + '-01T00:00:00Z').toLocaleDateString('pt-BR', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : `semana de ${fmt.day(k)}`;
         $('cal-table').querySelector('tbody').innerHTML = [...groups.keys()].sort().reverse().map(k => { const g = groups.get(k);
             return `<tr><th scope="row">${label(k)}</th><td class="r">${g.trades}</td><td class="r">${fmt.pct(g.wins / g.trades * 100, 0, false)}</td><td class="r ${cls(g.net)}">${fmt.money(g.net, { signed: true })}</td></tr>`; }).join('')
             || '<tr><td colspan="4" class="empty">sem trades fechados</td></tr>';
