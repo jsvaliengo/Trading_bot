@@ -151,8 +151,10 @@ de vez, tire da env). Um par drenando:
 - com **ambas as pernas zeradas** sai de `self.pairs` (`🎰 Martingale: ADAUSDT drenado: ambas as pernas zeradas,
   par removido`, também no Telegram). Roda independente de `AUTO_PAIRS`.
 
-Dashboard: `draining` no JSON do martingale, chip "drenando" ao lado do símbolo em Pernas ativas e badge do
-anel esmaecido.
+Dashboard: `draining` no JSON do martingale, chip "drenando" ao lado do símbolo em Pernas ativas e na tabela
+Posições, badge do anel esmaecido. O admin drena/mantém pelo botão **Drenar/Manter** de cada linha de Posições
+(`POST /api/control/drain {symbol, on}`, com confirmação; grava o `bot_state` na hora e é o único jeito de
+desfazer uma drenagem que já persistiu, já que tirar da env não limpa o state).
 
 ## O que fica desligado sob esta estratégia
 
@@ -191,7 +193,7 @@ linha 3.000 original (10); banca mínima e nº de moedas inalterados. Em **todas
 |---|---|---|---|---|
 | 90–150 | 5 | 300 | ON | 1 |
 | 300 | 6 | 360 | ON | 2 |
-| 500 | 7 | 420 | ON | 3 |
+| 500 | 7 | 420 | ON | 4 |
 | 1.000 | 8 | 480 | ON | 6 |
 | 2.000 | 9 | 540 | ON | 9 |
 | 3.000 | 10 | 600 | OFF | 9 |

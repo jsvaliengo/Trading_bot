@@ -1362,7 +1362,30 @@
     const rankedPairs = () => (((state.live && state.live.sheet) || {}).ranking || []).filter(r => !r.sheet_red).map(r => r.symbol);
     // mini-cards: todo par com posição aberta (mesmas pernas do anel, drenagem inclusa); sem posição, os pares ativos do runner. Máx 12 (planilha e /api/market/mini)
     const miniSyms = () => { const open = [...new Set((((state.live || {}).martingale || {}).legs || []).filter(l => isNum(l.quantity) && l.quantity > 0).map(l => l.symbol))]; return (open.length ? open : activePairs()).slice(0, 12); };
-    const watchSyms = () => { const a = activePairs(), r = rankedPairs(); return [...a, ...r.filter(s => !a.includes(s))].slice(0, 8); };
+    // Filtro/ordenação das tabelas da visão geral: estado em memória por tabela, reaplicado a cada render (a tabela
+    // re-renderiza a cada poll). cfg: { sort, cols: {chave: fn(row)→valor}, match: fn(row, filtro)→bool, text: fn(row)→string, render }
+    const tv = {};
+    function tableView(key, rows, cfg) {
+        const v = tv[key] || (tv[key] = { sort: cfg.sort, dir: -1, f: '', q: '' });
+        if (!v.bound) {
+            v.bound = true;
+            $$('#' + key + '-filters .chip').forEach(b => b.addEventListener('click', () => { v.f = b.dataset.f; $$('#' + key + '-filters .chip').forEach(x => x.classList.toggle('on', x === b)); cfg.render(); }));
+            $(key + '-q').addEventListener('input', (e) => { v.q = e.target.value.trim().toUpperCase(); cfg.render(); });
+            $$('#' + key + '-table th[data-sort]').forEach(th => th.querySelector('button').addEventListener('click', () => {
+                const k = th.dataset.sort;
+                if (v.sort === k) v.dir *= -1; else { v.sort = k; v.dir = k === 'symbol' ? 1 : -1; }
+                cfg.render();
+            }));
+        }
+        $$('#' + key + '-table th[data-sort]').forEach(th => { if (th.dataset.sort === v.sort) th.setAttribute('aria-sort', v.dir > 0 ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort'); });
+        $(key + '-card').classList.toggle('filtered', !!(v.f || v.q));
+        const get = cfg.cols[v.sort] || (() => null);
+        const cmp = (a, b) => (a == null) - (b == null) || (typeof a === 'string' ? a.localeCompare(b) : (a - b));   // nulos sempre no fim
+        return rows.filter(r => (!v.f || cfg.match(r, v.f)) && (!v.q || cfg.text(r).includes(v.q))).sort((a, b) => cmp(get(a), get(b)) * v.dir);
+    }
+    const watchFilter = (sym, f) => { const c = (((state.live && state.live.sheet) || {}).scores || {})[sym] || {}; return f === 'active' ? activePairs().includes(sym) : c.color === f; };
+    // corte em 8 DEPOIS do filtro por cor/busca, pra sobrar até 8 que satisfaçam
+    const watchSyms = () => { const a = activePairs(), r = rankedPairs(), v = tv.watch || {}; return [...a, ...r.filter(s => !a.includes(s))].filter(s => (!v.f || watchFilter(s, v.f)) && (!v.q || coinBase(s).includes(v.q))).slice(0, 8); };
     function renderOverview(l) {
         const m = l.martingale, s = l.summary || {}, pos = l.positions || [];
         renderHold(pos);
@@ -1417,10 +1440,12 @@
         syms.forEach(sym => sparkline(`mini-spark-${coinBase(sym)}`, spark24(sym), sgn((ov.mini[sym] || {}).change_24h_pct) < 0 ? p.bad : p.good));
     }
     function renderWatch() {
-        const syms = watchSyms(), act = activePairs(), p = palette(), scores = ((state.live && state.live.sheet) || {}).scores || {}, cl = { green: 'l', yellow: 'w', red: 's' };
+        const act = activePairs(), p = palette(), scores = ((state.live && state.live.sheet) || {}).scores || {}, cl = { green: 'l', yellow: 'w', red: 's' };
         const tb = $('watch-table').querySelector('tbody');
+        const syms = tableView('watch', watchSyms(), { sort: null, render: renderWatch, match: () => true, text: () => '',   // filtro/busca já aplicados em watchSyms (antes do corte)
+            cols: { symbol: s => coinBase(s), last: s => (ov.mini[s] || {}).last, change: s => (ov.mini[s] || {}).change_24h_pct, star: s => (act.includes(s) ? 1 : 0) } });
         dropCharts('watch-spark-');
-        if (!syms.length) { tb.innerHTML = '<tr><td colspan="6" class="empty sans">Sem moedas na planilha.</td></tr>'; return; }
+        if (!syms.length) { tb.innerHTML = `<tr><td colspan="6" class="empty sans">${$('watch-card').classList.contains('filtered') ? 'Nenhuma moeda com esse filtro.' : 'Sem moedas na planilha.'}</td></tr>`; return; }
         tb.innerHTML = syms.map((sym, i) => { const q = ov.mini[sym] || {}, sc = scores[sym] || {}, ch = q.change_24h_pct;
             return `<tr><td class="idx">${i + 1}</td><td class="sans">${coinCell(sym, `USDT perp`)} <span class="side mini ${cl[sc.color] || 'u'}" title="score da planilha">${esc(sc.color === 'green' ? 'verde' : sc.color === 'yellow' ? 'amarelo' : sc.color === 'red' ? 'vermelho' : '—')}</span></td><td class="r">${fmt.price(q.last)}</td><td class="r ${cls(ch)}">${fmt.pct(ch)}</td><td><span class="wspark"><canvas id="watch-spark-${esc(coinBase(sym))}"></canvas></span></td><td class="r"><span class="star${act.includes(sym) ? ' on' : ''}" title="${act.includes(sym) ? 'par ativo no robô' : 'fora do robô'}">${act.includes(sym) ? '★' : '☆'}</span></td></tr>`; }).join('');
         syms.forEach(sym => { const sp = (ov.mini[sym] || {}).spark || []; sparkline(`watch-spark-${coinBase(sym)}`, sp, sp.length > 1 && sp[sp.length - 1] < sp[0] ? p.bad : p.good); });
@@ -1464,10 +1489,24 @@
     function renderHold(pos) {
         const tb = $('hold-table').querySelector('tbody'), total = sum(pos.map(p => p.notional).filter(isNum));
         $('hold-total').textContent = fmt.money(total);
-        if (!pos.length) { tb.innerHTML = '<tr><td colspan="6" class="empty sans">Sem posições abertas.</td></tr>'; return; }
-        tb.innerHTML = [...pos].sort((a, b) => (b.notional || 0) - (a.notional || 0)).map((p, i) => { const pct = total > 0 && isNum(p.notional) ? p.notional / total * 100 : 0;
-            return `<tr><td class="idx">${i + 1}</td><td class="sans">${coinCell(p.symbol, `${p.side}${isNum(p.leverage) ? ` · ${p.leverage}×` : ''}`)}</td><td class="r">${fmt.price(p.quantity)}</td><td class="r">${fmt.money(p.notional)}</td><td class="r ${cls(p.roe_percent)}">${isNum(p.roe_percent) ? fmt.pct(p.roe_percent, 1) : fmt.money(p.unrealized_pnl_usd, { signed: true })}</td><td><span class="abar"><i style="width:${pct.toFixed(0)}%"></i></span>${fmt.pct(pct, 0, false)}</td></tr>`; }).join('');
+        const m = (state.live || {}).martingale, draining = new Set((m && m.draining) || []), pairs = (m && m.pairs) || {};
+        const canDrain = !!$('hold-drain-h') && !!m;   // coluna só existe pro admin; botão só pra par do runner
+        const rows = tableView('hold', pos, { sort: 'notional', render: () => renderHold(((state.live || {}).positions) || []), match: (p, f) => p.side === f, text: p => coinBase(p.symbol),
+            cols: { symbol: p => coinBase(p.symbol), quantity: p => p.quantity, notional: p => p.notional, roe: p => (isNum(p.roe_percent) ? p.roe_percent : p.unrealized_pnl_usd) } });
+        if (!rows.length) { tb.innerHTML = `<tr><td colspan="7" class="empty sans">${pos.length ? 'Nenhuma posição com esse filtro.' : 'Sem posições abertas.'}</td></tr>`; return; }
+        tb.innerHTML = rows.map((p, i) => { const pct = total > 0 && isNum(p.notional) ? p.notional / total * 100 : 0, dr = draining.has(p.symbol);
+            const act = !canDrain ? '' : `<td class="r">${p.symbol in pairs ? `<button type="button" class="btn btn-quiet btn-xs" data-drain="${esc(p.symbol)}" data-on="${dr ? 0 : 1}">${dr ? 'Manter' : 'Drenar'}</button>` : ''}</td>`;
+            return `<tr><td class="idx">${i + 1}</td><td class="sans">${coinCell(p.symbol, `${p.side}${isNum(p.leverage) ? ` · ${p.leverage}×` : ''}`)}${dr ? '<span class="badge warn">drenando</span>' : ''}</td><td class="r">${fmt.price(p.quantity)}</td><td class="r">${fmt.money(p.notional)}</td><td class="r ${cls(p.roe_percent)}">${isNum(p.roe_percent) ? fmt.pct(p.roe_percent, 1) : fmt.money(p.unrealized_pnl_usd, { signed: true })}</td><td><span class="abar"><i style="width:${pct.toFixed(0)}%"></i></span>${fmt.pct(pct, 0, false)}</td>${act}</tr>`; }).join('');
     }
+    // Drenar/Manter (admin): POST /api/control/drain com CSRF; o snapshot seguinte traz `draining` atualizado
+    $('hold-table').addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-drain]'); if (!btn) return;
+        const sym = btn.dataset.drain, on = btn.dataset.on === '1';
+        if (!confirm(on ? `Drenar ${coinBase(sym)}? O par não abre base nem adiciona nível; as pernas abertas seguem até o TP e a vaga é liberada.` : `Manter ${coinBase(sym)}? O par volta a operar normalmente.`)) return;
+        btn.disabled = true;
+        try { await apiPost('/api/control/drain', { symbol: sym, on }); reqRefresh(); }
+        catch (err) { btn.disabled = false; const b = $('pause-banner'); b.textContent = 'Falha na drenagem: ' + err.message; b.className = 'banner bad'; b.hidden = false; }
+    });
     // Atividade recente: 6 últimos eventos entre trades fechados, extrato de créditos e cobranças PIX em aberto
     function renderActivity() {
         const ev = ov.trades.filter(t => t.exit_time).map(t => ({ ts: t.exit_time, ic: sgn(t.pnl_net) < 0 ? '↘' : '↗', k: cls(t.pnl_net), title: `Fechou ${coinBase(t.symbol)} ${t.side}`, sub: fmt.dateTime(t.exit_time), v: fmt.money(t.pnl_net, { signed: true }), vk: cls(t.pnl_net), pill: ['ok', 'Concluído'] }));

@@ -177,8 +177,9 @@
         <!-- 5a. Watchlist: moedas da planilha com score, preço/24h/7d (mini) e estrela nos pares ativos -->
         <section class="card c8 mg-only" id="watch-card" aria-labelledby="watch-h" hidden>
             <header class="card-head"><h2 id="watch-h">Watchlist da planilha</h2><a href="#sheet">Ver planilha →</a></header>
+            <div class="tfilt" id="watch-filters"><div class="chips"><button type="button" class="chip on" data-f="">Todas</button><button type="button" class="chip" data-f="active">Ativas</button><button type="button" class="chip" data-f="green">Verde</button><button type="button" class="chip" data-f="yellow">Amarelo</button><button type="button" class="chip" data-f="red">Vermelho</button></div><input type="search" class="tsearch" id="watch-q" placeholder="Buscar ativo" aria-label="Buscar ativo na watchlist" autocomplete="off"></div>
             <div class="table-scroll"><table class="table" id="watch-table">
-                <thead><tr><th scope="col" class="idx">#</th><th scope="col">Ativo</th><th scope="col" class="r">Preço</th><th scope="col" class="r">24h</th><th scope="col">Tendência 7d</th><th scope="col" class="r" aria-label="Ativo no robô">★</th></tr></thead>
+                <thead><tr><th scope="col" class="idx">#</th><th scope="col" data-sort="symbol"><button type="button">Ativo</button></th><th scope="col" class="r" data-sort="last"><button type="button">Preço</button></th><th scope="col" class="r" data-sort="change"><button type="button">24h</button></th><th scope="col">Tendência 7d</th><th scope="col" class="r" data-sort="star" aria-label="Ativo no robô"><button type="button">★</button></th></tr></thead>
                 <tbody><tr><td colspan="6" class="empty sans">Carregando…</td></tr></tbody>
             </table></div>
         </section>
@@ -201,9 +202,10 @@
         <!-- 6. Posições (perpétuos abertos) com alocação por notional -->
         <section class="card c12" id="hold-card" aria-labelledby="hold-h">
             <header class="card-head"><h2 id="hold-h">Posições</h2><span class="cs">Total: <b id="hold-total">—</b></span></header>
+            <div class="tfilt" id="hold-filters"><div class="chips"><button type="button" class="chip on" data-f="">Todos</button><button type="button" class="chip" data-f="LONG">LONG</button><button type="button" class="chip" data-f="SHORT">SHORT</button></div><input type="search" class="tsearch" id="hold-q" placeholder="Buscar ativo" aria-label="Buscar ativo nas posições" autocomplete="off"></div>
             <div class="table-scroll"><table class="table" id="hold-table">
-                <thead><tr><th scope="col" class="idx">#</th><th scope="col">Ativo</th><th scope="col" class="r">Contratos</th><th scope="col" class="r">Valor</th><th scope="col" class="r">Retorno</th><th scope="col">Alocação</th></tr></thead>
-                <tbody><tr><td colspan="6" class="empty sans">Sem posições abertas.</td></tr></tbody>
+                <thead><tr><th scope="col" class="idx">#</th><th scope="col" data-sort="symbol"><button type="button">Ativo</button></th><th scope="col" class="r" data-sort="quantity"><button type="button">Contratos</button></th><th scope="col" class="r" data-sort="notional" aria-sort="descending"><button type="button">Valor</button></th><th scope="col" class="r" data-sort="roe"><button type="button">Retorno</button></th><th scope="col" data-sort="notional"><button type="button">Alocação</button></th>{% if user.role == 'admin' %}<th scope="col" class="r" id="hold-drain-h">Drenagem</th>{% endif %}</tr></thead>
+                <tbody><tr><td colspan="7" class="empty sans">Sem posições abertas.</td></tr></tbody>
             </table></div>
         </section>
         <!-- 7a. Atividade recente: trades fechados + créditos (recarga/cobrança/PIX pendente) -->

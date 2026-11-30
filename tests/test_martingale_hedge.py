@@ -475,13 +475,13 @@ def test_fills_slots_of_current_sheet_row_and_shrinks_when_row_drops(_one_slot_a
 
 
 def test_free_slot_takes_first_red_of_ranking_when_no_green_or_yellow(_one_slot_auto, caplog):
-    ex = _Ex(balance=500.0, min_notional=1.0)   # faixa 500 → 3 moedas, ADA+XRP ativos, resto vermelho
+    ex = _Ex(balance=500.0, min_notional=1.0)   # faixa 500 → 4 moedas, ADA+XRP ativos, resto vermelho
     bot, r = _runner(ex, pairs=("ADAUSDT", "XRPUSDT"))
     _scored(r, ADA="red", XRP="red", BNB="red", TRX="red", DOGE="green")   # DOGE é vermelha fixa: fora do ranking
     caplog.set_level("INFO")
     r.tick()
-    assert list(r.pairs) == ["ADAUSDT", "XRPUSDT", "BNBUSDT"]
-    assert "ocupando vaga livre com BNBUSDT (3º no ranking, vermelho: adx 40 (>35); faixa pede 3 moeda(s))" in caplog.text
+    assert list(r.pairs) == ["ADAUSDT", "XRPUSDT", "BNBUSDT", "TRXUSDT"]   # 2 vagas livres: 3º e 4º do ranking
+    assert "ocupando vaga livre com BNBUSDT (3º no ranking, vermelho: adx 40 (>35); faixa pede 4 moeda(s))" in caplog.text
     assert "nenhuma verde/amarela elegível" not in caplog.text
 
 
@@ -490,7 +490,7 @@ def test_free_slot_prefers_green_over_red(_one_slot_auto):
     bot, r = _runner(ex, pairs=("ADAUSDT", "XRPUSDT"))
     _scored(r, ADA="yellow", XRP="yellow", BNB="red", TRX="green")   # BNB é 3º no ranking; TRX 1º verde
     r.tick()
-    assert list(r.pairs) == ["ADAUSDT", "XRPUSDT", "TRXUSDT"]
+    assert list(r.pairs) == ["ADAUSDT", "XRPUSDT", "TRXUSDT", "BNBUSDT"]   # faixa 500 = 4 moedas: verde entra antes da vermelha
 
 
 def test_logs_once_per_hour_when_row_wants_more_coins_but_none_is_eligible(_one_slot_auto, caplog, monkeypatch):

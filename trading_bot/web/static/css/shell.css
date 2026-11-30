@@ -394,3 +394,10 @@ body.readonly #rdist-row, body.readonly #trades-card, body.readonly #eng-card { 
 .act-v { margin-left:auto; text-align:right; display:flex; flex-direction:column; align-items:flex-end; gap:3px; line-height:1.2; white-space:nowrap; } .act-v b { font-family:var(--font-mono); font-size:13.5px; }
 @media (max-width: 1100px) { .ov-grid > .c4, .ov-grid > .c6, .ov-grid > .c8 { grid-column:span 12; } .ov-deco { width:140px; right:16px; } .ov-perf .card-head { padding-right:150px; } .ov-chart { height:300px; } }
 @media (max-width: 760px) { .kpis-top { grid-template-columns:repeat(2, minmax(0,1fr)); } .ov-grid { gap:12px; } .ov-col { gap:12px; } .ov-deco { display:none; } .ov-perf .card-head { padding-right:0; } .ctl-kv { grid-template-columns:1fr; } }
+
+/* Filtros das tabelas da visão geral (Posições/Watchlist): chips + busca; cabeçalho ordenável usa th[data-sort] do .table */
+.tfilt { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 8px; } .tfilt .chips { margin:0; flex-wrap:wrap; }
+.tsearch { font:inherit; font-size:12.5px; color:var(--text); background:var(--bg-elevated); border:1px solid var(--border); border-radius:999px; padding:5px 12px; width:150px; min-width:0; outline:none; }
+.tsearch:focus-visible { border-color:var(--accent); box-shadow:0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.table th[data-sort] button { cursor:pointer; } .table th[data-sort] button:hover { color:var(--text); }
+#hold-table .badge.warn { margin-left:6px; }

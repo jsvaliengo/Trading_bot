@@ -96,7 +96,7 @@ def score_pair(klines_1d: List[List[Any]], klines_4h: List[List[Any]], cfg=confi
 COINTECH2U_SHEET = [
     ("90–150", 90, "Basic Strategy", 5, 5, 20, 300, True, 1),
     ("300", 300, "Basic Strategy", 6, 6, 20, 360, True, 2),
-    ("500", 500, "Basic Strategy", 7, 7, 20, 420, True, 3),
+    ("500", 500, "Basic Strategy", 7, 7, 20, 420, True, 4),
     ("1.000", 1000, "Basic Strategy", 8, 8, 20, 480, True, 6),
     ("2.000", 2000, "Basic Strategy", 9, 9, 20, 540, True, 9),
     ("3.000", 3000, "Basic Strategy", 10, 10, 20, 600, False, 9),
