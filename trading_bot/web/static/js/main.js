@@ -1360,7 +1360,8 @@
     const ov = { sym: null, tf: '1h', g: null, shown: null, timer: null, miniTimer: null, miniKey: '', mini: {}, trades: [] };
     const activePairs = () => Object.keys((state.live && state.live.martingale && state.live.martingale.pairs) || {});
     const rankedPairs = () => (((state.live && state.live.sheet) || {}).ranking || []).filter(r => !r.sheet_red).map(r => r.symbol);
-    const miniSyms = () => { const a = activePairs(); for (const s of rankedPairs()) { if (a.length >= 3) break; if (!a.includes(s)) a.push(s); } return a.slice(0, 3); };
+    // mini-cards: todo par com posição aberta (mesmas pernas do anel, drenagem inclusa); sem posição, os pares ativos do runner. Máx 12 (planilha e /api/market/mini)
+    const miniSyms = () => { const open = [...new Set((((state.live || {}).martingale || {}).legs || []).filter(l => isNum(l.quantity) && l.quantity > 0).map(l => l.symbol))]; return (open.length ? open : activePairs()).slice(0, 12); };
     const watchSyms = () => { const a = activePairs(), r = rankedPairs(); return [...a, ...r.filter(s => !a.includes(s))].slice(0, 8); };
     function renderOverview(l) {
         const m = l.martingale, s = l.summary || {}, pos = l.positions || [];
@@ -1370,7 +1371,7 @@
         const k = [...miniSyms(), ...watchSyms()].join(); if (ov.miniTimer && k !== ov.miniKey) { ov.miniKey = k; ovFetchMini(); }
     }
     function renderOverviewHist(trades) { ov.trades = trades; renderActivity(); renderTact(); renderPulse(); }
-    // seletor do gráfico: pares ativos (ou os 3 dos mini-cards sem martingale)
+    // seletor do gráfico: pares ativos (ou os dos mini-cards)
     function renderOvSyms() {
         const syms = activePairs().length ? activePairs() : miniSyms(), sel = $('ov-sym');
         if (syms.join() !== Array.from(sel.options).map(o => o.value).join()) sel.innerHTML = syms.map(x => `<option value="${esc(x)}">${esc(coinBase(x))}/USDT</option>`).join('');
@@ -1410,9 +1411,9 @@
     const dropCharts = (prefix) => Object.keys(charts).filter(k => k.startsWith(prefix)).forEach(k => { charts[k].destroy(); delete charts[k]; });
     const spark24 = (sym) => ((ov.mini[sym] || {}).spark || []).slice(-6);   // velas 4h: 6 pontos = 24h
     function renderMini() {
-        const syms = miniSyms(), p = palette(); dropCharts('mini-spark-');
+        const syms = miniSyms(), p = palette(); dropCharts('mini-spark-'); $('mini-assets').hidden = !syms.length;
         $('mini-assets').innerHTML = syms.map(sym => { const q = ov.mini[sym] || {}, ch = q.change_24h_pct;
-            return `<div class="asset">${coinAvatar(sym)}<span class="asset-n"><b>${esc(coinBase(sym))}</b><small>USDT perp${activePairs().includes(sym) ? ' · ativo' : ''}</small></span><span class="asset-v"><b>${fmt.price(q.last)}</b><small class="${cls(ch)}">${isNum(ch) ? `${sgn(ch) >= 0 ? '↗' : '↘'} ${fmt.pct(ch)} (24h)` : '—'}</small></span><span class="wspark"><canvas id="mini-spark-${esc(coinBase(sym))}"></canvas></span></div>`; }).join('');
+            return `<div class="asset">${coinAvatar(sym)}<span class="asset-n"><b>${esc(coinBase(sym))}</b></span><span class="asset-v"><b>${fmt.price(q.last)}</b><small class="${cls(ch)}">${isNum(ch) ? `${sgn(ch) >= 0 ? '↗' : '↘'} ${fmt.pct(ch)} (24h)` : '—'}</small></span><span class="wspark"><canvas id="mini-spark-${esc(coinBase(sym))}"></canvas></span></div>`; }).join('');
         syms.forEach(sym => sparkline(`mini-spark-${coinBase(sym)}`, spark24(sym), sgn((ov.mini[sym] || {}).change_24h_pct) < 0 ? p.bad : p.good));
     }
     function renderWatch() {

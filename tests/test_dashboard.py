@@ -2701,6 +2701,8 @@ def test_market_mini_endpoint_uses_public_api_once_per_symbol(monkeypatch):
     client.get("/api/market/mini?symbols=ADAUSDT,BNBUSDT")
     assert len(calls) == 3   # cache
     assert client.get("/api/market/mini?symbols=").get_json()["symbols"] == {}
+    many = ",".join(f"S{i}USDT" for i in range(13))   # teto = 12 pares (máximo da planilha)
+    assert market.MINI_MAX == 12 and len(client.get(f"/api/market/mini?symbols={many}").get_json()["symbols"]) == 12
 
 
 def test_overview_grid_cards_and_ids():
@@ -2730,3 +2732,6 @@ def test_overview_grid_cards_and_ids():
     for fn in ("renderOverview(", "renderHold(", "renderCtl(", "renderGauge(", "renderPulse(", "renderActivity(", "renderTact(", "renderWatch(", "renderMini(", "ovFetchChart("):
         assert "function " + fn in js, fn
     assert "/api/market/mini?symbols=" in js and "'30d': 30 * 864e5" in js
+    # mini-cards = todo par com posição aberta (pernas do martingale), até 12; nunca um top 3 completado pelo ranking
+    mini = js.split("const miniSyms = ")[1].split("\n")[0]
+    assert ".legs" in mini and "quantity > 0" in mini and "slice(0, 12)" in mini and "rankedPairs" not in mini
