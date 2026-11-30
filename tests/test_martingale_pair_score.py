@@ -3,6 +3,8 @@ lateral calmo → verde; tendência forte → vermelho por adx/movimento; volume
 misto → amarelo; dados curtos → unknown; cache mantém o último resultado em falha de rede."""
 from __future__ import annotations
 
+import threading
+
 import pytest
 
 from trading_bot.core.config import config
@@ -109,6 +111,21 @@ def test_cache_refresh_drops_open_candle_and_keeps_last_result_on_failure():
     fresh = ps.PairScoreCache(ex, ["TRXUSDT"], refresh_minutes=1)
     fresh.refresh()
     assert fresh.get()["scores"]["TRXUSDT"]["color"] == "unknown" and fresh.refresh_seconds == 60
+
+
+def test_cache_get_returns_empty_until_first_full_refresh():
+    class _Peeking(_Exchange):
+        def get_klines_raw(self, symbol, interval, limit=50):
+            if symbol == "TRXUSDT" and interval == "1d":
+                self.seen_mid_refresh = cache.get()  # o runner lendo no meio da 1ª rodada
+            return super().get_klines_raw(symbol, interval, limit)
+
+    ex = _Peeking()
+    cache = ps.PairScoreCache(ex, ["ADAUSDT", "TRXUSDT", "BNBUSDT"], 720)
+    cache._thread = threading.current_thread()  # refresh roda aqui; get() não deve abrir outra
+    cache.refresh()
+    assert ex.seen_mid_refresh == {"scores": {}, "updated_at": None}
+    assert sorted(cache.get()["scores"]) == ["ADAUSDT", "BNBUSDT", "TRXUSDT"]
 
 
 def test_cache_get_without_exchange_returns_empty_and_starts_no_thread():
