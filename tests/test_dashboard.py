@@ -1067,6 +1067,77 @@ def _close_position(client, symbol, body):
     )
 
 
+def _drain_bot():
+    bot = _make_bot()
+    bot.martingale = SimpleNamespace(pairs={"ADAUSDT": {}, "BNBUSDT": {}}, drain={"BNBUSDT"}, _announce=MagicMock())
+    bot.save_state = MagicMock()
+    return bot
+
+
+def test_drain_route_admin_csrf_symbol_and_persist():
+    """Drenar/Manter pelo painel: on/off altera runner.drain, grava o state na hora e anuncia; símbolo fora de
+    runner.pairs → 400; sem CSRF → 400."""
+    from trading_bot.web.app import create_app
+    bot = _drain_bot()
+    app, _ = create_app(bot)
+    client = app.test_client()
+    _login(client)
+    assert client.post("/api/control/drain", json={"symbol": "ADAUSDT", "on": True}).status_code == 400   # sem CSRF
+    r = _post(client, "/api/control/drain", {"symbol": "ADAUSDT", "on": True})
+    assert r.status_code == 200 and r.get_json() == {"ok": True, "symbol": "ADAUSDT", "on": True, "draining": ["ADAUSDT", "BNBUSDT"]}
+    assert bot.martingale.drain == {"ADAUSDT", "BNBUSDT"} and bot.save_state.call_count == 1
+    assert "ADAUSDT entrou na drenagem" in bot.martingale._announce.call_args[0][0]
+    r = _post(client, "/api/control/drain", {"symbol": "bnbusdt", "on": False})   # símbolo normalizado
+    assert r.status_code == 200 and r.get_json()["draining"] == ["ADAUSDT"]
+    assert bot.martingale.drain == {"ADAUSDT"} and bot.save_state.call_count == 2
+    assert _post(client, "/api/control/drain", {"symbol": "XRPUSDT", "on": True}).status_code == 400
+    assert _post(client, "/api/control/drain", {}).status_code == 400
+    assert bot.martingale.drain == {"ADAUSDT"}
+
+
+def test_drain_route_non_admin_403_and_no_runner_409():
+    from trading_bot.web.app import create_app
+    bot = _drain_bot()
+    app, _ = create_app(bot)
+    app.config["PLATFORM"].create_user("maria", "senha-forte")
+    maria = app.test_client()
+    _login(maria, user="maria", pw="senha-forte")
+    assert _post(maria, "/api/control/drain", {"symbol": "ADAUSDT", "on": True}).status_code == 403
+    assert bot.martingale.drain == {"BNBUSDT"}
+    del bot.martingale   # conta sem martingale (ex.: Donchian) → 409
+    admin = app.test_client()
+    _login(admin)
+    assert _post(admin, "/api/control/drain", {"symbol": "ADAUSDT", "on": True}).status_code == 409
+
+
+def test_overview_tables_have_filters_sort_and_drain_button():
+    """Posições/Watchlist: chips + busca + cabeçalhos ordenáveis (th[data-sort] como o histórico); coluna Drenagem só
+    pro admin; JS usa um único helper tableView e o botão Drenar/Manter bate em /api/control/drain com confirm()."""
+    from trading_bot.web.app import create_app
+    app, _ = create_app(_make_bot())
+    app.config["PLATFORM"].create_user("maria", "senha-forte")
+    client = app.test_client()
+    _login(client)
+    html = client.get("/").data.decode()
+    hold = html.split('id="hold-card"')[1].split("</section>")[0]
+    watch = html.split('id="watch-card"')[1].split("</section>")[0]
+    assert 'id="hold-filters"' in hold and 'id="hold-q"' in hold and [m for m in re.findall(r'data-f="([^"]*)"', hold)] == ["", "LONG", "SHORT"]
+    assert [m for m in re.findall(r'data-sort="([^"]+)"', hold)] == ["symbol", "quantity", "notional", "roe", "notional"]
+    assert 'id="hold-drain-h"' in hold and 'colspan="7"' in hold
+    assert 'id="watch-filters"' in watch and 'id="watch-q"' in watch and [m for m in re.findall(r'data-f="([^"]*)"', watch)] == ["", "active", "green", "yellow", "red"]
+    assert [m for m in re.findall(r'data-sort="([^"]+)"', watch)] == ["symbol", "last", "change", "star"]
+    maria = app.test_client()
+    _login(maria, user="maria", pw="senha-forte")
+    assert 'id="hold-drain-h"' not in maria.get("/").data.decode()
+    js = client.get("/static/js/main.js").data.decode()
+    assert js.count("function tableView(") == 1 and "tableView('hold'" in js and "tableView('watch'" in js
+    assert "data-drain=" in js and "'/api/control/drain'" in js and "confirm(on ?" in js and "'Manter' : 'Drenar'" in js
+    assert '<span class="badge warn">drenando</span>' in js
+    assert ".slice(0, 8)" in js.split("const watchSyms = ")[1].split("\n")[0] and "watchFilter(s, v.f)" in js   # corte depois do filtro
+    css = client.get("/static/css/shell.css").data.decode()
+    assert ".tfilt" in css and ".tsearch" in css
+
+
 def test_close_position_requires_matching_confirm():
     from trading_bot.web.app import create_app
     bot = _make_bot()
