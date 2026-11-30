@@ -361,10 +361,9 @@ body.readonly #rdist-row, body.readonly #trades-card, body.readonly #eng-card { 
 .seg-b { flex:1; border:0; background:transparent; color:var(--text-dim); font:inherit; font-size:13px; font-weight:600; padding:8px 10px; border-radius:999px; cursor:pointer; text-align:center; }
 .seg-b.on { background:var(--accent); color:var(--on-accent); }
 .seg-b:disabled { cursor:default; opacity:.9; }
-.seg-ro .seg-b { cursor:default; } .seg-ro .seg-b.on.off { background:var(--bad-soft); color:var(--bad); }
 .ctl-kv { display:grid; grid-template-columns:1fr 1fr; gap:8px 12px; margin:6px 0 14px; }
 .ctl-kv div { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 12px; border-radius:12px; background:var(--bg-elevated); border:1px solid var(--border); min-width:0; }
-.ctl-kv dt { font-size:11.5px; color:var(--text-muted); } .ctl-kv dd { font-family:var(--font-mono); font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ctl-kv dt { font-size:11.5px; color:var(--text-muted); } .ctl-kv dd.pos { color:var(--good); } .ctl-kv dd.neg { color:var(--bad); } .ctl-kv dd { font-family:var(--font-mono); font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .ctl-close { width:100%; min-height:44px; font-size:14px; margin-top:auto; }
 #ctl-card { display:flex; flex-direction:column; } #ctl-card[hidden] { display:none; }
 /* Watchlist / Posições: sparkline inline e estrela */
