@@ -748,6 +748,122 @@ def test_fixed_mode_bumps_base_to_min_notional_instead_of_skipping(monkeypatch, 
     assert r3.start() and r3.base == 2.5                                 # $4 dobrado < $5: base = 5/2
 
 
+# ───────────── FOLLOW_SHEET: 1ª ordem/stop/double first pela faixa da planilha ─────────────
+@pytest.fixture
+def _env_profile(monkeypatch):
+    # env "planilha original" (3/180, sem double): com FOLLOW_SHEET a linha da planilha deve prevalecer
+    for k, v in dict(MARTINGALE_FIRST_ORDER_USDT=3.0, MARTINGALE_FIRST_ORDER_IS_NOTIONAL=False, MARTINGALE_LEVERAGE=20,
+                     MARTINGALE_DOUBLE_FIRST=False, MARTINGALE_STOP_LOSS_USDT=180.0, MARTINGALE_AUTO_PAIRS=False).items():
+        monkeypatch.setattr(config, k, v)
+
+
+def test_follow_sheet_takes_first_order_stop_and_double_first_from_row(_env_profile, monkeypatch, caplog):
+    monkeypatch.setattr(config, "MARTINGALE_FOLLOW_SHEET", True)
+    ex = _Ex(balance=300.0, min_notional=5.0)
+    r = mg.MartingaleRunner(_bot(ex))
+    caplog.set_level("INFO")
+    assert r.start()
+    assert (r.first_order, r.stop_usdt, r.double_first, r.base) == (6.0, 360.0, True, 120.0)   # faixa 300: 6 × 20x
+    assert "sizing fixo (planilha) — 1ª ordem $6" in caplog.text and "stop $360" in caplog.text
+    assert r.snapshot()["params"] == {**r.snapshot()["params"], "first_order_usdt": 6.0, "stop_loss_usdt": 360.0,
+                                      "double_first": True, "follow_sheet": True}
+    r.tick()
+    assert [o["quantity"] for o in ex.orders] == [pytest.approx(2.4)] * 2        # 1ª ordem dobrada: $240 @ 100
+    assert r.ladder([], equity=300.0)["portfolio_stop_equity"] == pytest.approx(300 - 360)
+
+
+def test_follow_sheet_row_change_moves_stop_now_but_base_only_for_new_cycles(_env_profile, monkeypatch, caplog):
+    monkeypatch.setattr(config, "MARTINGALE_FOLLOW_SHEET", True)
+    ex = _Ex(balance=300.0, min_notional=5.0)
+    bot = _bot(ex)
+    r = mg.MartingaleRunner(bot)
+    assert r.start()
+    r.tick()                                                   # escada aberta com B = 120 (faixa 300)
+    caplog.set_level("INFO")
+    ex.balance = 500.0                                         # faixa 500: 1ª ordem 7 → B = 140, stop 420
+    r.tick()
+    assert (r.first_order, r.stop_usdt, r.base) == (7.0, 420.0, 140.0)
+    assert "planilha: faixa 500 → 1ª ordem $7, stop $420, double first ON" in caplog.text
+    assert any("faixa 500" in c[0][0] for c in bot.telegram.send_message.call_args_list)
+    assert r.ladder([], equity=500.0)["portfolio_stop_equity"] == pytest.approx(500 - 420)   # stop vale já
+    ex.price = 98.5
+    r.tick()
+    add = [o for o in ex.orders if o["position_side"] == "LONG"][-1]
+    assert add["quantity"] == pytest.approx(round(240 / 98.5, 2))                 # nível 1 = 2 × 120 (base antiga)
+    assert r.snapshot()["pairs"]["ADAUSDT"]["LONG"]["base"] == 120.0              # persistido com a perna
+    _tp_closed_all(ex, r)
+    ex.price = 100.0
+    r.tick()
+    assert [o["quantity"] for o in ex.orders[-2:]] == [pytest.approx(2.8)] * 2   # ciclo novo: 2 × 140 @ 100
+    r.tick()
+    assert "planilha: faixa" in caplog.text and caplog.text.count("planilha: faixa 500") == 1   # faixa igual não reanuncia
+
+
+def test_follow_sheet_off_or_equity_below_first_row_keeps_env(_env_profile, monkeypatch):
+    r = mg.MartingaleRunner(_bot(_Ex(balance=300.0, min_notional=5.0)))
+    assert r.start() and (r.first_order, r.stop_usdt, r.double_first, r.base) == (3.0, 180.0, False, 60.0)
+    monkeypatch.setattr(config, "MARTINGALE_FOLLOW_SHEET", True)
+    ex = _Ex(balance=80.0, min_notional=5.0)
+    r2 = mg.MartingaleRunner(_bot(ex))
+    assert r2.start() and (r2.first_order, r2.stop_usdt, r2.double_first, r2.base) == (3.0, 180.0, False, 60.0)
+    r2.tick()
+    assert (r2.first_order, r2.stop_usdt) == (3.0, 180.0)
+
+
+
+def test_follow_sheet_double_first_off_in_upper_row_keeps_open_ladder_and_applies_to_new_cycle(_env_profile, monkeypatch):
+    monkeypatch.setattr(config, "MARTINGALE_FOLLOW_SHEET", True)
+    ex = _Ex(balance=2000.0, min_notional=5.0)
+    r = mg.MartingaleRunner(_bot(ex))
+    assert r.start() and (r.base, r.double_first) == (180.0, True)        # faixa 2.000: 9 × 20x, dobrada
+    r.tick()
+    assert [o["quantity"] for o in ex.orders] == [pytest.approx(3.6)] * 2  # 2 × 180 @ 100
+    ex.balance = 3000.0                                                    # faixa 3.000: 10 × 20x, SEM double
+    ex.price = 98.5
+    r.tick()
+    assert (r.base, r.double_first, r.stop_usdt) == (200.0, False, 600.0)
+    add = [o for o in ex.orders if o["position_side"] == "LONG"][-1]
+    assert add["quantity"] == pytest.approx(round(360 / 98.5, 2))         # nível 1 = 2 × 180 (base da escada aberta)
+    _tp_closed_all(ex, r)
+    ex.price = 100.0
+    r.tick()
+    assert [o["quantity"] for o in ex.orders[-2:]] == [pytest.approx(2.0)] * 2   # ciclo novo: 200, 1ª ordem simples
+
+
+def test_follow_sheet_old_state_without_leg_base_falls_back_to_runner_base(_env_profile, monkeypatch):
+    monkeypatch.setattr(config, "MARTINGALE_FOLLOW_SHEET", True)
+    ex = _Ex(balance=300.0, min_notional=5.0)
+    r = mg.MartingaleRunner(_bot(ex))
+    assert r.start()
+    r.tick()                                                   # escada B = 120 aberta
+    legs = r.snapshot()["pairs"]
+    for side in legs["ADAUSDT"].values():
+        side.pop("base")                                       # state salvo por versão anterior (sem Leg.base)
+    r2 = mg.MartingaleRunner(_bot(ex))
+    r2.saved_legs = legs
+    assert r2.start() and r2.base == 120.0
+    ex.price = 98.5
+    r2.tick()
+    add = [o for o in ex.orders if o["position_side"] == "LONG"][-1]
+    assert add["quantity"] == pytest.approx(round(240 / 98.5, 2))      # nível 1 com a base do runner (2 × 120)
+    assert r2.pairs["ADAUSDT"].legs["LONG"].level == 2
+
+
+def test_tick_with_zero_equity_skips_stop_and_keeps_sheet_row(_env_profile, monkeypatch):
+    monkeypatch.setattr(config, "MARTINGALE_FOLLOW_SHEET", True)
+    ex = _Ex(balance=600.0, min_notional=5.0)
+    bot = _bot(ex)
+    r = mg.MartingaleRunner(bot)
+    assert r.start() and r.stop_usdt == 420.0                  # faixa 500; piso = 600 − 420 = 180 > 0
+    r.tick()
+    ex.balance = 0.0                                           # Bitget devolve 0.0 quando a API falha
+    r.tick()
+    assert bot.closed == [] and not bot.paused and r.stops == 0
+    assert (r.first_order, r.stop_usdt, r.base) == (7.0, 420.0, 140.0)
+    ex.balance = 600.0
+    r.tick()
+    assert bot.closed == []
+
 # ───────────── drenagem de par (MARTINGALE_DRAIN_PAIRS / /drain) ─────────────
 @pytest.fixture
 def _drain_ada(monkeypatch):

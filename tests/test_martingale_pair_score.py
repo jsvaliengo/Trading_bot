@@ -114,3 +114,10 @@ def test_cache_refresh_drops_open_candle_and_keeps_last_result_on_failure():
 def test_cache_get_without_exchange_returns_empty_and_starts_no_thread():
     cache = ps.PairScoreCache(None, ["ADAUSDT"], 720)
     assert cache.get() == {"scores": {}, "updated_at": None} and cache._thread is None
+
+
+def test_sheet_stop_is_60x_first_order_in_every_row_and_low_rows_step_by_one():
+    for row in ps.COINTECH2U_SHEET:
+        assert row[6] == 60 * row[3] == 60 * row[4], row
+    assert [(r[1], r[3], r[6]) for r in ps.COINTECH2U_SHEET[:6]] == [
+        (90, 5, 300), (300, 6, 360), (500, 7, 420), (1000, 8, 480), (2000, 9, 540), (3000, 10, 600)]

@@ -387,6 +387,9 @@ class TradingConfig:
     MARTINGALE_FIRST_ORDER_IS_NOTIONAL: bool = _env_bool("TRADING_BOT_MARTINGALE_FIRST_ORDER_IS_NOTIONAL", False)
     MARTINGALE_DOUBLE_FIRST: bool = _env_bool("TRADING_BOT_MARTINGALE_DOUBLE_FIRST", False)
     MARTINGALE_STOP_LOSS_USDT: float = _env_float("TRADING_BOT_MARTINGALE_STOP_LOSS_USDT", 0.0)
+    # FOLLOW_SHEET: com sizing fixo, 1ª ordem/stop/double first vêm da linha da COINTECH2U_SHEET pela equity
+    # (reavaliada a cada tick, como as vagas); abaixo de $90 valem os envs acima. Base nova só em ciclo novo.
+    MARTINGALE_FOLLOW_SHEET: bool = _env_bool("TRADING_BOT_MARTINGALE_FOLLOW_SHEET", False)
     # Score por regras das moedas da planilha CoinTech2u (dashboard, só leitura; não troca par).
     # Verde abaixo do *_GREEN, vermelho acima do *_RED, amarelo no meio; ver docs/MARTINGALE_HEDGE.md.
     # MOVE_GREEN=0 usa o alcance da escada (STEP_PERCENT × MAX_LEVELS).

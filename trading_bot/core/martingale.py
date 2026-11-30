@@ -131,7 +131,7 @@ def _pct_away(px: Optional[float], mark: Optional[float]) -> Optional[float]:
     return (px - mark) / mark * 100.0 if (px and mark) else None
 
 
-LEG_STATE = ("level", "last_fill", "avg", "qty", "last_add_ts")   # persistido no bot_state
+LEG_STATE = ("level", "last_fill", "avg", "qty", "last_add_ts", "base")   # persistido no bot_state
 
 
 @dataclass
@@ -145,9 +145,10 @@ class Leg:
     avg: float = 0.0
     qty: float = 0.0
     last_add_ts: float = 0.0  # epoch do último fill: intervalo mínimo entre adições
+    base: float = 0.0         # B com que o ciclo abriu (FOLLOW_SHEET troca a base só pra ciclo novo); 0 = runner.base
 
     def reset(self) -> None:
-        self.level, self.last_fill, self.avg, self.qty = 0, 0.0, 0.0, 0.0
+        self.level, self.last_fill, self.avg, self.qty, self.base = 0, 0.0, 0.0, 0.0, 0.0
 
 
 @dataclass
@@ -168,6 +169,11 @@ class MartingaleRunner:
         self.bot = bot
         self.enabled = False
         self.base: float = 0.0
+        # em uso (env, ou linha da planilha com FOLLOW_SHEET); start() recarrega da config
+        self.first_order: float = config.MARTINGALE_FIRST_ORDER_USDT
+        self.double_first: bool = config.MARTINGALE_DOUBLE_FIRST
+        self.stop_usdt: float = config.MARTINGALE_STOP_LOSS_USDT
+        self._sheet_row: Optional[int] = None
         self.capital: float = 0.0
         self.peak: float = 0.0
         self.pairs: Dict[str, PairPlan] = {}
@@ -191,8 +197,8 @@ class MartingaleRunner:
                 "step_percent": c.MARTINGALE_STEP_PERCENT, "multiplier": c.MARTINGALE_MULTIPLIER,
                 "tp_percent": c.MARTINGALE_TP_PERCENT, "max_levels": c.MARTINGALE_MAX_LEVELS,
                 "portfolio_stop_percent": c.MARTINGALE_PORTFOLIO_STOP_PERCENT, "leverage": c.MARTINGALE_LEVERAGE,
-                "first_order_usdt": c.MARTINGALE_FIRST_ORDER_USDT, "double_first": c.MARTINGALE_DOUBLE_FIRST,
-                "stop_loss_usdt": c.MARTINGALE_STOP_LOSS_USDT,
+                "first_order_usdt": self.first_order, "double_first": self.double_first,
+                "stop_loss_usdt": self.stop_usdt, "follow_sheet": c.MARTINGALE_FOLLOW_SHEET,
             },
         }
 
@@ -202,7 +208,7 @@ class MartingaleRunner:
         dashboard (symbol, side, entry_price, quantity, mark_price, unrealized_pnl_usd)."""
         c = config
         out = self.snapshot()
-        stop_eq = portfolio_stop_floor(self.peak, c.MARTINGALE_PORTFOLIO_STOP_PERCENT, c.MARTINGALE_STOP_LOSS_USDT)
+        stop_eq = portfolio_stop_floor(self.peak, c.MARTINGALE_PORTFOLIO_STOP_PERCENT, self.stop_usdt)
         out["portfolio_stop_equity"] = stop_eq
         out["portfolio_stop_room_pct"] = (equity - stop_eq) / equity * 100.0 if equity else None
         room = equity - stop_eq if equity else None
@@ -223,7 +229,7 @@ class MartingaleRunner:
                     other = by_key.get(f"{sym}_{'SHORT' if side == 'LONG' else 'LONG'}") or {}
                     oqty = float(other.get("quantity") or 0)
                     level = leg.level or infer_level(avg * qty, self.base, c.MARTINGALE_MULTIPLIER, c.MARTINGALE_MAX_LEVELS,
-                                                     c.MARTINGALE_DOUBLE_FIRST)
+                                                     self.double_first)
                     tp = tp_price(avg, side, c.MARTINGALE_TP_PERCENT) if avg else None
                     nxt = (next_trigger(leg.last_fill or avg, side, c.MARTINGALE_STEP_PERCENT)
                            if avg and level < c.MARTINGALE_MAX_LEVELS else None)
@@ -259,28 +265,31 @@ class MartingaleRunner:
             self.peak = float(self.bot.drawdown_equity(self.capital))
         # state > env: o conjunto escolhido pelo ranking sobrevive ao restart; AUTO_PAIRS=false prende a env
         symbols = list(self.saved_pairs) if c.MARTINGALE_AUTO_PAIRS and self.saved_pairs else list(c.MARTINGALE_PAIRS or [])
-        fixed = c.MARTINGALE_FIRST_ORDER_USDT > 0
+        self.first_order, self.double_first, self.stop_usdt = (c.MARTINGALE_FIRST_ORDER_USDT, c.MARTINGALE_DOUBLE_FIRST,
+                                                               c.MARTINGALE_STOP_LOSS_USDT)
+        self._sheet_row = None
+        fixed = self.first_order > 0
         if fixed:
-            self.base = fixed_base_notional(c.MARTINGALE_FIRST_ORDER_USDT, c.MARTINGALE_LEVERAGE,
-                                            c.MARTINGALE_FIRST_ORDER_IS_NOTIONAL)
-            logger.info(f"🎰 Martingale: sizing fixo (planilha) — 1ª ordem ${c.MARTINGALE_FIRST_ORDER_USDT:g} "
+            src = "planilha" if self._follow_sheet(self.capital, announce=False) else "env"
+            self.base = fixed_base_notional(self.first_order, c.MARTINGALE_LEVERAGE, c.MARTINGALE_FIRST_ORDER_IS_NOTIONAL)
+            logger.info(f"🎰 Martingale: sizing fixo ({src}) — 1ª ordem ${self.first_order:g} "
                         f"{'notional' if c.MARTINGALE_FIRST_ORDER_IS_NOTIONAL else f'de margem × {c.MARTINGALE_LEVERAGE}x'}"
-                        f" = B ${self.base:.2f}{' (1ª ordem dobrada)' if c.MARTINGALE_DOUBLE_FIRST else ''}")
+                        f" = B ${self.base:.2f}{' (1ª ordem dobrada)' if self.double_first else ''}, stop ${self.stop_usdt:g}")
         else:
             self.base = base_notional(capital=self.capital, leverage=c.MARTINGALE_LEVERAGE, n_pairs=len(symbols),
                                       m=c.MARTINGALE_MULTIPLIER, n=c.MARTINGALE_MAX_LEVELS,
-                                      double_first=c.MARTINGALE_DOUBLE_FIRST)
-        if c.MARTINGALE_STOP_LOSS_USDT > 0.25 * self.capital:
-            logger.warning(f"⚠️ Martingale: STOP_LOSS_USDT ${c.MARTINGALE_STOP_LOSS_USDT:g} é "
-                           f"{c.MARTINGALE_STOP_LOSS_USDT / max(self.capital, 1e-9) * 100:.0f}% da banca "
+                                      double_first=self.double_first)
+        if self.stop_usdt > 0.25 * self.capital:
+            logger.warning(f"⚠️ Martingale: STOP_LOSS_USDT ${self.stop_usdt:g} é "
+                           f"{self.stop_usdt / max(self.capital, 1e-9) * 100:.0f}% da banca "
                            f"${self.capital:.2f} (acima dos 25% do clamp do stop em %)")
         for sym in symbols:
             info = ex.get_symbol_info(sym) or {}
             min_notional = float(info.get("minNotional", 0) or 0)
-            first_fill = level_notional(self.base, c.MARTINGALE_MULTIPLIER, 0, c.MARTINGALE_DOUBLE_FIRST)
+            first_fill = level_notional(self.base, c.MARTINGALE_MULTIPLIER, 0, self.double_first)
             if fixed and first_fill < min_notional:
                 # planilha: não pula o par, sobe a base até a 1ª ordem cobrir o minNotional
-                self.base = min_notional / (2.0 if c.MARTINGALE_DOUBLE_FIRST else 1.0)
+                self.base = min_notional / (2.0 if self.double_first else 1.0)
                 logger.warning(f"⚠️ Martingale: {sym} 1ª ordem ${first_fill:.2f} < minNotional ${min_notional:.2f} — "
                                f"base subida para ${self.base:.2f} (vale para todos os pares)")
             elif first_fill < min_notional:
@@ -307,6 +316,28 @@ class MartingaleRunner:
             side: Leg(sym, side, **{k: v for k, v in (saved.get(side) or {}).items() if k in LEG_STATE})
             for side in SIDES}, since=since)
 
+    def _follow_sheet(self, equity: float, *, announce: bool = True) -> bool:
+        """FOLLOW_SHEET + sizing fixo: 1ª ordem, stop e double first da linha da planilha pela equity.
+        Troca só quando a faixa muda; abaixo da 1ª faixa mantém o que está (env no start). Devolve
+        True se os valores em uso vêm da planilha."""
+        c = config
+        if not (c.MARTINGALE_FOLLOW_SHEET and c.MARTINGALE_FIRST_ORDER_USDT > 0):
+            return False
+        row = sheet_row_index(equity)
+        if row is None:
+            return self._sheet_row is not None
+        if row != self._sheet_row:
+            self._sheet_row = row
+            label, _, _, first, _, _, stop, double, _ = COINTECH2U_SHEET[row]
+            self.first_order, self.double_first, self.stop_usdt = float(first), bool(double), float(stop)
+            self.base = fixed_base_notional(first, c.MARTINGALE_LEVERAGE, c.MARTINGALE_FIRST_ORDER_IS_NOTIONAL)
+            msg = f"planilha: faixa {label} → 1ª ordem ${first:g}, stop ${stop:g}, double first {'ON' if double else 'OFF'}"
+            if announce:
+                self._announce(msg)
+            else:
+                logger.info(f"🎰 Martingale: {msg}")
+        return True
+
     def _refuse(self, why: str) -> None:
         self.enabled = False
         self.bot.paused = True
@@ -324,8 +355,12 @@ class MartingaleRunner:
         except Exception as exc:
             logger.warning(f"⚠️ Martingale: exchange indisponível ({exc}) — tick adiado")
             return
+        if equity <= 0:   # Bitget/OKX devolvem 0.0 em falha de API: 0 ≤ piso dispararia o stop de portfólio
+            logger.warning("⚠️ Martingale: equity 0 (falha ao ler a conta) — tick adiado")
+            return
         self.peak = max(self.peak, equity)
-        if portfolio_stop_hit(equity, self.peak, c.MARTINGALE_PORTFOLIO_STOP_PERCENT, c.MARTINGALE_STOP_LOSS_USDT):
+        self._follow_sheet(equity)   # stop novo vale já neste tick; base nova só em ciclo novo (Leg.base)
+        if portfolio_stop_hit(equity, self.peak, c.MARTINGALE_PORTFOLIO_STOP_PERCENT, self.stop_usdt):
             self._portfolio_stop(positions, equity)
             return
         by_key = {f"{p['symbol']}_{p['side']}": p for p in positions}
@@ -361,8 +396,8 @@ class MartingaleRunner:
             return
         ex_avg, ex_qty = float(pos["entry_price"]), float(pos["quantity"])
         if leg.level == 0:          # restart sem estado: a média da exchange é o último fill conhecido
-            leg.level = infer_level(ex_avg * ex_qty, self.base, c.MARTINGALE_MULTIPLIER, c.MARTINGALE_MAX_LEVELS,
-                                    c.MARTINGALE_DOUBLE_FIRST)
+            leg.level = infer_level(ex_avg * ex_qty, leg.base or self.base, c.MARTINGALE_MULTIPLIER, c.MARTINGALE_MAX_LEVELS,
+                                    self.double_first)
             leg.last_fill, leg.avg, leg.qty = ex_avg, ex_avg, ex_qty
             logger.info(f"🔁 Martingale: {leg.side} {plan.symbol} recuperada da exchange (nível {leg.level}, "
                         f"média {ex_avg}, qty {ex_qty})")
@@ -454,7 +489,7 @@ class MartingaleRunner:
     def _peek(self, candidates: List[str]) -> Optional[str]:
         """1º candidato cuja 1ª ordem cobre o minNotional (descarta os que não cabem); não ocupa vaga."""
         c = config
-        first_fill = level_notional(self.base, c.MARTINGALE_MULTIPLIER, 0, c.MARTINGALE_DOUBLE_FIRST)
+        first_fill = level_notional(self.base, c.MARTINGALE_MULTIPLIER, 0, self.double_first)
         while candidates:
             info = self.bot.exchange.get_symbol_info(candidates[0]) or {}
             if first_fill >= float(info.get("minNotional", 0) or 0):
@@ -478,7 +513,7 @@ class MartingaleRunner:
     def _portfolio_stop(self, positions: List[Dict[str, Any]], equity: float) -> None:
         c = config
         self.stops += 1
-        floor = portfolio_stop_floor(self.peak, c.MARTINGALE_PORTFOLIO_STOP_PERCENT, c.MARTINGALE_STOP_LOSS_USDT)
+        floor = portfolio_stop_floor(self.peak, c.MARTINGALE_PORTFOLIO_STOP_PERCENT, self.stop_usdt)
         logger.error(f"🛑 Martingale: STOP DE PORTFÓLIO — equity ${equity:.2f} ≤ piso ${floor:.2f} "
                      f"(pico ${self.peak:.2f}). Fechando {len(positions)} posição(ões) e pausando o bot.")
         failed = [p for p in positions if not self.bot.close_position(p, "Stop de portfólio")]
@@ -501,7 +536,9 @@ class MartingaleRunner:
         a partir do próprio fill; a exchange reconcilia quando refletir a qty)."""
         bot, ex, c = self.bot, self.bot.exchange, config
         sym, side = plan.symbol, leg.side
-        notional = level_notional(self.base, c.MARTINGALE_MULTIPLIER, k, c.MARTINGALE_DOUBLE_FIRST)
+        # ciclo novo (k=0) nasce com a base atual; adições seguem a base com que a escada abriu
+        base = self.base if k == 0 else (leg.base or self.base)
+        notional = level_notional(base, c.MARTINGALE_MULTIPLIER, k, self.double_first)
         qty = _round_qty_for_min_notional(notional / price, price, plan.info)
         if qty <= 0:
             return False
@@ -515,6 +552,7 @@ class MartingaleRunner:
         fill = _fill_price(order, price, f"Martingale {what} {side} {sym}")
         if k == 0:
             leg.reset()
+            leg.base = base
         leg.avg, leg.qty = add_fill(leg.avg, leg.qty, fill, float(order.get("executedQty") or 0) or qty)
         # Degrau medido do pior entre fill e mark: um fill acima do mercado (book raso do testnet,
         # 08/11/26) deixaria o próximo gatilho já satisfeito no tick seguinte.
