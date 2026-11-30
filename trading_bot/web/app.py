@@ -352,7 +352,8 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             return jsonify({"ok": False, "error": "nenhum trade fechado do martingale desde o reset de banca"}), 400
         return jsonify({"ok": True, "stats": stats, **simulate(
             stats, capital, target_daily=num("target_daily", None), days_per_month=int(num("days", 30)),
-            fx=fx, target_brl=num("target_brl", 6000.0), stop_usd=float(getattr(config, "MARTINGALE_STOP_LOSS_USDT", 0.0) or 0.0))})
+            fx=fx, target_brl=num("target_brl", 6000.0), stop_usd=float(getattr(getattr(bot, "martingale", None), "stop_usdt", None)
+                           or getattr(config, "MARTINGALE_STOP_LOSS_USDT", 0.0) or 0.0))})
 
     def plan_account_id() -> int:
         """Conta do plano: ?account=N validado por account_bot(), senão a 1ª conta ativa do usuário."""

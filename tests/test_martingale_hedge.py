@@ -810,6 +810,60 @@ def test_follow_sheet_off_or_equity_below_first_row_keeps_env(_env_profile, monk
     assert (r2.first_order, r2.stop_usdt) == (3.0, 180.0)
 
 
+
+def test_follow_sheet_double_first_off_in_upper_row_keeps_open_ladder_and_applies_to_new_cycle(_env_profile, monkeypatch):
+    monkeypatch.setattr(config, "MARTINGALE_FOLLOW_SHEET", True)
+    ex = _Ex(balance=2000.0, min_notional=5.0)
+    r = mg.MartingaleRunner(_bot(ex))
+    assert r.start() and (r.base, r.double_first) == (180.0, True)        # faixa 2.000: 9 × 20x, dobrada
+    r.tick()
+    assert [o["quantity"] for o in ex.orders] == [pytest.approx(3.6)] * 2  # 2 × 180 @ 100
+    ex.balance = 3000.0                                                    # faixa 3.000: 10 × 20x, SEM double
+    ex.price = 98.5
+    r.tick()
+    assert (r.base, r.double_first, r.stop_usdt) == (200.0, False, 600.0)
+    add = [o for o in ex.orders if o["position_side"] == "LONG"][-1]
+    assert add["quantity"] == pytest.approx(round(360 / 98.5, 2))         # nível 1 = 2 × 180 (base da escada aberta)
+    _tp_closed_all(ex, r)
+    ex.price = 100.0
+    r.tick()
+    assert [o["quantity"] for o in ex.orders[-2:]] == [pytest.approx(2.0)] * 2   # ciclo novo: 200, 1ª ordem simples
+
+
+def test_follow_sheet_old_state_without_leg_base_falls_back_to_runner_base(_env_profile, monkeypatch):
+    monkeypatch.setattr(config, "MARTINGALE_FOLLOW_SHEET", True)
+    ex = _Ex(balance=300.0, min_notional=5.0)
+    r = mg.MartingaleRunner(_bot(ex))
+    assert r.start()
+    r.tick()                                                   # escada B = 120 aberta
+    legs = r.snapshot()["pairs"]
+    for side in legs["ADAUSDT"].values():
+        side.pop("base")                                       # state salvo por versão anterior (sem Leg.base)
+    r2 = mg.MartingaleRunner(_bot(ex))
+    r2.saved_legs = legs
+    assert r2.start() and r2.base == 120.0
+    ex.price = 98.5
+    r2.tick()
+    add = [o for o in ex.orders if o["position_side"] == "LONG"][-1]
+    assert add["quantity"] == pytest.approx(round(240 / 98.5, 2))      # nível 1 com a base do runner (2 × 120)
+    assert r2.pairs["ADAUSDT"].legs["LONG"].level == 2
+
+
+def test_tick_with_zero_equity_skips_stop_and_keeps_sheet_row(_env_profile, monkeypatch):
+    monkeypatch.setattr(config, "MARTINGALE_FOLLOW_SHEET", True)
+    ex = _Ex(balance=600.0, min_notional=5.0)
+    bot = _bot(ex)
+    r = mg.MartingaleRunner(bot)
+    assert r.start() and r.stop_usdt == 420.0                  # faixa 500; piso = 600 − 420 = 180 > 0
+    r.tick()
+    ex.balance = 0.0                                           # Bitget devolve 0.0 quando a API falha
+    r.tick()
+    assert bot.closed == [] and not bot.paused and r.stops == 0
+    assert (r.first_order, r.stop_usdt, r.base) == (7.0, 420.0, 140.0)
+    ex.balance = 600.0
+    r.tick()
+    assert bot.closed == []
+
 # ───────────── drenagem de par (MARTINGALE_DRAIN_PAIRS / /drain) ─────────────
 @pytest.fixture
 def _drain_ada(monkeypatch):

@@ -5077,7 +5077,7 @@ class TradingBot:
         profit_factor_text = "∞" if profit_factor is None else f"{profit_factor:.2f}"
         if self.martingale is not None:
             floor = portfolio_stop_floor(self.martingale.peak, config.MARTINGALE_PORTFOLIO_STOP_PERCENT,
-                                         config.MARTINGALE_STOP_LOSS_USDT)
+                                         self.martingale.stop_usdt)
             risk_line = (f"TP {config.MARTINGALE_TP_PERCENT:.2f}% | Stop de portfólio: equity ≤ "
                          f"${floor:.2f} (pico ${self.martingale.peak:.2f})")
         else:

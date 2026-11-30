@@ -355,6 +355,9 @@ class MartingaleRunner:
         except Exception as exc:
             logger.warning(f"⚠️ Martingale: exchange indisponível ({exc}) — tick adiado")
             return
+        if equity <= 0:   # Bitget/OKX devolvem 0.0 em falha de API: 0 ≤ piso dispararia o stop de portfólio
+            logger.warning("⚠️ Martingale: equity 0 (falha ao ler a conta) — tick adiado")
+            return
         self.peak = max(self.peak, equity)
         self._follow_sheet(equity)   # stop novo vale já neste tick; base nova só em ciclo novo (Leg.base)
         if portfolio_stop_hit(equity, self.peak, c.MARTINGALE_PORTFOLIO_STOP_PERCENT, self.stop_usdt):
