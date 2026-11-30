@@ -260,7 +260,7 @@ pelos dígitos verificadores, guardado só com dígitos, devolvido sempre mascar
 responde 400 `cadastre o CPF` e o modal pede para falar com o operador.
 
 - `POST /api/pix/charges[?account=N]` `{amount_brl}` (dono ou admin; CSRF): `POST /v3/payments` com `billingType
-  PIX`, `value`, `dueDate` = hoje (BRT), `description "Créditos trading bot"`, `externalReference
+  PIX`, `value`, `dueDate` = hoje (BRT), `description "Créditos Orbe"`, `externalReference
   credits:<account>:<uuid4>`; depois `GET /v3/payments/{id}/pixQrCode`. Linha em `pix_charges` (status `pending`,
   `expires_at` = agora + 30 min: validade **no painel e no poller**; o QR do Asaas vale mais e um pagamento tardio ainda
   credita pelo webhook). Resposta `{charge_id, amount_brl, payload, qr_image (data URI PNG), expires_at}`.

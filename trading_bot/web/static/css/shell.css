@@ -28,7 +28,8 @@
 .user-menu { margin:0; }
 .brand { display:flex; align-items:center; gap:10px; color:var(--text); text-decoration:none; font-size:18px; font-weight:600; letter-spacing:-.01em; min-width:0; flex:1; }
 .brand-name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.brand-mark { width:34px; height:34px; border-radius:10px; display:grid; place-items:center; background:var(--brand-gradient); color:var(--on-accent); font-size:12px; font-weight:800; flex:none; box-shadow:var(--shadow-brand); }
+.brand-mark { width:30px; height:30px; display:grid; place-items:center; flex:none; }
+.brand-mark svg { width:100%; height:100%; }
 .sidebar-backdrop { position:fixed; inset:0; background:rgba(20,22,37,.35); backdrop-filter:blur(2px); -webkit-backdrop-filter:blur(2px); z-index:39; }
 .burger { display:none; width:40px; height:40px; border:1px solid var(--border); border-radius:10px; background:var(--bg-elevated); font-size:20px; cursor:pointer; color:var(--text-dim); }
 .burger:hover { color:var(--accent-text); }

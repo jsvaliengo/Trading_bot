@@ -87,7 +87,7 @@ def test_create_charge_happy_path(monkeypatch, tmp_path):
     kinds = [c[0] for c in fake.calls]
     assert kinds == ["find", "customer", "payment", "qr"]   # lookup falhou → cria cliente com CPF só-dígitos
     assert fake.calls[1][1:] == ("maria", "52998224725", f"acct:{aid}")
-    assert fake.calls[2][2:5] == (100.0, "Créditos trading bot", fake.payments["pay_1"]["externalReference"])
+    assert fake.calls[2][2:5] == (100.0, "Créditos Orbe", fake.payments["pay_1"]["externalReference"])
     assert fake.payments["pay_1"]["externalReference"].startswith(f"credits:{aid}:")
     store = app.config["PLATFORM"]
     ch = store.pix_charge(1)
