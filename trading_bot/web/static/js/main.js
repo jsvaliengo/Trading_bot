@@ -77,6 +77,12 @@
         clock(sec) { sec = Math.max(0, Math.round(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return h ? `${h}h ${String(m).padStart(2, '0')}min` : `${m}:${String(s).padStart(2, '0')}`; },
     };
     const cls = (v) => { const z = sgn(v); return z > 0 ? 'pos' : z < 0 ? 'neg' : ''; };
+    // avatar redondo da moeda: inicial sobre uma cor fixa por par (mesma paleta do anel)
+    const COIN_C = ['#a78bfa', '#34d399', '#2dd4bf', '#fb7185', '#fbbf24', '#60a5fa'];
+    const coinBase = (sym) => String(sym || '').replace(/USDT$/, '');
+    const coinColor = (sym) => COIN_C[[...coinBase(sym)].reduce((h, c) => h + c.charCodeAt(0), 0) % COIN_C.length];
+    const coinAvatar = (sym) => `<span class="coin" style="--c:${coinColor(sym)}" aria-hidden="true">${esc(coinBase(sym).slice(0, 1))}</span>`;
+    const coinCell = (sym, sub) => `<span class="cell-coin">${coinAvatar(sym)}<span><b>${esc(coinBase(sym))}</b><small>${esc(sub || sym || '')}</small></span></span>`;
     const sum = (a) => a.reduce((s, v) => s + v, 0);
 
     const state = { live: null, fx: null, hist: null, pnl: null, chartRange: 'all', page: 1, sortKey: 'exit_time', sortDir: -1, agg: 'week',
@@ -193,6 +199,7 @@
         await pending;
     }
     { const el = $('credits-tag'); if (el) el.addEventListener('click', buyCredits); }
+    { const el = $('buy-credits-btn'); if (el) el.addEventListener('click', buyCredits); }
     const BAR_MS = 4 * 3600e3;
     function renderTop(s, h, e) {
         const pill = $('state-pill');
@@ -355,6 +362,9 @@
         const f = filterRange(hist || [], state.chartRange);
         const pts = f.map(s => ({ x: new Date(s.timestamp).getTime(), y: s.equity ?? s.balance })).filter(d => !isNaN(d.x) && d.y != null);
         $('eq-sub').textContent = pts.length ? `${fmt.dateTime(f[0].timestamp)} → ${fmt.dateTime(f[f.length - 1].timestamp)} · ${fmt.money(pts[0].y)} → ${fmt.money(pts[pts.length - 1].y)}` : 'sem pontos nesta janela';
+        { const last = pts.length ? pts[pts.length - 1].y : null, ch = pts.length > 1 ? last - pts[0].y : null, chp = isNum(ch) && pts[0].y > 0 ? ch / pts[0].y * 100 : null;
+          $('eq-big').textContent = fmt.money(last); const d = $('eq-delta'); d.className = 'big-d ' + cls(ch);
+          d.textContent = isNum(ch) ? `${sgn(ch) > 0 ? '↗' : sgn(ch) < 0 ? '↘' : '→'} ${fmt.money(ch, { signed: true })} (${fmt.pct(chp)}) na janela` : '—'; }
         const t0 = pts.length ? pts[0].x : 0, t1 = pts.length ? pts[pts.length - 1].x : 0;
         const marks = (trades || []).filter(t => t.exit_time && t.strategy_type === 'donchian_4h').map(t => {
             const x = new Date(t.exit_time).getTime(); if (isNaN(x) || x < t0 || x > t1) return null;
@@ -603,6 +613,10 @@
             badges += `<button type="button" class="ring-badge${sel ? ' on' : ''}${draining.has(p.symbol) ? ' drain' : ''}" style="left:${(bx / 3.2).toFixed(1)}%;top:${(by / 3.2).toFixed(1)}%" data-symbol="${esc(p.symbol)}" aria-pressed="${sel}">${esc(p.symbol.replace(/USDT$/, ''))}</button>`;
         });
         $('ring-segs').innerHTML = segs; $('ring-badges').innerHTML = badges;
+        // lista embaixo do anel (bolinha na cor do arco + par + % do notional) e a linha de mini-cards por par acima das pernas
+        $('ring-list').innerHTML = list.map((p, i) => `<li><i style="--c:${COIN_C[i % 5]}"></i>${esc(coinBase(p.symbol))} <small>${p.legs.map(l => `${l.side[0]}${l.level}`).join(' · ')}</small><b>${fmt.pct(p.notional / total * 100, 0, false)}</b></li>`).join('') || '<li><small>sem posição aberta</small></li>';
+        $('mg-assets').innerHTML = list.map(p => { const roe = sum(p.legs.map(l => l.notional || 0)) > 0 && isNum(p.upnl) ? p.upnl / sum(p.legs.map(l => l.notional || 0)) * 100 * ((m.params || {}).leverage || 1) : null;
+            return `<div class="asset">${coinAvatar(p.symbol)}<span class="asset-n"><b>${esc(coinBase(p.symbol))}</b><small>USDT perp · ${p.legs.map(l => `${esc(l.side)} L${l.level}`).join(' · ')}</small></span><span class="asset-v ${cls(p.upnl)}"><b>${fmt.money(p.upnl, { signed: true })}</b><small>${isNum(roe) ? 'ROE ' + fmt.pct(roe, 1) : fmt.money(p.notional)}</small></span></div>`; }).join('');
         $('ring-state').textContent = s.paused ? 'Pausado' : (s.running ? 'Rodando' : 'Parado');
         $('ring-state').className = 'ring-state ' + (s.paused ? 'warn' : (s.running ? 'ok' : 'bad'));
         $('ring-stop').textContent = `stop em ${fmt.money(m.portfolio_stop_equity)}` + (isNum(m.portfolio_stop_room_pct) ? ` · faltam ${fmt.pct(m.portfolio_stop_room_pct, 1, false)}` : '');
@@ -647,8 +661,9 @@
                 + (pj.next_bank == null ? '' : pj.eta_days == null ? ' · próxima faixa não alcançável neste ritmo'
                     : ` · faltam ${fmt.money(pj.gap)} p/ $${pj.next_bank} → ~${pj.eta_days} dias (≈ ${pj.eta_date.split('-').reverse().join('/')})`);
         }
+        const maxCoins = Math.max(1, ...rows.map(r => Number(r[8]) || 0));
         $('sheet-table').querySelector('tbody').innerHTML = rows.map((r, i) => `<tr class="${i === cur ? 'cur' : ''}">
-            <td>${esc(r[0])}</td><td class="sans">${esc(r[2])}</td><td class="r">${r[3]}</td><td class="r">${r[4]}</td><td class="r">${r[5]}</td><td class="r">${Number(r[6]).toLocaleString('pt-BR')}</td><td class="sans">${r[7] ? 'ON' : 'OFF'}</td><td class="r">${r[8]}</td></tr>`).join('');
+            <td class="idx">${i + 1}</td><td>${esc(r[0])}</td><td class="sans">${esc(r[2])}</td><td class="r">${r[3]}</td><td class="r">${r[4]}</td><td class="r">${r[5]}</td><td class="r">${Number(r[6]).toLocaleString('pt-BR')}</td><td class="sans"><span class="spill ${r[7] ? 'ok' : ''}">${r[7] ? 'ON' : 'OFF'}</span></td><td class="r"><span class="abar"><i style="width:${(Number(r[8]) / maxCoins * 100).toFixed(0)}%"></i></span>${r[8]}</td></tr>`).join('');
         const bases = new Set((botPairs || []).map(p => String(p).replace(/USDT$/, '')));
         // Score por regras (verde/amarelo/vermelho/cinza=sem dado) com os números no tooltip.
         const scores = sh.scores || {}, cls = { green: 'l', yellow: 'w', red: 's' };
@@ -714,17 +729,18 @@
         $('tr-sub').textContent = `${n} trade(s) no filtro`;
         $('tr-stats').innerHTML = n ? `<span>líquido <b class="${cls(net)}">${fmt.money(net, { signed: true })}</b></span><span>win rate <b>${fmt.pct(wins / n * 100, 0, false)}</b></span><span>R médio <b>${rs.length ? fmt.r(sum(rs) / rs.length) : '—'}</b></span><span>Σ R <b>${rs.length ? fmt.r(sum(rs)) : '—'}</b></span><span>custos <b>${fmt.money(costs, { signed: true })}</b></span>` : '';
         const tb = $('trades-table').querySelector('tbody'), pager = $('trades-pager');
-        if (!n) { tb.innerHTML = '<tr><td colspan="12" class="empty sans">Nenhum trade fechado neste filtro.</td></tr>'; pager.hidden = true; return; }
+        if (!n) { tb.innerHTML = '<tr><td colspan="13" class="empty sans">Nenhum trade fechado neste filtro.</td></tr>'; pager.hidden = true; return; }
         const pages = Math.ceil(n / PAGE); state.page = Math.max(1, Math.min(state.page, pages));
         pager.hidden = pages <= 1;
         $('trades-page').textContent = `${state.page} / ${pages}`; $('trades-prev').disabled = state.page <= 1; $('trades-next').disabled = state.page >= pages;
         const start = (state.page - 1) * PAGE;
-        tb.innerHTML = rows.slice(start, start + PAGE).map(t => {
+        tb.innerHTML = rows.slice(start, start + PAGE).map((t, i) => {
             const r = t.r_multiple, w = isNum(r) ? Math.min(50, Math.abs(r) / 4 * 50) : 0;
             const rbar = isNum(r) ? `<span class="rbar"><i class="${r >= 0 ? 'pos' : 'neg'}" style="width:${w}%"></i></span>` : '';
             return `<tr>
+                <td class="idx">${start + i + 1}</td>
                 <td><small>${fmt.dateTime(t.exit_time || t.timestamp)}</small></td>
-                <td class="sans"><b>${esc(t.symbol)}</b>${t.strategy_type !== 'donchian_4h' ? ` <small>${esc(t.strategy_type || '')}</small>` : ''}</td>
+                <td class="sans">${coinCell(t.symbol, t.strategy_type !== 'donchian_4h' ? t.strategy_type : t.symbol)}</td>
                 <td class="sans"><span class="side ${t.side === 'LONG' ? 'l' : 's'}">${esc(t.side)}</span></td>
                 <td class="r">${fmt.price(t.entry_price)}</td>
                 <td class="r">${fmt.price(t.exit_price)}</td>
@@ -734,7 +750,7 @@
                 <td class="r">${fmt.dur(t.duration_hours)}</td>
                 <td class="r">${isNum(t.mfe_pct) ? fmt.pct(t.mfe_pct, 2, false) : '—'}</td>
                 <td class="r">${isNum(t.mae_pct) ? fmt.pct(t.mae_pct, 2, false) : '—'}</td>
-                <td class="sans"><small title="${esc(t.close_reason)}">${esc((t.close_reason || '—').replace(/^Donchian:\s*/i, ''))}</small></td>
+                <td class="sans"><span class="spill ${cls(t.pnl_net) === 'pos' ? 'ok' : cls(t.pnl_net) === 'neg' ? 'bad' : ''}" title="${esc(t.close_reason)}">${esc((t.close_reason || '—').replace(/^Donchian:\s*/i, ''))}</span></td>
             </tr>`;
         }).join('');
     }
@@ -1519,24 +1535,27 @@
         const s = state.live && state.live.summary; if (!s) return;
         const p = palette(), h = state.hist || {}, days = (h.daily_history || []).slice(-30), pos = (state.live.positions || []);
         const eq = s.last_balance, today = s.daily_pnl;
-        $('kpi-equity').innerHTML = esc(fmt.money(eq)) + brlTag(eq);
+        // delta em pill ao lado do valor (ROI total; margem % da equity; não realizado, dia e funding como % da equity)
+        const delta = (id, pct, signed = true) => { const d = $(id); d.hidden = !isNum(pct); d.textContent = fmt.pct(pct, pct !== null && Math.abs(pct) < 10 ? 2 : 1, signed); d.className = 'kpi-d ' + (signed ? cls(pct) : ''); };
+        $('kpi-equity').innerHTML = esc(fmt.money(eq)) + brlTag(eq); delta('kpi-equity-d', s.roi_percent);
         $('kpi-equity-s').textContent = `wallet ${fmt.money(isNum(eq) && isNum(s.unrealized_pnl) ? eq - s.unrealized_pnl : null)} · capital ${fmt.money(s.initial_capital)} · P&L total ${fmt.money(s.total_pnl, { signed: true })} (${fmt.pct(s.roi_percent)})`;
         sparkline('kpi-equity-spark', (h.portfolio_history || []).map(q => q.equity ?? q.balance).filter(isNum), p.ac);
         const used = isNum(s.margin_used) ? s.margin_used : (pos.length ? sum(pos.map(q => q.margin_usd).filter(isNum)) : null);
         const pct = isNum(used) && isNum(eq) && eq > 0 ? used / eq * 100 : null;
-        $('kpi-margin').innerHTML = esc(fmt.money(used)) + brlTag(used);
+        $('kpi-margin').innerHTML = esc(fmt.money(used)) + brlTag(used); delta('kpi-margin-d', pct, false);
         $('kpi-margin-s').textContent = `${isNum(pct) ? fmt.pct(pct, 1, false) + ' da equity · ' : ''}disponível ${fmt.money(isNum(s.available_balance) ? s.available_balance : (isNum(used) && isNum(eq) ? eq - used : null))}`;
         const bar = $('kpi-margin-bar'); bar.firstElementChild.style.width = `${Math.min(100, Math.max(0, pct || 0))}%`; bar.setAttribute('aria-valuenow', String(Math.round(pct || 0))); bar.classList.toggle('hot', isNum(pct) && pct >= 70);
         const legs = [...pos].sort((a, b) => Math.abs(b.unrealized_pnl_usd || 0) - Math.abs(a.unrealized_pnl_usd || 0));
-        $('kpi-unreal').innerHTML = esc(fmt.money(s.unrealized_pnl, { signed: true })) + brlTag(s.unrealized_pnl); $('kpi-unreal').className = 'kpi-v ' + cls(s.unrealized_pnl);
+        const ofEq = (v) => isNum(v) && isNum(eq) && eq > 0 ? v / eq * 100 : null;
+        $('kpi-unreal').innerHTML = esc(fmt.money(s.unrealized_pnl, { signed: true })) + brlTag(s.unrealized_pnl); $('kpi-unreal').className = 'kpi-v ' + cls(s.unrealized_pnl); delta('kpi-unreal-d', ofEq(s.unrealized_pnl));
         $('kpi-unreal-s').textContent = pos.length ? `${pos.length} perna(s) · notional ${fmt.money(sum(pos.map(q => q.notional).filter(isNum)))}` : 'nenhuma posição aberta';
         $('kpi-unreal-legs').innerHTML = legs.slice(0, 6).map(q => `<span class="${cls(q.unrealized_pnl_usd)}">${esc(String(q.symbol || '').replace(/USDT$/, ''))} ${esc(q.side)} ${esc(fmt.money(q.unrealized_pnl_usd, { signed: true }))}${isNum(q.roe_percent) ? ` (${esc(fmt.pct(q.roe_percent, 1))})` : ''}</span>`).join('');
-        $('kpi-pnl').innerHTML = esc(fmt.money(today, { signed: true })) + brlTag(today); $('kpi-pnl').className = 'kpi-v ' + cls(today);
+        $('kpi-pnl').innerHTML = esc(fmt.money(today, { signed: true })) + brlTag(today); $('kpi-pnl').className = 'kpi-v ' + cls(today); delta('kpi-pnl-d', isNum(today) && isNum(eq) && eq - today > 0 ? today / (eq - today) * 100 : null);
         const bd = s.daily_pnl_breakdown || {};
         $('kpi-pnl-s').textContent = `trades ${fmt.money(bd.trades, { signed: true })} · funding ${fmt.money(bd.funding, { signed: true })} · taxas ${fmt.money(bd.commission, { signed: true })} · ${s.closed_trades_today ?? 0} fechado(s)`;
         sparkline('kpi-pnl-spark', days.map(d => d.net).filter(isNum), sgn(today) < 0 ? p.bad : p.good);
         const fund = s.funding_fee_total;
-        $('kpi-funding').innerHTML = esc(fmt.money(fund, { signed: true })) + brlTag(fund); $('kpi-funding').className = 'kpi-v ' + cls(fund);
+        $('kpi-funding').innerHTML = esc(fmt.money(fund, { signed: true })) + brlTag(fund); $('kpi-funding').className = 'kpi-v ' + cls(fund); delta('kpi-funding-d', ofEq(fund));
         $('kpi-funding-s').textContent = `${sgn(fund) < 0 ? 'pago' : sgn(fund) > 0 ? 'recebido' : 'líquido'} desde o 1º trade · taxas ${fmt.money(s.commission_total, { signed: true })} · hoje ${fmt.money(s.funding_fee_today, { signed: true })}`;
         sparkline('kpi-funding-spark', days.map(d => d.cumulative).filter(isNum), p.warn);
     }
@@ -1741,7 +1760,7 @@
                 const rate = cur && isNum(cur.rate_brl) ? cur.rate_brl : fxRate();
                 const brl = fmtBrl;
                 const line = (e) => e.kind === 'topup' && isNum(e.amount_brl) ? `${brl(e.amount_brl)} → ${fmt.num(e.amount, 2)} USDT @ ${fmt.num(e.rate)}` : `${e.kind === 'topup' ? '+' : '−'}${fmt._usd(e.amount)}`;
-                const ledger = cur && cur.ledger && cur.ledger.length ? '<br>Últimos lançamentos: ' + cur.ledger.slice(0, 5).map(e => `${esc(line(e))} <small class="dim">${esc(fmt.dateTime(e.ts))}${e.note && !isNum(e.amount_brl) ? ' · ' + esc(e.note) : ''}</small>`).join('; ') : '';
+                const ledger = cur && cur.ledger && cur.ledger.length ? '<br>Últimos lançamentos: ' + cur.ledger.slice(0, 5).map(e => `<span class="spill ${e.kind === 'topup' ? 'ok' : 'pend'}">${e.kind === 'topup' ? 'Recarga' : 'Cobrança'}</span> ${esc(line(e))} <small class="dim">${esc(fmt.dateTime(e.ts))}${e.note && !isNum(e.amount_brl) ? ' · ' + esc(e.note) : ''}</small>`).join('; ') : '';
                 const pending = formModal({ title: `Créditos de ${name}`, hint: `Saldo atual <b>${cur ? esc(fmt._usd(cur.balance)) : '—'}</b> USDT${cur && rate ? ` (≈ ${esc(brl(cur.balance * rate))})` : ''}. O cliente paga em reais por PIX (mínimo R$ 50,00); o valor vira USDT pela cotação de agora. Com saldo ≤ 0 o martingale não abre ciclo novo.${ledger}`, submit: 'Lançar',
                     fields: [{ name: 'amount_brl', label: 'Valor em R$', value: '', placeholder: '0,00', hint: rate ? `cotação ${esc(fmt.num(rate))} · ≈ <span id="ff-brl-usdt">0,00</span> USDT · <a href="#" id="ff-adv">avançado: valor em USDT</a>` : 'cotação indisponível; tente de novo · <a href="#" id="ff-adv">avançado: valor em USDT</a>' },
                              { name: 'amount', label: 'Valor em USDT (manual)', value: '0', hint: 'sem conversão; 0 = só alterar o percentual' },
