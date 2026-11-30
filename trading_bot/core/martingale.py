@@ -426,7 +426,7 @@ class MartingaleRunner:
     def _rebalance(self, by_key: Dict[str, Dict[str, Any]], equity: float) -> None:
         """Par vermelho zerado (ambas as pernas) → melhor candidato verde/amarelo; par vermelho com
         perna aberta sai no zero-a-zero (RED_EXIT_AT_BREAKEVEN); nº de vagas = moedas da faixa da
-        planilha. Sem score, nada muda."""
+        planilha; vaga livre sem verde/amarelo vai pro 1º vermelho do ranking. Sem score, nada muda."""
         c = config
         scores = self.score_cache.get()["scores"] if self.score_cache else {}
         if not scores:
@@ -438,8 +438,9 @@ class MartingaleRunner:
         order = rank_pairs({b + "USDT": scores.get(b + "USDT", {"color": "unknown"}) for b in COINTECH2U_GREEN})
         pos = {s: i for i, s in enumerate(order)}
         color = lambda s: scores.get(s, {}).get("color", "unknown")  # noqa: E731
-        candidates = [s for s in order if color(s) in ("green", "yellow") and s not in self.pairs and s not in busy
-                      and s not in self.drain]
+        free = [s for s in order if s not in self.pairs and s not in busy and s not in self.drain]
+        candidates = [s for s in free if color(s) in ("green", "yellow")]
+        reds = [s for s in free if color(s) == "red"]      # só pra vaga livre: 1º do ranking mesmo vermelho
         now = time.time()
         # zerada = exchange sem posição E perna local já resetada (leitura vazia transitória não troca par)
         flat = sorted((s for s, p in self.pairs.items() if s not in busy and s not in self.drain
@@ -489,12 +490,17 @@ class MartingaleRunner:
                     self._announce(f"trocando slot {sym} → {new} ({new[:-4]} {pos[new] + 1}º no ranking)")
         while active() < slots:
             new = self._take(candidates, now)
+            if new is not None:
+                self._announce(f"ocupando vaga livre com {new} ({pos[new] + 1}º no ranking; faixa pede {slots} moeda(s))")
+                continue
+            new = self._take(reds, now)
             if new is None:
                 if now - self._no_candidate_logged_at >= 3600:   # tick é ~2s; avisa 1×/hora
                     self._no_candidate_logged_at = now
                     logger.info(f"🎰 Martingale: faixa pede {slots} moeda(s), {active()} ativa(s) — nenhuma verde/amarela elegível no score")
                 break
-            self._announce(f"ocupando vaga livre com {new} ({pos[new] + 1}º no ranking; faixa pede {slots} moeda(s))")
+            self._announce(f"ocupando vaga livre com {new} ({pos[new] + 1}º no ranking, vermelho: "
+                           f"{'; '.join(scores[new].get('reasons') or [])}; faixa pede {slots} moeda(s))")
 
     def _peek(self, candidates: List[str]) -> Optional[str]:
         """1º candidato cuja 1ª ordem cobre o minNotional (descarta os que não cabem); não ocupa vaga."""
