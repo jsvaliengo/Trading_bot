@@ -474,10 +474,30 @@ def test_fills_slots_of_current_sheet_row_and_shrinks_when_row_drops(_one_slot_a
     assert list(r.pairs) == ["TRXUSDT"]
 
 
+def test_free_slot_takes_first_red_of_ranking_when_no_green_or_yellow(_one_slot_auto, caplog):
+    ex = _Ex(balance=500.0, min_notional=1.0)   # faixa 500 → 3 moedas, ADA+XRP ativos, resto vermelho
+    bot, r = _runner(ex, pairs=("ADAUSDT", "XRPUSDT"))
+    _scored(r, ADA="red", XRP="red", BNB="red", TRX="red", DOGE="green")   # DOGE é vermelha fixa: fora do ranking
+    caplog.set_level("INFO")
+    r.tick()
+    assert list(r.pairs) == ["ADAUSDT", "XRPUSDT", "BNBUSDT"]
+    assert "ocupando vaga livre com BNBUSDT (3º no ranking, vermelho: adx 40 (>35); faixa pede 3 moeda(s))" in caplog.text
+    assert "nenhuma verde/amarela elegível" not in caplog.text
+
+
+def test_free_slot_prefers_green_over_red(_one_slot_auto):
+    ex = _Ex(balance=500.0, min_notional=1.0)
+    bot, r = _runner(ex, pairs=("ADAUSDT", "XRPUSDT"))
+    _scored(r, ADA="yellow", XRP="yellow", BNB="red", TRX="green")   # BNB é 3º no ranking; TRX 1º verde
+    r.tick()
+    assert list(r.pairs) == ["ADAUSDT", "XRPUSDT", "TRXUSDT"]
+
+
 def test_logs_once_per_hour_when_row_wants_more_coins_but_none_is_eligible(_one_slot_auto, caplog, monkeypatch):
-    ex = _Ex(balance=300.0, min_notional=1.0)   # faixa 300 → 2 moedas, só ADA ativo e todo o resto vermelho
+    ex = _Ex(balance=300.0, min_notional=1.0)   # faixa 300 → 2 moedas, só ADA ativo; BNB vermelho mas com posição órfã
     bot, r = _runner(ex)
-    _scored(r, ADA="yellow", BNB="red", TRX="red")
+    ex.positions = [{"symbol": "BNBUSDT", "side": "LONG", "entry_price": 1.0, "quantity": 1.0, "unrealized_pnl": 0.0, "mark_price": 1.0}]
+    _scored(r, ADA="yellow", BNB="red")
     caplog.set_level("INFO")
     r.tick()
     r.tick()

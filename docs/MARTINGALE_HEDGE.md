@@ -106,7 +106,9 @@ mesmo sem dashboard aberto; o dashboard lê dele) e, a cada tick, antes de mexer
    — ou pela **saída no zero-a-zero** (regra 8), já que a perna que bate TP reabre na hora e o par quase nunca zera.
 2. **Vagas** = coluna `moedas` da faixa atual da planilha pela equity (`sheet_row_index`; $300–500 → 2). Abaixo da 1ª
    faixa mantém o número atual. Faixa menor solta as vagas excedentes (só pares zerados, pior colocado primeiro);
-   faixa maior ocupa as vagas livres com os melhores candidatos.
+   faixa maior ocupa as vagas livres com os melhores candidatos; sem verde/amarelo elegível, a vaga livre vai pro
+   **1º vermelho** do ranking (nunca as vermelhas fixas da planilha) — e esse par pode ser trocado por um verde
+   depois do cooldown, como qualquer vermelho (regras 4 e 8).
 3. **Candidatos** = `COINTECH2U_GREEN` (28 moedas; as vermelhas fixas da planilha nunca entram) com cor verde ou
    amarela, na ordem de `rank_pairs`, pulando quem já ocupa vaga, quem tem posição aberta na exchange (órfã) e
    quem tem `minNotional` acima da 1ª ordem (`level_notional(base, …, 0)`).
