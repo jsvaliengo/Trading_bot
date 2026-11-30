@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from trading_bot.web.simulation import MAX_DAYS, measure, quantile, simulate
+from trading_bot.web.simulation import MAX_DAYS, measure, quantile, sheet_path, simulate
 
 # 20 dias, $1/dia na média sobre base $300 → 0,3333%/dia
 STATS = {"sample_days": 20, "traded_days": 18, "cycles": 40, "wins": 30, "win_rate": 75.0, "total_net": 20.0,
@@ -74,3 +74,27 @@ def test_quantile_and_measure(tmp_path):
     # piso do reset de banca corta os trades anteriores
     since = int(__import__("datetime").datetime(2026, 11, 2, tzinfo=__import__("datetime").timezone.utc).timestamp() * 1000)
     assert measure(store, since)["cycles"] == 1 and measure(store, since * 10) is None
+
+
+def test_sheet_path_today_target_and_rows_between():
+    # capital $380 (faixa 300–500) → meta $8.118,11 (faixa 8.000–9.000): 9 faixas acima, tabela da 300 à 8.000
+    sh = sheet_path(380.0, 8118.11)
+    assert sh["today_row"]["label"] == "300" and sh["today_row"]["min_bank"] == 300 and sh["today_row"]["max_bank"] == 500
+    assert sh["today_row"]["first_order"] == 5 and sh["today_row"]["leverage"] == 20 and sh["today_row"]["stop"] == 300 and sh["today_row"]["coins"] == 2
+    tgt = sh["target_row"]
+    assert tgt["label"] == "8.000" and tgt["min_bank"] <= 8118.11 < tgt["max_bank"]
+    assert tgt["first_order"] == 21 and tgt["first_order_short"] == 21 and tgt["stop"] == 1260 and tgt["coins"] == 12
+    assert sh["steps_up"] == 9 and sh["above_last"] is False
+    assert [r["label"] for r in sh["rows_between"]] == ["300", "500", "1.000", "2.000", "3.000", "4.000", "5.000", "6.000", "7.000", "8.000"]
+    # acima da última faixa (10.000): fora do plano; última linha sem teto
+    sh = sheet_path(380.0, 12000.0)
+    assert sh["above_last"] is True and sh["target_row"]["label"] == "10.000" and sh["target_row"]["max_bank"] is None and sh["last_bank"] == 10000
+    # abaixo da 1ª faixa hoje: tabela começa na 1ª linha; sem meta: nada
+    assert [r["label"] for r in sheet_path(50.0, 320.0)["rows_between"]] == ["90–150", "300"]
+    assert sheet_path(380.0, None) == {"today_row": sheet_path(380.0, None)["today_row"], "target_row": None, "steps_up": None,
+                                       "rows_between": [], "above_last": False, "last_bank": 10000}
+    # já na faixa da meta: 0 degraus, uma linha
+    assert sheet_path(8500.0, 8118.11)["steps_up"] == 0 and len(sheet_path(8500.0, 8118.11)["rows_between"]) == 1
+    # simulate() leva o bloco na resposta, coerente com required.capital
+    sim = simulate(STATS, capital=320.0, target_brl=6000.0, fx=6.0, days_per_month=30, stop_usd=180.0)
+    assert sim["sheet"]["today_row"]["label"] == "300" and sim["sheet"]["target_row"]["label"] == sim["required"]["sheet"]["label"]

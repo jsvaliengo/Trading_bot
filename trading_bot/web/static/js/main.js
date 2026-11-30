@@ -1407,6 +1407,21 @@
             kpi(`5. Ciclos por dia necessários (hoje: ${fmt.num(req.cycles_observed_per_day, 0)})`, isNum(req.cycles_needed_per_day) ? fmt.num(req.cycles_needed_per_day, 1) : '—',
                 `alternativa sem aumentar o capital, a ${fmt._usd(req.pnl_per_cycle)}/ciclo`),
         ];
+        // Faixa da planilha para a meta (servidor: d.sheet): faixa de hoje, faixa do capital necessário e as linhas entre elas
+        const sh = d.sheet;
+        if (sh && (sh.today_row || sh.target_row)) {
+            const faixa = (r) => `faixa ${esc(r.label)} USDT${r.max_bank ? ` (${r.min_bank}–${r.max_bank})` : ` (≥ ${r.min_bank})`}`;
+            const resumo = (r) => `${faixa(r)} · 1ª ordem $${r.first_order} / $${r.first_order_short} · ${r.leverage}× · stop $${r.stop} · ${r.coins} moeda(s)`;
+            const hoje = `Hoje (${esc(fmt._usd(d.capital))}): ` + (sh.today_row ? resumo(sh.today_row) : 'abaixo da 1ª faixa da planilha (90 USDT)');
+            const meta = !isNum(req.capital) ? 'Meta: sem capital necessário (retorno não positivo)'
+                : sh.above_last ? `Meta (${esc(fmt._usd(req.capital))}): acima da última faixa da planilha (${sh.last_bank} USDT); fora do plano da planilha`
+                : sh.target_row ? `Meta (${esc(fmt._usd(req.capital))}): ${resumo(sh.target_row)}` + (sh.steps_up === 0 ? ' · mesma faixa de hoje' : ` · ${sh.steps_up} faixa(s) acima`)
+                : `Meta (${esc(fmt._usd(req.capital))}): abaixo da 1ª faixa da planilha`;
+            const ti = sh.today_row && sh.today_row.index, gi = sh.target_row && sh.target_row.index;
+            const rows = sh.rows_between.map(r => `<tr class="${r.index === ti || r.index === gi ? 'cur' : ''}"><td class="sans">${esc(r.label)}${r.index === ti ? '<small>hoje</small>' : ''}${r.index === gi ? '<small>meta</small>' : ''}</td><td class="r">$${r.first_order} / $${r.first_order_short}</td><td class="r">${r.leverage}×</td><td class="r">$${r.stop}</td><td class="r">${r.coins}</td></tr>`).join('');
+            steps.splice(3, 0, `<article class="kpi sim-lead sim-sheet" id="sim-sheet"><div class="kpi-h"><span class="kpi-l">Faixa da planilha para a meta</span><small class="kpi-s">${hoje}</small><small class="kpi-s">${meta}</small></div>`
+                + (rows ? `<div class="table-scroll"><table class="table"><thead><tr><th scope="col">Banca (USDT)</th><th scope="col" class="r">1ª ordem L / S</th><th scope="col" class="r">Alavancagem</th><th scope="col" class="r">Stop</th><th scope="col" class="r">Moedas</th></tr></thead><tbody>${rows}</tbody></table></div>` : '') + '</article>');
+        }
         // Rumo ao capital necessário: progresso capital atual / necessário; dias = o mesmo cálculo do passo 4, refeito a cada carga
         if (isNum(req.capital)) {
             const done = d.capital >= req.capital, pct = Math.min(100, d.capital / req.capital * 100), eta = req.days_to_target;

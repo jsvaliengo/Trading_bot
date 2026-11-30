@@ -2355,18 +2355,22 @@ def test_simulation_route_requires_store_and_returns_scenarios(tmp_path, monkeyp
     assert d["ok"] and d["stats"]["sample_days"] == 20 and d["capital"] == 320.0 and d["fx"] == 6.0
     assert d["target"]["daily_usd"] == pytest.approx(33.33, abs=0.01) and [s["key"] for s in d["scenarios"]] == ["conservative", "observed", "optimistic"]
     assert d["required"]["capital"] == pytest.approx(10000.0, rel=1e-3) and d["risks"]["stop_usd"] == 180.0
+    assert d["sheet"]["today_row"]["label"] == "300" and d["sheet"]["target_row"]["label"] == "10.000" and d["sheet"]["steps_up"] == 11
     assert client.get("/api/simulation?target_daily=50&fx=6").get_json()["target"]["daily_usd"] == 50.0   # override
     assert client.get("/api/simulation?fx=abc").status_code == 400
     # página e menu
     html = client.get("/").data.decode()
     assert re.search(r'<a class="nav-item" href="#sim" data-page="sim" title="Simulações"><svg[^>]*>.*?</svg><span>Simulações</span></a>', html)
-    for i in ("sim-form", "sim-brl", "sim-fx", "sim-days", "sim-capital", "sim-kpis", "sim-chart", "sim-table", "sim-recs"):
+    for i in ("sim-form", "sim-brl", "sim-fx", "sim-days", "sim-capital", "sim-kpis", "sim-chart", "sim-table", "sim-recs", "sim-actions", "sim-plan-btn"):
         assert f'id="{i}"' in html, i
+    # barra de ações: Simular (primário, submit → Enter em qualquer campo simula) e Criar plano lado a lado
+    assert re.search(r'<div class="sim-actions" id="sim-actions">\s*<span class="sim-derived">.*?</span>\s*<button class="btn btn-primary btn-xs" type="submit">Simular</button>\s*<button class="btn btn-quiet btn-xs" type="button" id="sim-plan-btn"', html)
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "function fetchSim(" in js and "simVisible(name === 'sim')" in js
     # resposta em passos + bloco de progresso "Rumo ao capital necessário" (estado verde é só JS: capital ≥ necessário)
     for txt in ("você precisa ganhar", "O bot ganha hoje por dia", "Capital necessário na corretora", "Dias reinvestindo até lá",
-                "Ciclos por dia necessários", 'id="sim-goal"', "Rumo ao capital necessário", "Capital atingido"):
+                "Ciclos por dia necessários", 'id="sim-goal"', "Rumo ao capital necessário", "Capital atingido",
+                'id="sim-sheet"', "Faixa da planilha para a meta", "fora do plano da planilha", "faixa(s) acima"):
         assert txt in js, txt
     assert "Precisa ganhar por dia" in html and "Dias reinvestindo</th>" in html
 

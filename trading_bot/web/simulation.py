@@ -72,14 +72,32 @@ def measure(store, since_ms: Optional[int] = None) -> Optional[Dict[str, Any]]:
     }
 
 
+def _sheet_row(idx: int) -> Dict[str, Any]:
+    label, min_bank, _, first_long, first_short, lev, stop, double_first, coins = COINTECH2U_SHEET[idx]
+    nxt = COINTECH2U_SHEET[idx + 1][1] if idx + 1 < len(COINTECH2U_SHEET) else None
+    return {"index": idx, "label": label, "min_bank": min_bank, "max_bank": nxt, "first_order": first_long,
+            "first_order_short": first_short, "leverage": lev, "stop": stop, "double_first": double_first, "coins": coins}
+
+
 def _sheet_for(capital: Optional[float]) -> Optional[Dict[str, Any]]:
     """Linha da planilha CoinTech2u pra esse capital (1ª ordem, stop, moedas); None abaixo da 1ª faixa."""
     idx = sheet_row_index(capital)
-    if idx is None:
-        return None
-    label, min_bank, _, first_long, _, lev, stop, double_first, coins = COINTECH2U_SHEET[idx]
-    return {"label": label, "min_bank": min_bank, "first_order": first_long, "leverage": lev, "stop": stop,
-            "double_first": double_first, "coins": coins}
+    return None if idx is None else _sheet_row(idx)
+
+
+def sheet_path(capital: float, required: Optional[float]) -> Dict[str, Any]:
+    """Faixa de hoje, faixa da meta e as linhas da planilha entre elas (inclusive), pro card
+    "Faixa da planilha para a meta". `above_last`: meta acima da banca da última linha (fora do plano)."""
+    today, target = _sheet_for(capital), _sheet_for(required)
+    lo = 0 if today is None else today["index"]
+    hi = None if target is None else target["index"]
+    return {
+        "today_row": today, "target_row": target,
+        "steps_up": None if hi is None else max(0, hi - lo),
+        "rows_between": [] if hi is None else [_sheet_row(i) for i in range(min(lo, hi), max(lo, hi) + 1)],
+        "above_last": required is not None and required > COINTECH2U_SHEET[-1][1],
+        "last_bank": COINTECH2U_SHEET[-1][1],
+    }
 
 
 def _days_to(capital: float, required: Optional[float], daily_pct: float) -> Optional[int]:
@@ -139,6 +157,7 @@ def simulate(stats: Dict[str, Any], capital: float, target_daily: Optional[float
         "required": {"capital": obs["required_capital"], "days_to_target": obs["days_to_target"], "sheet": obs["sheet"],
                      "cycles_needed_per_day": cycles_needed, "cycles_observed_per_day": stats["cycles_per_day"],
                      "pnl_per_cycle": per_cycle},
+        "sheet": sheet_path(capital, obs["required_capital"]),
         "risks": {"stop_usd": stop_usd, "stop_pct_of_capital": round(stop_usd / capital * 100, 2) if stop_usd > 0 and capital > 0 else None,
                   "stop_pct_of_required": obs["stop_pct_of_required"], "sample_days": stats["sample_days"],
                   "small_sample": stats["sample_days"] < MIN_SAMPLE_DAYS},
