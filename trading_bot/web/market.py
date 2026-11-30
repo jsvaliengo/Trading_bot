@@ -26,6 +26,9 @@ TIMEOUT_S = 8.0
 
 _lock = threading.Lock()
 _cache: Dict[tuple, Dict[str, Any]] = {}   # (symbol, interval) -> {"at": monotonic, "data": payload}
+MINI_TTL_S = 60.0
+MINI_MAX = 12
+MINI_POINTS = 42   # 7 dias de velas 4h: sparkline 7d; os últimos 6 pontos = 24h
 
 
 def _f(v: Any, default: Optional[float] = None) -> Optional[float]:
@@ -115,3 +118,33 @@ def fetch_market(symbol: str, interval: str = "1h") -> Dict[str, Any]:
     with _lock:
         _cache[key] = {"at": time.monotonic(), "data": data}
     return data
+
+
+def fetch_mini(symbols: List[str]) -> Dict[str, Dict[str, Any]]:
+    """Resumo leve de vários perpétuos (mini-cards e watchlist da visão geral): último preço e variação 24h
+    da lista de tickers (1 chamada) + 42 fechamentos de 4h por símbolo (1 chamada cada, cache de 60s).
+    Símbolos inválidos são ignorados; no máximo MINI_MAX. Ticker ausente → preço None, spark vazio."""
+    wanted = []
+    for sym in symbols:
+        sym = str(sym or "").upper()
+        if SYMBOL_RE.match(sym) and sym not in wanted:
+            wanted.append(sym)
+    wanted = wanted[:MINI_MAX]
+    if not wanted:
+        return {}
+    key = ("__mini__", tuple(wanted))
+    with _lock:
+        hit = _cache.get(key)
+        if hit and time.monotonic() - hit["at"] < MINI_TTL_S:
+            return hit["data"]
+    tickers = {t.get("symbol"): t for t in (_optional("/api/v2/mix/market/tickers", {"productType": PRODUCT}) or [])}
+    out: Dict[str, Dict[str, Any]] = {}
+    for sym in wanted:
+        tk = tickers.get(sym) or {}
+        rows = _optional("/api/v2/mix/market/candles", {"symbol": sym, "productType": PRODUCT, "granularity": BAR_MAP["4h"], "limit": MINI_POINTS}) or []
+        closes = [_f(k[4]) for k in sorted(rows, key=lambda k: int(k[0]))]
+        out[sym] = {"last": _f(tk.get("lastPr")), "change_24h_pct": (_f(tk.get("change24h")) or 0.0) * 100.0 if tk else None,
+                    "spark": [c for c in closes if c is not None]}
+    with _lock:
+        _cache[key] = {"at": time.monotonic(), "data": out}
+    return out

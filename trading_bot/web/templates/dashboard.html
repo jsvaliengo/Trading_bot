@@ -87,43 +87,140 @@
     <div class="headline"><h2 class="headline-t">Sua banca, em foco.</h2>
         <div class="headline-acts"><button class="btn pill-btn" id="buy-credits-btn" type="button" title="Comprar créditos: chave PIX, QR code e copia-e-cola">Comprar créditos</button>{% if assistant_enabled %}<button class="btn btn-quiet" id="assistant-btn" type="button" title="Assistente: explica o serviço e os termos; numa conta com robô, também lê estado, trades, P&amp;L, taxas e créditos (só leitura)">Assistente</button>{% endif %}</div></div>
 
-    <!-- Tiles de resumo de perpétuos USDT-M: badge de ícone, rótulo, valor + delta em pill (sparkline/barra ficam no DOM, ocultas pelo CSS).
-         Equity (wallet + não realizado), margem usada/disponível, P&L não realizado, realizado do dia UTC e funding acumulado. -->
+    <!-- Linha de 4 tiles (Saldo, Hoje, Investido, Disponível). Não realizado e funding ficam no DOM (ocultos): o JS e os
+         testes usam os ids; o funding aparece na legenda de "Atividade de trading". -->
     <section class="kpis kpis-top" aria-label="Resumo da conta de futuros">
-        <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-equity">—</b><span class="kpi-d" id="kpi-equity-d" hidden></span></div><span class="kpi-l">Equity</span><small class="kpi-s" id="kpi-equity-s">—</small></div><div class="kpi-cv"><canvas id="kpi-equity-spark" role="img" aria-label="Equity recente"></canvas></div></article>
-        <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6 3"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-margin">—</b><span class="kpi-d" id="kpi-margin-d" hidden></span></div><span class="kpi-l">Margem usada</span><small class="kpi-s" id="kpi-margin-s">—</small></div><div class="kpi-bar" role="progressbar" aria-label="Margem usada sobre a equity" aria-valuemin="0" aria-valuemax="100" id="kpi-margin-bar"><i></i></div></article>
-        <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 4 5-7 4 4"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-unreal">—</b><span class="kpi-d" id="kpi-unreal-d" hidden></span></div><span class="kpi-l">P&amp;L não realizado</span><small class="kpi-s" id="kpi-unreal-s">—</small></div><div class="kpi-legs" id="kpi-unreal-legs"></div></article>
-        <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-pnl">—</b><span class="kpi-d" id="kpi-pnl-d" hidden></span></div><span class="kpi-l">P&amp;L realizado hoje (UTC)</span><small class="kpi-s" id="kpi-pnl-s">—</small></div><div class="kpi-cv"><canvas id="kpi-pnl-spark" role="img" aria-label="P&amp;L realizado por dia, últimos 30 dias"></canvas></div></article>
-        <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-funding">—</b><span class="kpi-d" id="kpi-funding-d" hidden></span></div><span class="kpi-l">Funding acumulado</span><small class="kpi-s" id="kpi-funding-s">—</small></div><div class="kpi-cv"><canvas id="kpi-funding-spark" role="img" aria-label="P&amp;L acumulado, últimos 30 dias"></canvas></div></article>
+        <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-equity">—</b><span class="kpi-d" id="kpi-equity-d" hidden></span></div><span class="kpi-l">Saldo total</span><small class="kpi-s" id="kpi-equity-s">—</small></div><div class="kpi-cv"><canvas id="kpi-equity-spark" role="img" aria-label="Equity recente"></canvas></div></article>
+        <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-pnl">—</b><span class="kpi-d" id="kpi-pnl-d" hidden></span></div><span class="kpi-l">Hoje</span><small class="kpi-s" id="kpi-pnl-s">—</small></div><div class="kpi-cv"><canvas id="kpi-pnl-spark" role="img" aria-label="P&amp;L realizado por dia, últimos 30 dias"></canvas></div></article>
+        <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6 3"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-margin">—</b><span class="kpi-d" id="kpi-margin-d" hidden></span></div><span class="kpi-l">Investido</span><small class="kpi-s" id="kpi-margin-s">—</small></div><div class="kpi-bar" role="progressbar" aria-label="Margem usada sobre a equity" aria-valuemin="0" aria-valuemax="100" id="kpi-margin-bar"><i></i></div></article>
+        <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-avail">—</b><span class="kpi-d" id="kpi-avail-d" hidden></span></div><span class="kpi-l">Disponível</span><small class="kpi-s" id="kpi-avail-s">—</small></div></article>
+        <article class="kpi" hidden><div class="kpi-h"><div class="kpi-row"><b class="kpi-v" id="kpi-unreal">—</b><span class="kpi-d" id="kpi-unreal-d" hidden></span></div><span class="kpi-l">P&amp;L não realizado</span><small class="kpi-s" id="kpi-unreal-s">—</small></div><div class="kpi-legs" id="kpi-unreal-legs"></div></article>
+        <article class="kpi" hidden><div class="kpi-h"><div class="kpi-row"><b class="kpi-v" id="kpi-funding">—</b><span class="kpi-d" id="kpi-funding-d" hidden></span></div><span class="kpi-l">Funding acumulado</span><small class="kpi-s" id="kpi-funding-s">—</small></div><div class="kpi-cv"><canvas id="kpi-funding-spark" role="img" aria-label="P&amp;L acumulado, últimos 30 dias"></canvas></div></article>
     </section>
 
     <div class="page" data-page="overview">
         <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>
-    <!-- 0. Anel: notional por par (segmentos), saldo no centro; toque num par mostra as pernas dele (só no martingale) -->
-    <section class="card ring-card" id="ring-card" aria-label="Carteira" hidden>
-        <div class="kpi ring-kpi">
-        <div class="ring-head">
-            <span class="ring-state" id="ring-state">—</span>
+    <!-- Grade da visão geral (12 colunas; no celular empilha na mesma ordem). Cada card lê /api/live, /api/history,
+         credits e /api/market/*; as seções detalhadas (escadas, resumo, performance) vêm depois da grade. -->
+    <div class="ov-grid">
+        <!-- 2a. Desempenho da carteira: equity + drawdown (sempre visível) -->
+        <section class="card c8 ov-perf" id="eq-card" aria-labelledby="eq-h">
+            <svg class="ov-deco" viewBox="0 0 160 110" aria-hidden="true"><defs><radialGradient id="dg" cx="35%" cy="35%" r="70%"><stop offset="0" stop-color="#e9ddff"/><stop offset=".6" stop-color="#a78bfa"/><stop offset="1" stop-color="#5b3fd6"/></radialGradient></defs><ellipse cx="100" cy="72" rx="46" ry="18" fill="url(#dg)" opacity=".55"/><ellipse cx="88" cy="52" rx="46" ry="18" fill="url(#dg)" opacity=".85"/><ellipse cx="88" cy="47" rx="34" ry="12" fill="#f3efff" opacity=".35"/></svg>
+            <header class="card-head"><h2 id="eq-h">Desempenho da carteira</h2><span class="cs" id="eq-sub">—</span></header>
+            <div class="big-v"><b id="eq-big">—</b><span class="big-d" id="eq-delta">—</span></div>
+            <div class="chips" role="tablist" aria-label="Janela do gráfico">
+                <button class="chip" role="tab" data-range="24h">1D</button>
+                <button class="chip" role="tab" data-range="7d">7D</button>
+                <button class="chip" role="tab" data-range="30d">1M</button>
+                <button class="chip" role="tab" data-range="90d">3M</button>
+                <button class="chip" role="tab" data-range="365d">1A</button>
+                <button class="chip on" role="tab" data-range="all" aria-selected="true">Tudo</button>
+            </div>
+            <div class="cv cv-eq"><canvas id="equity-chart" role="img" aria-label="Curva de equity"></canvas></div>
+            <div class="cv cv-dd"><canvas id="drawdown-chart" role="img" aria-label="Drawdown desde o pico"></canvas></div>
+            <p class="legend"><i class="sw sw-line"></i> equity <i class="sw sw-dot"></i> trade fechado <i class="sw sw-area"></i> drawdown desde o pico</p>
+        </section>
+        <!-- 2b. Alocação: anel por par (∝ notional), 100% no centro, lista bolinha + par + % (só no martingale) -->
+        <section class="card c4 donut-card" id="ring-card" aria-label="Alocação da carteira" hidden>
+            <header class="card-head"><h2>Alocação</h2><span class="ring-state" id="ring-state">—</span></header>
             <small class="cs" id="ring-stop">—</small>
+            <div class="ring-wrap">
+                <svg class="ring" viewBox="0 0 320 320" aria-hidden="true">
+                    <defs>
+                        <linearGradient id="rg0" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c4b5fd"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>
+                        <linearGradient id="rg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6ee7b7"/><stop offset="1" stop-color="#10b981"/></linearGradient>
+                        <linearGradient id="rg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5eead4"/><stop offset="1" stop-color="#0d9488"/></linearGradient>
+                        <linearGradient id="rg3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#93c5fd"/><stop offset="1" stop-color="#3b82f6"/></linearGradient>
+                        <linearGradient id="rg4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fcd34d"/><stop offset="1" stop-color="#f59e0b"/></linearGradient>
+                    </defs>
+                    <circle class="ring-track" cx="160" cy="160" r="118"/>
+                    <g id="ring-segs"></g>
+                </svg>
+                <div class="ring-badges" id="ring-badges"></div>
+                <div class="ring-center" id="ring-center" title="Voltar ao total"></div>
+            </div>
+            <ul class="ring-list" id="ring-list" aria-label="Alocação por par"></ul>
+        </section>
+        <!-- 3. Mini-cards dos pares (preço, 24h, sparkline): /api/market/mini -->
+        <div class="c12 asset-row" id="mini-assets" aria-label="Pares"></div>
+        <!-- 4a. Gráfico de preço do par (velas, lightweight-charts) com os níveis da escada -->
+        <section class="card c8" id="ov-chart-card" aria-labelledby="ov-chart-h">
+            <header class="card-head ov-chart-head">
+                <div class="ov-sym"><span class="coin" id="ov-coin" aria-hidden="true">·</span><select class="acct-sel" id="ov-sym" aria-label="Par do gráfico"></select></div>
+                <div class="chips" role="tablist" aria-label="Timeframe" id="ov-tf">
+                    <button class="chip" role="tab" data-tf="15m">15m</button><button class="chip on" role="tab" data-tf="1h" aria-selected="true">1H</button><button class="chip" role="tab" data-tf="4h">4H</button><button class="chip" role="tab" data-tf="1d">1D</button>
+                </div>
+                <button class="icon-btn" id="ov-expand" type="button" title="Abrir o gráfico 1m em tela grande" aria-label="Expandir gráfico">⤢</button>
+            </header>
+            <h2 id="ov-chart-h" class="sr-only">Gráfico do par</h2>
+            <div class="big-v ov-price"><b id="ov-price">—</b><span class="big-d" id="ov-chg">—</span></div>
+            <div class="mk-chart ov-chart" id="ov-chart" role="img" aria-label="Velas do par selecionado"></div>
+            <p class="empty" id="ov-chart-error" hidden></p>
+        </section>
+        <!-- 4b. Controle rápido: pausar/retomar, ciclos novos, parâmetros da faixa (só leitura) e Fechar tudo (ações existentes) -->
+        <section class="card c4 mg-only" id="ctl-card" aria-labelledby="ctl-h" hidden>
+            <header class="card-head"><h2 id="ctl-h">Controle rápido</h2></header>
+            <div class="seg" role="group" aria-label="Entradas">
+                <button class="seg-b" id="ctl-pause" data-action="pause" type="button">Pausar</button>
+                <button class="seg-b" id="ctl-resume" data-action="resume" type="button">Retomar</button>
+            </div>
+            <div class="seg seg-ro" role="group" aria-label="Novos ciclos" title="Ligado quando o robô não está pausado e há crédito; sem botão: depende do crédito e da pausa">
+                <span class="seg-b" id="ctl-cycles-on">Novos ciclos ON</span><span class="seg-b" id="ctl-cycles-off">OFF</span>
+            </div>
+            <dl class="ctl-kv">
+                <div><dt>Par</dt><dd id="ctl-pair">—</dd></div>
+                <div><dt>1ª ordem</dt><dd id="ctl-first">—</dd></div>
+                <div><dt>Stop</dt><dd id="ctl-stop">—</dd></div>
+                <div><dt>Faixa</dt><dd id="ctl-band">—</dd></div>
+            </dl>
+            <button class="btn pill-btn ctl-close" id="ctl-close" data-action="close_all" type="button" title="Fechar todas as posições a mercado (pede confirmação)">Fechar tudo</button>
+        </section>
+        <!-- 5a. Watchlist: moedas da planilha com score, preço/24h/7d (mini) e estrela nos pares ativos -->
+        <section class="card c8 mg-only" id="watch-card" aria-labelledby="watch-h" hidden>
+            <header class="card-head"><h2 id="watch-h">Watchlist da planilha</h2><a href="#sheet">Ver planilha →</a></header>
+            <div class="table-scroll"><table class="table" id="watch-table">
+                <thead><tr><th scope="col" class="idx">#</th><th scope="col">Ativo</th><th scope="col" class="r">Preço</th><th scope="col" class="r">24h</th><th scope="col">Tendência 7d</th><th scope="col" class="r" aria-label="Ativo no robô">★</th></tr></thead>
+                <tbody><tr><td colspan="6" class="empty sans">Carregando…</td></tr></tbody>
+            </table></div>
+        </section>
+        <div class="c4 ov-col">
+            <!-- 5b. Saúde da banca: folga até o stop de portfólio (gauge) + drawdown -->
+            <section class="card mg-only" id="gauge-card" aria-labelledby="gauge-h" hidden>
+                <header class="card-head"><h2 id="gauge-h">Saúde da banca</h2></header>
+                <div class="gauge">
+                    <svg viewBox="0 0 200 110" aria-hidden="true"><path class="g-track" d="M20 100 A80 80 0 0 1 180 100"/><path class="g-val" id="gauge-arc" d="M20 100 A80 80 0 0 1 180 100"/></svg>
+                    <div class="g-center"><b id="gauge-v">—</b><span id="gauge-l">—</span></div>
+                </div>
+                <ul class="g-legend" id="gauge-legend"></ul>
+            </section>
+            <!-- 5c. Pulso: P&L por dia × par nos últimos 7 dias -->
+            <section class="card mg-only" id="pulse-card" aria-labelledby="pulse-h" hidden>
+                <header class="card-head"><h2 id="pulse-h">Pulso</h2><span class="cs">P&amp;L por dia e par</span></header>
+                <div class="pulse" id="pulse"></div>
+            </section>
         </div>
-        <div class="ring-wrap">
-            <svg class="ring" viewBox="0 0 320 320" aria-hidden="true">
-                <defs>
-                    <linearGradient id="rg0" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c4b5fd"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>
-                    <linearGradient id="rg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6ee7b7"/><stop offset="1" stop-color="#10b981"/></linearGradient>
-                    <linearGradient id="rg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5eead4"/><stop offset="1" stop-color="#0d9488"/></linearGradient>
-                    <linearGradient id="rg3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fda4af"/><stop offset="1" stop-color="#f43f5e"/></linearGradient>
-                    <linearGradient id="rg4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fcd34d"/><stop offset="1" stop-color="#f59e0b"/></linearGradient>
-                </defs>
-                <circle class="ring-track" cx="160" cy="160" r="118"/>
-                <g id="ring-segs"></g>
-            </svg>
-            <div class="ring-badges" id="ring-badges"></div>
-            <div class="ring-center" id="ring-center" title="Voltar ao total"></div>
-        </div>
-        <ul class="ring-list" id="ring-list" aria-label="Alocação por par"></ul>
-        </div>
-    </section>
+        <!-- 6. Posições (perpétuos abertos) com alocação por notional -->
+        <section class="card c12" id="hold-card" aria-labelledby="hold-h">
+            <header class="card-head"><h2 id="hold-h">Posições</h2><span class="cs">Total: <b id="hold-total">—</b></span></header>
+            <div class="table-scroll"><table class="table" id="hold-table">
+                <thead><tr><th scope="col" class="idx">#</th><th scope="col">Ativo</th><th scope="col" class="r">Contratos</th><th scope="col" class="r">Valor</th><th scope="col" class="r">Retorno</th><th scope="col">Alocação</th></tr></thead>
+                <tbody><tr><td colspan="6" class="empty sans">Sem posições abertas.</td></tr></tbody>
+            </table></div>
+        </section>
+        <!-- 7a. Atividade recente: trades fechados + créditos (recarga/cobrança/PIX pendente) -->
+        <section class="card c6" id="act-card" aria-labelledby="act-h">
+            <header class="card-head"><h2 id="act-h">Atividade recente</h2><a href="#fills">Ver tudo →</a></header>
+            <ul class="act-list" id="act-list"></ul>
+        </section>
+        <!-- 7b. Atividade de trading: notional aberto por dia, LONG × SHORT -->
+        <section class="card c6" id="tact-card" aria-labelledby="tact-h">
+            <header class="card-head"><h2 id="tact-h">Atividade de trading</h2><select class="acct-sel" id="tact-days" aria-label="Período"><option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option></select></header>
+            <div class="cv cv-pnl"><canvas id="tact-chart" role="img" aria-label="Notional aberto por dia, LONG e SHORT"></canvas></div>
+            <p class="legend" id="tact-legend"></p>
+        </section>
+    </div>
+    <!-- Linha de tiles (drawdown, posições, desde o início, stop): o main.js move #status pra cá no martingale -->
+    <div class="ring-card status-row" id="ring-stats"></div>
 
     <!-- 0b. Posições abertas (pernas da escada) + ações (só no martingale) -->
     <section class="card" id="legs-card" aria-labelledby="legs-h" hidden>
@@ -133,7 +230,6 @@
             <button class="btn" id="btn-resume" data-action="resume" title="Retomar entradas">Retomar</button>
             <button class="btn btn-danger" id="btn-close-all" data-action="close_all" title="Fechar todas as posições a mercado">Fechar tudo</button>
         </div>
-        <div class="asset-row" id="mg-assets" aria-label="Resumo por par"></div>
         <div id="mg-list"></div>
     </section>
 
@@ -245,22 +341,8 @@
         <p class="cs report-foot"><span id="report-foot">—</span>{% if user.role == 'admin' %} · <a href="#" id="report-regen">regenerar</a>{% endif %}</p>
     </section>{% endif %}
 
-    <!-- Equity + Performance (ocultos no martingale: curva/tabela são do forward test Donchian) -->
+    <!-- Performance e risco (Equity está na grade acima) -->
     <section class="two" id="eqperf-row">
-        <!-- Equity + drawdown -->
-        <details class="card" id="eq-card">
-            <summary class="card-head"><h2>Equity</h2><span class="cs" id="eq-sub">—</span></summary>
-            <div class="big-v"><b id="eq-big">—</b><span class="big-d" id="eq-delta">—</span></div>
-            <div class="chips" role="tablist" aria-label="Janela do gráfico">
-                <button class="chip on" role="tab" data-range="all" aria-selected="true">Tudo</button>
-                <button class="chip" role="tab" data-range="7d">7d</button>
-                <button class="chip" role="tab" data-range="24h">24h</button>
-            </div>
-            <div class="cv cv-eq"><canvas id="equity-chart" role="img" aria-label="Curva de equity"></canvas></div>
-            <div class="cv cv-dd"><canvas id="drawdown-chart" role="img" aria-label="Drawdown desde o pico"></canvas></div>
-            <p class="legend"><i class="sw sw-line"></i> equity <i class="sw sw-dot"></i> trade fechado <i class="sw sw-area"></i> drawdown desde o pico</p>
-        </details>
-
         <!-- Performance & risco -->
         <details class="card" id="perf-card">
             <summary class="card-head"><h2>Performance e risco</h2><span class="cs" id="perf-sub">—</span></summary>

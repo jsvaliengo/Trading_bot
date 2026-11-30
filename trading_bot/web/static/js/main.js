@@ -79,6 +79,7 @@
     const cls = (v) => { const z = sgn(v); return z > 0 ? 'pos' : z < 0 ? 'neg' : ''; };
     // avatar redondo da moeda: inicial sobre uma cor fixa por par (mesma paleta do anel)
     const COIN_C = ['#a78bfa', '#34d399', '#2dd4bf', '#fb7185', '#fbbf24', '#60a5fa'];
+    const RING_C = ['#a78bfa', '#34d399', '#2dd4bf', '#60a5fa', '#fbbf24'];   // mesma ordem dos gradientes rg0..4 do anel
     const coinBase = (sym) => String(sym || '').replace(/USDT$/, '');
     const coinColor = (sym) => COIN_C[[...coinBase(sym)].reduce((h, c) => h + c.charCodeAt(0), 0) % COIN_C.length];
     const coinAvatar = (sym) => `<span class="coin" style="--c:${coinColor(sym)}" aria-hidden="true">${esc(coinBase(sym).slice(0, 1))}</span>`;
@@ -217,6 +218,7 @@
         }
         $('fx-toggle').textContent = currency === 'BRL' ? 'ver em US$' : 'ver em R$';
         $('btn-pause').disabled = !!s.paused; $('btn-resume').disabled = !s.paused;
+        $('ctl-pause').disabled = !!s.paused; $('ctl-resume').disabled = !s.paused; $('ctl-pause').classList.toggle('on', !s.paused); $('ctl-resume').classList.toggle('on', !!s.paused);
         const banner = $('pause-banner');
         if (s.paused) {
             const why = (h && h.paused_reason) || 'motivo não registrado';
@@ -348,7 +350,7 @@
     // ───────── Equity + drawdown ─────────
     function filterRange(hist, range) {
         if (!hist.length || range === 'all') return hist;
-        const cut = Date.now() - ({ '7d': 7 * 864e5, '24h': 864e5 }[range] || 0);
+        const cut = Date.now() - ({ '7d': 7 * 864e5, '24h': 864e5, '30d': 30 * 864e5, '90d': 90 * 864e5, '365d': 365 * 864e5 }[range] || 0);
         const f = hist.filter(s => { const t = new Date(s.timestamp).getTime(); return !isNaN(t) && t >= cut; });
         return f.length >= 2 ? f : hist.slice(-2);
     }
@@ -503,12 +505,13 @@
     function renderMartingale(m, s, positions, sheet) {
         // Equity × Performance ficam em qualquer estratégia (abaixo do anel/pernas no martingale)
         $('ft-card').hidden = $('pos-card').hidden = $('tile-equity').hidden = $('tile-unreal').hidden = $('tile-today').hidden = $('rdist-row').hidden = !!m; $('ring-card').hidden = $('legs-card').hidden = !m;   // não realizado/realizado hoje já são KPIs do topo
+        $$('.mg-only').forEach(el => { el.hidden = !m; });
         $('trades-card').hidden = !!m;
         // a planilha é estática: renderiza sempre, com a faixa da equity atual (o runner só acrescenta score/pares ativos)
         $('sheet-card').hidden = !sheet; renderSheet(sheet, Object.keys((m && m.pairs) || {}));
         pageEmpties();
         if (!m) return;
-        const rc = $('ring-card'), st = $('status'); if (st.parentElement !== rc) rc.appendChild(st);   // tiles viram o grid de métricas do anel
+        const rc = $('ring-stats'), st = $('status'); if (st.parentElement !== rc) rc.appendChild(st);   // tiles viram a linha de métricas abaixo da grade
         renderRing(m, s);
         const away = (px, pct) => isNum(px) ? `<b>${fmt.price(px)}</b>${isNum(pct) ? ` <small>(${fmt.pct(pct)})</small>` : ''}` : '<b>—</b>';
         // Barra de saída: stop ─ degrau N+1 ─ empate ─ alvo, ponteiro no preço atual (anda a cada poll);
@@ -614,9 +617,8 @@
         });
         $('ring-segs').innerHTML = segs; $('ring-badges').innerHTML = badges;
         // lista embaixo do anel (bolinha na cor do arco + par + % do notional) e a linha de mini-cards por par acima das pernas
-        $('ring-list').innerHTML = list.map((p, i) => `<li><i style="--c:${COIN_C[i % 5]}"></i>${esc(coinBase(p.symbol))} <small>${p.legs.map(l => `${l.side[0]}${l.level}`).join(' · ')}</small><b>${fmt.pct(p.notional / total * 100, 0, false)}</b></li>`).join('') || '<li><small>sem posição aberta</small></li>';
-        $('mg-assets').innerHTML = list.map(p => { const roe = sum(p.legs.map(l => l.notional || 0)) > 0 && isNum(p.upnl) ? p.upnl / sum(p.legs.map(l => l.notional || 0)) * 100 * ((m.params || {}).leverage || 1) : null;
-            return `<div class="asset">${coinAvatar(p.symbol)}<span class="asset-n"><b>${esc(coinBase(p.symbol))}</b><small>USDT perp · ${p.legs.map(l => `${esc(l.side)} L${l.level}`).join(' · ')}</small></span><span class="asset-v ${cls(p.upnl)}"><b>${fmt.money(p.upnl, { signed: true })}</b><small>${isNum(roe) ? 'ROE ' + fmt.pct(roe, 1) : fmt.money(p.notional)}</small></span></div>`; }).join('');
+        $('ring-list').innerHTML = list.map((p, i) => `<li><i style="--c:${RING_C[i % 5]}"></i>${esc(coinBase(p.symbol))} <small>${p.legs.map(l => `${l.side[0]}${l.level}`).join(' · ')}</small><b>${fmt.pct(p.notional / total * 100, 0, false)}</b></li>`).join('') || '<li><small>Sem posições</small></li>';
+
         $('ring-state').textContent = s.paused ? 'Pausado' : (s.running ? 'Rodando' : 'Parado');
         $('ring-state').className = 'ring-state ' + (s.paused ? 'warn' : (s.running ? 'ok' : 'bad'));
         $('ring-stop').textContent = `stop em ${fmt.money(m.portfolio_stop_equity)}` + (isNum(m.portfolio_stop_room_pct) ? ` · faltam ${fmt.pct(m.portfolio_stop_room_pct, 1, false)}` : '');
@@ -631,10 +633,7 @@
                 `<span class="rc-t">${sp.legs.map(l => `${esc(l.side)} L${l.level}`).join(' · ')}</span>` +
                 `<small class="rc-s">add ${fmt.price(deep.next_add_price)} · TP ${fmt.price(deep.tp_price)}</small>`;
         } else {
-            const eq = s.last_balance, d = s.daily_pnl, pct = isNum(d) && isNum(eq) && eq - d > 0 ? d / (eq - d) * 100 : null;
-            c.innerHTML = `<span class="rc-l">Saldo</span><b class="rc-v">${fmt.money(eq)}</b>` +
-                `<span class="rc-t ${cls(d)}">${fmt.money(d, { signed: true })}${isNum(pct) ? ` (${fmt.pct(pct)})` : ''}</span>` + brlTag(eq) +
-                `<span class="rc-s rc-sub">${esc($('st-equity-f').textContent)}</span>`;
+            c.innerHTML = `<b class="rc-v">${list.length ? '100%' : '0%'}</b><span class="rc-l">Carteira</span><span class="rc-s">${list.length ? `notional ${fmt.money(total)}` : 'sem posições'}</span>`;
         }
     }
     $('ring-card').addEventListener('click', (e) => {
@@ -1104,11 +1103,13 @@
         renderCalendar(ft.calendar, ft);
         if (state.hist) renderEquity(state.hist.portfolio_history, state.hist.recent_trades, ft);
         renderKpis();
+        renderOverview(l);
     }
     function renderHistory(hs) {
         renderTrades(hs.recent_trades || []);
         renderEquity(hs.portfolio_history || [], hs.recent_trades || []);
         renderKpis();
+        renderOverviewHist(hs.recent_trades || []);
     }
     let lastClosed = null;
     function applyLive(l) {
@@ -1235,7 +1236,7 @@
         } catch (err) { console.error('klines falharam', err); }
     }
     // snapshot novo: as linhas do modal e da aba Mercado acompanham
-    function chartSync() { if (cg) chartLevels(cg, cg.sym); if (mk.g) chartLevels(mk.g, mk.sym); }
+    function chartSync() { if (cg) chartLevels(cg, cg.sym); if (mk.g) chartLevels(mk.g, mk.sym); if (ov.g) chartLevels(ov.g, ov.sym); }
     function openChart(sym) {
         closeChart(true);
         $('chart-title').textContent = sym;
@@ -1351,6 +1352,143 @@
     }
     function marketVisible(on) { clearInterval(mk.timer); mk.timer = null; if (on) { fetchMarket(); mk.timer = setInterval(fetchMarket, 15000); } }
     $$('#mk-tf .chip').forEach(b => b.addEventListener('click', () => { mk.tf = b.dataset.tf; fetchMarket(); }));
+
+
+    // ───────── Visão geral (grade da referência) ─────────
+    // Mini-cards, watchlist e gráfico leem a API pública da Bitget (/api/market/mini e /api/market/<par>) só com a página
+    // visível; o resto deriva do /api/live (posições, martingale, créditos) e do /api/history (trades fechados).
+    const ov = { sym: null, tf: '1h', g: null, shown: null, timer: null, miniTimer: null, miniKey: '', mini: {}, trades: [] };
+    const activePairs = () => Object.keys((state.live && state.live.martingale && state.live.martingale.pairs) || {});
+    const rankedPairs = () => (((state.live && state.live.sheet) || {}).ranking || []).filter(r => !r.sheet_red).map(r => r.symbol);
+    const miniSyms = () => { const a = activePairs(); for (const s of rankedPairs()) { if (a.length >= 3) break; if (!a.includes(s)) a.push(s); } return a.slice(0, 3); };
+    const watchSyms = () => { const a = activePairs(), r = rankedPairs(); return [...a, ...r.filter(s => !a.includes(s))].slice(0, 8); };
+    function renderOverview(l) {
+        const m = l.martingale, s = l.summary || {}, pos = l.positions || [];
+        renderHold(pos);
+        if (m) { renderCtl(m, s, l.credits); renderGauge(m, l.forward_test || {}); }
+        renderOvSyms(); renderMini(); renderWatch();
+        const k = [...miniSyms(), ...watchSyms()].join(); if (ov.miniTimer && k !== ov.miniKey) { ov.miniKey = k; ovFetchMini(); }
+    }
+    function renderOverviewHist(trades) { ov.trades = trades; renderActivity(); renderTact(); renderPulse(); }
+    // seletor do gráfico: pares ativos (ou os 3 dos mini-cards sem martingale)
+    function renderOvSyms() {
+        const syms = activePairs().length ? activePairs() : miniSyms(), sel = $('ov-sym');
+        if (syms.join() !== Array.from(sel.options).map(o => o.value).join()) sel.innerHTML = syms.map(x => `<option value="${esc(x)}">${esc(coinBase(x))}/USDT</option>`).join('');
+        if (!ov.sym || !syms.includes(ov.sym)) { ov.sym = syms[0] || null; if (ov.timer) ovFetchChart(); }
+        sel.value = ov.sym || ''; const c = $('ov-coin'); c.textContent = coinBase(ov.sym).slice(0, 1) || '·'; c.style.setProperty('--c', ov.sym ? coinColor(ov.sym) : 'var(--bg-elevated)');
+    }
+    $('ov-sym').addEventListener('change', () => { ov.sym = $('ov-sym').value; ov.shown = null; renderOvSyms(); ovFetchChart(); });
+    $$('#ov-tf .chip').forEach(b => b.addEventListener('click', () => { ov.tf = b.dataset.tf; ovFetchChart(); }));
+    $('ov-expand').addEventListener('click', () => { if (ov.sym) openChart(ov.sym); });
+    async function ovFetchChart() {
+        if (!ov.sym) return;
+        try {
+            const r = await fetch(`/api/market/${encodeURIComponent(ov.sym)}?interval=${ov.tf}`, { credentials: 'include' });
+            const d = await r.json(); if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+            if (d.symbol !== ov.sym) return;
+            $('ov-chart-error').hidden = true;
+            const t = d.ticker || {};
+            $('ov-price').textContent = fmt.price(t.last); $('ov-chg').textContent = isNum(t.change_24h_pct) ? `${sgn(t.change_24h_pct) >= 0 ? '↗' : '↘'} ${fmt.pct(t.change_24h_pct)} (24h)` : '—'; $('ov-chg').className = 'big-d ' + cls(t.change_24h_pct);
+            if (!ov.g && window.LightweightCharts) ov.g = buildChart($('ov-chart'));
+            if (ov.g) { const key = `${d.symbol}/${d.interval}`; chartFill(ov.g, d.candles || [], ov.shown !== key); ov.shown = key; chartLevels(ov.g, ov.sym); }
+        } catch (err) { const e = $('ov-chart-error'); e.textContent = 'Bitget não respondeu: ' + err.message; e.hidden = false; }
+    }
+    async function ovFetchMini() {
+        const syms = [...new Set([...miniSyms(), ...watchSyms()])]; if (!syms.length) return;
+        try {
+            const r = await fetch(`/api/market/mini?symbols=${encodeURIComponent(syms.join(','))}`, { credentials: 'include' });
+            const d = await r.json(); if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+            ov.mini = d.symbols || {}; renderMini(); renderWatch();
+        } catch (err) { console.warn('mini mercado falhou', err); }
+    }
+    function ovVisible(on) {
+        clearInterval(ov.timer); clearInterval(ov.miniTimer); ov.timer = ov.miniTimer = null;
+        if (!on) return;
+        renderOvSyms(); ovFetchChart(); ovFetchMini();
+        ov.timer = setInterval(ovFetchChart, 15000); ov.miniTimer = setInterval(ovFetchMini, 60000);
+    }
+    const dropCharts = (prefix) => Object.keys(charts).filter(k => k.startsWith(prefix)).forEach(k => { charts[k].destroy(); delete charts[k]; });
+    const spark24 = (sym) => ((ov.mini[sym] || {}).spark || []).slice(-6);   // velas 4h: 6 pontos = 24h
+    function renderMini() {
+        const syms = miniSyms(), p = palette(); dropCharts('mini-spark-');
+        $('mini-assets').innerHTML = syms.map(sym => { const q = ov.mini[sym] || {}, ch = q.change_24h_pct;
+            return `<div class="asset">${coinAvatar(sym)}<span class="asset-n"><b>${esc(coinBase(sym))}</b><small>USDT perp${activePairs().includes(sym) ? ' · ativo' : ''}</small></span><span class="asset-v"><b>${fmt.price(q.last)}</b><small class="${cls(ch)}">${isNum(ch) ? `${sgn(ch) >= 0 ? '↗' : '↘'} ${fmt.pct(ch)} (24h)` : '—'}</small></span><span class="wspark"><canvas id="mini-spark-${esc(coinBase(sym))}"></canvas></span></div>`; }).join('');
+        syms.forEach(sym => sparkline(`mini-spark-${coinBase(sym)}`, spark24(sym), sgn((ov.mini[sym] || {}).change_24h_pct) < 0 ? p.bad : p.good));
+    }
+    function renderWatch() {
+        const syms = watchSyms(), act = activePairs(), p = palette(), scores = ((state.live && state.live.sheet) || {}).scores || {}, cl = { green: 'l', yellow: 'w', red: 's' };
+        const tb = $('watch-table').querySelector('tbody');
+        dropCharts('watch-spark-');
+        if (!syms.length) { tb.innerHTML = '<tr><td colspan="6" class="empty sans">Sem moedas na planilha.</td></tr>'; return; }
+        tb.innerHTML = syms.map((sym, i) => { const q = ov.mini[sym] || {}, sc = scores[sym] || {}, ch = q.change_24h_pct;
+            return `<tr><td class="idx">${i + 1}</td><td class="sans">${coinCell(sym, `USDT perp`)} <span class="side mini ${cl[sc.color] || 'u'}" title="score da planilha">${esc(sc.color === 'green' ? 'verde' : sc.color === 'yellow' ? 'amarelo' : sc.color === 'red' ? 'vermelho' : '—')}</span></td><td class="r">${fmt.price(q.last)}</td><td class="r ${cls(ch)}">${fmt.pct(ch)}</td><td><span class="wspark"><canvas id="watch-spark-${esc(coinBase(sym))}"></canvas></span></td><td class="r"><span class="star${act.includes(sym) ? ' on' : ''}" title="${act.includes(sym) ? 'par ativo no robô' : 'fora do robô'}">${act.includes(sym) ? '★' : '☆'}</span></td></tr>`; }).join('');
+        syms.forEach(sym => { const sp = (ov.mini[sym] || {}).spark || []; sparkline(`watch-spark-${coinBase(sym)}`, sp, sp.length > 1 && sp[sp.length - 1] < sp[0] ? p.bad : p.good); });
+    }
+    // Controle rápido: estado dos botões (os handlers são os mesmos data-action), ciclos novos e parâmetros da faixa
+    function renderCtl(m, s, credits) {
+        const prm = m.params || {}, sheet = m.sheet || {}, row = sheet.rows && sheet.current != null ? sheet.rows[sheet.current] : null;
+        const cycles = !s.paused && !(credits && credits.exhausted);
+        $('ctl-cycles-on').classList.toggle('on', cycles); $('ctl-cycles-off').classList.toggle('on', !cycles); $('ctl-cycles-off').classList.toggle('off', !cycles);
+        $('ctl-pair').textContent = activePairs().map(coinBase).join(', ') || '—';
+        $('ctl-first').textContent = isNum(prm.first_order_usdt) ? `$${fmt.num(prm.first_order_usdt, 0)}${prm.double_first ? ' ×2' : ''}` : '—';
+        $('ctl-stop').textContent = isNum(prm.stop_loss_usdt) ? `$${fmt.num(prm.stop_loss_usdt, 0)}` : (isNum(m.portfolio_stop_equity) ? fmt.money(m.portfolio_stop_equity) : '—');
+        $('ctl-band').textContent = row ? `${row[1]} USDT` : 'abaixo da 1ª';
+        $('ctl-close').disabled = !(state.live && (state.live.positions || []).length);
+    }
+    // Saúde: folga até o stop de portfólio (0–100% do arco = 0–50% de folga), rótulo por faixa
+    function renderGauge(m, ft) {
+        const room = m.portfolio_stop_room_pct, k = isNum(room) ? Math.max(0, Math.min(1, room / 50)) : 0;
+        const st = !isNum(room) ? '' : room < 5 ? 'bad' : room < 20 ? 'warn' : '';
+        $('gauge-arc').style.strokeDashoffset = String(251.3 * (1 - k)); $('gauge-arc').className.baseVal = 'g-val ' + st;
+        $('gauge-v').textContent = isNum(room) ? fmt.pct(room, 1, false) : '—';
+        $('gauge-l').textContent = !isNum(room) ? 'sem stop' : st === 'bad' ? 'Perigo' : st === 'warn' ? 'Atenção' : 'Segura'; $('gauge-l').className = st;
+        $('gauge-legend').innerHTML = [['var(--good)', 'Folga até o stop', isNum(room) ? fmt.pct(room, 1, false) : '—'], ['var(--accent)', 'Drawdown do pico', isNum(ft.drawdown_pct) ? fmt.pct(ft.drawdown_pct, 2, false) : '—'], ['var(--bad)', 'Stop de portfólio', fmt.money(m.portfolio_stop_equity)]]
+            .map(([c, l, v]) => `<li><i style="--c:${c}"></i>${l}<b>${esc(v)}</b></li>`).join('');
+    }
+    const dayKey = (iso) => { const d = fmt._tz(iso); return d ? d.toISOString().slice(0, 10) : null; };
+    const lastDays = (n) => { const out = []; for (let i = n - 1; i >= 0; i--) { const d = fmt._tz(new Date(Date.now() - i * 864e5).toISOString()); out.push(d.toISOString().slice(0, 10)); } return out; };
+    // Pulso: P&L líquido por dia (7) × par (até 6), intensidade ∝ |P&L| relativo ao maior do período
+    function renderPulse() {
+        const days = lastDays(7), byPair = {};
+        for (const t of ov.trades) { const k = dayKey(t.exit_time); if (!k || !days.includes(k)) continue; const b = byPair[t.symbol] || (byPair[t.symbol] = {}); b[k] = (b[k] || 0) + (t.pnl_net || 0); }
+        const pairs = [...new Set([...activePairs(), ...Object.keys(byPair)])].slice(0, 6);
+        const mx = Math.max(0.01, ...pairs.flatMap(p => days.map(d => Math.abs((byPair[p] || {})[d] || 0))));
+        const wd = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+        $('pulse').innerHTML = pairs.length ? pairs.map(p => `<span class="pl">${esc(coinBase(p))}</span>` + days.map(d => { const v = (byPair[p] || {})[d]; const has = isNum(v) && Math.abs(v) >= 0.005;
+            return `<i class="${has ? cls(v) : ''}" style="--k:${has ? (0.25 + 0.75 * Math.abs(v) / mx).toFixed(2) : 0}" title="${esc(coinBase(p))} ${fmt.day(d)}: ${has ? fmt.money(v, { signed: true }) : 'sem trade'}"></i>`; }).join('')).join('')
+            + '<span></span>' + days.map(d => `<span class="pd">${wd[new Date(d + 'T12:00:00Z').getUTCDay()]}</span>`).join('') : '<span class="empty">Sem trades nos últimos 7 dias.</span>';
+    }
+    // Posições: uma linha por perna com alocação pelo notional
+    function renderHold(pos) {
+        const tb = $('hold-table').querySelector('tbody'), total = sum(pos.map(p => p.notional).filter(isNum));
+        $('hold-total').textContent = fmt.money(total);
+        if (!pos.length) { tb.innerHTML = '<tr><td colspan="6" class="empty sans">Sem posições abertas.</td></tr>'; return; }
+        tb.innerHTML = [...pos].sort((a, b) => (b.notional || 0) - (a.notional || 0)).map((p, i) => { const pct = total > 0 && isNum(p.notional) ? p.notional / total * 100 : 0;
+            return `<tr><td class="idx">${i + 1}</td><td class="sans">${coinCell(p.symbol, `${p.side}${isNum(p.leverage) ? ` · ${p.leverage}×` : ''}`)}</td><td class="r">${fmt.price(p.quantity)}</td><td class="r">${fmt.money(p.notional)}</td><td class="r ${cls(p.roe_percent)}">${isNum(p.roe_percent) ? fmt.pct(p.roe_percent, 1) : fmt.money(p.unrealized_pnl_usd, { signed: true })}</td><td><span class="abar"><i style="width:${pct.toFixed(0)}%"></i></span>${fmt.pct(pct, 0, false)}</td></tr>`; }).join('');
+    }
+    // Atividade recente: 6 últimos eventos entre trades fechados, extrato de créditos e cobranças PIX em aberto
+    function renderActivity() {
+        const ev = ov.trades.filter(t => t.exit_time).map(t => ({ ts: t.exit_time, ic: sgn(t.pnl_net) < 0 ? '↘' : '↗', k: cls(t.pnl_net), title: `Fechou ${coinBase(t.symbol)} ${t.side}`, sub: fmt.dateTime(t.exit_time), v: fmt.money(t.pnl_net, { signed: true }), vk: cls(t.pnl_net), pill: ['ok', 'Concluído'] }));
+        const cr = (state.live && state.live.credits) || {};
+        for (const e of cr.ledger || []) ev.push({ ts: e.ts, ic: '$', k: 'ac', title: e.kind === 'topup' ? 'Recarga de créditos' : 'Cobrança de créditos', sub: fmt.dateTime(e.ts), v: `${e.kind === 'topup' ? '+' : '−'}${fmt._usd(Math.abs(e.amount || 0))}`, vk: e.kind === 'topup' ? 'pos' : '', pill: ['ok', 'Concluído'] });
+        for (const c of cr.pending_charges || []) ev.push({ ts: c.ts, ic: '$', k: 'ac', title: 'PIX aguardando pagamento', sub: fmt.dateTime(c.ts), v: fmtBrl(c.amount_brl || 0), vk: '', pill: ['pend', 'Pendente'] });
+        ev.sort((a, b) => new Date(b.ts) - new Date(a.ts));
+        $('act-list').innerHTML = ev.slice(0, 6).map(e => `<li><span class="act-ic ${e.k}">${esc(e.ic)}</span><span class="act-t"><b>${esc(e.title)}</b><small>${esc(e.sub)}</small></span><span class="act-v"><b class="${e.vk}">${esc(e.v)}</b><span class="spill ${e.pill[0]}">${e.pill[1]}</span></span></li>`).join('') || '<li class="empty">Nada ainda.</li>';
+    }
+    // Atividade de trading: notional aberto por dia (qty × entrada), LONG × SHORT empilhados; legenda com totais + funding
+    function renderTact() {
+        const n = Number($('tact-days').value) || 7, days = lastDays(n), p = palette(), L = {}, S = {};
+        for (const t of ov.trades) { const k = dayKey(t.exit_time || t.timestamp); if (!k || !days.includes(k)) continue; const v = (Number(t.qty) || 0) * (t.entry_price || 0); (t.side === 'SHORT' ? S : L)[k] = ((t.side === 'SHORT' ? S : L)[k] || 0) + v; }
+        const dl = days.map(d => L[d] || 0), ds = days.map(d => S[d] || 0), labels = days.map(d => fmt.day(d).slice(0, 5));
+        const s = (state.live && state.live.summary) || {};
+        $('tact-legend').innerHTML = `<i class="sw" style="background:${p.ac}"></i> LONG ${esc(fmt.money(sum(dl)))} <i class="sw" style="background:${p.good}"></i> SHORT ${esc(fmt.money(sum(ds)))} <span>· funding acumulado ${esc(fmt.money(s.funding_fee_total, { signed: true }))}</span>`;
+        if (charts.tact) { charts.tact.data.labels = labels; charts.tact.data.datasets[0].data = dl; charts.tact.data.datasets[1].data = ds; charts.tact.update('none'); return; }
+        if (!$('tact-chart') || typeof Chart === 'undefined') return;
+        charts.tact = new Chart($('tact-chart'), { type: 'bar', data: { labels, datasets: [{ label: 'LONG', data: dl, backgroundColor: p.ac, borderRadius: 4, maxBarThickness: 26 }, { label: 'SHORT', data: ds, backgroundColor: p.good, borderRadius: 4, maxBarThickness: 26 }] },
+            options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: false }, tooltip: { ...baseTooltip(p), callbacks: { label: (it) => `${it.dataset.label} ${fmt.money(it.parsed.y)}` } } },
+                scales: { x: { stacked: true, ticks: { color: p.mut, font: tickFont, maxTicksLimit: 8 }, grid: { display: false } }, y: { stacked: true, ticks: { color: p.mut, font: tickFont, maxTicksLimit: 5, callback: v => '$' + Number(v).toFixed(0) }, grid: { color: p.grid } } } } });
+    }
+    $('tact-days').addEventListener('change', renderTact);
 
     // ───────── Relatórios › Histórico de fills (/api/fills: execuções da conta na exchange) ─────────
     const fl = { page: 1, symbol: '', side: '', from: '', to: '', sort: 'time', dir: 'desc', loaded: false };
@@ -1543,7 +1681,10 @@
         const used = isNum(s.margin_used) ? s.margin_used : (pos.length ? sum(pos.map(q => q.margin_usd).filter(isNum)) : null);
         const pct = isNum(used) && isNum(eq) && eq > 0 ? used / eq * 100 : null;
         $('kpi-margin').innerHTML = esc(fmt.money(used)) + brlTag(used); delta('kpi-margin-d', pct, false);
-        $('kpi-margin-s').textContent = `${isNum(pct) ? fmt.pct(pct, 1, false) + ' da equity · ' : ''}disponível ${fmt.money(isNum(s.available_balance) ? s.available_balance : (isNum(used) && isNum(eq) ? eq - used : null))}`;
+        $('kpi-margin-s').textContent = `${isNum(pct) ? fmt.pct(pct, 1, false) + ' da equity · ' : ''}notional aberto ${fmt.money(pos.length ? sum(pos.map(q => q.notional).filter(isNum)) : 0)}`;
+        const avail = isNum(s.available_balance) ? s.available_balance : (isNum(used) && isNum(eq) ? eq - used : null);
+        $('kpi-avail').innerHTML = esc(fmt.money(avail)) + brlTag(avail); delta('kpi-avail-d', isNum(avail) && isNum(eq) && eq > 0 ? avail / eq * 100 : null, false);
+        $('kpi-avail-s').textContent = `livre para novas ordens · não realizado ${fmt.money(s.unrealized_pnl, { signed: true })}`;
         const bar = $('kpi-margin-bar'); bar.firstElementChild.style.width = `${Math.min(100, Math.max(0, pct || 0))}%`; bar.setAttribute('aria-valuenow', String(Math.round(pct || 0))); bar.classList.toggle('hot', isNum(pct) && pct >= 70);
         const legs = [...pos].sort((a, b) => Math.abs(b.unrealized_pnl_usd || 0) - Math.abs(a.unrealized_pnl_usd || 0));
         const ofEq = (v) => isNum(v) && isNum(eq) && eq > 0 ? v / eq * 100 : null;
@@ -1800,6 +1941,7 @@
         Object.values(charts).forEach(c => c.resize());   // canvas em página oculta nasce com 0px
         closeSidebar();
         marketVisible(name === 'market');
+        ovVisible(name === 'overview');
         fillsVisible(name === 'fills');
         simVisible(name === 'sim');
         usersVisible(name === 'users');
@@ -1821,6 +1963,7 @@
         try { localStorage.setItem(THEME_KEY, next); } catch (e) { /* storage bloqueado */ }
         Object.values(charts).forEach(c => c.destroy()); Object.keys(charts).forEach(k => { delete charts[k]; });
         if (mk.g) { mk.g.api.remove(); mk.g = null; mk.shown = null; if (mk.data) renderMarket(mk.data); }
+        if (ov.g) { ov.g.api.remove(); ov.g = null; ov.shown = null; ovFetchChart(); }
         if (state.live) renderLive(state.live);
         if (state.hist) renderHistory(state.hist);
         if (state.pnl) renderPnl(state.pnl);

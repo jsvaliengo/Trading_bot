@@ -42,6 +42,7 @@
    Em 3 colunas a grade tem 6 frações (card = 2): sobra 1 → ocupa 6; sobram 2 → 3 cada. Em 2 colunas o
    ímpar final ocupa a linha. (nth-child conta elementos [hidden]: só vale em grades sem filhos ocultos.) */
 .kpis { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:16px; }
+.kpis-top { grid-template-columns:repeat(4, minmax(0,1fr)); }
 .kpi { position:relative; overflow:hidden; background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-card); min-height:150px; display:flex; flex-direction:column; box-shadow:var(--shadow-card); }
 .kpi-h { padding:16px 18px 0; display:flex; flex-direction:column; gap:2px; min-width:0; }
 .kpi-v { font-family:var(--font-mono); font-variant-numeric:tabular-nums; font-size:26px; font-weight:700; letter-spacing:-.02em; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -79,15 +80,17 @@
    à esquerda (2 linhas de altura) e cada métrica (drawdown, posições, desde o início, stop de portfólio)
    num card ao lado, 2×2. O main.js move a linha .status pra dentro (não realizado/realizado hoje ficam
    ocultos: já são KPIs do topo). */
-.ring-card { display:grid; grid-template-columns:minmax(300px, 1fr) 2fr; gap:14px; align-items:stretch;
+.ring-card { display:grid; grid-template-columns:1fr; gap:14px; align-items:stretch;
     background:none; border:0; padding:0; border-radius:0; box-shadow:none; }
+.ring-card:empty { display:none; }
+.ring-card.status-row .status { grid-template-columns:repeat(4, minmax(0,1fr)); }
 .ring-kpi { padding:16px 18px 18px; min-height:0; }
 .ring-card .status { flex:none; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); grid-auto-rows:1fr; gap:14px; margin:0; overflow:visible; }   /* 2 linhas dividem a altura do anel */
 .ring-card .tile { background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-card); padding:16px 18px; min-height:120px; box-shadow:var(--shadow-card); gap:2px; }
 .ring-card .tile .tv { order:-1; font-family:var(--font-mono); font-size:26px; font-weight:700; letter-spacing:-.02em; }
 .ring-card .tile .tl { font-size:12.5px; color:var(--text-dim); font-weight:500; white-space:nowrap; }
 .ring-card .tile .tf { white-space:normal; }
-@media (max-width: 1100px) { .ring-card { grid-template-columns:1fr; } }
+@media (max-width: 1100px) { .ring-card.status-row .status { grid-template-columns:repeat(2, minmax(0,1fr)); } }
 @media (max-width: 760px) {
     .ring-card .status { grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; }
     .ring-card .tile { padding:12px 14px; min-height:100px; } .ring-card .tile .tv { font-size:22px; }
@@ -265,10 +268,10 @@
 }
 /* 3 colunas de KPI entre 761 e 1560px: sem buraco (5 cards → 3 + 2 esticados); os tiles baixos precisam de ~240px */
 @media (max-width: 1560px) and (min-width: 761px) {
-    .kpis { grid-template-columns:repeat(6, minmax(0,1fr)); }
-    .kpis > * { grid-column:span 2; }
-    .kpis > :last-child:nth-child(3n+1) { grid-column:span 6; }
-    .kpis > :nth-last-child(2):nth-child(3n+1), .kpis > :last-child:nth-child(3n+2) { grid-column:span 3; }
+    .kpis:not(.kpis-top) { grid-template-columns:repeat(6, minmax(0,1fr)); }
+    .kpis:not(.kpis-top) > * { grid-column:span 2; }
+    .kpis:not(.kpis-top) > :last-child:nth-child(3n+1) { grid-column:span 6; }
+    .kpis:not(.kpis-top) > :nth-last-child(2):nth-child(3n+1), .kpis:not(.kpis-top) > :last-child:nth-child(3n+2) { grid-column:span 3; }
 }
 @media (max-width: 760px) {
     .kpis { grid-template-columns:repeat(2, minmax(0,1fr)); }
@@ -338,3 +341,57 @@
 @media (max-width: 760px) { .acct-sel { flex-basis:100%; order:3; max-width:none; min-height:40px; } #acct-env { display:none; } }   /* no celular o texto da opção já traz · DEMO/PROD */
 body.readonly #pause-banner, body.readonly [data-action], body.readonly .pr-close, body.readonly #ft-card, body.readonly #eqperf-row,
 body.readonly #rdist-row, body.readonly #trades-card, body.readonly #eng-card { display:none !important; }
+
+#eqperf-row { grid-template-columns:1fr; }   /* só Performance e risco sobrou nesta linha: ocupa a largura toda */
+/* Visão geral: grade de 12 colunas da referência; cada card declara c4/c6/c8/c12; no celular tudo empilha. */
+.ov-grid { display:grid; grid-template-columns:repeat(12, minmax(0,1fr)); gap:16px; }
+.ov-grid > .c4 { grid-column:span 4; } .ov-grid > .c6 { grid-column:span 6; } .ov-grid > .c8 { grid-column:span 8; } .ov-grid > .c12 { grid-column:span 12; }
+.ov-col { display:flex; flex-direction:column; gap:16px; } .ov-col > .card { flex:1; }
+.ov-grid > .asset-row { margin:0; }
+.ov-perf { position:relative; overflow:hidden; }
+.ov-deco { position:absolute; right:28px; top:10px; width:200px; pointer-events:none; filter:blur(.4px) drop-shadow(0 14px 24px rgba(139,92,246,.45)); }
+.ov-perf .big-v, .ov-perf .chips, .ov-perf .card-head { position:relative; } .ov-perf .card-head { padding-right:220px; }
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+.ov-chart-head { align-items:center; } .ov-sym { display:flex; align-items:center; gap:8px; margin-right:auto; }
+.ov-sym .coin { width:28px; height:28px; font-size:12px; } .ov-sym .acct-sel { max-width:200px; font-size:14px; }
+.ov-price { margin:2px 0 8px; } .ov-price b { font-size:26px; }
+.ov-chart { height:360px; }
+/* Controle rápido: segmentado lavanda, indicador de ciclos (só leitura), parâmetros em grade e Fechar tudo grande */
+.seg { display:flex; padding:3px; gap:2px; border-radius:999px; background:var(--bg-elevated); border:1px solid var(--border); margin-bottom:10px; }
+.seg-b { flex:1; border:0; background:transparent; color:var(--text-dim); font:inherit; font-size:13px; font-weight:600; padding:8px 10px; border-radius:999px; cursor:pointer; text-align:center; }
+.seg-b.on { background:var(--accent); color:var(--on-accent); }
+.seg-b:disabled { cursor:default; opacity:.9; }
+.seg-ro .seg-b { cursor:default; } .seg-ro .seg-b.on.off { background:var(--bad-soft); color:var(--bad); }
+.ctl-kv { display:grid; grid-template-columns:1fr 1fr; gap:8px 12px; margin:6px 0 14px; }
+.ctl-kv div { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 12px; border-radius:12px; background:var(--bg-elevated); border:1px solid var(--border); min-width:0; }
+.ctl-kv dt { font-size:11.5px; color:var(--text-muted); } .ctl-kv dd { font-family:var(--font-mono); font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ctl-close { width:100%; min-height:44px; font-size:14px; margin-top:auto; }
+#ctl-card { display:flex; flex-direction:column; } #ctl-card[hidden] { display:none; }
+/* Watchlist / Posições: sparkline inline e estrela */
+.wspark { display:inline-block; width:90px; height:28px; vertical-align:middle; } .wspark canvas { width:100% !important; height:100% !important; }
+.star { color:var(--text-muted); } .star.on { color:var(--warn); }
+.side.mini { font-size:10px; padding:0 6px; }
+/* Saúde da banca: gauge semicircular (folga até o stop) + legenda */
+.gauge { position:relative; width:min(100%, 220px); margin:4px auto 0; }
+.gauge svg { width:100%; display:block; } .g-track { fill:none; stroke:var(--bg-elevated); stroke-width:14; stroke-linecap:round; }
+.g-val { fill:none; stroke:var(--good); stroke-width:14; stroke-linecap:round; stroke-dasharray:251.3; stroke-dashoffset:251.3; transition:stroke-dashoffset .4s ease; }
+.g-val.warn { stroke:var(--warn); } .g-val.bad { stroke:var(--bad); }
+.g-center { position:absolute; left:0; right:0; bottom:0; text-align:center; display:flex; flex-direction:column; line-height:1.1; }
+.g-center b { font-family:var(--font-mono); font-size:26px; font-weight:700; } .g-center span { font-size:12.5px; font-weight:600; color:var(--good); }
+.g-center span.warn { color:var(--warn); } .g-center span.bad { color:var(--bad); }
+.g-legend { list-style:none; display:flex; flex-direction:column; gap:6px; margin-top:12px; font-size:12.5px; }
+.g-legend li { display:flex; align-items:center; gap:8px; } .g-legend i { width:9px; height:9px; border-radius:50%; background:var(--c); flex:none; } .g-legend b { margin-left:auto; font-family:var(--font-mono); font-weight:600; }
+/* Pulso: heatmap dias × pares */
+.pulse { display:grid; grid-template-columns:auto repeat(7, minmax(0,1fr)); gap:4px; align-items:center; font-size:10.5px; color:var(--text-muted); }
+.pulse .pl { padding-right:6px; font-weight:600; } .pulse .pd { text-align:center; }
+.pulse i { display:block; aspect-ratio:1; border-radius:5px; background:var(--bg-elevated); }
+.pulse i.pos { background:color-mix(in srgb, var(--good) calc(var(--k) * 100%), var(--bg-elevated)); } .pulse i.neg { background:color-mix(in srgb, var(--bad) calc(var(--k) * 100%), var(--bg-elevated)); }
+/* Atividade recente: ícone, título/sub, valor + pill */
+.act-list { list-style:none; display:flex; flex-direction:column; }
+.act-list li { display:flex; align-items:center; gap:12px; padding:10px 0; border-top:1px solid var(--border); } .act-list li:first-child { border-top:0; padding-top:4px; }
+.act-ic { width:34px; height:34px; border-radius:50%; display:grid; place-items:center; background:var(--bg-elevated); color:var(--text-dim); flex:none; font-size:14px; }
+.act-ic.pos { color:var(--good); } .act-ic.neg { color:var(--bad); } .act-ic.ac { color:var(--accent-text); }
+.act-t { display:flex; flex-direction:column; line-height:1.2; min-width:0; } .act-t b { font-size:13.5px; } .act-t small { color:var(--text-muted); font-size:11.5px; }
+.act-v { margin-left:auto; text-align:right; display:flex; flex-direction:column; align-items:flex-end; gap:3px; line-height:1.2; white-space:nowrap; } .act-v b { font-family:var(--font-mono); font-size:13.5px; }
+@media (max-width: 1100px) { .ov-grid > .c4, .ov-grid > .c6, .ov-grid > .c8 { grid-column:span 12; } .ov-deco { width:140px; right:16px; } .ov-perf .card-head { padding-right:150px; } .ov-chart { height:300px; } }
+@media (max-width: 760px) { .kpis-top { grid-template-columns:repeat(2, minmax(0,1fr)); } .ov-grid { gap:12px; } .ov-col { gap:12px; } .ov-deco { display:none; } .ov-perf .card-head { padding-right:0; } .ctl-kv { grid-template-columns:1fr; } }

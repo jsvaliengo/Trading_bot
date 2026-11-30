@@ -575,7 +575,7 @@ def test_market_page_and_menu_item_are_wired():
     assert html.count("lightweight-charts@") == 1   # a mesma lib do modal 1m, carregada uma vez
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     # mesmo gráfico do modal 1m: buildChart/chartFill/chartLevels (velas + volume + EMAs + linhas das pernas)
-    assert "function buildChart(" in js and js.count("buildChart(") == 3 and "chartLevels(mk.g, mk.sym)" in js
+    assert "function buildChart(" in js and js.count("buildChart(") == 4 and "chartLevels(mk.g, mk.sym)" in js   # modal 1m, aba Mercado e gráfico da visão geral
     assert "function renderMarket(" in js and "/api/market/${encodeURIComponent(mk.sym)}?interval=" in js and "marketVisible(name === 'market')" in js
     # chips de par: pares ativos do martingale (mesma fonte do anel) + BTC de referência; padrão = 1º ativo
     assert "function renderMarketPairs(" in js and "[...active, 'BTCUSDT']" in js and "renderMarketPairs(l);" in js
@@ -685,7 +685,7 @@ def test_martingale_dashboard_is_ring_legs_sheet_pnl_health():
     assert "mg-card" not in html and "mg-params" not in html and "Escada martingale" not in html
     for i in ("status", "tile-equity", "tile-unreal", "tile-today", "pos-card", "eqperf-row", "rdist-row", "legs-sum"):
         assert f'id="{i}"' in html, i
-    assert html.index('id="eqperf-row"') < html.index('id="eq-card"') < html.index('id="perf-card"') < html.index("</section>", html.index('id="eqperf-row"'))
+    assert html.index('id="eq-card"') < html.index('id="eqperf-row"') < html.index('id="perf-card"') < html.index("</section>", html.index('id="eqperf-row"'))   # Equity está na grade da visão geral; Performance fica na linha de baixo
     assert html.index('id="rdist-row"') < html.index('id="cal-card"') < html.index("</section>", html.index('id="rdist-row"'))
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "'tradingbot-open:' + d.id" in js
@@ -695,6 +695,7 @@ def test_martingale_dashboard_is_ring_legs_sheet_pnl_health():
     assert ".ring-card .status { flex:none; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); grid-auto-rows:1fr;" in css
     assert "$('eqperf-row').hidden" not in js   # Equity × Performance aparecem também no martingale
     assert "rc.appendChild(st)" in js and "$('mg-list').addEventListener('click', onClose)" in js
+    assert 'id="ring-stats"' in html and html.index('id="ring-card"') < html.index('id="ring-stats"') < html.index('id="legs-card"')
     # pernas como cards: cabeçalho, escada em barra, régua com rótulos ancorados, grade de métricas; perna vazia compacta
     for marker in ('class="leg-h"', 'class="leg-ladder"', 'class="ruler-anchors"', 'class="leg-grid"', 'class="leg wait"'):
         assert marker in js, marker
@@ -739,7 +740,7 @@ def test_all_cards_start_closed_and_have_id_for_persistence():
     _login(client)
     html = client.get("/").data.decode()
     tags = re.findall(r'<details class="card[^"]*"[^>]*>', html)
-    assert len(tags) >= 9
+    assert len(tags) >= 8   # o Equity virou card fixo (Desempenho da carteira) na grade da visão geral
     assert not [t for t in tags if re.search(r"\bopen\b", t)]
     assert not [t for t in tags if 'id="' not in t]
 
@@ -2673,3 +2674,58 @@ def test_worker_account_close_commands_wait_for_ack(monkeypatch, tmp_path):
     fake_worker(False, "ADAUSDT não tem posição aberta")
     r = client.post(f"/api/control/close_all?account={aid}", json={"reason": "teste"})
     assert r.status_code == 500 and r.get_json()["error"] == "ADAUSDT não tem posição aberta"
+
+
+def test_market_mini_endpoint_uses_public_api_once_per_symbol(monkeypatch):
+    """/api/market/mini: 1 chamada de tickers + 1 de velas 4h por símbolo; símbolo inválido é ignorado; cache de 60s."""
+    from trading_bot.web import market
+    from trading_bot.web.app import create_app
+    calls = []
+
+    def fake_get(path, params):
+        calls.append(path)
+        if path.endswith("/tickers"):
+            return [{"symbol": "ADAUSDT", "lastPr": "0.5", "change24h": "0.0123"}]
+        return [[str(1700000000000 + i * 14400000), "1", "1", "1", str(0.4 + i / 100), "10"] for i in range(5)]
+    monkeypatch.setattr(market, "_get", fake_get)
+    market._cache.clear()
+    app, _ = create_app(_make_bot())
+    client = app.test_client()
+    _login(client)
+    d = client.get("/api/market/mini?symbols=ADAUSDT,bnbusdt,bad!,ADAUSDT").get_json()
+    assert d["ok"] and set(d["symbols"]) == {"ADAUSDT", "BNBUSDT"}
+    ada = d["symbols"]["ADAUSDT"]
+    assert ada["last"] == 0.5 and ada["change_24h_pct"] == pytest.approx(1.23) and ada["spark"] == pytest.approx([0.4, 0.41, 0.42, 0.43, 0.44])
+    assert d["symbols"]["BNBUSDT"]["last"] is None
+    assert calls.count("/api/v2/mix/market/tickers") == 1 and calls.count("/api/v2/mix/market/candles") == 2
+    client.get("/api/market/mini?symbols=ADAUSDT,BNBUSDT")
+    assert len(calls) == 3   # cache
+    assert client.get("/api/market/mini?symbols=").get_json()["symbols"] == {}
+
+
+def test_overview_grid_cards_and_ids():
+    """Visão geral = grade de 12 colunas da referência: 4 tiles (saldo/hoje/investido/disponível), desempenho + alocação,
+    mini-cards, gráfico + controle rápido, watchlist + saúde/pulso, posições, atividade recente + de trading; as seções
+    detalhadas (escadas, resumo, performance) seguem abaixo. Os ids que o main.js lê existem uma vez."""
+    from trading_bot.web.app import create_app
+    app, _ = create_app(_make_bot())
+    client = app.test_client()
+    _login(client)
+    html = client.get("/").data.decode()
+    ov = html.split('<div class="page" data-page="overview"')[1].split('<div class="page"')[0]
+    grid = ov.split('<div class="ov-grid">')[1].split('id="ring-stats"')[0]
+    order = ["eq-card", "ring-card", "mini-assets", "ov-chart-card", "ctl-card", "watch-card", "gauge-card", "pulse-card", "hold-card", "act-card", "tact-card"]
+    idx = [grid.index(f'id="{i}"') for i in order]
+    assert idx == sorted(idx)
+    for i in order + ["kpi-avail", "ov-sym", "ov-tf", "ov-expand", "ov-price", "ov-chart", "ctl-pause", "ctl-resume", "ctl-close", "ctl-pair", "ctl-first", "ctl-stop", "ctl-band",
+                      "watch-table", "gauge-arc", "gauge-v", "gauge-legend", "pulse", "hold-table", "hold-total", "act-list", "tact-chart", "tact-days", "ring-list"]:
+        assert html.count(f'id="{i}"') == 1, i
+    assert 'data-action="pause"' in grid and 'data-action="close_all"' in grid   # mesmos handlers dos botões das pernas
+    assert "Buy" not in grid and "Comprar " not in grid and "Vender" not in grid   # controle rápido nunca manda ordem manual
+    assert html.index('id="ring-stats"') < html.index('id="legs-card"') < html.index('id="eqperf-row"')
+    kpis = html.split('class="kpis kpis-top"')[1].split("</section>")[0]
+    assert kpis.count("<article") == 6 and kpis.count("<article class=\"kpi\" hidden>") == 2   # não realizado e funding ficam ocultos
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    for fn in ("renderOverview(", "renderHold(", "renderCtl(", "renderGauge(", "renderPulse(", "renderActivity(", "renderTact(", "renderWatch(", "renderMini(", "ovFetchChart("):
+        assert "function " + fn in js, fn
+    assert "/api/market/mini?symbols=" in js and "'30d': 30 * 864e5" in js
