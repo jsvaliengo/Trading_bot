@@ -64,7 +64,7 @@ Com o bot **pausado** (manual ou pelo stop): TPs ainda fecham pernas; nada abre 
 | `FIRST_ORDER_IS_NOTIONAL` | false | lê `FIRST_ORDER_USDT` como valor da ordem (notional), não como margem |
 | `DOUBLE_FIRST` | false | CoinTech2u "Double First Order": só a 1ª ordem vale 2B (2B, 2B, 4B, 8B, …) |
 | `STOP_LOSS_USDT` | 0 (off) | > 0 prevalece sobre o %: fecha tudo quando equity ≤ pico − valor; **sem clamp** (log de aviso se > 25% da banca) |
-| `FOLLOW_SHEET` | false | com `FIRST_ORDER_USDT > 0`: 1ª ordem, stop e double first vêm da linha da planilha pela equity (ver perfil planilha) |
+| `FOLLOW_SHEET` | false | com `FIRST_ORDER_USDT > 0`: 1ª ordem e double first da linha da planilha pela equity; stop da linha do pico de equity (ver perfil planilha) |
 
 ## Score dinâmico dos pares — regras
 
@@ -205,11 +205,14 @@ linha 3.000 original (10); banca mínima e nº de moedas inalterados. Em **todas
 (`FIRST_ORDER_USDT > 0`), a cada tick — no mesmo ponto em que o nº de vagas segue a equity — o runner pega a linha
 da planilha (`sheet_row_index`) e usa dela a 1ª ordem (mesma leitura margem/notional de `FIRST_ORDER_IS_NOTIONAL`),
 o stop em USDT e o double first; os envs `FIRST_ORDER_USDT`/`STOP_LOSS_USDT`/`DOUBLE_FIRST` ficam como fallback
-abaixo da 1ª faixa (equity < 90) — no runtime, cair abaixo de 90 mantém a última faixa. **Stop novo vale na hora**
-(perda em $ desde o pico). **Base nova só vale pra ciclo novo:** cada perna guarda em `Leg.base` (persistido no
+abaixo da 1ª faixa (equity < 90) — no runtime, cair abaixo de 90 mantém a última faixa. **O stop vem da faixa do
+pico de equity** (o mesmo `peak` do stop de portfólio, persistido em `martingale_peak_equity`), não da equity atual:
+se caísse junto com a faixa, o piso (pico − stop) subiria no meio do drawdown e dispararia ao cruzar a fronteira
+(pico 650, faixa 500, stop 420, piso 230; equity 299 → faixa 90, stop 300, piso 350 → stop imediato). Assim, num
+drawdown o stop nunca aperta; ele só muda com pico novo, e aí sobe junto. **Base nova só vale pra ciclo novo:** cada perna guarda em `Leg.base` (persistido no
 `bot_state`) o B com que a escada abriu e as adições de nível usam esse B; a 1ª ordem seguinte (após TP) já nasce com
-a base da faixa nova. Mudança de faixa gera log INFO + Telegram `planilha: faixa 300 → 1ª ordem $6, stop $360, double
-first ON`; `start()` loga se os valores em uso vieram da `planilha` ou do `env`. `martingale.params` em
+a base da faixa nova. Mudança de faixa (da equity ou do pico) gera log INFO + Telegram `planilha: faixa 300 (pico $500 → stop $420) ·
+1ª ordem $6, double first ON`; `start()` loga se os valores em uso vieram da `planilha` ou do `env`. `martingale.params` em
 `/api/live` (`first_order_usdt`, `stop_loss_usdt`, `double_first`, `follow_sheet`) mostra os valores **em uso**.
 Limite: o bump de base pelo `minNotional` feito em `start()` não é refeito ao trocar de faixa (irrelevante com 1ª
 ordem ≥ $5 × 20x).
@@ -244,7 +247,7 @@ TRADING_BOT_MARTINGALE_FIRST_ORDER_USDT=5              # planilha escalada (Bitg
 TRADING_BOT_MARTINGALE_FIRST_ORDER_IS_NOTIONAL=false   # premissa "margem"; true = ler como notional ($5)
 TRADING_BOT_MARTINGALE_DOUBLE_FIRST=true
 TRADING_BOT_MARTINGALE_STOP_LOSS_USDT=300              # 60 × 1ª ordem; 100% da banca de $300: start() loga aviso
-TRADING_BOT_MARTINGALE_FOLLOW_SHEET=false              # true: 1ª ordem/stop/double first da faixa da planilha pela equity
+TRADING_BOT_MARTINGALE_FOLLOW_SHEET=false              # true: 1ª ordem/double first da faixa pela equity; stop da faixa do pico
 TRADING_BOT_MARTINGALE_MAX_LEVELS=9
 TRADING_BOT_MARTINGALE_MULTIPLIER=2.0
 TRADING_BOT_MARTINGALE_STEP_PERCENT=1.5                # premissa (não achado)

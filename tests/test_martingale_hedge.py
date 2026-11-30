@@ -783,7 +783,7 @@ def test_follow_sheet_row_change_moves_stop_now_but_base_only_for_new_cycles(_en
     ex.balance = 500.0                                         # faixa 500: 1ª ordem 7 → B = 140, stop 420
     r.tick()
     assert (r.first_order, r.stop_usdt, r.base) == (7.0, 420.0, 140.0)
-    assert "planilha: faixa 500 → 1ª ordem $7, stop $420, double first ON" in caplog.text
+    assert "planilha: faixa 500 (pico $500 → stop $420) · 1ª ordem $7, double first ON" in caplog.text
     assert any("faixa 500" in c[0][0] for c in bot.telegram.send_message.call_args_list)
     assert r.ladder([], equity=500.0)["portfolio_stop_equity"] == pytest.approx(500 - 420)   # stop vale já
     ex.price = 98.5
@@ -847,6 +847,41 @@ def test_follow_sheet_old_state_without_leg_base_falls_back_to_runner_base(_env_
     add = [o for o in ex.orders if o["position_side"] == "LONG"][-1]
     assert add["quantity"] == pytest.approx(round(240 / 98.5, 2))      # nível 1 com a base do runner (2 × 120)
     assert r2.pairs["ADAUSDT"].legs["LONG"].level == 2
+
+
+def test_follow_sheet_stop_follows_peak_row_not_current_equity(_env_profile, monkeypatch, caplog):
+    # pico 650 (faixa 500, stop 420, piso 230): equity caindo a 299 troca a base pra faixa 90 mas o stop
+    # NÃO cai pra 300 (piso subiria a 350 e dispararia no cruzamento da fronteira)
+    monkeypatch.setattr(config, "MARTINGALE_FOLLOW_SHEET", True)
+    ex = _Ex(balance=650.0, min_notional=5.0)
+    bot = _bot(ex)
+    r = mg.MartingaleRunner(bot)
+    assert r.start() and (r.first_order, r.stop_usdt, r.base) == (7.0, 420.0, 140.0)
+    caplog.set_level("INFO")
+    ex.balance = 299.0
+    r.tick()
+    assert (r.first_order, r.stop_usdt, r.base, r.peak) == (5.0, 420.0, 100.0, 650.0)
+    assert not mg.portfolio_stop_hit(299.0, r.peak, config.MARTINGALE_PORTFOLIO_STOP_PERCENT, r.stop_usdt)
+    assert bot.closed == [] and r.stops == 0 and not bot.paused
+    assert "planilha: faixa 90–150 (pico $650 → stop $420) · 1ª ordem $5, double first ON" in caplog.text
+    ex.balance = 500.0                                         # sobe sem pico novo: base da faixa 500, stop igual
+    r.tick()
+    assert (r.first_order, r.stop_usdt, r.base) == (7.0, 420.0, 140.0)
+    assert "planilha: faixa 500 (pico $650 → stop $420) · 1ª ordem $7" in caplog.text
+    ex.balance = 1000.0                                        # pico novo: stop sobe junto com a faixa do pico
+    r.tick()
+    assert (r.first_order, r.stop_usdt, r.base, r.peak) == (8.0, 480.0, 160.0, 1000.0)
+    assert "planilha: faixa 1.000 (pico $1000 → stop $480) · 1ª ordem $8" in caplog.text
+
+
+def test_follow_sheet_restart_uses_persisted_peak_for_stop(_env_profile, monkeypatch):
+    monkeypatch.setattr(config, "MARTINGALE_FOLLOW_SHEET", True)
+    ex = _Ex(balance=299.0, min_notional=5.0)
+    r = mg.MartingaleRunner(_bot(ex))
+    r.peak = 650.0                                             # martingale_peak_equity restaurado do bot_state
+    assert r.start() and (r.first_order, r.stop_usdt, r.base) == (5.0, 420.0, 100.0)
+    r2 = mg.MartingaleRunner(_bot(ex))                         # sem pico salvo: pico = equity atual
+    assert r2.start() and (r2.first_order, r2.stop_usdt) == (5.0, 300.0)
 
 
 def test_tick_with_zero_equity_skips_stop_and_keeps_sheet_row(_env_profile, monkeypatch):
