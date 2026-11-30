@@ -2717,10 +2717,11 @@ def test_overview_grid_cards_and_ids():
     order = ["eq-card", "ring-card", "mini-assets", "ov-chart-card", "ctl-card", "watch-card", "gauge-card", "pulse-card", "hold-card", "act-card", "tact-card"]
     idx = [grid.index(f'id="{i}"') for i in order]
     assert idx == sorted(idx)
-    for i in order + ["kpi-avail", "ov-sym", "ov-tf", "ov-expand", "ov-price", "ov-chart", "ctl-pause", "ctl-resume", "ctl-close", "ctl-pair", "ctl-first", "ctl-stop", "ctl-band",
+    for i in order + ["kpi-avail", "ov-sym", "ov-tf", "ov-expand", "ov-price", "ov-chart", "ctl-pause", "ctl-resume", "ctl-close", "ctl-pair", "ctl-first", "ctl-stop", "ctl-band", "ctl-cycles", "ctl-lev",
                       "watch-table", "gauge-arc", "gauge-v", "gauge-legend", "pulse", "hold-table", "hold-total", "act-list", "tact-chart", "tact-days", "ring-list"]:
         assert html.count(f'id="{i}"') == 1, i
     assert 'data-action="pause"' in grid and 'data-action="close_all"' in grid   # mesmos handlers dos botões das pernas
+    assert [m for m in re.findall(r'data-tf="([^"]+)"', grid)] == ["1m", "15m", "1h", "4h", "1d"] and "seg-ro" not in grid   # 1m nas pills; Novos ciclos é campo, não segmento
     assert "Buy" not in grid and "Comprar " not in grid and "Vender" not in grid   # controle rápido nunca manda ordem manual
     assert html.index('id="ring-stats"') < html.index('id="legs-card"') < html.index('id="eqperf-row"')
     kpis = html.split('class="kpis kpis-top"')[1].split("</section>")[0]

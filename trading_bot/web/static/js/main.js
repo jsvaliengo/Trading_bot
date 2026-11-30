@@ -1428,7 +1428,8 @@
     function renderCtl(m, s, credits) {
         const prm = m.params || {}, sheet = m.sheet || {}, row = sheet.rows && sheet.current != null ? sheet.rows[sheet.current] : null;
         const cycles = !s.paused && !(credits && credits.exhausted);
-        $('ctl-cycles-on').classList.toggle('on', cycles); $('ctl-cycles-off').classList.toggle('on', !cycles); $('ctl-cycles-off').classList.toggle('off', !cycles);
+        $('ctl-cycles').textContent = cycles ? 'ON' : 'OFF'; $('ctl-cycles').className = cycles ? 'pos' : 'neg';
+        $('ctl-lev').textContent = isNum(prm.leverage) ? `${prm.leverage}×` : '—';
         $('ctl-pair').textContent = activePairs().map(coinBase).join(', ') || '—';
         $('ctl-first').textContent = isNum(prm.first_order_usdt) ? `$${fmt.num(prm.first_order_usdt, 0)}${prm.double_first ? ' ×2' : ''}` : '—';
         $('ctl-stop').textContent = isNum(prm.stop_loss_usdt) ? `$${fmt.num(prm.stop_loss_usdt, 0)}` : (isNum(m.portfolio_stop_equity) ? fmt.money(m.portfolio_stop_equity) : '—');
