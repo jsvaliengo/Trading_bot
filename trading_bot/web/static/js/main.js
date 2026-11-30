@@ -96,6 +96,11 @@
     }
     const tickFont = { family: 'IBM Plex Mono', size: 10 };
     const hexa = (hex, a) => hex.length === 7 ? hex + Math.round(a * 255).toString(16).padStart(2, '0') : hex;
+    // área sob a linha em gradiente vertical (cor → transparente); scriptable: o Chart.js chama a cada desenho
+    const areaFill = (hex, a = 0.35) => (ctx) => {
+        const { ctx: c, chartArea } = ctx.chart; if (!chartArea) return hexa(hex, a / 3);
+        const g = c.createLinearGradient(0, chartArea.top, 0, chartArea.bottom); g.addColorStop(0, hexa(hex, a)); g.addColorStop(1, hexa(hex, 0)); return g;
+    };
     const baseTooltip = (p) => ({ backgroundColor: p.el, titleColor: p.dim, bodyColor: cssv('--text'), borderColor: cssv('--border-strong'), borderWidth: 1, padding: 8, displayColors: false, titleFont: { family: 'IBM Plex Sans', size: 11 }, bodyFont: { family: 'IBM Plex Mono', size: 11 } });
     // canvas dentro de <details> fechado nasce com 0px: ao abrir, o Chart.js precisa remedir
     $$('details').forEach(d => d.addEventListener('toggle', () => { if (d.open) Object.values(charts).forEach(c => c.resize()); }));
@@ -356,7 +361,7 @@
             let best = pts[0]; for (const q of pts) if (Math.abs(q.x - x) < Math.abs(best.x - x)) best = q;
             return { x, y: best.y, t };
         }).filter(Boolean);
-        const dsLine = { data: pts, borderColor: p.ac, backgroundColor: hexa(p.ac, 0.10), fill: true, borderWidth: 2, pointRadius: 0, tension: 0.15, order: 2 };
+        const dsLine = { data: pts, borderColor: p.ac, backgroundColor: areaFill(p.ac), fill: true, borderWidth: 2, pointRadius: 0, tension: 0.15, order: 2 };
         const dsMarks = { type: 'scatter', data: marks, showLine: false, fill: false, pointRadius: 4.5, pointHoverRadius: 7, pointBackgroundColor: marks.map(m => m.t.pnl_net >= 0 ? p.good : p.bad), pointBorderColor: p.card, pointBorderWidth: 2, order: 1 };
         let peak = -Infinity;
         const dd = pts.map(q => { peak = Math.max(peak, q.y); return { x: q.x, y: peak > 0 ? -((peak - q.y) / peak) * 100 : 0 }; });
@@ -948,7 +953,7 @@
         const eq = carry(days, new Map((p.series || []).map(s => [s.day, s.equity])));
         const n = (p.series || []).length;
         $('pnl-equity-sub').textContent = n ? `${n} dia(s) com snapshot` : 'sem snapshots de equity no período';
-        const ds = { ...lineDs('Equity', eq, pal.ac, 2), fill: true, backgroundColor: hexa(pal.ac, 0.12) };
+        const ds = { ...lineDs('Equity', eq, pal.ac, 2), fill: true, backgroundColor: areaFill(pal.ac) };
         pnlLines(p, 'pnlEquity', 'pnl-equity-chart', [ds], v => fmt.money(v));
     }
     // fatia da página atual de `rows` e atualiza o pager da aba; volta à página 1 quando a lista muda de tamanho (refresh/período)
@@ -1501,9 +1506,9 @@
     function sparkline(id, values, color) {
         const el = $(id); if (!el || typeof Chart === 'undefined') return;
         const data = values.map((y, x) => ({ x, y }));
-        if (charts[id]) { const d = charts[id].data.datasets[0]; d.data = data; d.borderColor = color; d.backgroundColor = hexa(color, 0.18); charts[id].update('none'); return; }
+        if (charts[id]) { const d = charts[id].data.datasets[0]; d.data = data; d.borderColor = color; d.backgroundColor = areaFill(color, 0.4); charts[id].update('none'); return; }
         charts[id] = new Chart(el, {
-            type: 'line', data: { datasets: [{ data, borderColor: color, backgroundColor: hexa(color, 0.18), fill: true, borderWidth: 2, pointRadius: 0, tension: 0.4 }] },
+            type: 'line', data: { datasets: [{ data, borderColor: color, backgroundColor: areaFill(color, 0.4), fill: true, borderWidth: 2, pointRadius: 0, tension: 0.4 }] },
             options: { responsive: true, maintainAspectRatio: false, parsing: false, animation: false, events: [],
                 plugins: { legend: { display: false }, tooltip: { enabled: false } }, scales: { x: { type: 'linear', display: false }, y: { display: false } } },
         });
