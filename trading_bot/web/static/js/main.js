@@ -207,7 +207,7 @@
         const run = s.running && !s.paused, ro = !accountHasBot();
         pill.textContent = ro ? 'conta' : s.paused ? 'pausado' : (run ? 'rodando' : 'parado');
         pill.className = 'state ' + (ro ? 'ok' : s.paused ? 'warn' : (run ? 'ok' : 'bad'));
-        $('top-title').textContent = s.strategy === 'donchian_4h' ? 'Forward test · Donchian 4h' : `Orbe · ${s.strategy || 'pullback'}`;
+        $('top-title').textContent = 'Orbe';
         const fx = state.fx || {}; $('fx-badge').hidden = !isNum(fx.usd_brl);
         if (isNum(fx.usd_brl)) {
             // fonte intradiária congela fora do horário de mercado: > 15 min sem cotação nova vira "atrasado" (amarelo)
