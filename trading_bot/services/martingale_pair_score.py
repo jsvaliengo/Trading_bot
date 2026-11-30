@@ -94,19 +94,19 @@ def score_pair(klines_1d: List[List[Any]], klines_4h: List[List[Any]], cfg=confi
 # Linhas 90–2.000 (original: 1ª ordem 3, stop 180): piso de $5 da Bitget na 1ª faixa e +1 por faixa
 # (decisão 29/11/26); stop = 60 × 1ª ordem em TODAS as linhas (regra da planilha, ver assert abaixo).
 COINTECH2U_SHEET = [
-    ("90–150", 90, "Valiengo's Strategy", 5, 5, 20, 300, True, 1),
-    ("300", 300, "Valiengo's Strategy", 6, 6, 20, 360, True, 2),
-    ("500", 500, "Valiengo's Strategy", 7, 7, 20, 420, True, 3),
-    ("1.000", 1000, "Valiengo's Strategy", 8, 8, 20, 480, True, 6),
-    ("2.000", 2000, "Valiengo's Strategy", 9, 9, 20, 540, True, 9),
-    ("3.000", 3000, "Valiengo's Strategy", 10, 10, 20, 600, False, 9),
-    ("4.000", 4000, "Valiengo's Strategy", 12, 12, 20, 720, False, 10),
-    ("5.000", 5000, "Valiengo's Strategy", 15, 15, 20, 900, False, 11),
-    ("6.000", 6000, "Valiengo's Strategy", 17, 17, 20, 1020, True, 11),
-    ("7.000", 7000, "Valiengo's Strategy", 20, 20, 20, 1200, True, 11),
-    ("8.000", 8000, "Valiengo's Strategy", 21, 21, 20, 1260, True, 12),
-    ("9.000", 9000, "Valiengo's Strategy", 24, 24, 20, 1440, True, 12),
-    ("10.000", 10000, "Valiengo's Strategy", 28, 28, 20, 1680, True, 12),
+    ("90–150", 90, "Basic Strategy", 5, 5, 20, 300, True, 1),
+    ("300", 300, "Basic Strategy", 6, 6, 20, 360, True, 2),
+    ("500", 500, "Basic Strategy", 7, 7, 20, 420, True, 3),
+    ("1.000", 1000, "Basic Strategy", 8, 8, 20, 480, True, 6),
+    ("2.000", 2000, "Basic Strategy", 9, 9, 20, 540, True, 9),
+    ("3.000", 3000, "Basic Strategy", 10, 10, 20, 600, False, 9),
+    ("4.000", 4000, "Basic Strategy", 12, 12, 20, 720, False, 10),
+    ("5.000", 5000, "Basic Strategy", 15, 15, 20, 900, False, 11),
+    ("6.000", 6000, "Basic Strategy", 17, 17, 20, 1020, True, 11),
+    ("7.000", 7000, "Basic Strategy", 20, 20, 20, 1200, True, 11),
+    ("8.000", 8000, "Basic Strategy", 21, 21, 20, 1260, True, 12),
+    ("9.000", 9000, "Basic Strategy", 24, 24, 20, 1440, True, 12),
+    ("10.000", 10000, "Basic Strategy", 28, 28, 20, 1680, True, 12),
 ]
 assert all(row[6] == 60 * row[3] == 60 * row[4] for row in COINTECH2U_SHEET), "planilha: stop = 60 × 1ª ordem"
 # Verdes incluem as moedas que a planilha só libera nas faixas maiores (UNI ≥3k, BNB ≥4k,
