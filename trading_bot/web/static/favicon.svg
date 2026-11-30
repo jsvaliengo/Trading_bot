@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72"><defs><linearGradient id="orbe-g" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs><circle cx="36" cy="36" r="24" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="9"/><circle cx="36" cy="36" r="24" fill="none" stroke="url(#orbe-g)" stroke-width="9" stroke-linecap="round" stroke-dasharray="113 151" transform="rotate(-90 36 36)"/><circle cx="36" cy="36" r="6" fill="#a78bfa"/></svg>
