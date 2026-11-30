@@ -232,13 +232,13 @@ em USDT" lança USDT direto, sem conversão. Por API, com o cookie de sessão de
 
 ```bash
 # saldo, percentual, extrato (dono da conta ou admin) e rate_brl (cotação atual ou null)
-curl -b cookies.txt https://trader.adityve.com.br/api/accounts/2/credits
+curl -b cookies.txt https://app.orbe.trade/api/accounts/2/credits
 # recarga de R$ 50 por PIX (admin): vira USDT pela cotação de agora; a resposta traz topup {amount_brl, rate, amount_usdt}
 curl -b cookies.txt -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
-     -d '{"amount_brl": 50, "note": "PIX 28/11", "credit_pct": 20}' https://trader.adityve.com.br/api/accounts/2/credits
+     -d '{"amount_brl": 50, "note": "PIX 28/11", "credit_pct": 20}' https://app.orbe.trade/api/accounts/2/credits
 # lançamento manual em USDT (sem conversão); amount 0 só troca o percentual
 curl -b cookies.txt -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
-     -d '{"amount": 10, "note": "ajuste"}' https://trader.adityve.com.br/api/accounts/2/credits
+     -d '{"amount": 10, "note": "ajuste"}' https://app.orbe.trade/api/accounts/2/credits
 ```
 
 A recarga liquida na hora: se o saldo voltar a > 0 o `control.json` recebe `new_cycles: true` na mesma resposta e o
@@ -288,7 +288,7 @@ Setup do operador:
    `https://api-sandbox.asaas.com/v3`).
 2. `.env` da VM: `TRADING_BOT_ASAAS_API_KEY`, `TRADING_BOT_ASAAS_WEBHOOK_TOKEN` (≥ 32 chars aleatórios, ex.
    `openssl rand -hex 24`), `TRADING_BOT_ASAAS_SANDBOX`. Reiniciar o dashboard.
-3. Painel Asaas › Integrações › Webhooks › novo: URL `https://trader.adityve.com.br/api/pix/webhook`, **Token de
+3. Painel Asaas › Integrações › Webhooks › novo: URL `https://app.orbe.trade/api/pix/webhook`, **Token de
    autenticação** = o mesmo valor do env, API v3, fila **não sequencial**, e-mail do operador, eventos
    `PAYMENT_RECEIVED` (pode habilitar `PAYMENT_CONFIRMED` também; é ignorado com 200). Caddy já termina TLS; a rota não exige
    cookie nem Bearer (o Asaas não manda — exigir derruba a fila com 403).

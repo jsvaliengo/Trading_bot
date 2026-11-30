@@ -1,4 +1,4 @@
-# Dashboard público em https://trader.adityve.com.br
+# Dashboard público em https://app.orbe.trade
 
 Estado em 2026-11-09: infra pronta e **fechada** (Caddy responde `503 em breve`).
 O acesso público só deve ser ligado depois que a tela de login (PR #256) estiver deployada na VM.
@@ -7,7 +7,8 @@ O acesso público só deve ser ligado depois que a tela de login (PR #256) estiv
 
 | Camada | Estado |
 |---|---|
-| DNS | `trader.adityve.com.br` A → 147.15.92.44 (já existia) |
+| DNS | `app.orbe.trade` A `app` → 147.15.92.44 (Hostinger) |
+| DNS antigo | `trader.adityve.com.br` mantido só como redirect para `app.orbe.trade` (bloco `redir` no Caddyfile) |
 | OCI Security List | `adityve-crm-sl` (subnet `adityve-crm-public`) já tinha ingress 0.0.0.0/0 TCP 80 e 443; nada foi criado |
 | iptables (VM) | `ACCEPT tcp dport 80` e `443` (`-m state --state NEW`) inseridas antes do `REJECT`; persistidas em `/etc/iptables/rules.v4` via `netfilter-persistent save` |
 | Caddy | v2.11.9 pelo repo oficial (apt, cloudsmith); `systemctl enable --now caddy`; `/etc/caddy/Caddyfile` em modo fechado (`respond "em breve" 503`, `reverse_proxy` comentado) |
@@ -33,7 +34,7 @@ Regras iptables resultantes:
    ```
 2. Trocar a senha do dashboard (`TRADING_BOT_DASHBOARD_PASSWORD`): ela só circulou por túnel SSH até aqui, mas passa a ser alvo público. Use senha longa gerada; rotacione se vazar e a cada troca de chave.
 3. Na VM: `cd ~/trading_bot && scripts/caddy/enable_public.sh` (copia `scripts/caddy/Caddyfile` para `/etc/caddy/Caddyfile`, `caddy validate`, `systemctl reload caddy`).
-4. Testar: `curl -I https://trader.adityve.com.br` deve devolver a tela de login (200/302), não 503.
+4. Testar: `curl -I https://app.orbe.trade` deve devolver a tela de login (200/302), não 503.
 
 ## Fechar de novo (manter TLS, sem expor o dashboard)
 
