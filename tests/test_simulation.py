@@ -80,7 +80,7 @@ def test_sheet_path_today_target_and_rows_between():
     # capital $380 (faixa 300–500) → meta $8.118,11 (faixa 8.000–9.000): 9 faixas acima, tabela da 300 à 8.000
     sh = sheet_path(380.0, 8118.11)
     assert sh["today_row"]["label"] == "300" and sh["today_row"]["min_bank"] == 300 and sh["today_row"]["max_bank"] == 500
-    assert sh["today_row"]["first_order"] == 5 and sh["today_row"]["leverage"] == 20 and sh["today_row"]["stop"] == 300 and sh["today_row"]["coins"] == 2
+    assert sh["today_row"]["first_order"] == 6 and sh["today_row"]["leverage"] == 20 and sh["today_row"]["stop"] == 360 and sh["today_row"]["coins"] == 2
     tgt = sh["target_row"]
     assert tgt["label"] == "8.000" and tgt["min_bank"] <= 8118.11 < tgt["max_bank"]
     assert tgt["first_order"] == 21 and tgt["first_order_short"] == 21 and tgt["stop"] == 1260 and tgt["coins"] == 12
