@@ -262,7 +262,7 @@
         setTile('st-unreal', fmt.money(s.unrealized_pnl, { signed: true }), legTxt || 'nenhuma posição aberta', cls(s.unrealized_pnl), s.unrealized_pnl);
         const bd = s.daily_pnl_breakdown || {};
         setTile('st-today', fmt.money(s.daily_pnl, { signed: true }), `trades ${fmt.money(bd.trades, { signed: true })} · funding ${fmt.money(bd.funding, { signed: true })} · comissão ${fmt.money(bd.commission, { signed: true })} · ${s.closed_trades_today ?? 0} fechado(s)`, cls(s.daily_pnl), s.daily_pnl);
-        setTile('st-net', fmt.money(ft.net_usd, { signed: true }), `${ft.trades || 0} trades · taxas ${fmt.money(-(ft.fees_usd || 0), { signed: true })} · funding ${fmt.money(ft.funding_usd, { signed: true })}`, cls(ft.net_usd), ft.net_usd);
+        setTile('st-net', fmt.money(ft.net_usd, { signed: true }), `${ft.trades || 0} trades · taxas ${fmt.money(-(ft.fees_usd || 0), { signed: true })} · funding ${fmt.money(s.funding_fee_total, { signed: true })}`, cls(ft.net_usd), ft.net_usd);
     }
     function renderNext() {
         const e = state.live && state.live.engine;
