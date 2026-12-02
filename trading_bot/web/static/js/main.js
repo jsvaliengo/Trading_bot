@@ -1358,7 +1358,7 @@
     // ───────── Visão geral (grade da referência) ─────────
     // Mini-cards, watchlist e gráfico leem a API pública da Bitget (/api/market/mini e /api/market/<par>) só com a página
     // visível; o resto deriva do /api/live (posições, martingale, créditos) e do /api/history (trades fechados).
-    const ov = { sym: null, tf: '1h', g: null, shown: null, timer: null, miniTimer: null, miniKey: '', mini: {}, trades: [] };
+    const ov = { sym: null, tf: '1m', g: null, shown: null, timer: null, miniTimer: null, miniKey: '', mini: {}, trades: [] };
     const activePairs = () => Object.keys((state.live && state.live.martingale && state.live.martingale.pairs) || {});
     const rankedPairs = () => (((state.live && state.live.sheet) || {}).ranking || []).filter(r => !r.sheet_red).map(r => r.symbol);
     // mini-cards: todo par com posição aberta (mesmas pernas do anel, drenagem inclusa); sem posição, os pares ativos do runner. Máx 12 (planilha e /api/market/mini)
