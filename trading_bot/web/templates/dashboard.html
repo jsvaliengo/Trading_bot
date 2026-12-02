@@ -101,6 +101,8 @@
 
     <div class="page" data-page="overview">
         <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>
+    <!-- Linha de tiles (drawdown, posições, desde o início, stop) logo abaixo dos cards de saldo: o main.js move #status pra cá no martingale -->
+    <div class="ring-card status-row" id="ring-stats"></div>
     <!-- Grade da visão geral (12 colunas; no celular empilha na mesma ordem). Cada card lê /api/live, /api/history,
          credits e /api/market/*; as seções detalhadas (escadas, resumo, performance) vêm depois da grade. -->
     <div class="ov-grid">
@@ -221,9 +223,6 @@
             <p class="legend" id="tact-legend"></p>
         </section>
     </div>
-    <!-- Linha de tiles (drawdown, posições, desde o início, stop): o main.js move #status pra cá no martingale -->
-    <div class="ring-card status-row" id="ring-stats"></div>
-
     <!-- 0b. Posições abertas (pernas da escada) + ações (só no martingale) -->
     <section class="card" id="legs-card" aria-labelledby="legs-h" hidden>
         <header class="ch card-head"><h2 id="legs-h">Posições abertas</h2><span class="cs" id="legs-sum">—</span></header>
