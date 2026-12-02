@@ -1663,11 +1663,18 @@
         const pct = st.progress_pct || 0, done = st.reached;
         const rumo = done ? `Capital atingido em ${dmy(p.reached_at)}: a partir daqui o lucro acima de ${fmt.money(p.required_capital_usd)} é saque`
             : `faltam ${fmt.money(st.remaining_usd)}` + (isNum(st.days_left) ? ` · ~${st.days_left} dias (≈ ${dmy(st.eta_date)})` : ' · não alcança no ritmo atual');
-        $('plan-kpis').innerHTML = [
+        const kpis = [
             kpi('Meta mensal', esc(meta), `precisa ganhar ${esc(fmt.money(p.daily_target_usd))} por dia${brlTag(p.daily_target_usd)}`),
             kpi('Capital necessário na corretora', esc(fmt.money(p.required_capital_usd)), `equity hoje ${esc(fmt.money(st.equity))}${brlTag(st.equity)}`),
             `<article class="kpi sim-lead sim-goal${done ? ' ok' : ''}" id="plan-goal"><div class="kpi-h"><span class="kpi-l">${done ? 'Capital atingido' : 'Rumo ao capital necessário'}</span><b class="kpi-v ${done ? 'pos' : ''}">${esc(fmt.money(st.equity))} <small>/ ${esc(fmt.money(p.required_capital_usd))} · ${fmt.pct(pct, 0, false)}</small></b><small class="kpi-s">${esc(rumo)}</small></div><div class="kpi-bar${done ? ' ok' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><i style="width:${pct}%"></i></div></article>`,
-        ].join('');
+        ];
+        if (done) { // contador até o próximo saque: projeção no ritmo atual, não trava o excedente
+            const acc = st.withdrawable_usd, tgt = p.monthly_target_usd, ready = st.ready_to_withdraw, eta = isNum(st.next_withdraw_eta_days), wpct = tgt > 0 ? Math.min(100, acc / tgt * 100) : 0;
+            const num = ready ? 'Saque liberado' : eta ? `${st.next_withdraw_eta_days} dias` : '—';
+            const sub = ready ? `${fmt.money(acc)} disponíveis acima do capital` : eta ? `≈ ${dmy(st.next_withdraw_eta)} · ${fmt.money(tgt)} · estimativa no ritmo atual` : 'ritmo atual não permite estimar';
+            kpis.push(`<article class="kpi sim-lead sim-goal${ready ? ' ok' : ''}" id="plan-next" title="estimativa no ritmo atual; o excedente pode ser sacado a qualquer momento"><div class="kpi-h"><span class="kpi-l">Próximo saque</span><b class="kpi-v ${ready ? 'pos' : ''}">${esc(num)}</b><small class="kpi-s">${esc(sub)}</small><small class="kpi-s">já acumulado ${esc(fmt.money(acc))} de ${esc(fmt.money(tgt))} (${fmt.pct(wpct, 1, false)})</small></div><div class="kpi-bar${ready ? ' ok' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(wpct)}"><i style="width:${wpct}%"></i></div></article>`);
+        }
+        $('plan-kpis').innerHTML = kpis.join('');
         const alert = $('plan-alert');
         if (st.ready_to_withdraw) {
             const msg = `Pronto para sacar ${fmt.money(st.withdrawable_usd)}${fmt.moneyAlt(st.withdrawable_usd) ? ` (${fmt.moneyAlt(st.withdrawable_usd).replace('≈ ', '')})` : ''} — o capital de ${fmt.money(p.required_capital_usd)} fica na corretora`;
@@ -1676,8 +1683,7 @@
             top.innerHTML = `<span>${esc(msg)}</span><a class="btn btn-quiet btn-xs" href="#plan-card">Ver plano</a>`; top.className = 'banner plan-banner ok'; top.hidden = false;
         } else {
             top.hidden = true;
-            if (done) { alert.textContent = isNum(st.next_withdraw_eta_days) ? `Próximo saque de ${fmt.money(p.monthly_target_usd)} em ~${st.next_withdraw_eta_days} dias (≈ ${dmy(st.next_withdraw_eta)}) · já acumulado ${fmt.money(st.withdrawable_usd)}` : `Acumulado ${fmt.money(st.withdrawable_usd)} de ${fmt.money(p.monthly_target_usd)} · sem ritmo positivo para estimar o próximo saque`; alert.className = 'banner'; alert.hidden = false; }
-            else alert.hidden = true;
+            alert.hidden = true;
         }
         const w = p.withdrawals || [];
         $('plan-withdrawals').textContent = w.length ? `Saques registrados (${w.length}): ` + w.slice(-5).reverse().map(x => `${dmy(x.at)} ${fmt.money(x.amount_usd)}`).join(' · ') : '';
