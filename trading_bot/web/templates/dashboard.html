@@ -101,6 +101,8 @@
 
     <div class="page" data-page="overview">
         <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>
+    <!-- Linha de tiles (drawdown, posições, desde o início, stop) logo abaixo dos cards de saldo: o main.js move #status pra cá no martingale -->
+    <div class="ring-card status-row" id="ring-stats"></div>
     <!-- Grade da visão geral (12 colunas; no celular empilha na mesma ordem). Cada card lê /api/live, /api/history,
          credits e /api/market/*; as seções detalhadas (escadas, resumo, performance) vêm depois da grade. -->
     <div class="ov-grid">
@@ -149,7 +151,7 @@
             <header class="card-head ov-chart-head">
                 <div class="ov-sym"><span class="coin" id="ov-coin" aria-hidden="true">·</span><select class="acct-sel" id="ov-sym" aria-label="Par do gráfico"></select></div>
                 <div class="chips" role="tablist" aria-label="Timeframe" id="ov-tf">
-                    <button class="chip" role="tab" data-tf="1m">1m</button><button class="chip" role="tab" data-tf="15m">15m</button><button class="chip on" role="tab" data-tf="1h" aria-selected="true">1H</button><button class="chip" role="tab" data-tf="4h">4H</button><button class="chip" role="tab" data-tf="1d">1D</button>
+                    <button class="chip on" role="tab" data-tf="1m" aria-selected="true">1m</button><button class="chip" role="tab" data-tf="15m">15m</button><button class="chip" role="tab" data-tf="1h">1H</button><button class="chip" role="tab" data-tf="4h">4H</button><button class="chip" role="tab" data-tf="1d">1D</button>
                 </div>
                 <button class="icon-btn" id="ov-expand" type="button" title="Abrir o gráfico 1m em tela grande" aria-label="Expandir gráfico">⤢</button>
             </header>
@@ -221,9 +223,6 @@
             <p class="legend" id="tact-legend"></p>
         </section>
     </div>
-    <!-- Linha de tiles (drawdown, posições, desde o início, stop): o main.js move #status pra cá no martingale -->
-    <div class="ring-card status-row" id="ring-stats"></div>
-
     <!-- 0b. Posições abertas (pernas da escada) + ações (só no martingale) -->
     <section class="card" id="legs-card" aria-labelledby="legs-h" hidden>
         <header class="ch card-head"><h2 id="legs-h">Posições abertas</h2><span class="cs" id="legs-sum">—</span></header>

@@ -695,7 +695,7 @@ def test_martingale_dashboard_is_ring_legs_sheet_pnl_health():
     assert ".ring-card .status { flex:none; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); grid-auto-rows:1fr;" in css
     assert "$('eqperf-row').hidden" not in js   # Equity × Performance aparecem também no martingale
     assert "rc.appendChild(st)" in js and "$('mg-list').addEventListener('click', onClose)" in js
-    assert 'id="ring-stats"' in html and html.index('id="ring-card"') < html.index('id="ring-stats"') < html.index('id="legs-card"')
+    assert 'id="ring-stats"' in html and html.index('class="kpis kpis-top"') < html.index('id="ring-stats"') < html.index('id="ring-card"')   # KPIs logo abaixo do saldo
     # pernas como cards: cabeçalho, escada em barra, régua com rótulos ancorados, grade de métricas; perna vazia compacta
     for marker in ('class="leg-h"', 'class="leg-ladder"', 'class="ruler-anchors"', 'class="leg-grid"', 'class="leg wait"'):
         assert marker in js, marker
@@ -2787,7 +2787,8 @@ def test_overview_grid_cards_and_ids():
     _login(client)
     html = client.get("/").data.decode()
     ov = html.split('<div class="page" data-page="overview"')[1].split('<div class="page"')[0]
-    grid = ov.split('<div class="ov-grid">')[1].split('id="ring-stats"')[0]
+    assert ov.index('id="ring-stats"') < ov.index('<div class="ov-grid">')   # linha de KPIs (drawdown/posições/desde o início/stop) acima da grade
+    grid = ov.split('<div class="ov-grid">')[1].split('id="legs-card"')[0]
     order = ["eq-card", "ring-card", "mini-assets", "ov-chart-card", "ctl-card", "watch-card", "gauge-card", "pulse-card", "hold-card", "act-card", "tact-card"]
     idx = [grid.index(f'id="{i}"') for i in order]
     assert idx == sorted(idx)
