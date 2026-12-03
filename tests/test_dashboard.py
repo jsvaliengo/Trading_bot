@@ -732,6 +732,20 @@ def test_ring_card_badges_and_legs_list():
     assert "function renderRing(" in js and "ring-badge" in js
 
 
+def test_legs_drawdown_flag_ui_present():
+    from trading_bot.web.app import create_app
+    app, _ = create_app(_make_bot())
+    client = app.test_client()
+    _login(client)
+    html = client.get("/").data.decode()
+    legs = html.split('id="legs-card"')[1].split("</section>")[0]
+    assert 'id="legs-flag"' in legs and "4ª entrada" in legs and "6ª entrada" in legs
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert "function legFlag(" in js and "const LEG_FLAG = " in js and "badge leg-flag" in js and "flag-${flag}" in js
+    css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
+    assert ".leg.flag-warn" in css and ".leg.flag-bad" in css and ".legs-flag" in css
+
+
 def test_all_cards_start_closed_and_have_id_for_persistence():
     """Todo <details class="card"> nasce fechado (sem `open`) e tem id, para o localStorage lembrar o que o usuário abriu."""
     from trading_bot.web.app import create_app

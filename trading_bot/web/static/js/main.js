@@ -80,6 +80,14 @@
     const cls = (v) => { const z = sgn(v); return z > 0 ? 'pos' : z < 0 ? 'neg' : ''; };
     // avatar redondo da moeda: inicial sobre uma cor fixa por par (mesma paleta do anel)
     const COIN_C = ['#a78bfa', '#34d399', '#2dd4bf', '#fb7185', '#fbbf24', '#60a5fa'];
+    // Perna em atenção (amarelo) / em risco (vermelho): perda não realizada em % da equity OU degrau da escada.
+    const LEG_FLAG = { warnPct: 1, warnLevel: 4, badPct: 3, badLevel: 6 };
+    function legFlag(l, equity) {
+        const loss = isNum(l.unrealized_pnl_usd) && isNum(equity) && equity > 0 ? -l.unrealized_pnl_usd / equity * 100 : 0;
+        if (l.level >= LEG_FLAG.badLevel || loss >= LEG_FLAG.badPct) return 'bad';
+        if (l.level >= LEG_FLAG.warnLevel || loss >= LEG_FLAG.warnPct) return 'warn';
+        return '';
+    }
     const RING_C = ['#a78bfa', '#34d399', '#2dd4bf', '#60a5fa', '#fbbf24'];   // mesma ordem dos gradientes rg0..4 do anel
     const coinBase = (sym) => String(sym || '').replace(/USDT$/, '');
     const coinColor = (sym) => COIN_C[[...coinBase(sym)].reduce((h, c) => h + c.charCodeAt(0), 0) % COIN_C.length];
@@ -563,6 +571,10 @@
         const unreal = (positions || []).map(p => p.unrealized_pnl_usd).filter(isNum);
         $('legs-sum').textContent = unreal.length ? `não realizado ${fmt.money(sum(unreal), { signed: true })}` : '';
         const draining = new Set(m.draining || []);
+        const flagged = (m.legs || []).filter(l => isNum(l.quantity) && l.quantity > 0 && legFlag(l, s.last_balance));
+        $('legs-flag').hidden = !flagged.length;
+        $('legs-flag').className = 'legs-flag ' + (flagged.some(l => legFlag(l, s.last_balance) === 'bad') ? 'bad' : 'warn');
+        $('legs-flag').textContent = `${flagged.length} ${flagged.length === 1 ? 'perna' : 'pernas'} em atenção: ${flagged.map(l => `${coinBase(l.symbol)} ${l.side}`).join(', ')}`;
         // Um card por perna, como a tela de posições de uma exchange: cabeçalho (par, lado, alavancagem),
         // P&L + ROE em destaque, escada N de 9 como barra, a régua de saída grande e a grade de métricas.
         // Perna sem posição vira um card compacto "aguardando entrada" com a próxima adição e o alvo.
@@ -571,8 +583,10 @@
             const pos = (positions || []).find(p => p.symbol === l.symbol && p.side === l.side);
             const age = pos && pos.entry_time ? (Date.now() - new Date(pos.entry_time).getTime()) / 36e5 : null;
             const long = l.side === 'LONG', lev = pos && isNum(pos.leverage) ? `<span class="leg-lev">${pos.leverage}×</span>` : '';
+            const flag = pos ? legFlag(l, s.last_balance) : '';
+            const flagBadge = flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}: ${l.level}ª entrada, ${fmt.money(l.unrealized_pnl_usd, { signed: true })}</span>` : '';
             const head = `<header class="leg-h">
-                <div class="leg-id"><button type="button" class="sym-btn leg-sym" data-chart="${esc(l.symbol)}">${esc(l.symbol.replace(/USDT$/, ''))}<small>USDT perp</small></button><span class="side ${long ? 'l' : 's'}">${esc(l.side)}</span>${lev}${draining.has(l.symbol) ? '<span class="badge warn">drenando</span>' : ''}</div>
+                <div class="leg-id"><button type="button" class="sym-btn leg-sym" data-chart="${esc(l.symbol)}">${esc(l.symbol.replace(/USDT$/, ''))}<small>USDT perp</small></button><span class="side ${long ? 'l' : 's'}">${esc(l.side)}</span>${lev}${draining.has(l.symbol) ? '<span class="badge warn">drenando</span>' : ''}${flagBadge}</div>
                 ${pos ? `<div class="leg-pnl ${cls(l.unrealized_pnl_usd)}"><b>${fmt.money(l.unrealized_pnl_usd, { signed: true })}</b><small>${isNum(pos.roe_percent) ? `ROE ${fmt.pct(pos.roe_percent, 1)}` : fmt.pct(pos.unrealized_pnl_percent)}</small></div>` : ''}
                 ${pos ? closeCell(pos) : ''}
             </header>`;
@@ -586,7 +600,7 @@
                 ${kv('Média', fmt.price(l.avg_price))}${kv('Marca', fmt.price(l.mark_price))}${kv('Liquidação', liq)}
                 ${kv('Alvo', away(l.tp_price, l.tp_pct))}${kv('Idade', fmt.dur(age))}
             </dl>`;
-            return `<article class="leg ${long ? 'long' : 'short'}">${head}${ladder}
+            return `<article class="leg ${long ? 'long' : 'short'}${flag ? ` flag-${flag}` : ''}">${head}${ladder}
                 <div class="leg-ruler">${mgRuler(l) || `<div class="ruler-l"><span>próx. adição @ ${away(l.next_add_price, l.next_add_pct)}</span><span>TP @ ${away(l.tp_price, l.tp_pct)}</span></div>`}</div>
                 ${grid}
             </article>`; }).join('') || '<p class="empty">Nenhum par na escada (estratégia não iniciou ou nenhum par cabe na ordem base).</p>';
