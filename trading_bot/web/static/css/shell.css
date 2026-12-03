@@ -115,6 +115,9 @@
     box-shadow:inset 4px 0 0 var(--good), var(--shadow-card); }
 .leg.short { box-shadow:inset 4px 0 0 var(--bad), var(--shadow-card); }
 .leg.wait { box-shadow:inset 4px 0 0 var(--border-strong), var(--shadow-card); gap:6px; }
+.leg.flag-warn { border-color:var(--warn); background:linear-gradient(var(--warn-soft), var(--warn-soft)) var(--bg-card); }
+.leg.flag-bad { border-color:var(--bad); background:linear-gradient(var(--bad-soft), var(--bad-soft)) var(--bg-card); }
+.legs-flag { margin:0 0 10px; font-size:13px; font-weight:600; cursor:help; } .legs-flag.warn { color:var(--warn); } .legs-flag.bad { color:var(--bad); }
 .leg-h { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
 .leg-id { display:flex; align-items:center; gap:8px; min-width:0; }
 .leg-sym { font-size:17px; font-weight:600; letter-spacing:-.01em; text-decoration:none; display:flex; flex-direction:column; line-height:1.1; }
