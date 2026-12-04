@@ -173,16 +173,15 @@ def register(app: Flask) -> None:
     @app.route("/api/accounts/<int:account_id>/cpf", methods=["POST"])
     @admin_required
     def account_cpf(account_id: int):
-        """{cpf}: valida dígitos verificadores, guarda só dígitos; vazio apaga. Nunca volta inteiro (só mascarado)."""
+        """{cpf}: valida dígitos verificadores, guarda só dígitos; vazio não apaga (CPF é obrigatório). Nunca volta inteiro (só mascarado)."""
         store = current_app.config["PLATFORM"]
         if store.account(account_id) is None:
             return _bad("conta não existe", 404)
-        raw = str((request.get_json(silent=True) or {}).get("cpf") or "").strip()
-        cpf = cpf_digits(raw) if raw else ""
+        cpf = cpf_digits((request.get_json(silent=True) or {}).get("cpf"))
         if cpf is None:
-            return _bad("CPF inválido")
+            return _bad("CPF obrigatório (11 dígitos, com dígito verificador válido)")
         store.set_account_cpf(account_id, cpf)
-        logger.info(f"🧩 Conta {account_id}: CPF {'cadastrado' if cpf else 'removido'} por {auth.current_user()['username']!r}")
+        logger.info(f"🧩 Conta {account_id}: CPF cadastrado por {auth.current_user()['username']!r}")
         return jsonify({"ok": True, "account": store.account(account_id)})
 
     @app.route("/api/pix/charges", methods=["POST"])
