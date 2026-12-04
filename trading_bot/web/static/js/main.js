@@ -28,6 +28,8 @@
     };
 
     const $ = (id) => document.getElementById(id);
+    // Conta demo: badge no tile de saldo (ambiente vem do seletor de contas ou, com uma conta só, do body)
+    if ((acctSel ? acctSel.selectedOptions[0].dataset.env : document.body.dataset.acctEnv) === 'demo' && $('kpi-demo')) $('kpi-demo').hidden = false;
     const $$ = (sel) => Array.from(document.querySelectorAll(sel));
     const cssv = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
     const isNum = (v) => v !== null && v !== undefined && !isNaN(v);
@@ -133,6 +135,7 @@
     // Créditos pré-pagos (conta com worker e credit_pct > 0): verde ok, amarelo baixo, vermelho esgotado (ciclos novos não abrem)
     function renderCredits(c) {
         const el = $('credits-tag'); if (!el) return;
+        if (c && c.demo) { el.hidden = false; el.textContent = 'DEMO · sem consumo de créditos'; el.className = 'tag env-demo'; el.style.cursor = ''; el.title = 'Conta demo: lucro fictício, créditos não são consumidos'; return; }
         if (!c || !(c.credit_pct > 0)) { el.hidden = true; return; }
         el.hidden = false;
         const bal = fmt._usd(c.balance) + (inBrl() ? ` (≈ ${fmt._brl(c.balance)})` : '');   // saldo em USDT; com o toggle em R$, o equivalente

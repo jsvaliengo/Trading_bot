@@ -127,12 +127,29 @@ def test_account_one_and_zero_pct_never_consume_nor_gate(monkeypatch, tmp_path):
     app, client, aid, plain, d = _setup(monkeypatch, tmp_path)
     store = app.config["PLATFORM"]
     out = credits.settle_credits(store, 1, str(d))   # mesmo com um runtime_dir cheio de ciclos
-    assert out == {"balance": 0.0, "credit_pct": 0.0, "exhausted": False, "low": False, "ledger": [], "pending_charges": []}
+    assert out == {"balance": 0.0, "credit_pct": 0.0, "demo": store.account(1)["environment"] == "demo", "exhausted": False,
+                   "low": False, "ledger": [], "pending_charges": []}
     store.set_credit_pct(aid, 0)
-    assert credits.settle_credits(store, aid, str(d))["ledger"] == [] and cf.read_control(str(d))["new_cycles"] is None
+    assert credits.settle_credits(store, aid, str(d))["ledger"] == [] and cf.read_control(str(d))["new_cycles"] is True
     admin = app.test_client()
     _login(admin)
     assert "credits" not in admin.get("/api/live").get_json()   # conta 1 (bot do processo): sem payload de créditos
+
+
+def test_demo_account_never_consumes_and_reopens_gate(monkeypatch, tmp_path):
+    """Conta demo opera dinheiro fictício: ciclo positivo não debita, saldo 0 não fecha new_cycles (e reabre trava antiga)."""
+    app, client, aid, plain, d = _setup(monkeypatch, tmp_path)
+    store = app.config["PLATFORM"]
+    cf.write_control(str(d), new_cycles=False)   # trava herdada de quando a conta era prod
+    store.set_account_environment(aid, "demo")
+    out = credits.settle_credits(store, aid, str(d))
+    assert out["ledger"] == [] and out["balance"] == 0.0 and out["exhausted"] is False and out["demo"] is True and out["credit_pct"] == 0.0
+    assert cf.read_control(str(d))["new_cycles"] is True
+    assert client.get(f"/api/live?account={aid}").get_json()["credits"]["demo"] is True
+    store.set_account_environment(aid, "prod")   # de volta a prod: debita e trava como antes
+    out = credits.settle_credits(store, aid, str(d))
+    assert len([e for e in out["ledger"] if e["kind"] == "consume"]) == 2 and out["demo"] is False
+    assert cf.read_control(str(d))["new_cycles"] is False
 
 
 def test_live_includes_credits_and_settles_once_per_minute(monkeypatch, tmp_path):
@@ -211,6 +228,13 @@ def test_topup_below_minimum_is_400(monkeypatch, tmp_path):
     r = _post(admin, f"/api/accounts/{aid}/credits", {"amount_brl": 49.9})
     assert r.status_code == 400 and r.get_json()["error"] == "recarga mínima R$ 50,00"
     assert client.get(f"/api/accounts/{aid}/credits").get_json()["ledger"] == []
+
+
+def test_demo_badges_in_js_and_html():
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
+    assert "c.demo" in js and "DEMO · sem consumo de créditos" in js and "'kpi-demo'" in js
+    assert 'id="kpi-demo" hidden' in html and "DEMO · valores fictícios" in html and "data-acct-env=" in html
 
 
 def test_buy_credits_modal_markup():

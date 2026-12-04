@@ -2676,7 +2676,7 @@ def _worker_account(monkeypatch, tmp_path, *, state=True, trades=True):
     app, made = _app_with_secret(monkeypatch)
     store = app.config["PLATFORM"]
     uid = store.create_user("maria", "senha-forte")
-    aid = store.create_account(uid, "bitget", "com worker", **_FAKE_KEYS)
+    aid = store.create_account(uid, "bitget", "com worker", environment="prod", **_FAKE_KEYS)   # demo não consome crédito
     plain = store.create_account(uid, "bitget", "sem worker", **_FAKE_KEYS)
     d = tmp_path / "rt" / "accounts" / str(aid)
     d.mkdir(parents=True)
