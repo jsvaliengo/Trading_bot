@@ -1372,7 +1372,8 @@
     // ───────── Visão geral (grade da referência) ─────────
     // Mini-cards, watchlist e gráfico leem a API pública da Bitget (/api/market/mini e /api/market/<par>) só com a página
     // visível; o resto deriva do /api/live (posições, martingale, créditos) e do /api/history (trades fechados).
-    const ov = { sym: null, tf: '1m', g: null, shown: null, timer: null, miniTimer: null, miniKey: '', mini: {}, trades: [] };
+    const OV_ROTATE_MS = 30000, OV_ROTATE_KEY = 'tradingbot-ov-rotate';   // o gráfico alterna sozinho entre os pares do seletor
+    const ov = { sym: null, tf: '1m', g: null, shown: null, timer: null, miniTimer: null, rotTimer: null, rotate: true, miniKey: '', mini: {}, trades: [] };
     const activePairs = () => Object.keys((state.live && state.live.martingale && state.live.martingale.pairs) || {});
     const rankedPairs = () => (((state.live && state.live.sheet) || {}).ranking || []).filter(r => !r.sheet_red).map(r => r.symbol);
     // mini-cards: todo par com posição aberta (mesmas pernas do anel, drenagem inclusa); sem posição, os pares ativos do runner. Máx 12 (planilha e /api/market/mini)
@@ -1416,7 +1417,16 @@
         if (!ov.sym || !syms.includes(ov.sym)) { ov.sym = syms[0] || null; if (ov.timer) ovFetchChart(); }
         sel.value = ov.sym || ''; const c = $('ov-coin'); c.textContent = coinBase(ov.sym).slice(0, 1) || '·'; c.style.setProperty('--c', ov.sym ? coinColor(ov.sym) : 'var(--bg-elevated)');
     }
-    $('ov-sym').addEventListener('change', () => { ov.sym = $('ov-sym').value; ov.shown = null; renderOvSyms(); ovFetchChart(); });
+    const ovPick = () => { ov.sym = $('ov-sym').value; ov.shown = null; renderOvSyms(); ovFetchChart(); };
+    $('ov-sym').addEventListener('change', () => { ovRotate(false); ovPick(); });   // escolha manual desliga a rotação pra não roubar o gráfico
+    function ovRotate(on) { ov.rotate = on; const b = $('ov-rotate'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); try { localStorage.setItem(OV_ROTATE_KEY, on ? '1' : '0'); } catch (e) { /* storage bloqueado */ } }
+    $('ov-rotate').addEventListener('click', () => ovRotate(!ov.rotate));
+    try { if (localStorage.getItem(OV_ROTATE_KEY) === '0') ovRotate(false); } catch (e) { /* storage bloqueado */ }
+    function ovRotateTick() {   // pausa com a aba oculta, no gráfico expandido e com 1 par só
+        if (!ov.rotate || document.hidden || !chart.hidden) return;
+        const syms = Array.from($('ov-sym').options).map(o => o.value); if (syms.length < 2) return;
+        $('ov-sym').value = syms[(syms.indexOf(ov.sym) + 1) % syms.length]; ovPick();
+    }
     $$('#ov-tf .chip').forEach(b => b.addEventListener('click', () => { ov.tf = b.dataset.tf; ovFetchChart(); }));
     $('ov-expand').addEventListener('click', () => { if (ov.sym) openChart(ov.sym); });
     async function ovFetchChart() {
@@ -1441,10 +1451,10 @@
         } catch (err) { console.warn('mini mercado falhou', err); }
     }
     function ovVisible(on) {
-        clearInterval(ov.timer); clearInterval(ov.miniTimer); ov.timer = ov.miniTimer = null;
+        clearInterval(ov.timer); clearInterval(ov.miniTimer); clearInterval(ov.rotTimer); ov.timer = ov.miniTimer = ov.rotTimer = null;
         if (!on) return;
         renderOvSyms(); ovFetchChart(); ovFetchMini();
-        ov.timer = setInterval(ovFetchChart, 15000); ov.miniTimer = setInterval(ovFetchMini, 60000);
+        ov.timer = setInterval(ovFetchChart, 15000); ov.miniTimer = setInterval(ovFetchMini, 60000); ov.rotTimer = setInterval(ovRotateTick, OV_ROTATE_MS);
     }
     const dropCharts = (prefix) => Object.keys(charts).filter(k => k.startsWith(prefix)).forEach(k => { charts[k].destroy(); delete charts[k]; });
     const spark24 = (sym) => ((ov.mini[sym] || {}).spark || []).slice(-6);   // velas 4h: 6 pontos = 24h
