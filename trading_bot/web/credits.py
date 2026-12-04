@@ -10,7 +10,8 @@ pnl_reconciler do worker ainda reescreve pnl_net/fees nos primeiros minutos.
 
 Trava: saldo ≤ 0 → `new_cycles=false` no control.json da conta (o martingale não abre ciclo novo;
 os abertos terminam); saldo > 0 → `true`. Só escreve quando o valor desejado difere do arquivo.
-Conta 1 e conta com credit_pct 0 nunca consomem nem são travadas. Tudo fail-open: exceção vira warning.
+Conta 1, conta com credit_pct 0 e conta demo (dinheiro fictício → lucro fictício) nunca consomem nem são
+travadas. Tudo fail-open: exceção vira warning.
 """
 from __future__ import annotations
 
@@ -56,34 +57,43 @@ def _positive_cycles(runtime_dir: str, now: datetime) -> List[Tuple[str, float]]
     return [(f"{r[0]}@{r[1]}", float(r[2])) for r in rows]
 
 
+def _is_demo(acc: Optional[Dict[str, Any]]) -> bool:
+    return (acc or {}).get("environment") == "demo"
+
+
+def _pct(acc: Optional[Dict[str, Any]]) -> float:
+    """credit_pct efetivo: conta demo vale 0 (lucro fictício não paga crédito)."""
+    return 0.0 if _is_demo(acc) else float((acc or {}).get("credit_pct") or 0.0)
+
+
 def summary(platform, account_id: int) -> Dict[str, Any]:
-    """{balance, credit_pct, exhausted, low, ledger (últimos 50), pending_charges (PIX em aberto)} da conta."""
+    """{balance, credit_pct, demo, exhausted, low, ledger (últimos 50), pending_charges (PIX em aberto)} da conta."""
     acc = platform.account(account_id) or {}
-    pct = float(acc.get("credit_pct") or 0.0)
+    pct = _pct(acc)
     balance = round(platform.credit_balance(account_id), 4)
     ledger = platform.credit_ledger(account_id)
     last = next((e["amount"] for e in ledger if e["kind"] == "consume"), 0.0)
     exhausted = pct > 0 and balance <= 0
     pending = [{"id": c["id"], "ts": c.get("created_at"), "amount_brl": c.get("amount_brl"), "status": c.get("status")}
                for c in platform.pix_charges_open() if c.get("account_id") == account_id]
-    return {"balance": balance, "credit_pct": pct, "exhausted": exhausted,
+    return {"balance": balance, "credit_pct": pct, "demo": _is_demo(acc), "exhausted": exhausted,
             "low": pct > 0 and not exhausted and balance < max(LOW_FLOOR_USD, 2 * last), "ledger": ledger,
             "pending_charges": pending}
 
 
 def settle_credits(platform, account_id: int, runtime_dir: Optional[str], now: Optional[datetime] = None) -> Dict[str, Any]:
-    """Consome os ciclos positivos novos e aplica a trava new_cycles; devolve summary(). Conta 1, pct 0 ou
-    sem runtime_dir: só devolve o resumo (sem consumo, sem trava)."""
+    """Consome os ciclos positivos novos e aplica a trava new_cycles; devolve summary(). Conta 1 ou sem
+    runtime_dir: só devolve o resumo. pct 0 / demo: sem consumo e new_cycles sempre true (reabre trava antiga)."""
     now = now or datetime.now(timezone.utc)
     acc = platform.account(account_id)
-    pct = float((acc or {}).get("credit_pct") or 0.0)
-    if acc is None or account_id == 1 or pct <= 0 or not runtime_dir:
+    if acc is None or account_id == 1 or not runtime_dir:
         return summary(platform, account_id)
-    for ref, net in _positive_cycles(runtime_dir, now):
+    pct = _pct(acc)
+    for ref, net in _positive_cycles(runtime_dir, now) if pct > 0 else []:
         if platform.add_credit(account_id, "consume", round(net * pct / 100.0, 4), ref, f"ciclo {ref}: líquido {net:.4f}"):
             logger.info(f"🪙 Conta {account_id}: ciclo {ref} líquido {net:.4f} → consumo {net * pct / 100.0:.4f} ({pct:g}%)")
     out = summary(platform, account_id)
-    want = platform.credit_balance(account_id, trading_only=True) > 0   # consumo do assistente (ref ia:) nunca trava ciclo
+    want = pct <= 0 or platform.credit_balance(account_id, trading_only=True) > 0   # consumo do assistente (ref ia:) nunca trava ciclo
     if control_file.read_control(runtime_dir)["new_cycles"] is not want:
         control_file.write_control(runtime_dir, new_cycles=want)
         logger.warning(f"🪫 Conta {account_id}: saldo {out['balance']:.2f} USDT → new_cycles={want}")
