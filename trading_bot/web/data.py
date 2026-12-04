@@ -155,7 +155,9 @@ def collect_sheet(bot, equity: Optional[float], active: set, with_scores: bool) 
     ranking. Renderiza sempre, com ou sem runner do martingale; o score só é consultado com runner
     (sem ele não vale subir a thread de score)."""
     scores = _pair_scores(bot) if with_scores else {"scores": {}, "updated_at": None}
-    full = {c + "USDT": scores["scores"].get(c + "USDT", {"color": "unknown"}) for c in COINTECH2U_GREEN + COINTECH2U_RED}
+    missing = getattr(getattr(bot, "exchange", None), "missing_symbols", ())   # contrato inexistente nesta conta/ambiente (40034)
+    full = {c + "USDT": scores["scores"].get(c + "USDT", {"color": "unknown"}) for c in COINTECH2U_GREEN + COINTECH2U_RED
+            if c + "USDT" not in missing}
     ranking = [{"symbol": sym, "rank": i + 1, "color": full[sym]["color"], "score": rank_score(full[sym]),
                 "active": sym in active, "sheet_red": sym.replace("USDT", "") in COINTECH2U_RED}
                for i, sym in enumerate(rank_pairs(full))]

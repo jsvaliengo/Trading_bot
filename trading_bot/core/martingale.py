@@ -285,6 +285,9 @@ class MartingaleRunner:
                            f"{self.stop_usdt / max(self.capital, 1e-9) * 100:.0f}% da banca "
                            f"${self.capital:.2f} (acima dos 25% do clamp do stop em %)")
         for sym in symbols:
+            if sym in getattr(ex, "missing_symbols", ()):   # 40034 persistido: não repete set-leverage no boot
+                logger.warning(f"⏭️ Martingale: {sym} não existe nesta exchange/ambiente — pulado")
+                continue
             info = ex.get_symbol_info(sym) or {}
             min_notional = float(info.get("minNotional", 0) or 0)
             first_fill = level_notional(self.base, c.MARTINGALE_MULTIPLIER, 0, self.double_first)

@@ -1903,6 +1903,18 @@ def test_rank_pairs_orders_by_color_then_score_with_sheet_reds_last():
     assert dashboard_data.rank_score({"color": "unknown"}) is None
 
 
+def test_sheet_ranking_excludes_symbols_missing_on_the_account(monkeypatch):
+    # demo da Bitget sem AAVE/ARB: o worker persistiu em missing_symbols e o painel não os lista nem oferece pra vaga
+    monkeypatch.setattr(dashboard_data, "_score_cache", SimpleNamespace(get=lambda: {
+        "scores": {"AAVEUSDT": {"color": "green", "vol_pct": 2, "adx": 15, "max_move_pct": 5, "volume_usd": 1e8, "reasons": []}},
+        "updated_at": None}))
+    bot = _make_bot()
+    bot.exchange = SimpleNamespace(missing_symbols={"AAVEUSDT", "ARBUSDT"})
+    ranking = dashboard_data.collect_sheet(bot, 300.0, set(), with_scores=True)["ranking"]
+    assert len(ranking) == 34 and {r["symbol"] for r in ranking}.isdisjoint({"AAVEUSDT", "ARBUSDT"})
+    assert [r["rank"] for r in ranking] == list(range(1, 35))
+
+
 def test_api_live_exposes_sheet_ranking(monkeypatch):
     from trading_bot.web.app import create_app
 
@@ -2114,7 +2126,7 @@ def _app_with_secret(monkeypatch):
     monkeypatch.setattr(global_config, "BITGET_PASSPHRASE", "p1", raising=False)
     monkeypatch.setattr(global_config, "EXCHANGE", "bitget", raising=False)
     made = []
-    monkeypatch.setattr(acc_mod, "exchange_client", lambda exchange, creds, environment="demo": made.append(_FakeExchange(creds, environment)) or made[-1])
+    monkeypatch.setattr(acc_mod, "exchange_client", lambda exchange, creds, environment="demo", runtime_dir=None: made.append(_FakeExchange(creds, environment)) or made[-1])
     app, _ = create_app(_make_bot())
     return app, made
 
@@ -2185,7 +2197,7 @@ def test_accounts_api_crud_ownership_test_connection_and_no_secret_leak(monkeypa
     assert r.status_code == 200 and r.get_json()["ok"] is True and r.get_json()["positions"] == 1 and r.get_json()["equity"] == 96.5
     assert made[-1].creds == _FAKE_KEYS and r.get_json()["account"]["last_check_ok"] is True
     # erro da corretora volta como mensagem, sem a chave
-    monkeypatch.setattr(acc_mod, "exchange_client", lambda exchange, creds, environment="demo": (_ for _ in ()).throw(ConnectionError("Não foi possível conectar à Bitget: apikey inválida")))
+    monkeypatch.setattr(acc_mod, "exchange_client", lambda exchange, creds, environment="demo", runtime_dir=None: (_ for _ in ()).throw(ConnectionError("Não foi possível conectar à Bitget: apikey inválida")))
     r = _post(maria, f"/api/accounts/{aid}/test", {})
     assert r.get_json()["ok"] is False and "apikey inválida" in r.get_json()["error"] and "bg_fake" not in r.data.decode()
     assert r.get_json()["account"]["last_check_ok"] is False

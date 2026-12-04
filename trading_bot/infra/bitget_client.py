@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import threading
 import time
 from datetime import datetime, timezone
@@ -26,6 +27,7 @@ from urllib.parse import urlencode
 import requests
 
 from ..core.config import config
+from ..core.control_file import _load, _write_atomic
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +45,7 @@ PAGE = 100
 BILL_WINDOW_MS = 30 * 86_400_000  # /account/bill: startTime..endTime ≤ 30 dias; histórico total 90 dias
 CONTRACTS_TTL_S = 21_600.0
 FUNDING_TYPE = "contract_settle_fee"
+MISSING_FILE = "missing_symbols.json"   # RUNTIME_DIR, {"demo": [...], "prod": [...]}: sobrevive ao restart
 
 
 class BitgetApiError(Exception):
@@ -75,11 +78,13 @@ def _is_close(side: str, position_side: str) -> bool:
 
 
 class BitgetConnection:
-    def __init__(self, credentials: Optional[Dict[str, str]] = None, demo: Optional[bool] = None):
+    def __init__(self, credentials: Optional[Dict[str, str]] = None, demo: Optional[bool] = None,
+                 runtime_dir: Optional[str] = None):
         """Sem `credentials` é a conexão do bot (chaves do .env, testa a conexão no boot). Com `credentials`
         ({api_key, api_secret, passphrase}) é um cliente só-leitura de outra conta da plataforma: não loga
         o ambiente nem testa no construtor (quem chama trata o erro). `demo` por conta; None = BITGET_DEMO
-        do processo."""
+        do processo. `runtime_dir` (worker de outra conta visto pelo dashboard) lê os símbolos ausentes
+        gravados por aquele processo; sem ele, só a conexão do bot persiste em config.RUNTIME_DIR."""
         self.config = config
         creds = credentials or {}
         self.api_key = str(creds.get("api_key") or getattr(config, "BITGET_API_KEY", "") or "")
@@ -94,7 +99,8 @@ class BitgetConnection:
         self._contracts_ts = float("-inf")  # 0.0 parece "fresco" se o host subiu há < TTL
         # símbolos que a conta respondeu 40034 "does not exist": a lista pública de contratos é a do
         # mainnet (o header paptrading zera os endpoints públicos), e o demo não tem todos (AAVE, ARB...)
-        self.missing_symbols: set = set()
+        self._missing_path = os.path.join(runtime_dir or config.RUNTIME_DIR, MISSING_FILE) if runtime_dir or not credentials else None
+        self.missing_symbols: set = set(self._missing_raw().get(self._env_key, []))
         self._realized_close_buffer: Dict[str, List[Dict[str, float]]] = {}
         self._daily_pnl_cache: Optional[Dict[str, Any]] = None
         self._cumulative_cache: Optional[Dict[str, Any]] = None
@@ -105,6 +111,19 @@ class BitgetConnection:
         self._test_connection()
 
     # ---- símbolos ----
+    _env_key = property(lambda self: "demo" if self.demo else "prod")
+
+    def _missing_raw(self) -> Dict[str, List[str]]:
+        raw = _load(self._missing_path)[0] if self._missing_path else None
+        return raw if isinstance(raw, dict) else {}
+
+    def _mark_missing(self, symbol: str) -> None:
+        if symbol in self.missing_symbols:
+            return
+        self.missing_symbols.add(symbol)
+        if self._missing_path:
+            _write_atomic(self._missing_path, {**self._missing_raw(), self._env_key: sorted(self.missing_symbols)})
+
     def to_bitget(self, symbol: str) -> str:
         return str(symbol).upper()
 
@@ -141,7 +160,7 @@ class BitgetConnection:
         if str(payload.get("code")) != OK:
             sym = (params or {}).get("symbol") or (body.get("symbol") if isinstance(body, dict) else None)
             if auth and str(payload.get("code")) == "40034" and sym and sym in str(payload.get("msg")):
-                self.missing_symbols.add(self.from_bitget(sym))
+                self._mark_missing(self.from_bitget(sym))
             raise BitgetApiError(str(payload.get("code")), str(payload.get("msg")), path)
         return payload.get("data")
 
