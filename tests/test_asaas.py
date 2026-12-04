@@ -228,12 +228,14 @@ def test_cpf_route_and_account_create(monkeypatch, tmp_path):
     r = _post(admin, f"/api/accounts/{aid}/cpf", {"cpf": CPF})
     assert r.status_code == 200 and r.get_json()["account"]["cpf"] == "***.982.247-**" and r.get_json()["account"]["has_cpf"] is True
     assert store.account_cpf(aid) == "52998224725" and "52998224725" not in str(client.get("/api/accounts").get_json())
-    assert _post(admin, f"/api/accounts/{aid}/cpf", {"cpf": ""}).status_code == 200 and store.account_cpf(aid) == ""
+    assert _post(admin, f"/api/accounts/{aid}/cpf", {"cpf": ""}).status_code == 400 and store.account_cpf(aid) == "52998224725"   # vazio não apaga
     keys = {"api_key": "k", "api_secret": "s", "passphrase": "p"}
     r = _post(admin, "/api/accounts", {"label": "nova", "cpf": CPF, **keys})
     assert r.status_code == 201 and r.get_json()["account"]["has_cpf"] is True
     assert _post(admin, "/api/accounts", {"label": "ruim", "cpf": "000", **keys}).status_code == 400
-    assert _post(client, "/api/accounts", {"label": "maria", "cpf": CPF, **keys}).status_code == 400   # cliente não cadastra CPF
+    r = _post(admin, "/api/accounts", {"label": "sem", **keys})   # CPF obrigatório
+    assert r.status_code == 400 and "CPF obrigatório" in r.get_json()["error"]
+    assert _post(client, "/api/accounts", {"label": "maria", "cpf": CPF, **keys}).status_code == 201   # cliente informa o próprio CPF
 
 
 def test_buy_credits_modal_uses_asaas_flow():

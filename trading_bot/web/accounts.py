@@ -263,16 +263,15 @@ def register(app: Flask) -> None:
         if environment not in ENVIRONMENTS:
             return _bad("ambiente precisa ser demo ou prod")
         from .asaas import cpf_digits
-        cpf = cpf_digits(body.get("cpf")) if str(body.get("cpf") or "").strip() else ""
-        if cpf is None or (cpf and user["role"] != "admin"):
-            return _bad("CPF inválido" if cpf is None else "só o operador cadastra o CPF")
+        cpf = cpf_digits(body.get("cpf"))   # obrigatório: sem CPF a compra de créditos por PIX trava
+        if cpf is None:
+            return _bad("CPF obrigatório (11 dígitos, com dígito verificador válido)")
         try:
             account_id = store.create_account(owner, exchange, str(body.get("label") or "").strip()[:64],
                                               environment=environment, **keys)
         except RuntimeError as exc:   # sem segredo da plataforma: não dá pra cifrar
             return _bad(str(exc), 503)
-        if cpf:
-            store.set_account_cpf(account_id, cpf)
+        store.set_account_cpf(account_id, cpf)
         logger.info(f"🧩 Conta {account_id} ({exchange}) criada para o usuário {owner} por {user['username']!r}")
         return jsonify({"ok": True, "account": store.account(account_id)}), 201
 

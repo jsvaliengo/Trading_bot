@@ -2102,6 +2102,7 @@ class _FakeExchange:
 
 
 _FAKE_KEYS = {"api_key": "bg_fake_key_AB12", "api_secret": "fake-secret", "passphrase": "fake-pass"}
+_FAKE_NEW = {**_FAKE_KEYS, "cpf": "529.982.247-25"}   # POST /api/accounts exige CPF
 
 
 def _app_with_secret(monkeypatch):
@@ -2163,9 +2164,9 @@ def test_accounts_api_crud_ownership_test_connection_and_no_secret_leak(monkeypa
     _login(maria, user="maria", pw="senha-forte")
     assert admin.post("/api/accounts", json={}).status_code == 400   # CSRF
     assert _post(admin, "/api/accounts", {"label": "x", "api_key": "k"}).status_code == 400   # chaves incompletas
-    assert _post(admin, "/api/accounts", {"exchange": "okx", **_FAKE_KEYS}).status_code == 400
+    assert _post(admin, "/api/accounts", {"exchange": "okx", **_FAKE_NEW}).status_code == 400
     # admin cria conta para a maria
-    r = _post(admin, "/api/accounts", {"label": "Bitget da Maria", "user_id": uid, **_FAKE_KEYS})
+    r = _post(admin, "/api/accounts", {"label": "Bitget da Maria", "user_id": uid, **_FAKE_NEW})
     assert r.status_code == 201
     acc = r.get_json()["account"]
     aid = acc["id"]
@@ -2320,8 +2321,8 @@ def test_account_environment_api_probe_and_handle_use_account_environment(monkey
     store.create_user("maria", "senha-forte")
     maria = app.test_client()
     _login(maria, user="maria", pw="senha-forte")
-    assert _post(maria, "/api/accounts", {"label": "x", "environment": "staging", **_FAKE_KEYS}).status_code == 400
-    r = _post(maria, "/api/accounts", {"label": "Bitget real", "environment": "prod", **_FAKE_KEYS})
+    assert _post(maria, "/api/accounts", {"label": "x", "environment": "staging", **_FAKE_NEW}).status_code == 400
+    r = _post(maria, "/api/accounts", {"label": "Bitget real", "environment": "prod", **_FAKE_NEW})
     aid = r.get_json()["account"]["id"]
     assert r.get_json()["account"]["environment"] == "prod"
     store.create_account(store.user_by_name("maria")["id"], "bitget", "Bitget demo", **_FAKE_KEYS)   # 2 contas → seletor no topo

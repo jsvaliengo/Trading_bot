@@ -1906,7 +1906,7 @@
                         { name: 'api_secret', label: 'Secret', type: 'password', required: true, autocomplete: 'off' },
                         { name: 'passphrase', label: 'Passphrase', type: 'password', required: true, autocomplete: 'off', hint: 'chave só-leitura basta: o painel não envia ordens por esta conta' }];
     const ENV_FIELD = { name: 'environment', label: 'Ambiente', type: 'select', value: 'demo', options: [['demo', 'Demo (paper trading da Bitget)'], ['prod', 'Produção (dinheiro real)']], hint: 'as chaves de demo e de produção são diferentes na Bitget' };
-    const CPF_FIELD = { name: 'cpf', label: 'CPF', placeholder: '000.000.000-00', hint: 'do titular, para o PIX automático (Asaas); fica guardado só com dígitos e aparece mascarado' };
+    const CPF_FIELD = { name: 'cpf', label: 'CPF', required: true, placeholder: '000.000.000-00', hint: 'obrigatório: 11 dígitos do titular, com ou sem pontos e traço, para o PIX automático (Asaas); fica guardado só com dígitos e aparece mascarado' };
     let usersForOwner = null;
     async function loadAccounts() {
         try {
@@ -1943,7 +1943,7 @@
                             { name: 'label', label: 'Rótulo', placeholder: 'ex.: Bitget principal', hint: 'como a conta aparece no seletor do topo' },
                             ENV_FIELD];
             if (IS_ADMIN && usersForOwner.length) fields.push({ name: 'user_id', label: 'Dono', type: 'select', value: String(ME_ID), options: usersForOwner.map(u => [String(u.id), `${u.display_name || u.username} (${u.username})`]) });
-            if (IS_ADMIN) fields.push(CPF_FIELD);
+            fields.push(CPF_FIELD);
             const out = await formModal({ title: 'Nova conta', hint: 'As chaves são cifradas ao salvar e não são exibidas depois.', submit: 'Cadastrar', fields: fields.concat(KEY_FIELDS), onSubmit: (v) => apiPost('/api/accounts', v) });
             if (out) { loadAccounts(); formModal({ title: 'Conta cadastrada', hint: 'Use "Testar conexão" para validar as chaves. O seletor de conta no topo aparece depois de recarregar a página.' }); }
         });
@@ -1959,7 +1959,7 @@
                 // a conta do bot segue o ambiente do processo: só o rótulo é editável nela
                 const fields = [{ name: 'label', label: 'Rótulo', value: name, required: true }];
                 if (tr.dataset.bot !== '1') fields.push({ ...ENV_FIELD, value: tr.dataset.env });
-                if (IS_ADMIN) fields.push({ ...CPF_FIELD, value: tr.dataset.cpf, hint: tr.dataset.cpf ? 'mascarado; digite o CPF completo para trocar, apague para remover' : CPF_FIELD.hint });
+                if (IS_ADMIN) fields.push({ ...CPF_FIELD, value: tr.dataset.cpf, hint: tr.dataset.cpf ? 'mascarado; digite o CPF completo para trocar' : CPF_FIELD.hint });
                 const ok = await formModal({ title: `Editar ${name}`, fields, submit: 'Salvar', onSubmit: async (v) => {
                     const r = await apiPost(`/api/accounts/${id}/label`, { label: v.label });
                     if (v.environment && v.environment !== tr.dataset.env) await apiPost(`/api/accounts/${id}/environment`, { environment: v.environment });
