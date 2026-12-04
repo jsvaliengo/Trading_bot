@@ -180,6 +180,16 @@ def test_open_positions_propagates_api_error(conn):
         conn.get_open_positions()
 
 
+def test_private_40034_marks_symbol_missing_but_public_does_not(conn):
+    # demo não tem todos os contratos da lista pública (mainnet): margin-mode/ordem respondem 40034
+    conn.http.routes[("POST", "/api/v2/mix/account/set-margin-mode")] = {"code": "40034", "msg": "Parameter AAVEUSDT does not exist", "data": None}
+    conn.set_leverage("AAVEUSDT", 20)
+    assert conn.missing_symbols == {"AAVEUSDT"}
+    conn.http.routes[("GET", "/api/v2/mix/market/candles")] = {"code": "40034", "msg": "Parameter 1000PEPEUSDT does not exist", "data": None}
+    conn.get_klines_raw("1000PEPEUSDT", "1d", limit=5)
+    assert conn.missing_symbols == {"AAVEUSDT"}
+
+
 def test_set_hedge_mode_posts_hedge_mode(conn):
     conn.http.routes[("POST", "/api/v2/mix/account/set-position-mode")] = {"code": "00000", "data": {"posMode": "hedge_mode"}}
     assert conn.set_hedge_mode() is True

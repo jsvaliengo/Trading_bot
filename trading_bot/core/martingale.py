@@ -438,7 +438,8 @@ class MartingaleRunner:
         order = rank_pairs({b + "USDT": scores.get(b + "USDT", {"color": "unknown"}) for b in COINTECH2U_GREEN})
         pos = {s: i for i, s in enumerate(order)}
         color = lambda s: scores.get(s, {}).get("color", "unknown")  # noqa: E731
-        free = [s for s in order if s not in self.pairs and s not in busy and s not in self.drain]
+        missing = getattr(self.bot.exchange, "missing_symbols", ())   # contrato inexistente neste ambiente (40034)
+        free = [s for s in order if s not in self.pairs and s not in busy and s not in self.drain and s not in missing]
         candidates = [s for s in free if color(s) in ("green", "yellow")]
         reds = [s for s in free if color(s) == "red"]      # só pra vaga livre: 1º do ranking mesmo vermelho
         now = time.time()
@@ -552,6 +553,12 @@ class MartingaleRunner:
         a partir do próprio fill; a exchange reconcilia quando refletir a qty)."""
         bot, ex, c = self.bot, self.bot.exchange, config
         sym, side = plan.symbol, leg.side
+        if sym in getattr(ex, "missing_symbols", ()):
+            # 40034 na margin-mode/alavancagem/ordem: o demo da Bitget não tem este contrato; sem isto
+            # a vaga repetia a ordem a cada tick (AAVE/ARB, 04/12/26). _rebalance não o escolhe de novo.
+            if self.pairs.pop(sym, None) is not None:
+                logger.warning(f"⚠️ Martingale: {sym} não existe nesta exchange/ambiente (40034) — vaga liberada")
+            return False
         # ciclo novo (k=0) nasce com a base atual; adições seguem a base com que a escada abriu
         base = self.base if k == 0 else (leg.base or self.base)
         notional = level_notional(base, c.MARTINGALE_MULTIPLIER, k, self.double_first)

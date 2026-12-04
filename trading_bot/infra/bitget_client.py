@@ -92,6 +92,9 @@ class BitgetConnection:
         self._lock = threading.Lock()
         self._contracts: Dict[str, Dict[str, Any]] = {}
         self._contracts_ts = float("-inf")  # 0.0 parece "fresco" se o host subiu há < TTL
+        # símbolos que a conta respondeu 40034 "does not exist": a lista pública de contratos é a do
+        # mainnet (o header paptrading zera os endpoints públicos), e o demo não tem todos (AAVE, ARB...)
+        self.missing_symbols: set = set()
         self._realized_close_buffer: Dict[str, List[Dict[str, float]]] = {}
         self._daily_pnl_cache: Optional[Dict[str, Any]] = None
         self._cumulative_cache: Optional[Dict[str, Any]] = None
@@ -136,6 +139,9 @@ class BitgetConnection:
                 logger.warning(f"⚠️ Bitget {path} falhou ({exc}); tentando de novo")
                 time.sleep(0.5)
         if str(payload.get("code")) != OK:
+            sym = (params or {}).get("symbol") or (body.get("symbol") if isinstance(body, dict) else None)
+            if auth and str(payload.get("code")) == "40034" and sym and sym in str(payload.get("msg")):
+                self.missing_symbols.add(self.from_bitget(sym))
             raise BitgetApiError(str(payload.get("code")), str(payload.get("msg")), path)
         return payload.get("data")
 
