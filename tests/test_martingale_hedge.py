@@ -493,6 +493,24 @@ def test_free_slot_prefers_green_over_red(_one_slot_auto):
     assert list(r.pairs) == ["ADAUSDT", "XRPUSDT", "TRXUSDT", "BNBUSDT"]   # faixa 500 = 4 moedas: verde entra antes da vermelha
 
 
+def test_symbol_missing_on_exchange_frees_slot_once_and_is_not_retried(_one_slot_auto, caplog):
+    # demo da Bitget sem o contrato (40034 na margin-mode): a lista pública vem do mainnet e o par entrava
+    # em loop de ordem rejeitada a cada tick (AAVE/ARB, 04/12/26)
+    ex = _Ex(balance=300.0, min_notional=1.0)   # faixa 300 → 2 moedas, só ADA ativo
+    ex.missing_symbols = set()
+    ex.set_leverage = MagicMock(side_effect=lambda s, _lev: ex.missing_symbols.add(s) if s == "BNBUSDT" else None)
+    bot, r = _runner(ex)
+    _scored(r, ADA="yellow", BNB="green", TRX="green")   # BNB 1º do ranking, mas não existe nesta conta
+    caplog.set_level("WARNING")
+    r.tick()
+    assert "BNBUSDT" not in r.pairs and not [o for o in ex.orders if o["symbol"] == "BNBUSDT"]
+    r.tick()
+    r.tick()
+    assert list(r.pairs) == ["ADAUSDT", "TRXUSDT"]
+    assert not [o for o in ex.orders if o["symbol"] == "BNBUSDT"]
+    assert caplog.text.count("BNBUSDT não existe nesta exchange/ambiente (40034) — vaga liberada") == 1
+
+
 def test_logs_once_per_hour_when_row_wants_more_coins_but_none_is_eligible(_one_slot_auto, caplog, monkeypatch):
     ex = _Ex(balance=300.0, min_notional=1.0)   # faixa 300 → 2 moedas, só ADA ativo; BNB vermelho mas com posição órfã
     bot, r = _runner(ex)
