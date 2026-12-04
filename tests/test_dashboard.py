@@ -746,6 +746,21 @@ def test_legs_drawdown_flag_ui_present():
     assert ".leg.flag-warn" in css and ".leg.flag-bad" in css and ".legs-flag" in css
 
 
+def test_overview_chart_autorotate_chip_present():
+    """Chip "auto 30s" ao lado do seletor do gráfico; o main.js alterna o par a cada OV_ROTATE_MS e desliga na escolha manual."""
+    from trading_bot.web.app import create_app
+    app, _ = create_app(_make_bot())
+    client = app.test_client()
+    _login(client)
+    html = client.get("/").data.decode()
+    head = html.split('id="ov-chart-card"')[1].split("</header>")[0]
+    assert html.count('id="ov-rotate"') == 1 and 'class="chip on" id="ov-rotate"' in head and head.index('id="ov-sym"') < head.index('id="ov-rotate"')
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert "const OV_ROTATE_MS = 30000" in js and "function ovRotateTick(" in js and "function ovRotate(" in js
+    assert "setInterval(ovRotateTick, OV_ROTATE_MS)" in js and "document.hidden || !chart.hidden" in js and "syms.length < 2" in js
+    assert "addEventListener('change', () => { ovRotate(false);" in js
+
+
 def test_all_cards_start_closed_and_have_id_for_persistence():
     """Todo <details class="card"> nasce fechado (sem `open`) e tem id, para o localStorage lembrar o que o usuário abriu."""
     from trading_bot.web.app import create_app
