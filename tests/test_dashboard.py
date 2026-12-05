@@ -2597,7 +2597,7 @@ def test_plan_ui_elements_present():
     assert "Criar plano com esta simulação" in html and "Cancelar plano" in html and "Meu plano" in html
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     for txt in ("function fetchPlan(", "function renderPlan(", "/api/plan/withdraw", "apiPost('/api/plan', null, 'DELETE')", "Registrar saque",
-                "Pronto para sacar", "Capital atingido em", "Próximo saque", "Saque liberado", "ritmo atual não permite estimar",
+                "Pronto para sacar", 'href="#sim/plan-card">Ver plano', "Capital atingido em", "Próximo saque", "Saque liberado", "ritmo atual não permite estimar",
                 "o excedente pode ser sacado a qualquer momento", "Rumo ao capital necessário", "sim-plan-btn"):
         assert txt in js, txt
 

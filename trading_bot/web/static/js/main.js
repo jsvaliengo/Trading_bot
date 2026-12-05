@@ -1719,7 +1719,7 @@
             const msg = `Pronto para sacar ${fmt.money(st.withdrawable_usd)}${fmt.moneyAlt(st.withdrawable_usd) ? ` (${fmt.moneyAlt(st.withdrawable_usd).replace('≈ ', '')})` : ''} — o capital de ${fmt.money(p.required_capital_usd)} fica na corretora`;
             alert.innerHTML = `<span>${esc(msg)}</span><button class="btn btn-quiet btn-xs" type="button" id="plan-withdraw">Registrar saque</button>`; alert.className = 'banner plan-alert'; alert.hidden = false;
             $('plan-withdraw').addEventListener('click', () => registerWithdraw(st.withdrawable_usd));
-            top.innerHTML = `<span>${esc(msg)}</span><a class="btn btn-quiet btn-xs" href="#plan-card">Ver plano</a>`; top.className = 'banner plan-banner ok'; top.hidden = false;
+            top.innerHTML = `<span>${esc(msg)}</span><a class="btn btn-quiet btn-xs" href="#sim/plan-card">Ver plano</a>`; top.className = 'banner plan-banner ok'; top.hidden = false;
         } else {
             top.hidden = true;
             alert.hidden = true;
@@ -2040,7 +2040,8 @@
     function showPage(hash) {
         const [raw, rawTarget] = String(hash || '').split('/');
         const name = PAGES.includes(raw) ? raw : PAGES[0];
-        const target = $$('.nav a[data-target]').some(a => a.dataset.target === rawTarget) ? rawTarget : '';   // link antigo sem tile (#system/eng-card) ativa o tile da página
+        const inPage = !!rawTarget && !!$(rawTarget) && !!$(rawTarget).closest(`.page[data-page="${name}"]`);   // "#sim/plan-card": card da página sem item no menu
+        const target = ($$('.nav a[data-target]').some(a => a.dataset.target === rawTarget) || inPage) ? rawTarget : '';   // link antigo sem tile (#system/eng-card) ativa o tile da página
         $$('.page').forEach(p => { p.hidden = p.dataset.page !== name; });
         $$('a[data-page]').forEach(a => {
             // no menu lateral o item ativo é o que casa página E card (Dashboard só sem card); na tabbar basta a página
