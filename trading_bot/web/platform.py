@@ -169,9 +169,12 @@ class PlatformStore:
                              ("last_check_ok", "INTEGER"), ("last_check_msg", "TEXT NOT NULL DEFAULT ''"),
                              ("environment", "TEXT NOT NULL DEFAULT 'demo'"),
                              ("credit_pct", "REAL NOT NULL DEFAULT 20.0"), ("cpf", "TEXT"), ("asaas_customer_id", "TEXT"),
-                             ("strategy_profile", "TEXT NOT NULL DEFAULT 'aggressive'")):
+                             ("strategy_profile", "TEXT NOT NULL DEFAULT 'aggressive'"),
+                             ("strategy_profile_auto", "INTEGER NOT NULL DEFAULT 1")):
                 if col not in acols:
                     self._conn.execute(f"ALTER TABLE accounts ADD COLUMN {col} {ddl}")
+            if "strategy_profile_auto" not in acols:   # contas de antes já escolheram: a banca não mexe mais nelas
+                self._conn.execute("UPDATE accounts SET strategy_profile_auto = 0")
             self._conn.execute("UPDATE accounts SET credit_pct = 0 WHERE id = 1")   # a conta do operador não paga
             for table, cols in (("assistant_messages", ("model TEXT", "cost_usd REAL")), ("assistant_reports", ("cost_usd REAL",)),
                                 ("credit_ledger", ("amount_brl REAL", "rate REAL")),
@@ -275,7 +278,7 @@ class PlatformStore:
             return int(cur.lastrowid)
 
     _ACCOUNT_COLS = ("a.id, a.user_id, a.exchange, a.label, a.created_at, a.active, a.last_check_at, a.last_check_ok,"
-                     " a.last_check_msg, a.environment, a.credit_pct, a.cpf, a.asaas_customer_id, a.strategy_profile, a.api_key_enc,"
+                     " a.last_check_msg, a.environment, a.credit_pct, a.cpf, a.asaas_customer_id, a.strategy_profile, a.strategy_profile_auto, a.api_key_enc,"
                      " u.username AS owner")
 
     def _account_row(self, row) -> Dict[str, Any]:
@@ -283,7 +286,7 @@ class PlatformStore:
         key = self.decrypt(row["api_key_enc"])
         out = {k: row[k] for k in row.keys() if k not in ("api_key_enc", "cpf")}
         cpf = row["cpf"] or ""
-        out.update(active=bool(row["active"]), has_keys=bool(key), key_last4=key[-4:] if key else "",
+        out.update(active=bool(row["active"]), strategy_profile_auto=bool(row["strategy_profile_auto"]), has_keys=bool(key), key_last4=key[-4:] if key else "",
                    cpf=f"***.{cpf[3:6]}.{cpf[6:9]}-**" if cpf else "", has_cpf=bool(cpf),
                    last_check_ok=None if row["last_check_ok"] is None else bool(row["last_check_ok"]))
         return out
@@ -332,12 +335,14 @@ class PlatformStore:
             raise KeyError(f"conta {account_id} não existe")
         return str(rows[0]["strategy_profile"])
 
-    def set_account_profile(self, account_id: int, profile: str) -> None:
+    def set_account_profile(self, account_id: int, profile: str, auto: bool = False) -> None:
+        """auto=False é escolha do usuário: a conta sai do modo automático pela banca e não muda mais sozinha."""
         from ..services.strategy_profiles import PROFILES
         if profile not in PROFILES:
             raise ValueError("perfil precisa ser " + ", ".join(PROFILES))
         with self._lock, self._conn:
-            self._conn.execute("UPDATE accounts SET strategy_profile = ? WHERE id = ?", (profile, account_id))
+            self._conn.execute("UPDATE accounts SET strategy_profile = ?, strategy_profile_auto = ? WHERE id = ?",
+                               (profile, 1 if auto else 0, account_id))
 
     def set_account_cpf(self, account_id: int, cpf: str) -> None:
         """CPF só dígitos (já validado pela rota); vazio apaga. Nunca sai inteiro em `account()` (só mascarado)."""
