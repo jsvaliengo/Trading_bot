@@ -180,6 +180,28 @@
 .leg-wait { font-size:13px; color:var(--text-dim); display:flex; flex-direction:column; gap:2px; }
 .leg-wait small { color:var(--text-muted); }
 @media (max-width: 1100px) { #mg-list { grid-template-columns:1fr; } #mg-list > :last-child:nth-child(odd) { grid-column:auto; } }
+/* Modo compacto (padrão): uma linha por par, LONG | SHORT lado a lado; cada metade = id + P&L em cima, escada embaixo (~56px).
+   A perna tocada vira o card detalhado e ocupa a linha inteira; "aguardando" é uma linha só. */
+#legs-card .legs-mode { margin:-6px 0 12px; display:inline-flex; }
+#mg-list.compact { grid-template-columns:1fr; gap:8px; }
+.leg-pair { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
+.leg-pair > .leg.open { grid-column:1 / -1; }
+.leg.mini { flex-direction:row; align-items:center; padding:8px 12px 8px 14px; gap:8px; }
+.leg.mini .leg-row { flex:1; min-width:0; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:3px 10px; cursor:pointer; border-radius:8px; }
+.leg-row:focus-visible { outline:2px solid var(--focus); outline-offset:3px; }
+.leg.mini .leg-id { gap:6px; }
+.leg.mini .leg-sym { font-size:14px; }
+.leg.mini .leg-pnl { margin-left:0; } .leg.mini .leg-pnl b { font-size:15px; }
+.leg.mini .leg-ladder { grid-column:1 / -1; grid-template-columns:auto minmax(32px, 80px) minmax(0,1fr); gap:8px; font-size:11px; }
+.leg.mini .leg-ladder .meter { height:4px; }
+.leg.mini .leg-ladder span:last-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.leg.mini .pr-close .btn { padding:4px 10px; min-height:28px; font-size:11.5px; }
+.leg.mini.wait { padding:6px 12px 6px 14px; }
+.leg.mini.wait .leg-row { grid-template-columns:auto minmax(0,1fr); cursor:default; }
+.leg.mini .leg-wait { flex-direction:row; align-items:baseline; gap:4px; font-size:12px; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin:0; }
+.leg.mini .leg-wait small { overflow:hidden; text-overflow:ellipsis; }
+.leg.open .leg-h.leg-row { cursor:pointer; border-radius:8px; }
+@media (max-width: 760px) { .leg-pair { grid-template-columns:1fr; } .leg.mini .leg-ladder { grid-template-columns:auto minmax(32px, 60px) minmax(0,1fr); } }
 @media (max-width: 600px) {
     #legs-card .pills { display:flex; flex-wrap:wrap; gap:8px 0; }
     #legs-card .pills #btn-close-all { flex-basis:100%; margin-left:0; }

@@ -234,6 +234,10 @@
             <button class="btn" id="btn-resume" data-action="resume" title="Retomar entradas">Retomar</button>
             <button class="btn btn-danger" id="btn-close-all" data-action="close_all" title="Fechar todas as posições a mercado">Fechar tudo</button>
         </div>
+        <div class="chips legs-mode" role="group" aria-label="Densidade das posições">
+            <button type="button" class="chip on" data-legs-mode="compact" aria-pressed="true" title="Uma linha por par; toque numa perna para ver régua e detalhes">Compacto</button>
+            <button type="button" class="chip" data-legs-mode="detailed" aria-pressed="false" title="Todos os cards abertos, com régua de saída e métricas">Detalhado</button>
+        </div>
         <p class="legs-flag" id="legs-flag" hidden title="Amarelo: a perna já perde 1% ou mais do seu saldo, ou está na 4ª entrada da escada. Vermelho: perde 3% ou mais, ou está na 6ª entrada. Quanto mais fundo na escada, maior a próxima ordem e o prejuízo se o preço não voltar."></p>
         <div id="mg-list"></div>
     </section>
