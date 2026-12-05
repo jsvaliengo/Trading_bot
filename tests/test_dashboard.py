@@ -2859,9 +2859,14 @@ def test_worker_account_reads_state_and_trades_from_worker_files(monkeypatch, tm
 
 
 def test_admin_clients_endpoint_one_row_per_account_and_user_403(monkeypatch, tmp_path):
-    """GET /api/admin/clients (só admin): uma linha por conta ativa com os números do painel; o que não existe
-    para conta só-leitura vai como None. Cache de 10 s por processo."""
+    """GET /api/admin/clients (só admin): uma linha por conta ativa com os números do painel. 7 dias e Desde o início
+    vêm do extrato da corretora (income desde o created_at da conta), não do banco de trades; cliente sem o método → None;
+    drawdown/nível de conta só-leitura → None. Cache de 10 s por processo."""
     app, maria, aid, plain, d, _ = _worker_account(monkeypatch, tmp_path)
+    # contas criadas há 45 dias: o income de 40 dias atrás (9.0) entra em "desde o início" mas não em "7 dias"
+    with app.config["PLATFORM"]._conn:
+        app.config["PLATFORM"]._conn.execute("UPDATE accounts SET created_at = ? WHERE id IN (?, ?)",
+                                             ((datetime.now(timezone.utc) - timedelta(days=45)).isoformat(), aid, plain))
     assert maria.get("/api/admin/clients").status_code == 403
     admin = app.test_client()
     _login(admin)
@@ -2875,12 +2880,16 @@ def test_admin_clients_endpoint_one_row_per_account_and_user_403(monkeypatch, tm
     assert all(keys <= set(c) for c in rows.values())
     bot = rows[1]
     assert (bot["owner"], bot["has_bot"], bot["readonly"], bot["status"]) == ("admin", True, False, "rodando") and isinstance(bot["equity"], float)
+    assert bot["pnl_7d"] is None and bot["pnl_total"] is None   # bot fake sem exchange.get_income_history → "—"
     w = rows[aid]
     assert (w["owner"], w["has_bot"], w["readonly"], w["status"], w["environment"]) == ("maria", True, False, "pausado", "prod")
-    assert w["pnl_7d"] == pytest.approx(0.8) and isinstance(w["pnl_total"], float) and w["positions"] == 1 and w["max_level"] == 3 and w["credits"] == 0.0
+    # extrato (-1.5 -0.05 +2.0 -0.031 -0.01 = 0.409; TRANSFER fora), não os 0.8 do trades.db do worker
+    assert w["pnl_7d"] == pytest.approx(0.409) and w["pnl_total"] == pytest.approx(9.409)
+    assert w["positions"] == 1 and w["max_level"] == 3 and w["credits"] == 0.0
     ro = rows[plain]
     assert (ro["readonly"], ro["status"], ro["positions"]) == (True, "só leitura", 1) and isinstance(ro["equity"], float)
-    assert ro["pnl_7d"] is None and ro["pnl_total"] is None and ro["drawdown_pct"] is None and ro["max_level"] is None
+    assert ro["pnl_7d"] == pytest.approx(0.409) and ro["pnl_total"] == pytest.approx(9.409)   # só-leitura: mesmo extrato
+    assert ro["drawdown_pct"] is None and ro["max_level"] is None
 
 
 def test_admin_observes_other_users_account_but_controls_are_403(monkeypatch, tmp_path):

@@ -268,10 +268,26 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         rows = [{**a, "has_bot": accounts.has_bot(a["id"])} for a in app.config["PLATFORM"].accounts_for(user["id"])]
         return jsonify({"user": user, "accounts": rows, "asaas": app.config.get("ASAAS_CLIENT") is not None})
 
+    def exchange_income(acc, handle):
+        """"7 dias" e "Desde o início" pelo extrato da corretora (trade + taxa + funding, líquido; dia UTC), não pelo
+        banco de trades (que nasce no reset e perdia a noite anterior): um fetch de bills desde o created_at da conta
+        na plataforma, somado por janela. (None, None) se o cliente não tem o método ou a chamada falhar.
+        shortcut: bills da Bitget cobrem 90 dias; conta mais antiga fica truncada, revisar se alguém reclamar."""
+        from ..core.trade_store import pnl_since_ms, trading_day_start
+        try:
+            start = max(int(datetime.fromisoformat(acc["created_at"]).timestamp() * 1000), pnl_since_ms() or 0)
+            rows = handle.exchange.get_income_history(limit=5000, start_time=start, raise_errors=True)
+        except Exception as exc:
+            logger.warning(f"Clientes: extrato da conta {acc['id']} indisponível: {exc}")
+            return None, None
+        week = int((trading_day_start() - timedelta(days=6)).timestamp() * 1000)
+        pnl = [(int(r["time"]), float(r["income"])) for r in rows if r["incomeType"] in ("REALIZED_PNL", "FUNDING_FEE", "COMMISSION")]
+        return round(sum(v for t, v in pnl if t >= week), 4), round(sum(v for _, v in pnl), 4)
+
     def client_row(acc):
-        """Linha da página Clientes: números que o painel já monta por conta (summary/positions/forward test/créditos);
-        o que não existe para conta só-leitura (7d, desde o início, drawdown, nível) fica None ("—" no painel)."""
-        from ..core.trade_store import pnl_since_ms
+        """Linha da página Clientes: números que o painel já monta por conta (summary/positions/forward test/créditos).
+        Hoje, 7 dias e Desde o início saem do extrato da corretora; o que não existe para conta só-leitura (drawdown,
+        nível) fica None ("—" no painel)."""
         row = {"id": acc["id"], "label": acc["label"], "owner": acc["owner"], "user_id": acc["user_id"],
                "environment": acc["environment"], "has_bot": accounts.has_bot(acc["id"]), "readonly": True, "status": "sem chaves",
                "equity": None, "pnl_today": None, "pnl_7d": None, "pnl_total": None, "drawdown_pct": None,
@@ -291,13 +307,9 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         row["readonly"] = bool(getattr(handle, "readonly", False))
         row.update(status="só leitura" if row["readonly"] else "pausado" if s["paused"] else "rodando" if s["running"] else "parado",
                    equity=s.get("last_balance"), pnl_today=s.get("daily_pnl"), positions=len(positions))
+        row["pnl_7d"], row["pnl_total"] = exchange_income(acc, handle)
         if row["readonly"]:
             return row
-        store, since = getattr(handle, "trade_store", None), pnl_since_ms() or 0
-        if store is not None:
-            row["pnl_7d"] = round(sum(float(t.get("pnl_net") or 0.0) for t in store.closed_trades_since(lookback_hours=168)
-                                      if datetime.fromisoformat(str(t["exit_at"])).timestamp() * 1000 >= since), 4)
-        row["pnl_total"] = s.get("total_pnl")
         row["drawdown_pct"] = collect_forward_test(handle, s).get("drawdown_pct")
         mart = collect_martingale(handle, positions, s)
         # nível por perna: do runner (bot deste processo) ou do bot_state do worker (martingale_legs)
