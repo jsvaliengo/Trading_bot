@@ -4759,13 +4759,14 @@ class TradingBot:
     # ------------------------------------------------------------------
 
     def drawdown_equity(self, wallet: float) -> float:
-        """Equity das proteções de drawdown. Mainnet: o wallet (como sempre foi).
+        """Equity das proteções de drawdown e do stop de portfólio: wallet + não-realizado.
+        Só o wallet liquidou a conta em 04/12/26 (não realizado −$882 e o stop nunca cruzou o piso).
         Testnet simulado: o wallet é o cap constante e o pico nunca se afastaria
         dele, então usa a mesma equity do dashboard (cap + realizado SQLite + não-realizado)."""
-        if not simulated_balance(config):
-            return wallet
         store = getattr(self, "trade_store", None)
-        cumulative = float(store.cumulative_realized_pnl()) if store is not None else float(self.total_pnl)
+        cumulative = 0.0
+        if simulated_balance(config):
+            cumulative = float(store.cumulative_realized_pnl()) if store is not None else float(self.total_pnl)
         unrealized = float(self.exchange.get_account_info().get("unrealized_pnl") or 0.0)
         return effective_equity(config, wallet=wallet, cumulative_realized=cumulative, unrealized=unrealized)
 
