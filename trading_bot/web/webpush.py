@@ -1,0 +1,157 @@
+"""
+Web Push a cada trade fechado (docs/PLATAFORMA.md §7). Opt-in por usuário: o navegador assina
+(`POST /api/push/subscribe`) e recebe os trades fechados das contas DELE (admin não recebe de clientes).
+
+Thread daemon do dashboard (padrão de credits/daily_report) a cada EVERY_S: para cada conta ativa com bot/worker,
+lê os trades fechados com `exit_at` depois do cursor da conta (memória + runtime/push_cursor.json, pra não
+re-enviar após restart; cursor inicial = agora) e manda `pywebpush.webpush` a cada assinatura do dono.
+404/410 do push service → assinatura apagada; outro erro → fail_count (apaga em MAX_FAILS). Tudo fail-open.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+import time
+from datetime import datetime, timezone
+from typing import Any, Dict, Set
+
+from flask import Flask, current_app, jsonify, request, send_from_directory
+
+from ..core.config import config
+from . import auth
+from .auth import login_required
+
+logger = logging.getLogger(__name__)
+
+EVERY_S = 10.0
+MAX_FAILS = 5
+CURSOR_FILE = "push_cursor.json"
+
+_cursor: Dict[str, str] = {}          # account_id → maior exit_at já notificado
+_warned: Set[int] = set()             # assinaturas que já geraram WARNING neste processo
+
+
+def enabled() -> bool:
+    return bool(getattr(config, "WEBPUSH_ENABLED", False)) and bool(getattr(config, "WEBPUSH_VAPID_PUBLIC", "")) \
+        and bool(getattr(config, "WEBPUSH_VAPID_PRIVATE", ""))
+
+
+def register(app: Flask) -> None:
+    @app.route("/sw.js")
+    def service_worker():   # servido na raiz: o escopo do service worker é a origem inteira, não /static/
+        return send_from_directory(app.static_folder, "sw.js", mimetype="application/javascript")
+
+    @app.route("/api/push/subscribe", methods=["POST", "DELETE"])
+    @login_required
+    def subscribe():
+        if not auth.csrf_ok():
+            return jsonify({"ok": False, "error": "CSRF inválido"}), 403
+        body = request.get_json(silent=True) or {}
+        endpoint = str(body.get("endpoint") or "")[:2048]
+        if not endpoint.startswith("https://"):
+            return jsonify({"ok": False, "error": "endpoint inválido"}), 400
+        platform, user = current_app.config["PLATFORM"], auth.current_user()
+        if request.method == "DELETE":
+            platform.push_unsubscribe(user["id"], endpoint)
+            return jsonify({"ok": True})
+        keys = body.get("keys") or {}
+        if not keys.get("p256dh") or not keys.get("auth"):
+            return jsonify({"ok": False, "error": "chaves da assinatura ausentes"}), 400
+        platform.push_subscribe(user["id"], endpoint, str(keys["p256dh"])[:256], str(keys["auth"])[:256])
+        return jsonify({"ok": True})
+
+
+def _money(v: float) -> str:
+    return f"{'+' if v >= 0 else '−'}${abs(v):.2f}".replace(".", ",")
+
+
+def _cursor_path() -> str:
+    return os.path.join(str(getattr(config, "RUNTIME_DIR", "runtime")), CURSOR_FILE)
+
+
+def _load_cursor() -> None:
+    if _cursor or not os.path.exists(_cursor_path()):
+        return
+    try:
+        with open(_cursor_path(), encoding="utf-8") as fh:
+            _cursor.update({str(k): str(v) for k, v in json.load(fh).items()})
+    except Exception as exc:
+        logger.warning(f"🔔 push_cursor.json ilegível, começando de agora: {exc}")
+
+
+def _send(platform, sub: Dict[str, Any], payload: Dict[str, Any], send) -> None:
+    from pywebpush import WebPushException
+    try:
+        send({"endpoint": sub["endpoint"], "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]}}, json.dumps(payload),
+             vapid_private_key=config.WEBPUSH_VAPID_PRIVATE, vapid_claims={"sub": config.WEBPUSH_CONTACT or "mailto:admin@localhost"},
+             ttl=3600, timeout=10)
+        platform.push_mark(sub["id"], True)
+    except Exception as exc:
+        status = getattr(getattr(exc, "response", None), "status_code", None) if isinstance(exc, WebPushException) else None
+        if status in (404, 410):
+            platform.push_delete(sub["id"])
+            return
+        platform.push_mark(sub["id"], False, MAX_FAILS)
+        if sub["id"] not in _warned:
+            _warned.add(sub["id"])
+            logger.warning(f"🔔 Push pro usuário {sub['user_id']} falhou (assinatura {sub['id']}): {str(exc)[:200]}")
+
+
+def tick(app, send=None) -> int:
+    """Uma passagem: notifica os trades fechados novos de cada conta com bot/worker ao dono. Devolve quantos envios fez."""
+    from .accounts import worker_runtime_dir
+    if send is None:
+        from pywebpush import webpush as send
+    _load_cursor()
+    platform, now = app.config["PLATFORM"], datetime.now(timezone.utc).isoformat()
+    sent, changed = 0, False
+    for acc in platform.all_accounts():
+        if not acc.get("active") or (acc["id"] not in app.config["BOTS"] and worker_runtime_dir(acc["id"]) is None):
+            continue
+        key = str(acc["id"])
+        try:
+            handle = app.config["ACCOUNT_HANDLE"](acc)
+            store = getattr(handle, "trade_store", None)
+            if store is None:
+                continue
+            if key not in _cursor:   # 1ª vez: nada do passado
+                _cursor[key], changed = now, True
+                continue
+            new = [t for t in store.closed_trades_since(48.0) if str(t.get("exit_at") or "") > _cursor[key]]
+            if not new:
+                continue
+            _cursor[key], changed = max(str(t["exit_at"]) for t in new), True
+            subs = platform.push_subscriptions_for(acc["user_id"])
+            if not subs:
+                continue
+            demo = getattr(config, "BITGET_DEMO", False) if acc["id"] in app.config["BOTS"] else acc.get("environment") == "demo"
+            for t in new:
+                body = f"{'DEMO · ' if demo else ''}Fechou {str(t['symbol']).removesuffix('USDT')} {t['side']} {_money(float(t.get('pnl_net') or 0))} · conta {acc['label']}"
+                payload = {"title": "Orbe", "body": body, "url": "/", "tag": f"trade-{acc['id']}-{t['id']}"}
+                for sub in subs:
+                    _send(platform, sub, payload, send)
+                    sent += 1
+        except Exception as exc:
+            logger.warning(f"🔔 Push da conta {acc['id']}: passagem falhou: {str(exc)[:200]}")
+    if changed:
+        try:
+            with open(_cursor_path(), "w", encoding="utf-8") as fh:
+                json.dump(_cursor, fh)
+        except OSError as exc:
+            logger.warning(f"🔔 Não deu pra gravar {CURSOR_FILE}: {exc}")
+    return sent
+
+
+def start_daemon(app, every_s: float = EVERY_S) -> threading.Thread:
+    def run():
+        while True:
+            time.sleep(every_s)
+            try:
+                tick(app)
+            except Exception as exc:
+                logger.warning(f"🔔 Web Push: passagem falhou: {str(exc)[:200]}")
+    t = threading.Thread(target=run, name="webpush-notify", daemon=True)
+    t.start()
+    return t

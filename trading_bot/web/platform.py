@@ -135,6 +135,16 @@ CREATE TABLE IF NOT EXISTS assistant_reports (
     cost_usd REAL,
     UNIQUE (account_id, day)
 );
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_ok_at TEXT,
+    fail_count INTEGER NOT NULL DEFAULT 0
+);
 """
 
 
@@ -547,6 +557,38 @@ class PlatformStore:
                 (account_id, day, datetime.now(timezone.utc).isoformat(), model, content, facts_json, int(input_tokens),
                  int(output_tokens), cost_usd))
             return cur.rowcount > 0
+
+    # ---- Web Push (assinaturas do navegador por usuário) ----
+    def push_subscribe(self, user_id: int, endpoint: str, p256dh: str, auth: str) -> None:
+        """Upsert por endpoint: o mesmo navegador re-assinado (ou logado como outro usuário) fica com 1 linha, zerada."""
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)"
+                " ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh,"
+                " auth = excluded.auth, fail_count = 0",
+                (user_id, endpoint, p256dh, auth, datetime.now(timezone.utc).isoformat()))
+
+    def push_unsubscribe(self, user_id: int, endpoint: str) -> bool:
+        with self._lock, self._conn:
+            return self._conn.execute("DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?",
+                                      (user_id, endpoint)).rowcount > 0
+
+    def push_subscriptions_for(self, user_id: int) -> List[Dict[str, Any]]:
+        return [dict(r) for r in self._select("SELECT * FROM push_subscriptions WHERE user_id = ? ORDER BY id", (user_id,))]
+
+    def push_delete(self, sub_id: int) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM push_subscriptions WHERE id = ?", (sub_id,))
+
+    def push_mark(self, sub_id: int, ok: bool, max_fails: int = 5) -> None:
+        """Envio OK zera fail_count e carimba last_ok_at; falha soma 1 e apaga a assinatura em `max_fails`."""
+        with self._lock, self._conn:
+            if ok:
+                self._conn.execute("UPDATE push_subscriptions SET fail_count = 0, last_ok_at = ? WHERE id = ?",
+                                   (datetime.now(timezone.utc).isoformat(), sub_id))
+            else:
+                self._conn.execute("UPDATE push_subscriptions SET fail_count = fail_count + 1 WHERE id = ?", (sub_id,))
+                self._conn.execute("DELETE FROM push_subscriptions WHERE id = ? AND fail_count >= ?", (sub_id, max_fails))
 
     # ---- seed ----
     def seed_from_env(self, config) -> Dict[str, int]:

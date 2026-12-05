@@ -978,6 +978,12 @@ class TradingConfig:
     ASSISTANT_ENABLED: bool = _env_bool("TRADING_BOT_ASSISTANT_ENABLED", False)
     ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "").strip()
 
+    # Web Push a cada trade fechado (docs/PLATAFORMA.md §7). Sem flag ou sem as 2 chaves VAPID: botão some e nada roda.
+    WEBPUSH_ENABLED: bool = _env_bool("TRADING_BOT_WEBPUSH_ENABLED", False)
+    WEBPUSH_VAPID_PUBLIC: str = os.getenv("TRADING_BOT_WEBPUSH_VAPID_PUBLIC", "").strip()
+    WEBPUSH_VAPID_PRIVATE: str = os.getenv("TRADING_BOT_WEBPUSH_VAPID_PRIVATE", "").strip()
+    WEBPUSH_CONTACT: str = os.getenv("TRADING_BOT_WEBPUSH_CONTACT", "").strip()   # mailto: exigido pelos push services
+
     # Recebedor do PIX de compra de créditos (docs/PLATAFORMA.md §4). Chave vazia = o painel não mostra como pagar.
     PIX_KEY: str = os.getenv("TRADING_BOT_PIX_KEY", "").strip()
     PIX_NAME: str = os.getenv("TRADING_BOT_PIX_NAME", "").strip()   # nome do recebedor, ASCII, ≤ 25 chars
