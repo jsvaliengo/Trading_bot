@@ -100,6 +100,7 @@
     const state = { live: null, fx: null, hist: null, pnl: null, chartRange: 'all', page: 1, sortKey: 'exit_time', sortDir: -1, agg: 'week',
         filter: { strategy: document.body.dataset.strategy === 'donchian_4h' ? 'donchian_4h' : 'all', side: 'all', reason: 'all' } };
     const PAGE = 15;
+    const POS_PAGE_SIZE = 4;   // tabela Posições da visão geral
     const charts = {};
 
     // ───────── Relógio (America/Sao_Paulo) ─────────
@@ -1388,12 +1389,13 @@
         const v = tv[key] || (tv[key] = { sort: cfg.sort, dir: -1, f: '', q: '' });
         if (!v.bound) {
             v.bound = true;
-            $$('#' + key + '-filters .chip').forEach(b => b.addEventListener('click', () => { v.f = b.dataset.f; $$('#' + key + '-filters .chip').forEach(x => x.classList.toggle('on', x === b)); cfg.render(); }));
-            $(key + '-q').addEventListener('input', (e) => { v.q = e.target.value.trim().toUpperCase(); cfg.render(); });
+            const render = () => { v.page = 1; cfg.render(); };   // filtro/busca/ordenação voltam à página 1
+            $$('#' + key + '-filters .chip').forEach(b => b.addEventListener('click', () => { v.f = b.dataset.f; $$('#' + key + '-filters .chip').forEach(x => x.classList.toggle('on', x === b)); render(); }));
+            $(key + '-q').addEventListener('input', (e) => { v.q = e.target.value.trim().toUpperCase(); render(); });
             $$('#' + key + '-table th[data-sort]').forEach(th => th.querySelector('button').addEventListener('click', () => {
                 const k = th.dataset.sort;
                 if (v.sort === k) v.dir *= -1; else { v.sort = k; v.dir = k === 'symbol' ? 1 : -1; }
-                cfg.render();
+                render();
             }));
         }
         $$('#' + key + '-table th[data-sort]').forEach(th => { if (th.dataset.sort === v.sort) th.setAttribute('aria-sort', v.dir > 0 ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort'); });
@@ -1521,11 +1523,17 @@
         const canDrain = !!$('hold-drain-h') && !!m;   // coluna só existe pro admin; botão só pra par do runner
         const rows = tableView('hold', pos, { sort: 'notional', render: () => renderHold(((state.live || {}).positions) || []), match: (p, f) => p.side === f, text: p => coinBase(p.symbol),
             cols: { symbol: p => coinBase(p.symbol), quantity: p => p.quantity, notional: p => p.notional, roe: p => (isNum(p.roe_percent) ? p.roe_percent : p.unrealized_pnl_usd) } });
+        const pages = Math.ceil(rows.length / POS_PAGE_SIZE), v = tv.hold, page = v.page = Math.max(1, Math.min(v.page || 1, pages)), start = (page - 1) * POS_PAGE_SIZE;   // clamp: perna fechada some → cai pra última página válida
+        $('hold-pager').hidden = pages <= 1; $('hold-prev').disabled = page <= 1; $('hold-next').disabled = page >= pages;
+        $('hold-page').textContent = `${start + 1}–${Math.min(start + POS_PAGE_SIZE, rows.length)} de ${rows.length}`;
         if (!rows.length) { tb.innerHTML = `<tr><td colspan="7" class="empty sans">${pos.length ? 'Nenhuma posição com esse filtro.' : 'Sem posições abertas.'}</td></tr>`; return; }
-        tb.innerHTML = rows.map((p, i) => { const pct = total > 0 && isNum(p.notional) ? p.notional / total * 100 : 0, dr = draining.has(p.symbol);
+        tb.innerHTML = rows.slice(start, start + POS_PAGE_SIZE).map((p, i) => { const pct = total > 0 && isNum(p.notional) ? p.notional / total * 100 : 0, dr = draining.has(p.symbol);
             const act = !canDrain ? '' : `<td class="r">${p.symbol in pairs ? `<button type="button" class="btn btn-quiet btn-xs" data-drain="${esc(p.symbol)}" data-on="${dr ? 0 : 1}">${dr ? 'Manter' : 'Drenar'}</button>` : ''}</td>`;
-            return `<tr><td class="idx">${i + 1}</td><td class="sans">${coinCell(p.symbol, `${p.side}${isNum(p.leverage) ? ` · ${p.leverage}×` : ''}`)}${dr ? '<span class="badge warn">drenando</span>' : ''}</td><td class="r">${fmt.price(p.quantity)}</td><td class="r">${fmt.money(p.notional)}</td><td class="r ${cls(p.roe_percent)}">${isNum(p.roe_percent) ? fmt.pct(p.roe_percent, 1) : fmt.money(p.unrealized_pnl_usd, { signed: true })}</td><td><span class="abar"><i style="width:${pct.toFixed(0)}%"></i></span>${fmt.pct(pct, 0, false)}</td>${act}</tr>`; }).join('');
+            return `<tr><td class="idx">${start + i + 1}</td><td class="sans">${coinCell(p.symbol, `${p.side}${isNum(p.leverage) ? ` · ${p.leverage}×` : ''}`)}${dr ? '<span class="badge warn">drenando</span>' : ''}</td><td class="r">${fmt.price(p.quantity)}</td><td class="r">${fmt.money(p.notional)}</td><td class="r ${cls(p.roe_percent)}">${isNum(p.roe_percent) ? fmt.pct(p.roe_percent, 1) : fmt.money(p.unrealized_pnl_usd, { signed: true })}</td><td><span class="abar"><i style="width:${pct.toFixed(0)}%"></i></span>${fmt.pct(pct, 0, false)}</td>${act}</tr>`; }).join('');
     }
+    // paginação só re-renderiza o array em memória (sem fetch)
+    const holdPage = d => { tv.hold.page = (tv.hold.page || 1) + d; renderHold(((state.live || {}).positions) || []); };
+    $('hold-prev').addEventListener('click', () => holdPage(-1)); $('hold-next').addEventListener('click', () => holdPage(1));
     // Drenar/Manter (admin): POST /api/control/drain com CSRF; o snapshot seguinte traz `draining` atualizado
     $('hold-table').addEventListener('click', async (e) => {
         const btn = e.target.closest('[data-drain]'); if (!btn) return;
