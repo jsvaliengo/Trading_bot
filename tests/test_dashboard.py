@@ -2859,15 +2859,18 @@ def test_worker_account_close_commands_wait_for_ack(monkeypatch, tmp_path):
                     cf.consume_commands(str(d), [cmds[0]["id"]])
                     return
                 time.sleep(0.01)
-        threading.Thread(target=run, daemon=True).start()
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        return t
 
     r = client.post(f"/api/positions/ADAUSDT/close?account={aid}", json={"confirm": "ADAUSDT", "side": "LONG"})
     assert r.status_code == 500 and "não respondeu" in r.get_json()["error"]
     pending = cf.read_control(str(d))["commands"]
     assert [(c["cmd"], c["symbol"], c["side"], c["reason"]) for c in pending] == [("close_position", "ADAUSDT", "LONG", "Manual (dashboard)")]
     cf.consume_commands(str(d), [pending[0]["id"]])
-    fake_worker(True)
+    worker = fake_worker(True)
     assert client.post(f"/api/positions/ADAUSDT/close?account={aid}", json={"confirm": "ADAUSDT"}).get_json() == {"ok": True, "symbol": "ADAUSDT"}
+    worker.join(timeout=2)   # a rota volta no ack; o worker (como bot._apply_control_file) só tira o comando da fila depois
     assert cf.read_control(str(d))["commands"] == []
     fake_worker(False, "ADAUSDT não tem posição aberta")
     r = client.post(f"/api/control/close_all?account={aid}", json={"reason": "teste"})
