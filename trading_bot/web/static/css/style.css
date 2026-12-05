@@ -78,25 +78,36 @@ button { font:inherit; color:inherit; }
 /* Topo */
 .top {
     position:sticky; top:env(safe-area-inset-top,0px); z-index:30;
-    display:flex; align-items:center; gap:14px; flex-wrap:wrap;
-    min-height:68px; padding:12px 20px; background:color-mix(in srgb, var(--bg-solid) 70%, transparent); border:1px solid var(--border); border-radius:var(--radius-panel); box-shadow:var(--shadow-nav);
+    display:flex; align-items:center; gap:12px;
+    min-height:64px; padding:10px 20px; background:color-mix(in srgb, var(--bg-solid) 70%, transparent); border:1px solid var(--border); border-radius:var(--radius-panel); box-shadow:var(--shadow-nav);
 }
-.top-id { display:flex; align-items:center; gap:10px; min-width:0; }
-.top-title { font-family:var(--font-display); font-size:20px; font-weight:700; letter-spacing:-.02em; white-space:nowrap; }
+.top-id { display:flex; align-items:center; gap:10px; min-width:0; flex:1; overflow:hidden; }
+.top-id > * { flex:none; white-space:nowrap; }
+.top-id #observer-tag, .top-id #credits-tag { flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; display:inline-block; }
+.top-title { font-family:var(--font-display); font-size:20px; font-weight:700; letter-spacing:-.02em; }
 .env { font-size:11px; font-weight:700; padding:3px 10px; border-radius:999px; background:var(--bg-elevated); color:var(--text-dim); }
 .env-mainnet { background:var(--bad-soft); color:var(--bad); }
-.state { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:500; color:var(--text-dim); }
-.state::before { content:""; width:8px; height:8px; border-radius:50%; background:currentColor; }
+/* chips do topo: uma família só (13px, pílula em fundo elevado); .tag/.chip globais seguem menores nas tabelas */
+.top .chip, .top .tag { display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600; line-height:1.2; padding:5px 12px; border-radius:999px; }
+.top .chip { background:var(--bg-elevated); color:var(--text-dim); text-decoration:none; }
+.top a.chip:hover { color:var(--text); }
+.ctx .env { font:inherit; padding:0; background:none; color:var(--text); }
+.ctx .env.env-mainnet { color:var(--bad); }
+.ctx .env::after { content:"·"; margin-left:6px; color:var(--text-muted); }
+.state { display:inline-flex; align-items:center; gap:6px; color:var(--text-dim); }
+.state::before { content:""; width:8px; height:8px; border-radius:50%; background:currentColor; flex:none; }
 .state.ok { color:var(--good); } .state.warn { color:var(--warn); } .state.bad { color:var(--bad); }
-.fx { display:inline-flex; align-items:center; gap:8px; font-size:12px; color:var(--text-dim); white-space:nowrap; }
+/* câmbio + tema (no celular o main.js move .top-tools pra dentro do menu do avatar) */
+.top-tools { display:flex; align-items:center; gap:10px; margin-left:auto; }
+.fx { padding-right:5px; cursor:help; }
 .fx b { font-family:var(--font-mono); font-weight:500; color:var(--text); }
-.fx-toggle { font:inherit; font-size:11px; padding:2px 8px; border-radius:999px; border:1px solid var(--border-strong); background:none; color:var(--text-dim); cursor:pointer; }
+.fx.warn b { color:var(--warn); }
+.fx-toggle { font:inherit; font-size:13px; font-weight:600; padding:1px 8px; border-radius:999px; border:1px solid var(--border-strong); background:none; color:var(--text-dim); cursor:pointer; }
 .fx-toggle:hover { color:var(--text); border-color:var(--text-dim); }
-.fx-pill { font-size:11px; padding:2px 8px; border-radius:999px; background:var(--good-soft); color:var(--good); }
-.fx-pill.warn { background:var(--warn-soft); color:var(--warn); }
+.fx-toggle:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
 /* equivalente em BRL embaixo do valor em USD (brlTag no main.js) */
 .brl { display:block; font-family:var(--font-mono); font-size:11px; font-weight:400; letter-spacing:0; color:var(--text-muted); line-height:1.3; }
-.clock { margin-left:auto; font-family:var(--font-mono); font-variant-numeric:tabular-nums; font-size:13px; color:var(--text-dim); white-space:nowrap; }
+.clock { font-family:var(--font-mono); font-variant-numeric:tabular-nums; font-size:14px; color:var(--text-dim); white-space:nowrap; }
 /* hero (equity + hoje no topo fixo) e barra inferior existem só no celular: mobile.css liga os dois. */
 .hero, .tabbar { display:none; }
 .card { scroll-margin-top:calc(var(--top-h, 56px) + 8px); }
@@ -384,10 +395,12 @@ details.card > :not(summary):first-of-type { margin-top:10px; }
     .pr-close { grid-column:1 / -1; justify-content:flex-start; }
 }
 @media (max-width: 760px) {
-    .top { gap:10px; padding:10px 16px; }
-    .top-id { flex-wrap:wrap; }
-    .fx { flex-basis:100%; font-size:11px; gap:6px; }
-    .clock { margin-left:auto; }
+    /* linha 1 = ☰ Orbe + chip de contexto + avatar; linha 2 = conta (largura toda) + relógio */
+    .top { flex-wrap:wrap; gap:8px 10px; padding:10px 14px; }
+    /* bases em calc(): a quebra de linha do flex olha a base, não o conteúdo (☰ 40 + avatar 34 + espaços cabem nos 120px; relógio nos 110px) */
+    .burger { order:0; } .top-id { order:1; flex-basis:calc(100% - 120px); overflow-x:auto; scrollbar-width:none; } .top-id::-webkit-scrollbar { display:none; }
+    .profile { order:2; } .acct { order:3; flex:1 1 calc(100% - 110px); min-width:0; } .clock { order:4; }
+    .top-title { font-size:18px; }
     .btn { padding:7px 10px; font-size:12px; }
     .wrap { padding:12px 0 32px; gap:12px; }
     .card { padding:14px; }

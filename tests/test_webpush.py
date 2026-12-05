@@ -50,7 +50,8 @@ def test_enabled_renders_button_key_and_service_worker(monkeypatch, tmp_path):
     client = app.test_client()
     _login(client)
     html = client.get("/").get_data(as_text=True)
-    assert 'id="push-btn"' in html and 'data-push-key="BPUB"' in html
+    assert 'id="push-btn"' in html and 'id="push-state"' in html and 'data-push-key="BPUB"' in html
+    assert html.index('id="user-menu"') < html.index('id="push-btn"') < html.index("</header>")   # botão vive no menu do avatar
     sw = client.get("/sw.js")
     assert sw.status_code == 200 and "showNotification" in sw.get_data(as_text=True)
 
