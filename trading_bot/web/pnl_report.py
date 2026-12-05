@@ -138,7 +138,7 @@ def build_report(bot, day_from: Optional[str], day_to: Optional[str], days: Any 
         "daily": daily,
         "calendar": [d for d in calendar if day_from <= d["day"] <= day_to],
         "cumulative": cumulative,
-        "by_symbol": _by_symbol(period) if store is not None else _symbols_from_income(income),
+        "by_symbol": _symbols_from_income(income),   # mesmo extrato do calendário/hoje: taxas por par batem com o total
         "trades": [{k: r.get(k) for k in ("exit_at", "symbol", "side", "qty", "entry_price", "exit_price",
                                            "pnl_net", "fees", "funding", "close_reason", "strategy_type")}
                    for r in sorted(period, key=lambda r: str(r["exit_at"]), reverse=True)],
@@ -195,10 +195,6 @@ def _daily(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return sorted(_group(rows, "day"), key=lambda d: d["day"])
 
 
-def _by_symbol(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    return sorted(_group(rows, "symbol"), key=lambda s: abs(s["net"]), reverse=True)
-
-
 def _rows_from_income(income: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Conta sem bot: cada REALIZED_PNL do extrato é um fechamento na corretora (P&L bruto; a taxa e o
     funding entram pelos totais do income). Sem qty/preços/lado: a corretora não os devolve no bill."""
@@ -249,6 +245,16 @@ def _account_daily(income: List[Dict[str, Any]], day_from: str, day_to: str, sin
     pnl_income = _income_by_day(income, PNL_INCOME)
     return [{"day": day, "net": round(pnl_income.get(day, 0.0), 4)} for day in _days_between(day_from, day_to)
             if not (since and _ms(_day(day) + timedelta(days=1)) <= since)]  # reset de banca: nada antes do piso
+
+
+def account_day_pnl(exchange, day: str) -> Optional[Dict[str, float]]:
+    """P&L do dia UTC `day` pelo extrato, mesma soma do card Hoje e da Análise da conta; None sem extrato."""
+    income, ok = _income(exchange, day, day)
+    if not ok:
+        return None
+    by_type = {t: round(sum(i["amount"] for i in income if i["type"] == t), 4) for t in PNL_INCOME}
+    return {"net": _account_daily(income, day, day, None)[0]["net"], "realized": by_type["REALIZED_PNL"],
+            "fees": by_type["COMMISSION"], "funding": by_type["FUNDING_FEE"]}
 
 
 def _account_window(calendar: List[Dict[str, Any]], points: List[Dict[str, Any]]):

@@ -56,10 +56,12 @@ def test_collect_counts_only_yesterday_with_best_worst_fees_credits_restarts(mon
     assert t["best"] == {"symbol": "ADAUSDT", "side": "LONG", "pnl_net": 1.2} and t["worst"]["pnl_net"] == -0.4
     assert facts["paused"] is True and facts["restarts"] == 2
     assert facts["credits"] == {"balance": 9.76, "low": False, "exhausted": False, "consumed_on_day": 0.0}
-    assert set(facts) == {"account_id", "day", "currency", "closed_trades", "open_legs", "equity_now", "paused", "credits", "restarts"}
+    assert set(facts) == {"account_id", "day", "currency", "closed_trades", "open_legs", "equity_now", "paused", "credits", "restarts", "account_day"}
+    assert set(facts["account_day"]) == {"net", "realized", "fees", "funding"}   # mesmo extrato do card Hoje / Análise da conta
     # texto sem IA a partir dos mesmos fatos: três títulos + o líquido
     txt = dr.fallback_text(facts)
     assert all(b in txt for b in dr.BLOCKS) and "1.30 USDT" in txt and "reiniciou 2 vez(es)" in txt and "pausado" in txt
+    assert f"extrato da corretora, o dia fechou em {facts['account_day']['net']:.2f} USDT" in txt
     # vocabulário leigo: "rodada", nunca "ciclo"/"nível"/"perna"/"PnL"
     assert "rodada" in txt and not any(w in txt.lower() for w in ("ciclo", "nível", "perna", "pnl"))
 

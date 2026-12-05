@@ -456,8 +456,10 @@ class OkxConnection:
     # ---- income / P&L (bills) ----
     def _bills(self, bill_type: Optional[str], inst_id: Optional[str], start_ms: Optional[int],
                end_ms: Optional[int], limit: int) -> List[Dict[str, Any]]:
-        """Bills paginados por billId, devolvidos em ordem ASCENDENTE de ts."""
+        """Bills paginados por billId, devolvidos em ordem ASCENDENTE de ts. Com start_ms devolve TODOS
+        (`limit` só vale sem start_ms: os mais novos) — cortar aqui sumia com lançamentos do dia."""
         now_ms = int(time.time() * 1000)
+        cap = limit if start_ms is None else float("inf")
         recent = start_ms is None or start_ms >= now_ms - BILLS_RECENT_MS
         path = "/api/v5/account/bills" if recent else "/api/v5/account/bills-archive"
         params: Dict[str, Any] = {"instType": "SWAP", "limit": BILLS_PAGE}
@@ -470,14 +472,14 @@ class OkxConnection:
         if end_ms:
             params["end"] = int(end_ms)
         rows: List[Dict[str, Any]] = []
-        while len(rows) < limit:
+        while len(rows) < cap:
             page = self._request("GET", path, params)
             rows.extend(page)
             if len(page) < BILLS_PAGE:
                 break
             params["after"] = page[-1]["billId"]
         rows.sort(key=lambda r: int(r.get("ts") or 0))
-        return rows[-limit:] if start_ms is None else rows[:limit]
+        return rows[-limit:] if start_ms is None else rows
 
     def get_income_history(self, income_type: str = None, limit: int = 100, symbol: str = None,
                            start_time: int = None, raise_errors: bool = False) -> list:
@@ -499,7 +501,7 @@ class OkxConnection:
                         items.append(("COMMISSION", b.get("fee")))
                 out.extend({**base, "incomeType": t, "income": str(v)} for t, v in items
                            if not income_type or t == income_type)
-            return out[:limit]
+            return out if start_time is not None else out[:limit]
         except Exception as e:
             if raise_errors:
                 raise

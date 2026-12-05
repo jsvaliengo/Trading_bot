@@ -507,3 +507,70 @@ def test_contracts_load_even_when_host_uptime_is_below_ttl(monkeypatch):
     monkeypatch.setattr(bg.time, "monotonic", lambda: 10.0)
     conn = _make(monkeypatch)
     assert {s["symbol"] for s in conn.get_exchange_info()["symbols"]} == {"ADAUSDT", "BNBUSDT"}
+
+
+# ---- um dia de martingale: card Hoje, Análise da conta e Clientes somam o MESMO extrato ----
+def _day_bills(n_rounds, day0):
+    """n_rounds × (abertura: amount 0, fee −0,03; fechamento: amount +0,10, fee −0,01) + 1 funding de +0,01."""
+    bills = []
+    for i in range(n_rounds):
+        t = day0 + 1000 + i * 100
+        bills.append({"billId": str(2 * i + 1), "symbol": "ADAUSDT", "amount": "0", "fee": "-0.03", "businessType": "open_long", "coin": "USDT", "cTime": str(t)})
+        bills.append({"billId": str(2 * i + 2), "symbol": "ADAUSDT", "amount": "0.1", "fee": "-0.01", "businessType": "close_long", "coin": "USDT", "cTime": str(t + 50)})
+    bills.append({"billId": "999999", "symbol": "ADAUSDT", "amount": "0.01", "fee": "0", "businessType": FAKE_FUNDING, "coin": "USDT", "cTime": str(day0 + 5000)})
+    return bills
+
+
+FAKE_FUNDING = bg.FUNDING_TYPE
+
+
+def _bill_route(bills):
+    """API da Bitget: mais novo primeiro, páginas de 100 por idLessThan, filtro startTime/endTime."""
+    desc = sorted(bills, key=lambda b: -int(b["cTime"]))
+
+    def route(q, _body):
+        rows = [b for b in desc if int(q.get("startTime", 0)) <= int(b["cTime"]) <= int(q.get("endTime", 9e15))]
+        if "idLessThan" in q:
+            rows = rows[[b["billId"] for b in rows].index(q["idLessThan"]) + 1:]
+        page = rows[:bg.PAGE]
+        return {"code": "00000", "data": {"bills": page, "endId": page[-1]["billId"] if page else ""}}
+    return route
+
+
+@pytest.mark.parametrize("n_rounds", [3, 700])   # 700 rodadas = 1401 bills / ~2100 lançamentos: acima de qualquer limit
+def test_card_analysis_and_clients_sum_the_same_day_statement(conn, monkeypatch, n_rounds):
+    from trading_bot.core import trade_store
+    from trading_bot.web import data as wdata
+    from trading_bot.web import pnl_report
+    day0 = 1700006400000   # 2023-11-15 00:00 UTC
+    bills = _day_bills(n_rounds, day0)
+    expected = round(sum(float(b["amount"]) + float(b["fee"]) for b in bills), 4)
+    conn.http.routes[("GET", "/api/v2/mix/account/bill")] = _bill_route(bills)
+    monkeypatch.setattr(bg.time, "time", lambda: (day0 + 40_000_000) / 1000)
+    monkeypatch.setattr(trade_store, "daily_pnl_start_ms", lambda now=None: day0)
+    monkeypatch.setattr(pnl_report, "pnl_since_ms", lambda: None)
+    monkeypatch.setattr(wdata, "pnl_since_ms", lambda: None)
+
+    card = conn.get_daily_pnl_from_binance()                                   # card Hoje (tile + KPI), Telegram, bot
+    income, ok = pnl_report._income(conn, "2023-11-15", "2023-11-15")         # Análise da conta / calendário
+    analysis = pnl_report._account_daily(income, "2023-11-15", "2023-11-15", None)[0]["net"]
+    clients = wdata.income_totals(wdata.income_since(conn, day0), day0)["net"]   # Clientes (Hoje/7 dias)
+    report = pnl_report.account_day_pnl(conn, "2023-11-15")                    # relatório diário da IA
+
+    assert ok and card["income_count"] == 3 * n_rounds + 1
+    assert card["total"] == pytest.approx(expected) and analysis == pytest.approx(expected)
+    assert clients == pytest.approx(expected) and report["net"] == pytest.approx(expected)
+    assert card["commission"] == pytest.approx(-0.04 * n_rounds) and report["fees"] == pytest.approx(-0.04 * n_rounds)
+    by_symbol = pnl_report._symbols_from_income(income)
+    assert by_symbol[0]["fees"] == pytest.approx(0.04 * n_rounds) and by_symbol[0]["trades"] == n_rounds
+
+
+def test_bills_with_start_time_keep_everything_beyond_limit(conn, monkeypatch):
+    day0 = 1700006400000
+    bills = _day_bills(60, day0)   # 121 bills > 100 → paginação; limit=50 não corta nada com start_time
+    conn.http.routes[("GET", "/api/v2/mix/account/bill")] = _bill_route(bills)
+    monkeypatch.setattr(bg.time, "time", lambda: (day0 + 40_000_000) / 1000)
+    rows = conn.get_income_history(limit=50, start_time=day0)
+    assert len(rows) == 181 and rows[0]["time"] <= rows[-1]["time"]
+    assert rows[-1]["incomeType"] == "COMMISSION" and rows[-1]["time"] == day0 + 1000 + 59 * 100 + 50   # o mais novo fica
+    assert len(conn.get_income_history(limit=50)) == 50   # sem start_time: os 50 mais novos

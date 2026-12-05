@@ -155,7 +155,10 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         """Contas ativas que o usuário vê no seletor: as dele; admin vê todas (as de terceiros em modo observador)."""
         platform = app.config["PLATFORM"]
         rows = platform.all_accounts() if user["role"] == "admin" else platform.accounts_for(user["id"])
-        return [a for a in rows if a["active"]]
+        # a conta do bot deste processo mostra o ambiente do processo (BITGET_DEMO), não a coluna do banco:
+        # seletor, badge, data-acct-env, "DEMO · valores fictícios" e /api/accounts saem coerentes (#385 só cobria a API)
+        env = "demo" if getattr(config, "BITGET_DEMO", False) else "prod"
+        return [{**a, "environment": env} if a["id"] in app.config["BOTS"] else a for a in rows if a["active"]]
 
     def account_handle(acc):
         """Handle da conta já validada (sem auth: também usado pelo daemon do relatório diário): bot deste processo,
@@ -291,8 +294,6 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
                "environment": acc["environment"], "has_bot": accounts.has_bot(acc["id"]), "readonly": True, "status": "sem chaves",
                "equity": None, "pnl_today": None, "pnl_7d": None, "pnl_total": None, "drawdown_pct": None,
                "positions": None, "max_level": None, "credits": credits.summary(app.config["PLATFORM"], acc["id"])["balance"]}
-        if acc["id"] in app.config["BOTS"]:
-            row["environment"] = "demo" if getattr(config, "BITGET_DEMO", False) else "prod"
         handle = account_handle(acc)
         if handle is None:
             return row

@@ -529,8 +529,11 @@ class BitgetConnection:
     # ---- income / P&L (bills) ----
     def _bills(self, start_ms: Optional[int], limit: int) -> List[Dict[str, Any]]:
         """Bills de start_ms até agora em janelas de 30 dias (limite da API), paginadas por
-        idLessThan=endId, devolvidos em ordem ASCENDENTE de cTime."""
+        idLessThan=endId, devolvidos em ordem ASCENDENTE de cTime. Com start_ms devolve TODOS os da janela;
+        `limit` só vale sem start_ms (os mais novos): um dia de martingale passa de 1000 bills e cortar
+        aqui sumia com lançamentos (card Hoje $3,82 vs Análise da conta $22,99, 05/12/26)."""
         now_ms = int(time.time() * 1000)
+        cap = limit if start_ms is None else float("inf")
         windows = [(None, None)] if start_ms is None else [
             (s, min(s + BILL_WINDOW_MS, now_ms)) for s in range(int(start_ms), now_ms, BILL_WINDOW_MS)]
         rows: List[Dict[str, Any]] = []
@@ -538,7 +541,7 @@ class BitgetConnection:
             params: Dict[str, Any] = {"productType": self.product_type, "limit": PAGE}
             if w_start:
                 params.update({"startTime": w_start, "endTime": w_end})
-            while len(rows) < limit:
+            while len(rows) < cap:
                 data = self._request("GET", "/api/v2/mix/account/bill", params) or {}
                 page = data.get("bills") or []
                 rows.extend(page)
@@ -546,7 +549,7 @@ class BitgetConnection:
                     break
                 params["idLessThan"] = data["endId"]
         rows.sort(key=lambda r: int(r.get("cTime") or 0))
-        return rows[-limit:] if start_ms is None else rows[:limit]
+        return rows[-limit:] if start_ms is None else rows
 
     def get_income_history(self, income_type: str = None, limit: int = 100, symbol: str = None,
                            start_time: int = None, raise_errors: bool = False) -> list:
@@ -574,7 +577,7 @@ class BitgetConnection:
                         items.append(("COMMISSION", b.get("fee")))
                 out.extend({**base, "incomeType": t, "income": str(v)} for t, v in items
                            if not income_type or t == income_type)
-            return out[:limit]
+            return out if start_time is not None else out[:limit]
         except Exception as e:
             if raise_errors:
                 raise
