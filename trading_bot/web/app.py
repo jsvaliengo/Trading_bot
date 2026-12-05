@@ -425,7 +425,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             return jsonify({"ok": False, "error": "nenhum trade fechado do martingale desde o reset de banca"}), 400
         return jsonify({"ok": True, "stats": stats, **simulate(
             stats, capital, target_daily=num("target_daily", None), days_per_month=int(num("days", 30)),
-            fx=fx, target_brl=num("target_brl", 6000.0), stop_usd=float(getattr(getattr(bot, "martingale", None), "stop_usdt", None)
+            fx=fx, target_brl=num("target_brl", 6000.0), reserve_pct=num("reserve", 20.0), stop_usd=float(getattr(getattr(bot, "martingale", None), "stop_usdt", None)
                            or getattr(config, "MARTINGALE_STOP_LOSS_USDT", 0.0) or 0.0))})
 
     def plan_account_id() -> int:
@@ -456,13 +456,14 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         if st["reached"] and not plan["notified_reached"]:
             changes["notified_reached"] = 1
             if tg is not None:
-                tg.send_message(f"🎯 Plano de saque: capital necessário (${plan['required_capital_usd']:,.2f}) atingido. "
-                                f"Equity ${equity:,.2f}.")
+                tg.send_message(f"🎯 Plano de saque: reserva de ${st['reserve_floor_usd']:,.2f} (capital ${plan['required_capital_usd']:,.2f} "
+                                f"+ stop da faixa + {st['reserve_pct']:g}%) atingida. Equity ${equity:,.2f}.")
         if st["ready_to_withdraw"] and not plan["notified_ready"]:
             changes["notified_ready"] = 1
             if tg is not None:
                 tg.send_message(f"💸 Plano de saque: pronto para sacar ${st['withdrawable_usd']:,.2f} "
-                                f"(meta ${plan['monthly_target_usd']:,.2f}/mês). O capital de ${plan['required_capital_usd']:,.2f} fica na corretora.")
+                                f"(meta ${plan['monthly_target_usd']:,.2f}/mês). A reserva de ${st['reserve_floor_usd']:,.2f} "
+                                f"(capital + stop da faixa + {st['reserve_pct']:g}%) fica na corretora.")
         if changes:
             platform.update_plan(plan["id"], **changes)
             plan.update(changes)
@@ -484,8 +485,11 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
                 fields["days_per_month"] = int(p.get("days_per_month") or 30)
                 fields["monthly_target_brl"] = float(p["monthly_target_brl"]) if p.get("monthly_target_brl") is not None else None
                 fields["fx_at_creation"] = float(p["fx"]) if p.get("fx") is not None else None
+                fields["reserve_pct"] = float(p["reserve_pct"]) if p.get("reserve_pct") is not None else 20.0
             except (KeyError, TypeError, ValueError):
                 return jsonify({"ok": False, "error": "payload da simulação incompleto"}), 400
+            if not 0 <= fields["reserve_pct"] <= 100:
+                return jsonify({"ok": False, "error": "reserva de segurança precisa estar entre 0 e 100%"}), 400
             if fields["required_capital_usd"] <= 0 or fields["daily_target_usd"] <= 0:
                 return jsonify({"ok": False, "error": "a simulação não tem capital necessário positivo: nada a monitorar"}), 400
             platform.create_plan(account_id, **fields)

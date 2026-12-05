@@ -1613,7 +1613,7 @@
 
     // ───────── Trading › Simulações (/api/simulation: meta R$ → alvo US$/dia; cenários p25/média/p75 da amostra do martingale) ─────────
     const sm = { loaded: false };
-    const simQuery = () => { const q = new URLSearchParams(); if ($('sim-brl').value) q.set('target_brl', $('sim-brl').value); if ($('sim-fx').value) q.set('fx', $('sim-fx').value); q.set('days', $('sim-days').value); if ($('sim-capital').value) q.set('capital', $('sim-capital').value); return q.toString(); };
+    const simQuery = () => { const q = new URLSearchParams(); if ($('sim-brl').value) q.set('target_brl', $('sim-brl').value); if ($('sim-fx').value) q.set('fx', $('sim-fx').value); q.set('days', $('sim-days').value); if ($('sim-capital').value) q.set('capital', $('sim-capital').value); if ($('sim-reserve').value !== '') q.set('reserve', $('sim-reserve').value); return q.toString(); };
     // US$ e R$ (câmbio da simulação) na ordem do toggle R$/US$ do topo; a meta é digitada em R$, então o passo 1 fica sempre R$ primeiro
     const pair = (usd, brl, brlFirst = inBrl()) => !isNum(brl) ? [fmt._usd(usd), ''] : brlFirst ? [`R$ ${fmt.num(brl)}`, fmt._usd(usd)] : [fmt._usd(usd), `R$ ${fmt.num(brl)}`];
     const both = (usd, brl, brlFirst) => { const [a, b] = pair(usd, brl, brlFirst); return esc(a) + (b ? ` <small>${esc(b)}</small>` : ''); };
@@ -1641,7 +1641,8 @@
             kpi(`2. O bot ganha hoje por dia, com ${esc(cap)}`, perDay(obs.daily_usd, obs.daily_brl),
                 `${fmt.pct(obs.daily_pct)} ao dia (média de ${st.sample_days} dias) · pior quartil ${fmt._usd(sc[0].daily_usd)} · melhor ${fmt._usd(sc[2].daily_usd)} · ${both(obs.monthly_usd, obs.monthly_brl)}/mês`, cls(obs.daily_usd)),
             kpi('3. Capital necessário na corretora', isNum(req.capital) ? fmt._usd(req.capital) : '—',
-                isNum(req.capital) ? `para render ${fmt._usd(t.daily_usd)}/dia nessa taxa · ${fmt._usd(req.capital - d.capital, { signed: true })} em relação a hoje${req.sheet ? ` · planilha ${esc(req.sheet.label)}` : ''}` : 'o retorno observado não é positivo: nenhum capital chega lá nesse ritmo'),
+                isNum(req.capital) ? `para render ${fmt._usd(t.daily_usd)}/dia nessa taxa · ${fmt._usd(req.capital - d.capital, { signed: true })} em relação a hoje${req.sheet ? ` · planilha ${esc(req.sheet.label)}` : ''}`
+                    + `<br>com reserva de segurança: ${esc(fmt._usd(req.reserve_floor))} <small>(capital + stop da faixa $${req.sheet ? req.sheet.stop : 0} + ${fmt.num(d.reserve_pct, 0)}%)</small>` : 'o retorno observado não é positivo: nenhum capital chega lá nesse ritmo'),
             kpi('4. Dias reinvestindo até lá (sem depositar)', isNum(req.days_to_target) && req.days_to_target > 0 ? `~${req.days_to_target} dias` : dz(req.days_to_target),
                 `ritmo observado · pior quartil dos dias: ${dz(sc[0].days_to_target)} · melhor: ${dz(sc[2].days_to_target)}` + (isNum(req.capital) ? ` · depois disso, saque ${fmt._usd(t.daily_usd)}/dia e o capital fica` : '')),
             kpi(`5. Ciclos por dia necessários (hoje: ${fmt.num(req.cycles_observed_per_day, 0)})`, isNum(req.cycles_needed_per_day) ? fmt.num(req.cycles_needed_per_day, 1) : '—',
@@ -1700,23 +1701,24 @@
         const meta = isNum(p.monthly_target_brl) ? `R$ ${fmt.num(p.monthly_target_brl, 0)}` : fmt._usd(p.monthly_target_usd);
         $('plan-sub').textContent = `criado em ${dmy(p.created_at)} · meta ${meta}/mês (${fmt._usd(p.monthly_target_usd)} ao câmbio R$ ${fmt.num(p.fx_at_creation)}) · ${p.days_per_month} dias/mês · ritmo atual ${fmt.pct(st.daily_pct)} ao dia`;
         const pct = st.progress_pct || 0, done = st.reached;
-        const rumo = done ? `Capital atingido em ${dmy(p.reached_at)}: a partir daqui o lucro acima de ${fmt.money(p.required_capital_usd)} é saque`
+        const reserva = `Reserva: capital ${fmt.money(p.required_capital_usd)} + stop ${fmt.money(st.reserve_stop_usd)} + ${fmt.num(st.reserve_pct, 0)}% = ${fmt.money(st.reserve_floor_usd)}`;
+        const rumo = done ? `Reserva atingida em ${dmy(p.reached_at)}: a partir daqui o lucro acima de ${fmt.money(st.reserve_floor_usd)} é saque`
             : `faltam ${fmt.money(st.remaining_usd)}` + (isNum(st.days_left) ? ` · ~${st.days_left} dias (≈ ${dmy(st.eta_date)})` : ' · não alcança no ritmo atual');
         const kpis = [
             kpi('Meta mensal', esc(meta), `precisa ganhar ${esc(fmt.money(p.daily_target_usd))} por dia${brlTag(p.daily_target_usd)}`),
             kpi('Capital necessário na corretora', esc(fmt.money(p.required_capital_usd)), `equity hoje ${esc(fmt.money(st.equity))}${brlTag(st.equity)}`),
-            `<article class="kpi sim-lead sim-goal${done ? ' ok' : ''}" id="plan-goal"><div class="kpi-h"><span class="kpi-l">${done ? 'Capital atingido' : 'Rumo ao capital necessário'}</span><b class="kpi-v ${done ? 'pos' : ''}">${esc(fmt.money(st.equity))} <small>/ ${esc(fmt.money(p.required_capital_usd))} · ${fmt.pct(pct, 0, false)}</small></b><small class="kpi-s">${esc(rumo)}</small></div><div class="kpi-bar${done ? ' ok' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><i style="width:${pct}%"></i></div></article>`,
+            `<article class="kpi sim-lead sim-goal${done ? ' ok' : ''}" id="plan-goal"><div class="kpi-h"><span class="kpi-l">${done ? 'Capital atingido' : 'Rumo ao capital necessário'}</span><b class="kpi-v ${done ? 'pos' : ''}">${esc(fmt.money(st.equity))} <small>/ ${esc(fmt.money(st.reserve_floor_usd))} · ${fmt.pct(pct, 0, false)}</small></b><small class="kpi-s">${esc(reserva)}</small><small class="kpi-s">${esc(rumo)}</small></div><div class="kpi-bar${done ? ' ok' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><i style="width:${pct}%"></i></div></article>`,
         ];
         if (done) { // contador até o próximo saque: projeção no ritmo atual, não trava o excedente
             const acc = st.withdrawable_usd, tgt = p.monthly_target_usd, ready = st.ready_to_withdraw, eta = isNum(st.next_withdraw_eta_days), wpct = tgt > 0 ? Math.min(100, acc / tgt * 100) : 0;
             const num = ready ? 'Saque liberado' : eta ? `${st.next_withdraw_eta_days} dias` : '—';
-            const sub = ready ? `${fmt.money(acc)} disponíveis acima do capital` : eta ? `≈ ${dmy(st.next_withdraw_eta)} · ${fmt.money(tgt)} · estimativa no ritmo atual` : 'ritmo atual não permite estimar';
+            const sub = ready ? `${fmt.money(acc)} disponíveis acima da reserva` : eta ? `≈ ${dmy(st.next_withdraw_eta)} · ${fmt.money(tgt)} · estimativa no ritmo atual` : 'ritmo atual não permite estimar';
             kpis.push(`<article class="kpi sim-lead sim-goal${ready ? ' ok' : ''}" id="plan-next" title="estimativa no ritmo atual; o excedente pode ser sacado a qualquer momento"><div class="kpi-h"><span class="kpi-l">Próximo saque</span><b class="kpi-v ${ready ? 'pos' : ''}">${esc(num)}</b><small class="kpi-s">${esc(sub)}</small><small class="kpi-s">já acumulado ${esc(fmt.money(acc))} de ${esc(fmt.money(tgt))} (${fmt.pct(wpct, 1, false)})</small></div><div class="kpi-bar${ready ? ' ok' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(wpct)}"><i style="width:${wpct}%"></i></div></article>`);
         }
         $('plan-kpis').innerHTML = kpis.join('');
         const alert = $('plan-alert');
         if (st.ready_to_withdraw) {
-            const msg = `Pronto para sacar ${fmt.money(st.withdrawable_usd)}${fmt.moneyAlt(st.withdrawable_usd) ? ` (${fmt.moneyAlt(st.withdrawable_usd).replace('≈ ', '')})` : ''} — o capital de ${fmt.money(p.required_capital_usd)} fica na corretora`;
+            const msg = `Pronto para sacar ${fmt.money(st.withdrawable_usd)}${fmt.moneyAlt(st.withdrawable_usd) ? ` (${fmt.moneyAlt(st.withdrawable_usd).replace('≈ ', '')})` : ''} — a reserva de ${fmt.money(st.reserve_floor_usd)} fica na corretora`;
             alert.innerHTML = `<span>${esc(msg)}</span><button class="btn btn-quiet btn-xs" type="button" id="plan-withdraw">Registrar saque</button>`; alert.className = 'banner plan-alert'; alert.hidden = false;
             $('plan-withdraw').addEventListener('click', () => registerWithdraw(st.withdrawable_usd));
             top.innerHTML = `<span>${esc(msg)}</span><a class="btn btn-quiet btn-xs" href="#sim/plan-card">Ver plano</a>`; top.className = 'banner plan-banner ok'; top.hidden = false;
@@ -1737,7 +1739,7 @@
     $('sim-plan-btn').addEventListener('click', async () => {
         const d = state.sim; if (!d || !isNum(d.required.capital)) return;
         try {
-            const out = await apiPost('/api/plan', { monthly_target_brl: d.target.brl_input, fx: d.fx, days_per_month: d.days_per_month, daily_target_usd: d.target.daily_usd, monthly_target_usd: d.target.monthly_usd, required_capital_usd: d.required.capital });
+            const out = await apiPost('/api/plan', { monthly_target_brl: d.target.brl_input, fx: d.fx, days_per_month: d.days_per_month, daily_target_usd: d.target.daily_usd, monthly_target_usd: d.target.monthly_usd, required_capital_usd: d.required.capital, reserve_pct: d.reserve_pct });
             state.plan = out.plan; renderPlan(out.plan); $('plan-card').scrollIntoView({ block: 'start' });
         } catch (e) { $('sim-error').textContent = 'Não deu pra criar o plano: ' + e.message; $('sim-error').hidden = false; }
     });

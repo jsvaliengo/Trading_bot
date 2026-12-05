@@ -65,7 +65,8 @@ CREATE TABLE IF NOT EXISTS withdraw_plans (
     last_withdraw_at TEXT,
     withdrawals TEXT NOT NULL DEFAULT '[]',
     notified_reached INTEGER NOT NULL DEFAULT 0,
-    notified_ready INTEGER NOT NULL DEFAULT 0
+    notified_ready INTEGER NOT NULL DEFAULT 0,
+    reserve_pct REAL NOT NULL DEFAULT 20
 );
 CREATE TABLE IF NOT EXISTS credit_ledger (
     id INTEGER PRIMARY KEY,
@@ -172,7 +173,8 @@ class PlatformStore:
                     self._conn.execute(f"ALTER TABLE accounts ADD COLUMN {col} {ddl}")
             self._conn.execute("UPDATE accounts SET credit_pct = 0 WHERE id = 1")   # a conta do operador não paga
             for table, cols in (("assistant_messages", ("model TEXT", "cost_usd REAL")), ("assistant_reports", ("cost_usd REAL",)),
-                                ("credit_ledger", ("amount_brl REAL", "rate REAL"))):
+                                ("credit_ledger", ("amount_brl REAL", "rate REAL")),
+                                ("withdraw_plans", ("reserve_pct REAL NOT NULL DEFAULT 20",))):
                 have = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
                 for ddl in cols:
                     if ddl.split()[0] not in have:
@@ -432,7 +434,7 @@ class PlatformStore:
 
     # ---- plano de saque (um ativo por conta; criar outro cancela o anterior) ----
     _PLAN_FIELDS = ("monthly_target_brl", "fx_at_creation", "days_per_month", "daily_target_usd", "monthly_target_usd",
-                    "required_capital_usd")
+                    "required_capital_usd", "reserve_pct")
 
     def plan_for(self, account_id: int) -> Optional[Dict[str, Any]]:
         """Plano `active`/`reached` da conta (saques como lista); None sem plano."""

@@ -2480,7 +2480,7 @@ def test_simulation_route_requires_store_and_returns_scenarios(tmp_path, monkeyp
     # página e menu
     html = client.get("/").data.decode()
     assert re.search(r'<a class="nav-item" href="#sim" data-page="sim" title="Simulações"><svg[^>]*>.*?</svg><span>Simulações</span></a>', html)
-    for i in ("sim-form", "sim-brl", "sim-fx", "sim-days", "sim-capital", "sim-kpis", "sim-chart", "sim-table", "sim-recs", "sim-actions", "sim-plan-btn"):
+    for i in ("sim-form", "sim-brl", "sim-fx", "sim-days", "sim-capital", "sim-reserve", "sim-kpis", "sim-chart", "sim-table", "sim-recs", "sim-actions", "sim-plan-btn"):
         assert f'id="{i}"' in html, i
     # barra de ações: Simular (primário, submit → Enter em qualquer campo simula) e Criar plano lado a lado
     assert re.search(r'<div class="sim-actions" id="sim-actions">\s*<span class="sim-derived">.*?</span>\s*<button class="btn btn-primary btn-xs" type="submit">Simular</button>\s*<button class="btn btn-quiet btn-xs" type="button" id="sim-plan-btn"', html)
@@ -2492,6 +2492,9 @@ def test_simulation_route_requires_store_and_returns_scenarios(tmp_path, monkeyp
                 'id="sim-sheet"', "Faixa da planilha para a meta", "fora do plano da planilha", "faixa(s) acima"):
         assert txt in js, txt
     assert "Precisa ganhar por dia" in html and "Dias reinvestindo</th>" in html
+    assert 'title="folga acima do capital necessário, protege a banca"' in html and "com reserva de segurança" in js and "reserve_pct: d.reserve_pct" in js
+    assert d["reserve_pct"] == 20.0 and d["required"]["reserve_floor"] == pytest.approx(10000 * 1.2 + 1680, rel=1e-3)
+    assert client.get("/api/simulation?target_brl=6000&fx=6&capital=320&reserve=0").get_json()["required"]["reserve_floor"] == pytest.approx(11680, rel=1e-3)
 
 
 # ---------- /api/plan: plano de saque criado a partir da simulação ----------
@@ -2527,41 +2530,45 @@ def test_plan_lifecycle_progress_reached_ready_withdraw_delete(tmp_path, monkeyp
     assert client.get("/api/plan").get_json() == {"ok": True, "plan": None}
     assert client.post("/api/plan", json={"daily_target_usd": 33.33}).status_code == 400          # sem CSRF
     assert client.post("/api/plan", json={"daily_target_usd": 33.33}, headers=hdr).status_code == 400   # payload incompleto
+    # reserva 0% pra isolar o ciclo; o piso ainda inclui o stop da faixa da planilha (10.000 → $1.680; 9.000 → $1.440)
     payload = {"monthly_target_brl": 6000, "fx": 6.0, "days_per_month": 30, "daily_target_usd": 33.33, "monthly_target_usd": 1000.0,
-               "required_capital_usd": 10000.0}
+               "required_capital_usd": 10000.0, "reserve_pct": 0}
     assert client.post("/api/plan", json={**payload, "required_capital_usd": 0}, headers=hdr).status_code == 400
+    assert client.post("/api/plan", json={**payload, "reserve_pct": 150}, headers=hdr).status_code == 400
     d = client.post("/api/plan", json=payload, headers=hdr).get_json()
     p = d["plan"]
     assert p["status"] == "active" and p["required_capital_usd"] == 10000.0 and p["monthly_target_brl"] == 6000.0 and p["withdrawals"] == []
-    st = p["state"]   # equity 320 < 10000; taxa observada = 1/(320-20) = 0,333%/dia (mesma da simulação)
-    assert st["equity"] == 320.0 and st["reached"] is False and st["progress_pct"] == 3.2 and st["remaining_usd"] == 9680.0
-    assert st["daily_pct"] == pytest.approx(0.3333, abs=1e-3) and 1000 < st["days_left"] < 1100 and st["eta_date"]
+    assert p["reserve_pct"] == 0.0
+    st = p["state"]   # equity 320 < piso 11.680; taxa observada = 1/(320-20) = 0,333%/dia (mesma da simulação)
+    assert st["reserve_floor_usd"] == 11680.0 and st["reserve_stop_usd"] == 1680.0
+    assert st["equity"] == 320.0 and st["reached"] is False and st["progress_pct"] == 2.74 and st["remaining_usd"] == 11360.0
+    assert st["daily_pct"] == pytest.approx(0.3333, abs=1e-3) and 1050 < st["days_left"] < 1150 and st["eta_date"]
     assert st["withdrawable_usd"] == 0.0 and st["ready_to_withdraw"] is False and st["next_withdraw_eta_days"] > st["days_left"]
     bot.telegram.send_message.assert_not_called()
     # criar de novo substitui (um plano ativo por conta)
     d2 = client.post("/api/plan", json={**payload, "required_capital_usd": 9000.0}, headers=hdr).get_json()
     assert d2["plan"]["id"] != p["id"] and d2["plan"]["required_capital_usd"] == 9000.0
-    # equity acima do capital: vira reached (uma vez), avisa no Telegram uma vez, ainda não dá pra sacar a meta
-    bot.last_known_balance = 9050.0
+    # equity acima do piso (9.000 + stop 1.440 = 10.440): vira reached (uma vez), avisa no Telegram uma vez, ainda não dá pra sacar a meta
+    bot.last_known_balance = 10490.0
     g = client.get("/api/plan").get_json()["plan"]
     assert g["status"] == "reached" and g["reached_at"] and g["state"]["reached"] and g["state"]["days_left"] == 0
     assert g["state"]["withdrawable_usd"] == 50.0 and g["state"]["ready_to_withdraw"] is False and g["state"]["next_withdraw_eta_days"] > 0
     reached_at = g["reached_at"]
     assert client.get("/api/plan").get_json()["plan"]["reached_at"] == reached_at
-    assert bot.telegram.send_message.call_count == 1 and "atingido" in bot.telegram.send_message.call_args[0][0]
-    # pronto pra sacar: excedente ≥ meta mensal
-    bot.last_known_balance = 10100.0
+    assert bot.telegram.send_message.call_count == 1 and "atingida" in bot.telegram.send_message.call_args[0][0]
+    # pronto pra sacar: excedente acima do piso ≥ meta mensal
+    bot.last_known_balance = 11540.0
     g = client.get("/api/plan").get_json()["plan"]
     assert g["state"]["ready_to_withdraw"] is True and g["state"]["withdrawable_usd"] == 1100.0 and g["state"]["next_withdraw_eta_days"] == 0
     client.get("/api/plan")
     assert bot.telegram.send_message.call_count == 2 and "sacar" in bot.telegram.send_message.call_args[0][0]
     # registrar saque zera o ciclo (last_withdraw_at, histórico, aviso rearmado)
     assert client.post("/api/plan/withdraw", json={"amount_usd": -1}, headers=hdr).status_code == 400
-    bot.last_known_balance = 9100.0   # o saque saiu da corretora
+    bot.last_known_balance = 10540.0   # o saque saiu da corretora
     w = client.post("/api/plan/withdraw", json={"amount_usd": 1000, "at": "2026-11-26T12:00:00+00:00"}, headers=hdr).get_json()["plan"]
     assert w["last_withdraw_at"] == "2026-11-26T12:00:00+00:00" and w["withdrawals"] == [{"at": "2026-11-26T12:00:00+00:00", "amount_usd": 1000.0}]
     assert w["status"] == "reached" and w["state"]["ready_to_withdraw"] is False and w["notified_ready"] == 0
-    bot.last_known_balance = 10100.0
+    bot.last_known_balance = 11540.0
     client.get("/api/plan")
     assert bot.telegram.send_message.call_count == 3   # novo ciclo, novo aviso
     # cancelar
@@ -2582,8 +2589,28 @@ def test_plan_without_store_has_no_rate_but_still_tracks_equity(tmp_path, monkey
     hdr = {"X-CSRF-Token": _csrf(client)}
     d = client.post("/api/plan", json={"days_per_month": 30, "daily_target_usd": 10, "monthly_target_usd": 300, "required_capital_usd": 1000},
                     headers=hdr).get_json()
-    st = d["plan"]["state"]
-    assert st["equity"] == 500.0 and st["progress_pct"] == 50.0 and st["days_left"] is None and st["eta_date"] is None and st["daily_pct"] == 0
+    st = d["plan"]["state"]   # sem reserve_pct no payload → 20% por padrão: piso 1000 × 1,2 + stop 480 (faixa 1.000) = 1.680
+    assert d["plan"]["reserve_pct"] == 20.0 and st["reserve_floor_usd"] == 1680.0
+    assert st["equity"] == 500.0 and st["progress_pct"] == pytest.approx(29.76) and st["days_left"] is None and st["eta_date"] is None and st["daily_pct"] == 0
+
+
+def test_reserve_floor_helper():
+    from trading_bot.web.plan import reserve_floor, sheet_stop_usdt
+    assert reserve_floor(1000.0, 0, sheet_stop_usdt(1000.0)) == 1480.0          # reserva 0: capital + stop da faixa 1.000
+    assert reserve_floor(1000.0, 20, sheet_stop_usdt(1000.0)) == 1680.0         # 20% de folga
+    assert sheet_stop_usdt(50.0) == 0.0 and reserve_floor(50.0, 20, sheet_stop_usdt(50.0)) == 60.0   # abaixo da 1ª faixa: sem stop
+    assert sheet_stop_usdt(None) == 0.0
+
+
+def test_plan_state_withdrawable_only_above_reserve_floor():
+    from trading_bot.web.plan import plan_state
+    plan = {"required_capital_usd": 1000.0, "monthly_target_usd": 300.0, "reserve_pct": 20}   # piso 1.680
+    low = plan_state(plan, equity=1500.0, daily_pct=0.01)   # acima do capital, abaixo do piso
+    assert low["reached"] is False and low["withdrawable_usd"] == 0.0 and low["ready_to_withdraw"] is False and low["remaining_usd"] == 180.0
+    assert low["days_left"] > 0 and low["next_withdraw_eta_days"] > low["days_left"]
+    high = plan_state(plan, equity=2000.0, daily_pct=0.01)
+    assert high["reached"] is True and high["withdrawable_usd"] == 320.0 and high["ready_to_withdraw"] is True and high["next_withdraw_eta_days"] == 0
+    assert plan_state({**plan, "reserve_pct": None}, equity=2000.0, daily_pct=0.0)["reserve_pct"] == 20.0   # linha antiga sem coluna → padrão
 
 
 def test_plan_ui_elements_present():
@@ -2597,7 +2624,7 @@ def test_plan_ui_elements_present():
     assert "Criar plano com esta simulação" in html and "Cancelar plano" in html and "Meu plano" in html
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     for txt in ("function fetchPlan(", "function renderPlan(", "/api/plan/withdraw", "apiPost('/api/plan', null, 'DELETE')", "Registrar saque",
-                "Pronto para sacar", 'href="#sim/plan-card">Ver plano', "Capital atingido em", "Próximo saque", "Saque liberado", "ritmo atual não permite estimar",
+                "Pronto para sacar", 'href="#sim/plan-card">Ver plano', "Reserva atingida em", "Reserva: capital", "Próximo saque", "Saque liberado", "ritmo atual não permite estimar",
                 "o excedente pode ser sacado a qualquer momento", "Rumo ao capital necessário", "sim-plan-btn"):
         assert txt in js, txt
 
