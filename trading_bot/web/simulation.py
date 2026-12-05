@@ -114,7 +114,7 @@ def _days_to(capital: float, required: Optional[float], daily_pct: float) -> Opt
 
 def simulate(stats: Dict[str, Any], capital: float, target_daily: Optional[float] = None, days_per_month: int = 30,
              fx: Optional[float] = None, target_brl: Optional[float] = None, stop_usd: float = 0.0,
-             base_capital: Optional[float] = None) -> Dict[str, Any]:
+             base_capital: Optional[float] = None, reserve_pct: float = 20.0) -> Dict[str, Any]:
     """Projeções a partir de `stats` (de measure()). `capital` é o capital a projetar (equity atual por
     padrão); `base_capital` é o capital sobre o qual a amostra rendeu (default: capital − P&L da amostra).
     Alvo diário em US$ = target_daily, senão target_brl ÷ fx ÷ days_per_month."""
@@ -154,7 +154,11 @@ def simulate(stats: Dict[str, Any], capital: float, target_daily: Optional[float
                    "brl_input": target_brl},
         "fx_sensitivity": [{"fx": v, "daily_usd": round(target_brl / v / days_per_month, 2)} for v in fx_values] if target_brl else [],
         "scenarios": scenarios,
+        "reserve_pct": reserve_pct,
         "required": {"capital": obs["required_capital"], "days_to_target": obs["days_to_target"], "sheet": obs["sheet"],
+                     # piso do plano de saque: capital × (1 + reserva%) + stop da faixa (ver plan.reserve_floor)
+                     "reserve_floor": round(obs["required_capital"] * (1 + reserve_pct / 100) + (obs["sheet"]["stop"] if obs["sheet"] else 0), 2)
+                     if obs["required_capital"] else None,
                      "cycles_needed_per_day": cycles_needed, "cycles_observed_per_day": stats["cycles_per_day"],
                      "pnl_per_cycle": per_cycle},
         "sheet": sheet_path(capital, obs["required_capital"]),

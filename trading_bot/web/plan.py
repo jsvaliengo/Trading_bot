@@ -3,8 +3,11 @@ Plano de saque (/api/plan) — módulo puro, sem Flask.
 
 Um plano congela, no momento da criação, o alvo da simulação (meta mensal, alvo diário, capital
 necessário). `plan_state()` compara esse alvo com a equity atual e a taxa %/dia observada: progresso
-até o capital, dias que faltam, e, depois de atingido, quanto já dá pra sacar sem mexer no capital
-(equity − capital necessário) e quando o próximo saque mensal fica pronto.
+até o piso de reserva, dias que faltam, e, depois de atingido, quanto já dá pra sacar sem mexer na banca
+(equity − piso) e quando o próximo saque mensal fica pronto.
+
+Piso de reserva (05/12/26, após liquidação −95%): capital necessário × (1 + reserva%) + stop da faixa da
+planilha desse capital. O sacável é só o que sobra acima disso.
 """
 
 from __future__ import annotations
@@ -13,7 +16,21 @@ import math
 from datetime import date, timedelta
 from typing import Any, Dict, Optional
 
+from ..services.martingale_pair_score import COINTECH2U_SHEET, sheet_row_index
 from .simulation import _days_to
+
+DEFAULT_RESERVE_PCT = 20.0
+
+
+def sheet_stop_usdt(capital: Optional[float]) -> float:
+    """Stop de portfólio da faixa da planilha pra esse capital; 0 abaixo da 1ª faixa."""
+    idx = sheet_row_index(capital)
+    return 0.0 if idx is None else float(COINTECH2U_SHEET[idx][6])
+
+
+def reserve_floor(capital_required: float, reserve_pct: float, stop_usdt: float) -> float:
+    """Piso abaixo do qual nada é sacável: capital × (1 + reserva%) + stop da faixa."""
+    return capital_required * (1 + reserve_pct / 100) + stop_usdt
 
 
 def _eta(today: date, days: Optional[int]) -> Optional[str]:
@@ -24,16 +41,20 @@ def plan_state(plan: Dict[str, Any], equity: float, daily_pct: float, today: Opt
     """Estado calculado do plano. `daily_pct` é fração (0.0033 = 0,33%/dia); ≤ 0 → sem ETA."""
     today = today or date.today()
     required, monthly = float(plan["required_capital_usd"]), float(plan["monthly_target_usd"])
-    withdrawable = max(0.0, equity - required)
-    days_left = _days_to(equity, required, daily_pct)
-    # dias até equity ≥ required + monthly no ritmo atual (saque mês a mês acima do capital)
-    next_days = _days_to(equity, required + monthly, daily_pct)
+    reserve_pct = float(plan.get("reserve_pct") if plan.get("reserve_pct") is not None else DEFAULT_RESERVE_PCT)
+    stop = sheet_stop_usdt(required)
+    floor = reserve_floor(required, reserve_pct, stop)
+    withdrawable = max(0.0, equity - floor)
+    days_left = _days_to(equity, floor, daily_pct)
+    # dias até equity ≥ piso + monthly no ritmo atual (saque mês a mês acima do piso)
+    next_days = _days_to(equity, floor + monthly, daily_pct)
     return {
         "equity": round(equity, 2),
-        "progress_pct": round(min(100.0, equity / required * 100), 2) if required > 0 else None,
-        "remaining_usd": round(max(0.0, required - equity), 2),
+        "reserve_pct": reserve_pct, "reserve_stop_usd": round(stop, 2), "reserve_floor_usd": round(floor, 2),
+        "progress_pct": round(min(100.0, equity / floor * 100), 2) if floor > 0 else None,
+        "remaining_usd": round(max(0.0, floor - equity), 2),
         "days_left": days_left, "eta_date": _eta(today, days_left),
-        "reached": equity >= required,
+        "reached": equity >= floor,
         "withdrawable_usd": round(withdrawable, 2),
         "ready_to_withdraw": withdrawable >= monthly > 0,
         "next_withdraw_eta_days": next_days, "next_withdraw_eta": _eta(today, next_days),
