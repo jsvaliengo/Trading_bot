@@ -63,6 +63,7 @@ class _Ex:
     def __init__(self, price=100.0, hedge=True, balance=300.0, min_notional=5.0, stale=False, fill_price=None):
         self.price, self.hedge, self.balance, self.min_notional = price, hedge, balance, min_notional
         self.stale, self.fill_price = stale, fill_price   # stale: posição não reflete o fill; fill_price: avgPrice forçado
+        self.unrealized = 0.0
         self.positions = []
         self.orders = []
         self.set_leverage = MagicMock(return_value=True)
@@ -77,6 +78,10 @@ class _Ex:
 
     def get_open_positions(self, force_refresh=False):
         return [dict(p) for p in self.positions]
+
+    def get_account_info(self):
+        return {"wallet_balance": self.balance, "unrealized_pnl": self.unrealized,
+                "margin_balance": self.balance + self.unrealized}
 
     def get_symbol_info(self, s):
         return {"minNotional": self.min_notionals.get(s, self.min_notional), "quantityPrecision": 2, "pricePrecision": 4}
@@ -228,6 +233,27 @@ def test_portfolio_stop_closes_everything_pauses_and_does_not_restart():
     assert "STOP DE PORTFÓLIO" in msg and "caiu $60.00 do pico $300.00" in msg
     r.tick()
     assert len(ex.orders) == 2                 # pausado: não reabre sozinho
+
+
+@pytest.mark.parametrize("unrealized,fires", [(-600.0, True), (-100.0, False)])
+def test_portfolio_stop_uses_equity_with_unrealized_pnl(monkeypatch, unrealized, fires):
+    # Incidente 04/12: wallet (sem não realizado) ficou em $925 enquanto o não realizado ia a −$882;
+    # piso = pico 930 − 420 = 510 nunca "cruzou" e a conta liquidou. Equity do stop = wallet + não realizado.
+    monkeypatch.setattr(config, "SIMULATED_BALANCE_USD", 0.0)   # produção: drawdown_equity real, sem cap
+    monkeypatch.setattr(config, "MARTINGALE_FOLLOW_SHEET", False)
+    ex = _Ex(balance=925.0, min_notional=1.0)
+    bot = _bot(ex)
+    del bot.drawdown_equity                                     # usa TradingBot.drawdown_equity de verdade
+    r = mg.MartingaleRunner(bot)
+    assert r.start()
+    r.tick()
+    r.peak, r.stop_usdt = 930.0, 420.0
+    ex.unrealized = unrealized
+    r.tick()
+    assert (r.stops == 1) is fires and bot.paused is fires
+    assert (ex.positions == []) is fires
+    if fires:
+        assert "Equity $325.00" in bot.telegram.send_message.call_args.args[0]
 
 
 def test_portfolio_stop_floor_is_enforced_by_config():
