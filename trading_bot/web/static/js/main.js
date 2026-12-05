@@ -684,12 +684,16 @@
         const profiles = sh.profiles || [], mine = profileKey(), tab = profiles.find(p => p.key === (sheetTab || mine)) || profiles[0] || { rows: [] };
         const pname = (k) => ((profiles.find(p => p.key === k) || {}).name || k);
         const tag = $('profile-tag'); if (tag && profiles.length) { tag.hidden = false; tag.textContent = `Perfil ${pname(mine)}`; }
-        $('sheet-tabs').innerHTML = profiles.map(p => `<button type="button" role="tab" aria-selected="${p.key === tab.key}" class="btn btn-xs${p.key === tab.key ? '' : ' btn-quiet'}" data-ptab="${p.key}">${esc(p.name)}${p.key === mine ? ' · desta conta' : ''}</button>`).join(' ')
-            + (tab.stop_pct ? ` <small>stop = ${tab.stop_pct}% do pico de equity; 1ª ordem ${tab.key === 'conservative' ? 'metade da' : 'da'} planilha</small>` : ' <small>stop = 60 × 1ª ordem (planilha)</small>');
-        const sel = $('profile-sel');
-        if (sel.options.length !== profiles.length) sel.innerHTML = profiles.map(p => `<option value="${p.key}">${esc(p.name)}</option>`).join('');
-        sel.value = mine; sel.disabled = observer; sel.dataset.profiles = JSON.stringify(profiles.map(p => ({ key: p.key, name: p.name, description: p.description })));
-        $('profile-desc').textContent = (profiles.find(p => p.key === mine) || {}).description || '';
+        $('sheet-tabs').innerHTML = profiles.map(p => `<button type="button" role="tab" aria-selected="${p.key === tab.key}" class="chip${p.key === tab.key ? ' on' : ''}" data-ptab="${p.key}">${esc(p.name)}</button>`).join('');
+        // cartões: 1ª ordem/stop da faixa atual (ou da 1ª faixa, abaixo dela); alavancagem da planilha, 9 níveis
+        const row = rows[cur == null ? 0 : cur] || [], ri = cur == null ? 0 : cur;
+        const stopTxt = (p) => { const r = p.rows[ri] || {}; return r.stop_pct ? `${r.stop_pct}% do pico` : `$${Number(r.stop_usdt || 0).toLocaleString('pt-BR')} (60× a 1ª ordem)`; };
+        $('profile-cards').innerHTML = profiles.map(p => `<article class="pcard${p.key === mine ? ' on' : ''}" data-pcard="${p.key}">
+            <h3>${esc(p.name)}${p.key === mine ? ' <span class="tag admin">Em uso nesta conta</span>' : ''}</h3>
+            <p class="pcard-sub">${esc(p.description || '')}</p>
+            <ul><li>1ª ordem na sua faixa: <b>${fmt.money((p.rows[ri] || {}).first_order)}</b></li><li>Stop de portfólio: <b>${stopTxt(p)}</b></li><li>Níveis: <b>9</b> · Alavancagem: <b>${esc(String(row[5] ?? 20))}x</b></li></ul>
+            ${p.key === mine ? '' : `<button type="button" class="btn btn-primary" data-use-profile="${p.key}"${observer ? ' disabled title="somente visualização"' : ''}>Usar este perfil</button>`}
+        </article>`).join('');
         $('profile-auto').textContent = profileEl().dataset.profileAuto === '1'
             ? 'Perfil definido automaticamente pela banca (menos de 2.000 USDT = Moderado; 2.000 ou mais = Agressivo). Você pode trocar quando quiser.'
             : 'Perfil escolhido por você.';
@@ -1316,9 +1320,9 @@
 
     // Planilha: abas por perfil e troca do perfil da conta (confirmação; o servidor recusa observador com 403)
     $('sheet-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-ptab]'); if (!b) return; sheetTab = b.dataset.ptab; renderSheet(state.live && state.live.sheet, activePairs()); });
-    $('profile-sel').addEventListener('change', async () => {
-        const sel = $('profile-sel'), key = sel.value, p = (JSON.parse(sel.dataset.profiles || '[]').find(x => x.key === key)) || { name: key, description: '' };
-        sel.value = profileKey();   // só muda depois do servidor confirmar
+    $('profile-cards').addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-use-profile]'); if (!b || b.disabled) return;
+        const key = b.dataset.useProfile, p = ((state.live && state.live.sheet && state.live.sheet.profiles) || []).find(x => x.key === key) || { name: key, description: '' };
         const id = accountId() || document.body.dataset.accountId;
         // piso do stop do perfil novo com o pico atual vs equity de agora: acima da equity = fecha tudo no próximo tick
         const pv = await fetch(`/api/accounts/${encodeURIComponent(id)}/profile/preview?profile=${encodeURIComponent(key)}`, { credentials: 'include' }).then(r => r.ok ? r.json() : {}).catch(() => ({}));
