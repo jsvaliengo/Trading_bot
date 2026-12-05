@@ -192,6 +192,13 @@ def test_private_40034_marks_symbol_missing_but_public_does_not(conn):
     assert conn.missing_symbols == {"AAVEUSDT"}
 
 
+def test_private_40940_low_liquidity_marks_symbol_missing(conn):
+    # demo da Bitget: par em "low-liquidity period, max leverage 3x" recusa toda chamada na alavancagem do bot
+    conn.http.routes[("POST", "/api/v2/mix/account/set-margin-mode")] = {"code": "40940", "msg": "The current trading pair is in a low-liquidity period. The maximum available leverage is 3x.", "data": None}
+    conn.set_leverage("DOTUSDT", 20)
+    assert conn.missing_symbols == {"DOTUSDT"}
+
+
 def test_missing_symbols_persist_per_environment_and_reload_on_boot(conn, monkeypatch, tmp_path):
     conn.http.routes[("POST", "/api/v2/mix/account/set-margin-mode")] = {"code": "40034", "msg": "Parameter AAVEUSDT does not exist", "data": None}
     conn.set_leverage("AAVEUSDT", 20)

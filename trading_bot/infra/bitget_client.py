@@ -159,7 +159,11 @@ class BitgetConnection:
                 time.sleep(0.5)
         if str(payload.get("code")) != OK:
             sym = (params or {}).get("symbol") or (body.get("symbol") if isinstance(body, dict) else None)
-            if auth and str(payload.get("code")) == "40034" and sym and sym in str(payload.get("msg")):
+            code, msg = str(payload.get("code")), str(payload.get("msg"))
+            # 40034 "Parameter X does not exist" (contrato ausente no demo); 40940 "low-liquidity period,
+            # maximum leverage 3x" (par que a exchange não deixa operar na alavancagem do bot): os dois
+            # são "este par não serve neste ambiente" e repetiriam a ordem a cada tick
+            if auth and sym and ((code == "40034" and sym in msg) or code == "40940"):
                 self._mark_missing(self.from_bitget(sym))
             raise BitgetApiError(str(payload.get("code")), str(payload.get("msg")), path)
         return payload.get("data")
