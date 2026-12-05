@@ -198,7 +198,7 @@ def test_api_routes_resolve_account_of_logged_user():
     store = app.config["PLATFORM"]
     uid = store.create_user("outro", "senha2")
     acc = store.create_account(uid, "bitget", "conta do outro")
-    assert client.get(f"/api/summary?account={acc}").status_code == 404   # conta existe, mas não é do admin
+    assert client.get(f"/api/summary?account={acc}").status_code == 404   # admin vê a conta do outro, mas ela não tem chaves
     client.get("/")   # renova o CSRF da sessão antes do logout
     client.post("/logout", data={"csrf": _csrf(client)})
     assert client.get("/").status_code == 302
@@ -839,10 +839,10 @@ def test_shell_sidebar_kpis_and_pages():
     html = client.get("/").data.decode()
     assert 'id="sidebar"' in html and 'id="sidebar-toggle"' in html and 'id="sidebar-backdrop"' in html
     assert 'id="sidebar-collapse"' not in html and 'nav-toggle' not in html   # rail fixa (wallet-rail.tsx): sem recolher nem accordion
-    assert html.count('class="nav-item" href=') == 10 and html.count('title="') >= 11   # 10 itens; nome no tooltip (rail só com ícones)
+    assert html.count('class="nav-item" href=') == 11 and html.count('title="') >= 12   # 11 itens (admin: + Clientes); nome no tooltip (rail só com ícones)
     assert 'href="#system" data-page="system" title="Sistema"' in html and 'href="#system/eng-card"' not in html   # Motor Donchian fica oculto fora do Donchian: um tile só
     pages = re.findall(r'<div class="page" data-page="([^"]+)"', html)
-    assert pages == ["overview", "pnl", "sheet", "market", "fills", "sim", "accounts", "users", "system"]
+    assert pages == ["overview", "pnl", "sheet", "market", "fills", "sim", "accounts", "users", "clients", "system"]
     nav = html.split('<nav class="nav" id="nav">')[1].split("</nav>")[0]
     assert set(re.findall(r'data-page="([^"]+)"', nav)) == set(pages)
     # um cartão por grupo (sempre visível), itens apontando para página/card existentes
@@ -2701,6 +2701,7 @@ def _worker_account(monkeypatch, tmp_path, *, state=True, trades=True):
         (d / "bot_state.prod.mainnet.json").write_text(json.dumps({
             "paused": True, "initial_capital": 150.0, "total_pnl": 3.0, "closed_trades_count": 2,
             "martingale_peak_equity": 160.0, "start_time": "2026-11-28T10:00:00+00:00",
+            "martingale_legs": {"ADAUSDT": {"LONG": {"level": 3, "qty": 100.0}, "SHORT": {"level": 0, "qty": 0.0}}},
             "known_positions": {"ADAUSDT_LONG": {"symbol": "ADAUSDT", "side": "LONG", "entry_price": 0.5, "quantity": 100.0,
                                                  "strategy_name": "martingale_hedge", "strategy_type": "martingale_hedge"}},
         }))
@@ -2744,6 +2745,57 @@ def test_worker_account_reads_state_and_trades_from_worker_files(monkeypatch, tm
     admin = app.test_client()
     _login(admin)
     assert admin.post("/api/control/pause").get_json() == {"ok": True, "paused": True} and app.config["BOT"].paused is True
+
+
+def test_admin_clients_endpoint_one_row_per_account_and_user_403(monkeypatch, tmp_path):
+    """GET /api/admin/clients (só admin): uma linha por conta ativa com os números do painel; o que não existe
+    para conta só-leitura vai como None. Cache de 10 s por processo."""
+    app, maria, aid, plain, d, _ = _worker_account(monkeypatch, tmp_path)
+    assert maria.get("/api/admin/clients").status_code == 403
+    admin = app.test_client()
+    _login(admin)
+    r = admin.get("/api/admin/clients")
+    assert r.status_code == 200
+    body = r.get_json()
+    rows = {c["id"]: c for c in body["clients"]}
+    assert set(rows) == {1, aid, plain} and body["updated_at"]
+    keys = {"id", "label", "owner", "user_id", "environment", "has_bot", "readonly", "status", "equity", "pnl_today", "pnl_7d",
+            "pnl_total", "drawdown_pct", "positions", "max_level", "credits"}
+    assert all(keys <= set(c) for c in rows.values())
+    bot = rows[1]
+    assert (bot["owner"], bot["has_bot"], bot["readonly"], bot["status"]) == ("admin", True, False, "rodando") and isinstance(bot["equity"], float)
+    w = rows[aid]
+    assert (w["owner"], w["has_bot"], w["readonly"], w["status"], w["environment"]) == ("maria", True, False, "pausado", "prod")
+    assert w["pnl_7d"] == pytest.approx(0.8) and isinstance(w["pnl_total"], float) and w["positions"] == 1 and w["max_level"] == 3 and w["credits"] == 0.0
+    ro = rows[plain]
+    assert (ro["readonly"], ro["status"], ro["positions"]) == (True, "só leitura", 1) and isinstance(ro["equity"], float)
+    assert ro["pnl_7d"] is None and ro["pnl_total"] is None and ro["drawdown_pct"] is None and ro["max_level"] is None
+
+
+def test_admin_observes_other_users_account_but_controls_are_403(monkeypatch, tmp_path):
+    """Admin vê a conta de terceiros (seletor + rotas de leitura), mas pausa/retoma/fecha/drena só o dono: 403.
+    O HTML traz a página Clientes, o aviso de observador e o dono em cada opção do seletor."""
+    app, maria, aid, plain, d, _ = _worker_account(monkeypatch, tmp_path)
+    admin = app.test_client()
+    _login(admin)
+    live = admin.get(f"/api/live?account={aid}")
+    assert live.status_code == 200 and live.get_json()["summary"]["paused"] is True and "credits" in live.get_json()
+    assert admin.get(f"/api/summary?account={plain}").status_code == 200
+    for path in (f"/api/control/pause?account={aid}", f"/api/control/resume?account={aid}", f"/api/control/close_all?account={aid}"):
+        assert admin.post(path).status_code == 403, path
+    assert admin.post(f"/api/positions/ADAUSDT/close?account={aid}", json={"confirm": "ADAUSDT"}).status_code == 403
+    assert _post(admin, f"/api/control/drain?account={aid}", {"symbol": "ADAUSDT", "on": True}).status_code == 403
+    assert admin.post("/api/control/pause").status_code == 200   # a própria conta segue controlável
+    assert maria.post(f"/api/control/pause?account={aid}").status_code == 200   # e o dono também
+    html = admin.get("/").data.decode()
+    assert 'href="#clients" data-page="clients"' in html and 'id="clients-table"' in html and 'id="observer-tag"' in html
+    assert f'<option value="{aid}" data-has-bot="1" data-proc="0" data-owner="{app.config["PLATFORM"].user_by_name("maria")["id"]}" data-owner-name="maria"' in html
+    assert '<option value="1" data-has-bot="1" data-proc="1" data-owner="1"' in html and "com worker (maria)" in html
+    assert 'data-page="clients"' not in maria.get("/").data.decode()   # usuário comum: sem Clientes
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert "/api/admin/clients" in js and "Somente visualização · conta de" in js and "accountIsProc()" in js
+    css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
+    assert "body.observer [data-action]" in css and "body.observer #buy-credits-btn" in css
 
 
 def test_worker_account_pause_resume_write_control_and_plain_account_still_409(monkeypatch, tmp_path):

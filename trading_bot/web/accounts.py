@@ -189,6 +189,7 @@ class WorkerAccount(ReadOnlyAccount):
     total_pnl = property(lambda self: float(self._state.get("total_pnl") or 0.0))
     daily_realized_pnl = property(lambda self: float(self._state.get("daily_realized_pnl") or 0.0))
     closed_trades_count = property(lambda self: int(self._state.get("closed_trades_count") or 0))
+    martingale_legs = property(lambda self: dict(self._state.get("martingale_legs") or {}))   # {sym: {side: {level, qty, …}}}
     peak_prices = property(lambda self: dict(self._state.get("peak_prices") or {}))
     trail_floors = property(lambda self: dict(self._state.get("trail_floors") or {}))
     trailing_activated = property(lambda self: dict(self._state.get("trailing_activated") or {}))
