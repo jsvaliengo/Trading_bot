@@ -94,7 +94,7 @@
          testes usam os ids; o funding aparece na legenda de "Atividade de trading". -->
     <section class="kpis kpis-top" aria-label="Resumo da conta de futuros">
         <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-equity">—</b><span class="kpi-d" id="kpi-equity-d" hidden></span></div><span class="kpi-l">Saldo total <span class="tag env-demo" id="kpi-demo" hidden title="Conta demo: dinheiro fictício, lucro e saldo não são reais">DEMO · valores fictícios</span></span><small class="kpi-s" id="kpi-equity-s">—</small></div><div class="kpi-cv"><canvas id="kpi-equity-spark" role="img" aria-label="Equity recente"></canvas></div></article>
-        <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-pnl">—</b><span class="kpi-d" id="kpi-pnl-d" hidden></span></div><span class="kpi-l">Hoje</span><small class="kpi-s" id="kpi-pnl-s">—</small></div><div class="kpi-cv"><canvas id="kpi-pnl-spark" role="img" aria-label="P&amp;L realizado por dia, últimos 30 dias"></canvas></div></article>
+        <article class="kpi" title="líquido de taxas e funding · dia UTC (extrato da corretora)"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-pnl">—</b><span class="kpi-d" id="kpi-pnl-d" hidden></span></div><span class="kpi-l">Hoje</span><small class="kpi-s" id="kpi-pnl-s">—</small></div><div class="kpi-cv"><canvas id="kpi-pnl-spark" role="img" aria-label="P&amp;L realizado por dia, últimos 30 dias"></canvas></div></article>
         <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6 3"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-margin">—</b><span class="kpi-d" id="kpi-margin-d" hidden></span></div><span class="kpi-l">Investido</span><small class="kpi-s" id="kpi-margin-s">—</small></div><div class="kpi-bar" role="progressbar" aria-label="Margem usada sobre a equity" aria-valuemin="0" aria-valuemax="100" id="kpi-margin-bar"><i></i></div></article>
         <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-avail">—</b><span class="kpi-d" id="kpi-avail-d" hidden></span></div><span class="kpi-l">Disponível</span><small class="kpi-s" id="kpi-avail-s">—</small></div></article>
         <article class="kpi" hidden><div class="kpi-h"><div class="kpi-row"><b class="kpi-v" id="kpi-unreal">—</b><span class="kpi-d" id="kpi-unreal-d" hidden></span></div><span class="kpi-l">P&amp;L não realizado</span><small class="kpi-s" id="kpi-unreal-s">—</small></div><div class="kpi-legs" id="kpi-unreal-legs"></div></article>
@@ -271,12 +271,12 @@
             <b class="tv" id="st-unreal">—</b>
             <span class="tf" id="st-unreal-f">—</span>
         </div>
-        <div class="tile" id="tile-today">
+        <div class="tile" id="tile-today" title="líquido de taxas e funding · dia UTC (extrato da corretora)">
             <span class="tl">Realizado hoje</span>
             <b class="tv" id="st-today">—</b>
             <span class="tf" id="st-today-f">—</span>
         </div>
-        <div class="tile">
+        <div class="tile" title="extrato da corretora desde o início da conta: realizado + taxas + funding (líquido, dia UTC); trades contados pelo bot">
             <span class="tl">Desde o início</span>
             <b class="tv" id="st-net">—</b>
             <span class="tf" id="st-net-f">—</span>
@@ -579,7 +579,7 @@
         <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>
     <!-- Planilha de banca (no lugar de Trades, só no martingale) -->
     <details class="card" id="sheet-card" hidden>
-        <summary class="card-head"><h2>Planilha — Estratégia Padrão</h2><span class="cs" id="sheet-sub">—</span></summary>
+        <summary class="card-head"><h2>Planilha — Perfis de estratégia</h2><span class="cs" id="sheet-sub">—</span></summary>
         <!-- Perfil da conta (1ª ordem e stop por perfil; faixas/pares iguais). Observador: só vê. -->
         <p class="cs sheet-coins" id="sheet-profile"><label>Perfil desta conta: <select id="profile-sel" aria-label="Perfil de estratégia desta conta"></select></label> <span id="profile-desc"></span></p>
         <p class="cs sheet-coins" id="sheet-tabs" role="tablist" aria-label="Tabela por perfil"></p>

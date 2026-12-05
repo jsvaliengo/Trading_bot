@@ -11,6 +11,7 @@ retornamos campos vazios em vez de bloquear.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 import math
@@ -27,6 +28,8 @@ from ..services.martingale_pair_score import (COINTECH2U_GREEN, COINTECH2U_RED, 
 from ..services.strategy_profiles import profile_tables
 from . import forward_test as ft
 from .fx import usd_brl
+
+logger = logging.getLogger(__name__)
 
 
 def _safe_float(value: Any, default: float = 0.0) -> float:
@@ -407,6 +410,47 @@ def _binance_summary(exchange, store) -> Dict[str, float]:
     return out
 
 
+_INCOME_TTL = 300.0
+# extrato P&L por objeto exchange (= por conta): {id(exchange): {exchange, at, since, rows}}; rows=None = falha (reavalia em 60 s)
+_income_cache: Dict[int, Dict[str, Any]] = {}
+
+
+def income_since(exchange, since_ms: Optional[int]) -> Optional[List[Dict[str, Any]]]:
+    """Extrato P&L da corretora desde `since_ms` (REALIZED_PNL/FUNDING_FEE/COMMISSION; TRANSFER fora), piso
+    PNL_SINCE_UTC, cache de 5 min por conta. None (caller cai no DB/bot_state) sem `since`, cliente sem o método
+    ou erro — 1 WARNING por falha, reavaliada só após 60 s.
+    shortcut: bills da Bitget/OKX cobrem 90 dias (conta mais antiga fica truncada) e a Binance não pagina (limit 1000 → erro
+    → fallback); revisar se alguma conta real passar de 90 dias."""
+    if since_ms is None or not hasattr(exchange, "get_income_history"):
+        return None
+    since = max(int(since_ms), pnl_since_ms() or 0)
+    now = time.monotonic()
+    c = _income_cache.get(id(exchange))
+    if c is not None and c["exchange"] is exchange and c["since"] == since and now - c["at"] < (_INCOME_TTL if c["rows"] is not None else 60.0):
+        return c["rows"]
+    rows: Optional[List[Dict[str, Any]]]
+    try:
+        raw = exchange.get_income_history(limit=5000, start_time=since, raise_errors=True)
+        rows = [{"time": int(r["time"]), "type": r["incomeType"], "value": float(r["income"])} for r in raw
+                if r.get("incomeType") in ("REALIZED_PNL", "FUNDING_FEE", "COMMISSION")]
+    except Exception as exc:
+        logger.warning(f"extrato da corretora indisponível (P&L desde o início cai no banco de trades): {exc}")
+        rows = None
+    _income_cache[id(exchange)] = {"exchange": exchange, "at": now, "since": since, "rows": rows}
+    return rows
+
+
+def income_totals(rows: List[Dict[str, Any]], from_ms: int = 0) -> Dict[str, float]:
+    """Soma do extrato por tipo a partir de `from_ms`: {trades, funding, commission, net}."""
+    s = {"REALIZED_PNL": 0.0, "FUNDING_FEE": 0.0, "COMMISSION": 0.0}
+    for r in rows:
+        if r["time"] >= from_ms:
+            s[r["type"]] += r["value"]
+    out = {"trades": s["REALIZED_PNL"], "funding": s["FUNDING_FEE"], "commission": s["COMMISSION"]}
+    out["net"] = sum(out.values())
+    return out
+
+
 def collect_summary(bot) -> Dict[str, Any]:
     """KPIs do topo da página.
 
@@ -469,11 +513,23 @@ def collect_summary(bot) -> Dict[str, Any]:
     # simulado (cap fixo). Em mainnet o wallet real já reflete o realizado.
     cumulative_realized = bot_total_pnl
     store = getattr(bot, "trade_store", None)
+    since_ms = getattr(bot, "account_created_ms", None)   # conta da plataforma; o bot deste processo ancora no 1º trade
     if store is not None:
         try:
             cumulative_realized = _safe_float(store.cumulative_realized_pnl())
+            since_ms = since_ms or store.first_trade_time_ms()
         except Exception:
             pass
+
+    # P&L desde o início pelo EXTRATO da corretora (o TradeStore nasce no reset e o initial_capital do bot_state no
+    # 1º boot do state novo: conta 2 mostrava −$118 com extrato +$437). Capital inicial exibido = wallet − extrato
+    # (inclui aportes posteriores). Sem extrato, segue DB/bot_state.
+    since_start: Optional[Dict[str, Any]] = None
+    rows = income_since(exchange, since_ms) if exchange is not None else None
+    if rows is not None:
+        since_start = {**income_totals(rows), "from": datetime.fromtimestamp(max(since_ms, pnl_since_ms() or 0) / 1000, tz=timezone.utc).isoformat()}
+        initial_capital = wallet_balance - since_start["net"]
+        binance_funding_total, binance_commission_total = since_start["funding"], since_start["commission"]
 
     # Equity efetivo (card SALDO). No mainnet vem do wallet real + não-realizado;
     # no testnet simulado, cap fixo + realizado acumulado + não-realizado.
@@ -499,6 +555,8 @@ def collect_summary(bot) -> Dict[str, Any]:
         "initial_capital": initial_capital,
         "last_balance": effective_balance,
         "total_pnl": total_pnl,
+        # extrato da corretora desde o início da conta ({trades, funding, commission, net, from}); None = fonte DB/bot_state
+        "since_start": since_start,
         "daily_pnl": daily_realized,
         "unrealized_pnl": binance_unrealized,
         # Perpétuos: margem presa nas posições e saldo livre pra novas ordens (None sem exchange).

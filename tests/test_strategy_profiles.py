@@ -11,7 +11,7 @@ from trading_bot.services.strategy_profiles import (DEFAULT_PROFILE, PROFILES, A
 
 
 @pytest.mark.parametrize("profile, equity, first, stop_usdt, stop_pct", [
-    ("conservative", 300.0, 3.0, 0.0, 15.0),      # planilha 6 → ceil(3)
+    ("conservative", 300.0, 5.0, 0.0, 15.0),      # planilha 6 → ceil(3) → piso $5 (minNotional Bitget)
     ("conservative", 10_000.0, 14.0, 0.0, 15.0),  # 28 / 2
     ("moderate", 300.0, 6.0, 0.0, 25.0),
     ("moderate", 10_000.0, 28.0, 0.0, 25.0),
@@ -26,7 +26,9 @@ def test_profile_row_first_order_and_stop_mode(profile, equity, first, stop_usdt
 
 
 def test_profile_row_conservative_rounds_half_up_and_keeps_double_first():
-    assert profile_row("conservative", 500.0)["first_order"] == 4.0    # 7 / 2 = 3,5 → 4
+    assert profile_row("conservative", 500.0)["first_order"] == 5.0    # 7 / 2 = 3,5 → 4 → piso $5
+    assert profile_row("conservative", 2000.0)["first_order"] == 5.0   # 9 / 2 = 4,5 → 5
+    assert profile_row("conservative", 4000.0)["first_order"] == 6.0   # 12 / 2
     assert profile_row("conservative", 300.0)["double_first"] is True and profile_row("conservative", 3000.0)["double_first"] is False
 
 
@@ -51,7 +53,7 @@ def test_profile_tables_aligned_with_sheet_rows():
         assert len(t["rows"]) == len(COINTECH2U_SHEET) and t["name"] == PROFILES[t["key"]]["name"]
     aggr = next(t for t in tables if t["key"] == "aggressive")
     assert [r["stop_usdt"] for r in aggr["rows"]] == [row[6] for row in COINTECH2U_SHEET]
-    assert next(t for t in tables if t["key"] == "conservative")["rows"][0] == {"first_order": 3.0, "stop_usdt": 0.0, "stop_pct": 15.0}
+    assert next(t for t in tables if t["key"] == "conservative")["rows"][0] == {"first_order": 5.0, "stop_usdt": 0.0, "stop_pct": 15.0}
 
 
 def test_account_profile_caches_and_fails_safe(monkeypatch, caplog):

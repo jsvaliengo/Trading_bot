@@ -22,6 +22,7 @@ from .martingale_pair_score import COINTECH2U_SHEET, sheet_row_index
 logger = logging.getLogger(__name__)
 
 DEFAULT_PROFILE = "aggressive"
+MIN_FIRST_ORDER_USDT = 5.0   # minNotional da Bitget: ordem abaixo disso é recusada
 PROFILES: Dict[str, Dict[str, str]] = {
     "conservative": {"name": "Conservador",
                      "description": "1ª ordem pela metade da planilha e stop em 15% da banca: cada ciclo rende menos, "
@@ -46,7 +47,7 @@ def profile_row(profile: str, equity: Optional[float]) -> Optional[Dict[str, Any
         return None
     label, min_bank, _, first, _, lev, stop, double, coins = COINTECH2U_SHEET[idx]
     if profile == "conservative":
-        first = math.ceil(first / 2)
+        first = max(MIN_FIRST_ORDER_USDT, math.ceil(first / 2))
     pct = STOP_PCT.get(profile)
     return {"profile": profile, "label": label, "min_bank": min_bank, "first_order": float(first),
             "double_first": bool(double), "coins": coins, "stop_usdt": 0.0 if pct else float(stop), "stop_pct": pct,

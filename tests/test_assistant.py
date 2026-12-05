@@ -133,7 +133,7 @@ def test_tools_on_worker_account(monkeypatch, tmp_path, on):
         bot = app.config["ACCOUNT_BOT"]()
     tools = ai.AccountTools(bot, app.config["PLATFORM"], aid)
     estado = tools.tool_estado()
-    assert estado["paused"] is True and estado["initial_capital"] == 150.0 and estado["peak_equity"] == 160.0
+    assert estado["paused"] is True and estado["initial_capital"] == pytest.approx(85.591) and estado["peak_equity"] == 160.0   # capital = wallet − extrato
     assert estado["positions"][0]["symbol"] == "ADAUSDT" and estado["positions"][0]["mark_price"] == 0.51
     trades = tools.tool_trades(limit=500)["trades"]
     assert len(trades) == 2 and trades[0]["pnl_net"] == 1.2 and trades[1]["pnl_net"] == -0.4 and set(trades[0]) >= {"symbol", "side", "exit_at", "pnl_net", "close_reason"}
