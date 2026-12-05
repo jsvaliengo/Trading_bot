@@ -2188,6 +2188,11 @@ def test_accounts_api_crud_ownership_test_connection_and_no_secret_leak(monkeypa
     assert [a["id"] for a in mine] == [aid] and mine[0]["has_bot"] is False
     everything = admin.get("/api/accounts").get_json()["accounts"]
     assert [(a["id"], a["owner"], a["has_bot"]) for a in everything] == [(1, "admin", True), (aid, "maria", False)]
+    # a conta do bot deste processo mostra o ambiente do processo (BITGET_DEMO), não a coluna do banco
+    monkeypatch.setattr(acc_mod.config, "BITGET_DEMO", True, raising=False)
+    assert admin.get("/api/accounts").get_json()["accounts"][0]["environment"] == "demo"
+    monkeypatch.setattr(acc_mod.config, "BITGET_DEMO", False, raising=False)
+    assert admin.get("/api/accounts").get_json()["accounts"][0]["environment"] == "prod"
     # maria não mexe na conta 1 (do admin); mexe na dela
     assert _post(maria, "/api/accounts/1/label", {"label": "hack"}).status_code == 404
     assert _post(maria, f"/api/accounts/{aid}/label", {"label": "Minha Bitget"}).get_json()["account"]["label"] == "Minha Bitget"

@@ -243,7 +243,11 @@ def register(app: Flask) -> None:
     def list_accounts():
         store, user = current_app.config["PLATFORM"], auth.current_user()
         rows = store.all_accounts() if user["role"] == "admin" else store.accounts_for(user["id"])
-        return jsonify({"accounts": [{**a, "has_bot": has_bot(a["id"])} for a in rows]})
+        # conta do bot deste processo segue BITGET_DEMO (a coluna do banco não é editável nela)
+        bot_env = "demo" if getattr(config, "BITGET_DEMO", False) else "prod"
+        return jsonify({"accounts": [{**a, "has_bot": has_bot(a["id"]),
+                                      **({"environment": bot_env} if a["id"] in current_app.config["BOTS"] else {})}
+                                     for a in rows]})
 
     @app.route("/api/accounts", methods=["POST"])
     @login_required
