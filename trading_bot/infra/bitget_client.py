@@ -186,6 +186,12 @@ class BitgetConnection:
                 self._contracts_ts = time.monotonic()
             return self._contracts.get(self.to_bitget(symbol))
 
+    def available_symbols(self) -> set:
+        """Símbolos perpétuos da lista pública (cache de CONTRACTS_TTL_S; sem chamada se quente).
+        Em demo a lista é a do mainnet — lá o que vale é missing_symbols."""
+        self._contract("BTCUSDT")
+        return {self.from_bitget(sym) for sym in self._contracts}
+
     def get_symbol_info(self, symbol: str) -> Dict:
         try:
             c = self._contract(symbol)

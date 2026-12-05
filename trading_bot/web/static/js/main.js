@@ -718,7 +718,8 @@
         const pill = (c) => { const sc = scores[c + 'USDT']; return `<span class="side ${cls[(sc || {}).color] || 'u'}${bases.has(c) ? ' on' : ''}" title="${esc(tip(c, sc))}">${esc(c)}</span>`; };
         const at = sh.scores_updated_at ? Date.parse(sh.scores_updated_at) : NaN;
         $('sheet-coins').innerHTML = 'Moedas da planilha: ' + (sh.green || []).map(pill).join('') + ' <span>planilha: evitar (voláteis/memecoins):</span> ' + (sh.red || []).map(pill).join('')
-            + ` <small>· score ${isNum(at) ? 'atualizado há ' + fmt.ago((Date.now() - at) / 1000) : 'ainda sem dado'}</small>`;
+            + ` <small>· score ${isNum(at) ? 'atualizado há ' + fmt.ago((Date.now() - at) / 1000) : 'ainda sem dado'}</small>`
+            + ((sh.unavailable || []).length ? `<br><small>não negociáveis nesta conta/ambiente: ${esc(sh.unavailable.join(', '))}</small>` : '');
         // Ranking pelo score: top N (N = moedas da faixa atual) + onde ficaram os pares ativos fora do top.
         const ord = (i) => `${i}º`, slots = (rows[cur == null ? 0 : cur] || [])[8] || 0;
         const ranking = (sh.ranking || []).filter(r => !r.sheet_red), ranked = ranking.filter(r => isNum(r.score));
