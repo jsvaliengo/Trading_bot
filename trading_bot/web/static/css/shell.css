@@ -345,6 +345,9 @@
 @media (max-width: 760px) { .acct-sel { flex-basis:100%; order:3; max-width:none; min-height:40px; } #acct-env { display:none; } }   /* no celular o texto da opção já traz · DEMO/PROD */
 body.readonly #pause-banner, body.readonly [data-action], body.readonly .pr-close, body.readonly #ft-card, body.readonly #eqperf-row,
 body.readonly #rdist-row, body.readonly #trades-card, body.readonly #eng-card { display:none !important; }
+/* observador (admin em conta de terceiros): some tudo que controla a conta ou mexe em crédito; o saldo (#credits-tag) fica */
+body.observer [data-action], body.observer .pr-close, body.observer [data-drain], body.observer #buy-credits-btn, body.observer [data-act="credits"] { display:none !important; }
+#clients-table tr.clickable { cursor:pointer; }
 
 #eqperf-row { grid-template-columns:1fr; }   /* só Performance e risco sobrou nesta linha: ocupa a largura toda */
 /* Visão geral: grade de 12 colunas da referência; cada card declara c4/c6/c8/c12; no celular tudo empilha. */

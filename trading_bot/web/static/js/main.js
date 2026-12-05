@@ -14,6 +14,10 @@
     if (acctSel) { try { const v = localStorage.getItem(ACCT_KEY); if (v && acctSel.querySelector(`option[value="${v}"]`)) acctSel.value = v; } catch (e) { /* storage bloqueado */ } }
     const accountId = () => acctSel ? acctSel.value : null;
     const accountHasBot = () => (acctSel ? acctSel.selectedOptions[0].dataset.hasBot : document.body.dataset.hasBot) === '1';
+    // conta do bot deste processo: a única cujos eventos do socket (snapshot broadcast) valem pra esta aba
+    const accountIsProc = () => (acctSel ? acctSel.selectedOptions[0].dataset.proc : document.body.dataset.proc) === '1';
+    // observador: admin olhando conta de outro usuário — tudo visível, nenhum controle (o servidor também recusa com 403)
+    const observer = !!acctSel && acctSel.selectedOptions[0].dataset.owner !== document.body.dataset.userId;
     const ACCT_FREE = /^\/api\/(me|users|accounts|market|klines|healthz)\b/;
     const withAccount = (url) => { const u = String(url); if (!acctSel || !u.startsWith('/api/') || ACCT_FREE.test(u) || /[?&]account=/.test(u)) return u; return u + (u.includes('?') ? '&' : '?') + 'account=' + encodeURIComponent(accountId()); };
     const envName = (env) => env === 'prod' ? 'PROD' : 'DEMO', envTag = (env) => `<span class="tag env-${envName(env).toLowerCase()}">${envName(env)}</span>`;
@@ -142,7 +146,7 @@
         const bal = fmt._usd(c.balance) + (inBrl() ? ` (≈ ${fmt._brl(c.balance)})` : '');   // saldo em USDT; com o toggle em R$, o equivalente
         el.textContent = c.exhausted ? `sem crédito — ciclos novos não abrem · ${bal}` : `créditos ${bal} · ${c.credit_pct}%`;
         el.className = 'tag ' + (c.exhausted ? 'off' : c.low ? 'warn' : 'on');
-        el.style.cursor = 'pointer'; el.title = 'Comprar créditos: chave PIX, QR code e copia-e-cola';
+        el.style.cursor = observer ? '' : 'pointer'; el.title = observer ? 'Saldo de créditos do cliente' : 'Comprar créditos: chave PIX, QR code e copia-e-cola';
     }
     const MIN_TOPUP_BRL = 50;
     const fmtBrl = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -212,7 +216,7 @@
         load();
         await pending;
     }
-    { const el = $('credits-tag'); if (el) el.addEventListener('click', buyCredits); }
+    { const el = $('credits-tag'); if (el && !observer) el.addEventListener('click', buyCredits); }
     { const el = $('buy-credits-btn'); if (el) el.addEventListener('click', buyCredits); }
     const BAR_MS = 4 * 3600e3;
     function renderTop(s, h, e) {
@@ -2005,6 +2009,32 @@
     }
     function accountsVisible(on) { if (on) loadAccounts(); }
 
+    // ───────── Plataforma › Clientes (admin): /api/admin/clients; clicar na linha abre a conta no painel ─────────
+    const clientsTable = $('clients-table');
+    async function loadClients() {
+        if (!clientsTable) return;
+        const tb = clientsTable.querySelector('tbody');
+        try {
+            const r = await fetch('/api/admin/clients', { credentials: 'include' }); if (!r.ok) throw new Error('HTTP ' + r.status);
+            const d = await r.json(); $('clients-error').hidden = true;
+            $('clients-at').textContent = d.updated_at ? `atualizado ${fmt.time(d.updated_at)}` : '—';
+            const money = (v) => isNum(v) ? `<span class="${cls(v)}">${fmt.money(v, { signed: true })}</span>` : '—';
+            const st = (c) => `<span class="tag ${c.status === 'rodando' ? 'on' : c.status === 'pausado' ? 'warn' : c.status === 'parado' || c.status === 'indisponível' ? 'off' : ''}">${esc(c.status)}</span>`;
+            tb.innerHTML = (d.clients || []).map(c => `<tr class="clickable" data-id="${c.id}" title="Abrir ${esc(c.label)} no painel">
+                <td class="who"><b>${esc(c.label)}</b><small class="dim">${esc(c.owner)} · #${c.id}${c.user_id !== ME_ID ? ' · somente visualização' : ''}</small></td>
+                <td class="sans">${envTag(c.environment)}</td><td class="sans">${st(c)}</td>
+                <td class="r">${isNum(c.equity) ? fmt.money(c.equity) : '—'}</td><td class="r">${money(c.pnl_today)}</td><td class="r">${money(c.pnl_7d)}</td><td class="r">${money(c.pnl_total)}</td>
+                <td class="r">${isNum(c.drawdown_pct) ? fmt.pct(c.drawdown_pct, 2, false) : '—'}</td><td class="r">${isNum(c.positions) ? c.positions : '—'}</td><td class="r">${isNum(c.max_level) ? c.max_level : '—'}</td>
+                <td class="r">${isNum(c.credits) ? fmt._usd(c.credits) : '—'}</td></tr>`).join('') || '<tr><td colspan="11" class="empty">Nenhuma conta ativa.</td></tr>';
+        } catch (err) { $('clients-error').textContent = 'Clientes indisponíveis: ' + err.message; $('clients-error').hidden = false; }
+    }
+    if (clientsTable) clientsTable.addEventListener('click', (e) => {
+        const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+        try { localStorage.setItem(ACCT_KEY, tr.dataset.id); } catch (err) { /* storage bloqueado */ }
+        location.hash = '#overview'; location.reload();   // o seletor lê a conta do storage no boot (mesmo caminho do change)
+    });
+    function clientsVisible(on) { if (on) loadClients(); }
+
     const PAGES = $$('.page').map(p => p.dataset.page);
     // hash = "pagina" ou "pagina/id-do-card" (subitem do menu: mostra a página e rola até o card, abrindo-o)
     function showPage(hash) {
@@ -2028,6 +2058,7 @@
         fillsVisible(name === 'fills');
         simVisible(name === 'sim');
         usersVisible(name === 'users');
+        clientsVisible(name === 'clients');
         accountsVisible(name === 'accounts');
         if (el && !el.hidden) el.scrollIntoView({ block: 'start' });
     }
@@ -2059,7 +2090,10 @@
     // conta só-leitura: etiqueta no topo, sem botões de controle/Fechar, sem cards do bot (forward test, equity, trades)
     $('ro-tag').hidden = accountHasBot(); $('ro-pnl-card').hidden = accountHasBot();
     document.body.classList.toggle('readonly', !accountHasBot());
-    if (typeof io !== 'undefined' && accountHasBot()) {
+    document.body.classList.toggle('observer', observer);
+    if (observer) { $('observer-tag').hidden = false; $('observer-tag').textContent = `Somente visualização · conta de ${acctSel.selectedOptions[0].dataset.ownerName}`; }
+    // socket só na conta do bot deste processo: o `snapshot` é broadcast dele e sobrescreveria o polling de outra conta
+    if (typeof io !== 'undefined' && accountIsProc()) {
         socket = io({ transports: ['polling', 'websocket'], reconnectionDelayMax: 10000 });
         socket.on('connect', () => { setConn('connected'); stopPolling(); socket.emit('request_snapshot'); });
         socket.on('disconnect', () => { setConn('polling'); startPolling(); });

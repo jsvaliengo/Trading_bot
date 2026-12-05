@@ -24,7 +24,8 @@ from flask_socketio import SocketIO
 from ..core.config import config, exchange_label
 from . import accounts, asaas, assistant_routes, auth, credits, klines, users
 from .auth import login_required
-from .data import _deploy_info, collect_history, collect_live, collect_snapshot, collect_summary
+from .data import (_deploy_info, collect_forward_test, collect_history, collect_live, collect_martingale, collect_positions,
+                   collect_snapshot, collect_summary)
 from .platform import PlatformStore
 
 logger = logging.getLogger(__name__)
@@ -127,25 +128,34 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
 
     def account_bot(control: bool = False):
         """Bot da conta pedida (?account=N; default = a 1ª conta ativa do usuário logado). 404 se a conta
-        não existe, está inativa ou não é do usuário. Conta com worker próprio (runtime/accounts/N) →
+        não existe, está inativa ou não é visível ao usuário (admin vê todas; controle só na própria → 403). Conta com worker próprio (runtime/accounts/N) →
         WorkerAccount (arquivos do worker + control.json); sem bot nem worker → handle só-leitura
         (saldo/posições/fills direto da exchange), que com `control=True` responde 409."""
         user = auth.current_user()
         mine = [a for a in app.config["PLATFORM"].accounts_for(user["id"]) if a["active"]]
+        visible = visible_accounts(user)
         raw = request.args.get("account")
         try:
             account_id = int(raw) if raw else (mine[0]["id"] if mine else 0)
         except ValueError:
             abort(400)
-        acc = next((a for a in mine if a["id"] == account_id), None)
+        acc = next((a for a in visible if a["id"] == account_id), None)
         if acc is None:
             abort(404)
+        if control and acc["user_id"] != user["id"]:
+            abort(403)   # admin observa a conta de terceiros, não controla
         if control and account_id not in app.config["BOTS"] and accounts.worker_runtime_dir(account_id) is None:
             abort(409)
         handle = account_handle(acc)
         if handle is None:
             abort(404)   # sem chaves não há o que ler
         return handle
+
+    def visible_accounts(user):
+        """Contas ativas que o usuário vê no seletor: as dele; admin vê todas (as de terceiros em modo observador)."""
+        platform = app.config["PLATFORM"]
+        rows = platform.all_accounts() if user["role"] == "admin" else platform.accounts_for(user["id"])
+        return [a for a in rows if a["active"]]
 
     def account_handle(acc):
         """Handle da conta já validada (sem auth: também usado pelo daemon do relatório diário): bot deste processo,
@@ -180,8 +190,9 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             strategy=str(getattr(config, "STRATEGY", "pullback") or "pullback"),
             csrf_token=auth.csrf_token(),
             user=user,
-            accounts=[a for a in app.config["PLATFORM"].accounts_for(user["id"]) if a["active"]],
-            bots={a["id"] for a in app.config["PLATFORM"].accounts_for(user["id"]) if accounts.has_bot(a["id"])},
+            accounts=visible_accounts(user),
+            bots={a["id"] for a in visible_accounts(user) if accounts.has_bot(a["id"])},
+            proc=set(app.config["BOTS"]),   # conta do bot deste processo: a única que recebe eventos do socket
             assistant_enabled=bool(getattr(config, "ASSISTANT_ENABLED", False)),
         )
 
@@ -256,6 +267,55 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         user = auth.current_user()
         rows = [{**a, "has_bot": accounts.has_bot(a["id"])} for a in app.config["PLATFORM"].accounts_for(user["id"])]
         return jsonify({"user": user, "accounts": rows, "asaas": app.config.get("ASAAS_CLIENT") is not None})
+
+    def client_row(acc):
+        """Linha da página Clientes: números que o painel já monta por conta (summary/positions/forward test/créditos);
+        o que não existe para conta só-leitura (7d, desde o início, drawdown, nível) fica None ("—" no painel)."""
+        from ..core.trade_store import pnl_since_ms
+        row = {"id": acc["id"], "label": acc["label"], "owner": acc["owner"], "user_id": acc["user_id"],
+               "environment": acc["environment"], "has_bot": accounts.has_bot(acc["id"]), "readonly": True, "status": "sem chaves",
+               "equity": None, "pnl_today": None, "pnl_7d": None, "pnl_total": None, "drawdown_pct": None,
+               "positions": None, "max_level": None, "credits": credits.summary(app.config["PLATFORM"], acc["id"])["balance"]}
+        if acc["id"] in app.config["BOTS"]:
+            row["environment"] = "demo" if getattr(config, "BITGET_DEMO", False) else "prod"
+        handle = account_handle(acc)
+        if handle is None:
+            return row
+        try:
+            s = collect_summary(handle)
+            positions = collect_positions(handle)
+        except Exception as exc:
+            logger.warning(f"Clientes: conta {acc['id']} indisponível: {exc}")
+            row["status"] = "indisponível"
+            return row
+        row["readonly"] = bool(getattr(handle, "readonly", False))
+        row.update(status="só leitura" if row["readonly"] else "pausado" if s["paused"] else "rodando" if s["running"] else "parado",
+                   equity=s.get("last_balance"), pnl_today=s.get("daily_pnl"), positions=len(positions))
+        if row["readonly"]:
+            return row
+        store, since = getattr(handle, "trade_store", None), pnl_since_ms() or 0
+        if store is not None:
+            row["pnl_7d"] = round(sum(float(t.get("pnl_net") or 0.0) for t in store.closed_trades_since(lookback_hours=168)
+                                      if datetime.fromisoformat(str(t["exit_at"])).timestamp() * 1000 >= since), 4)
+        row["pnl_total"] = s.get("total_pnl")
+        row["drawdown_pct"] = collect_forward_test(handle, s).get("drawdown_pct")
+        mart = collect_martingale(handle, positions, s)
+        # nível por perna: do runner (bot deste processo) ou do bot_state do worker (martingale_legs)
+        legs = (mart or {}).get("legs") or [leg for sides in (getattr(handle, "martingale_legs", None) or {}).values() for leg in sides.values()]
+        row["max_level"] = max((int(leg["level"]) for leg in legs if leg.get("quantity") or leg.get("qty")), default=None)
+        return row
+
+    clients_cache = {"at": float("-inf"), "rows": [], "updated_at": None}
+
+    @app.route("/api/admin/clients")
+    @auth.admin_required
+    def admin_clients():
+        """Uma linha por conta ativa (todas; só admin). Cache de 10 s: a montagem lê a exchange de cada conta."""
+        import time
+        if time.monotonic() - clients_cache["at"] > 10:
+            clients_cache.update(at=time.monotonic(), rows=[client_row(a) for a in visible_accounts(auth.current_user())],
+                                 updated_at=datetime.now(timezone.utc).isoformat())
+        return jsonify({"ok": True, "clients": clients_cache["rows"], "updated_at": clients_cache["updated_at"]})
 
     @app.route("/api/snapshot")
     @login_required
