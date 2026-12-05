@@ -159,18 +159,31 @@ def collect_sheet(bot, equity: Optional[float], active: set, with_scores: bool) 
     ranking. Renderiza sempre, com ou sem runner do martingale; o score só é consultado com runner
     (sem ele não vale subir a thread de score)."""
     scores = _pair_scores(bot) if with_scores else {"scores": {}, "updated_at": None}
-    missing = getattr(getattr(bot, "exchange", None), "missing_symbols", ())   # contrato inexistente nesta conta/ambiente (40034)
-    full = {c + "USDT": scores["scores"].get(c + "USDT", {"color": "unknown"}) for c in COINTECH2U_GREEN + COINTECH2U_RED
-            if c + "USDT" not in missing}
+    unavailable = _untradable_coins(getattr(bot, "exchange", None), COINTECH2U_GREEN + COINTECH2U_RED)
+    green = [c for c in COINTECH2U_GREEN if c not in unavailable]
+    red = [c for c in COINTECH2U_RED if c not in unavailable]
+    full = {c + "USDT": scores["scores"].get(c + "USDT", {"color": "unknown"}) for c in green + red}
     ranking = [{"symbol": sym, "rank": i + 1, "color": full[sym]["color"], "score": rank_score(full[sym]),
                 "active": sym in active, "sheet_red": sym.replace("USDT", "") in COINTECH2U_RED}
                for i, sym in enumerate(rank_pairs(full))]
     cur = sheet_row_index(equity)
     nxt = COINTECH2U_SHEET[0 if cur is None else cur + 1] if cur is None or cur + 1 < len(COINTECH2U_SHEET) else None
     return {"rows": COINTECH2U_SHEET, "current": cur, "profiles": profile_tables(),
-            "green": COINTECH2U_GREEN, "red": COINTECH2U_RED,
+            "green": green, "red": red, "unavailable": sorted(unavailable),
             "scores": scores["scores"], "scores_updated_at": scores["updated_at"], "ranking": ranking,
             "projection": _martingale_projection(bot, equity, nxt[1] if nxt else None)}
+
+
+def _untradable_coins(exchange, coins) -> set:
+    """Moedas da planilha que esta conta não negocia: contrato inexistente já respondido pela conta
+    (missing_symbols, 40034) ou fora da lista pública de contratos da exchange (quando ela expõe
+    available_symbols; lista vazia/erro não filtra, pra uma falha de rede não esvaziar a planilha)."""
+    missing = set(getattr(exchange, "missing_symbols", ()))
+    try:
+        listed = exchange.available_symbols() if hasattr(exchange, "available_symbols") else set()
+    except Exception:
+        listed = set()
+    return {c for c in coins if c + "USDT" in missing or (listed and c + "USDT" not in listed)}
 
 
 def _martingale_projection(bot, balance: Optional[float], next_bank: Optional[float]) -> Optional[Dict[str, Any]]:

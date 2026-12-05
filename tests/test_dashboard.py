@@ -1967,6 +1967,26 @@ def test_sheet_ranking_excludes_symbols_missing_on_the_account(monkeypatch):
     assert [r["rank"] for r in ranking] == list(range(1, 35))
 
 
+def test_sheet_coins_show_only_symbols_tradable_on_the_account(monkeypatch):
+    # dono: "as moedas da planilha precisam ser transacionadas na Bitget" — missing_symbols (conta respondeu 40034)
+    # e a lista pública de contratos filtram as pills; as removidas vão em `unavailable` pra UI explicar o sumiço
+    monkeypatch.setattr(dashboard_data, "_score_cache", SimpleNamespace(get=lambda: {"scores": {}, "updated_at": None}))
+    bot = _make_bot()
+    listed = {c + "USDT" for c in dashboard_data.COINTECH2U_GREEN + dashboard_data.COINTECH2U_RED} - {"APTUSDT"}
+    bot.exchange = SimpleNamespace(missing_symbols={"ARBUSDT"}, available_symbols=lambda: listed)
+    sheet = dashboard_data.collect_sheet(bot, 300.0, set(), with_scores=True)
+    assert sheet["unavailable"] == ["APT", "ARB"]
+    assert {"APT", "ARB"}.isdisjoint(sheet["green"] + sheet["red"]) and len(sheet["green"] + sheet["red"]) == 34
+    assert {r["symbol"] for r in sheet["ranking"]}.isdisjoint({"APTUSDT", "ARBUSDT"})
+    # exchange sem available_symbols (Binance/OKX) ou lista vazia (falha de rede): só missing filtra
+    bot.exchange = SimpleNamespace(missing_symbols={"ARBUSDT"})
+    assert dashboard_data.collect_sheet(bot, 300.0, set(), with_scores=True)["unavailable"] == ["ARB"]
+    bot.exchange = SimpleNamespace(missing_symbols=set(), available_symbols=lambda: set())
+    assert dashboard_data.collect_sheet(bot, 300.0, set(), with_scores=True)["unavailable"] == []
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert "não negociáveis nesta conta/ambiente" in js and "sh.unavailable" in js
+
+
 def test_api_live_exposes_sheet_ranking(monkeypatch):
     from trading_bot.web.app import create_app
 
