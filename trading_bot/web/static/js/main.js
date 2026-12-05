@@ -1912,6 +1912,35 @@
         if (ok) formModal({ title: 'Senha alterada', hint: 'A nova senha já vale no próximo login.' });
     });
 
+    // Notificações Web Push (só com data-push-key no body = flag + chaves VAPID no servidor): registra /sw.js,
+    // mostra o estado e alterna assinar (permissão + pushManager.subscribe + POST) / desassinar (DELETE).
+    const pushBtn = $('push-btn'), PUSH_KEY = document.body.dataset.pushKey || '';
+    if (pushBtn && PUSH_KEY) (async () => {
+        const stateEl = $('push-state'), ios = /iP(hone|ad)/.test(navigator.userAgent), standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+        const b64 = (s) => Uint8Array.from(atob((s + '==='.slice((s.length + 3) % 4)).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+        if (!('serviceWorker' in navigator) || !('PushManager' in window)) { pushBtn.hidden = true; stateEl.textContent = ios && !standalone ? 'No iPhone: Compartilhar → Adicionar à Tela de Início, depois ative aqui.' : 'Navegador sem suporte a notificações.'; return; }
+        let reg, sub = null;
+        try { reg = await navigator.serviceWorker.register('/sw.js'); sub = await reg.pushManager.getSubscription(); } catch (e) { pushBtn.hidden = true; stateEl.textContent = 'Notificações indisponíveis: ' + e.message; return; }
+        const show = () => {
+            const denied = Notification.permission === 'denied';
+            pushBtn.textContent = sub ? 'Desativar notificações' : 'Ativar notificações'; pushBtn.disabled = denied;
+            stateEl.textContent = denied ? 'Bloqueadas pelo navegador (libere nas configurações do site).' : sub ? 'Notificações ativas neste aparelho.' : 'Desativadas.';
+        };
+        show();
+        pushBtn.addEventListener('click', async () => {
+            pushBtn.disabled = true;
+            try {
+                if (sub) { await apiPost('/api/push/subscribe', { endpoint: sub.endpoint }, 'DELETE'); await sub.unsubscribe(); sub = null; }
+                else {
+                    if (await Notification.requestPermission() !== 'granted') return show();
+                    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(PUSH_KEY) });
+                    await apiPost('/api/push/subscribe', sub.toJSON());
+                }
+            } catch (e) { stateEl.textContent = 'Não deu: ' + e.message; pushBtn.disabled = false; return; }
+            pushBtn.disabled = false; show();
+        });
+    })();
+
     // Usuários (só admin; a página nem existe no HTML dos demais).
     const usersTable = $('users-table');
     async function loadUsers() {

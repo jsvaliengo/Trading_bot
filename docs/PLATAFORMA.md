@@ -322,6 +322,9 @@ por conta, perfil por conta, Socket.IO para workers, systemd no lugar do screen.
 | `TRADING_BOT_ASAAS_API_KEY` | chave da API do Asaas: liga o PIX automático (§4b) | vazio → desligado, fica o PIX estático |
 | `TRADING_BOT_ASAAS_SANDBOX` | `true` usa `api-sandbox.asaas.com` (chave do sandbox) | `false` (produção) |
 | `TRADING_BOT_ASAAS_WEBHOOK_TOKEN` | `authToken` do webhook no painel Asaas; o endpoint compara com o header `asaas-access-token` | vazio → webhook responde 401 |
+| `TRADING_BOT_WEBPUSH_ENABLED` | liga o Web Push a cada trade fechado (§7) | `false` |
+| `TRADING_BOT_WEBPUSH_VAPID_PUBLIC` / `_PRIVATE` | par VAPID (base64url, 87 e 43 chars); sem os dois o recurso fica desligado | vazio |
+| `TRADING_BOT_WEBPUSH_CONTACT` | `mailto:` do operador, exigido pelos push services (Apple/Google/Mozilla) | `mailto:admin@localhost` |
 
 Sem segredo nenhum, o seed cria a conta 1 **sem** as chaves e avisa no log (o bot continua usando o
 .env normalmente; só a tabela fica sem elas).
@@ -453,3 +456,27 @@ entra na mesma cota de **20/dia** do usuário → 21ª = **429**. Rate limit e 4
 
 Página **`/termos`** (`login_required`): `docs/TERMOS.md` servido por `GET /api/docs/termos` (markdown, `login_required`)
 e renderizado no cliente pelo `assistant-md.js` (sem `innerHTML`), link **Termos de uso** no menu do perfil.
+
+## 7. Web Push — notificação do navegador a cada trade fechado
+
+Opt-in por usuário, sem Telegram. `web/webpush.py` + `static/sw.js` (servido em **`/sw.js`** pra ter escopo na raiz).
+Só existe com `TRADING_BOT_WEBPUSH_ENABLED=true` **e** as duas chaves VAPID: sem isso não há rota, botão nem thread.
+
+- **Assinar**: menu do perfil → **Ativar notificações** → permissão do navegador → `pushManager.subscribe(chave pública)`
+  → `POST /api/push/subscribe` (login + CSRF) grava em `push_subscriptions(user_id, endpoint UNIQUE, p256dh, auth, …)`.
+  **Desativar** → `DELETE /api/push/subscribe {endpoint}`. O menu mostra ativas / desativadas / bloqueadas pelo navegador.
+- **Disparo**: thread `webpush-notify` do dashboard a cada 10 s lê os trades fechados novos de cada conta com bot/worker
+  (`exit_at` depois do cursor da conta; cursor em memória + `runtime/push_cursor.json`, inicial = agora, então restart
+  não re-envia nem manda histórico) e envia a cada assinatura do **dono da conta**: `"Fechou UNI LONG +$2,01 · conta X"`,
+  prefixo `DEMO · ` em conta demo. Admin recebe só das contas dele. 404/410 apaga a assinatura; outro erro soma
+  `fail_count` (apaga em 5) e avisa 1× no log. O valor é o `pnl_net` no momento do fechamento (o reconciler pode
+  ajustar depois; o painel mostra o final).
+- **iPhone**: Safari só entrega push a site instalado na Tela de Início (iOS 16.4+); o menu avisa.
+- **Gerar as chaves** (na VM, dentro do repo; anexa ao `.env` sem exibir):
+
+```bash
+.venv/bin/python -c "from py_vapid import Vapid, b64urlencode as b; from cryptography.hazmat.primitives import serialization as s; v = Vapid(); v.generate_keys(); print('TRADING_BOT_WEBPUSH_VAPID_PRIVATE=' + b(v.private_key.private_numbers().private_value.to_bytes(32, 'big'))); print('TRADING_BOT_WEBPUSH_VAPID_PUBLIC=' + b(v.public_key.public_bytes(s.Encoding.X962, s.PublicFormat.UncompressedPoint)))" >> .env
+printf 'TRADING_BOT_WEBPUSH_ENABLED=true\nTRADING_BOT_WEBPUSH_CONTACT=mailto:SEU@EMAIL\n' >> .env
+```
+
+Trocar o par depois invalida todas as assinaturas (os navegadores precisam ativar de novo). HTTPS é obrigatório (o Caddy já serve).

@@ -22,7 +22,7 @@ from flask import Flask, Response, abort, jsonify, redirect, render_template, re
 from flask_socketio import SocketIO
 
 from ..core.config import config, exchange_label
-from . import accounts, asaas, assistant_routes, auth, credits, klines, users
+from . import accounts, asaas, assistant_routes, auth, credits, klines, users, webpush
 from .auth import login_required
 from .data import (_deploy_info, collect_forward_test, collect_history, collect_live, collect_martingale, collect_positions,
                    collect_snapshot, collect_summary, income_since, income_totals)
@@ -116,6 +116,8 @@ def create_app(bot) -> tuple[Flask, SocketIO]:
     accounts.register(app)
     asaas.register(app)
     assistant_routes.register(app)
+    if webpush.enabled():
+        webpush.register(app)
     _register_sockets(socketio)
     return app, socketio
 
@@ -198,6 +200,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             bots={a["id"] for a in visible_accounts(user) if accounts.has_bot(a["id"])},
             proc=set(app.config["BOTS"]),   # conta do bot deste processo: a única que recebe eventos do socket
             assistant_enabled=bool(getattr(config, "ASSISTANT_ENABLED", False)),
+            push_key=config.WEBPUSH_VAPID_PUBLIC if webpush.enabled() else "",   # vazio = sem botão, sem service worker
         )
 
     @app.route("/login", methods=["GET", "POST"])

@@ -31,6 +31,8 @@ cryptography>=42.0.0
 anthropic>=2.14,<3
 # QR code do PIX de compra de créditos (Python puro, sem dependências)
 segno>=1.6,<2
+# Web Push (notificação do navegador a cada trade fechado): cripto RFC 8291 + VAPID
+pywebpush==2.5.0
 
 # Para testes (opcional)
 pytest>=7.0.0

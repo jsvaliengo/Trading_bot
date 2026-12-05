@@ -98,6 +98,9 @@ class DashboardServer:
                     with app.app_context():   # report_provider lê current_app (provider injetado nos testes)
                         return report_provider()
                 start_report_daemon(app, _factory)   # resumo de ontem pronto antes do 1º acesso ao painel
+            from . import webpush
+            if webpush.enabled():
+                webpush.start_daemon(self._app)   # notificação do navegador a cada trade fechado
             self._started = True
             logger.info(f"📊 Dashboard ativo em http://{host}:{port}/ (auth Basic obrigatória)")
             return True
