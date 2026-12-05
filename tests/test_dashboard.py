@@ -2855,3 +2855,25 @@ def test_overview_grid_cards_and_ids():
     # mini-cards = todo par com posição aberta (pernas do martingale), até 12; nunca um top 3 completado pelo ranking
     mini = js.split("const miniSyms = ")[1].split("\n")[0]
     assert ".legs" in mini and "quantity > 0" in mini and "slice(0, 12)" in mini and "rankedPairs" not in mini
+
+
+def test_overview_positions_table_paginates_four_rows():
+    """Posições (visão geral): pager de 4 linhas (POS_PAGE_SIZE) com "a–b de n", botões com aria-label/disabled nas
+    pontas, filtro/busca/ordenação voltam à página 1 e trocar de página só re-renderiza (sem fetch)."""
+    from trading_bot.web.app import create_app
+    app, _ = create_app(_make_bot())
+    client = app.test_client()
+    _login(client)
+    hold = client.get("/").data.decode().split('id="hold-card"')[1].split("</section>")[0]
+    assert 'id="hold-pager"' in hold and 'id="hold-prev"' in hold and 'id="hold-next"' in hold and 'id="hold-page"' in hold
+    assert hold.count('aria-label="Página anterior"') == 1 and hold.count('aria-label="Próxima página"') == 1
+    js = client.get("/static/js/main.js").data.decode()
+    assert "const POS_PAGE_SIZE = 4;" in js
+    hold_js = js.split("function renderHold(")[1].split("function renderActivity(")[0]
+    assert "rows.slice(start, start + POS_PAGE_SIZE)" in hold_js and "${start + i + 1}" in hold_js   # numeração # global
+    assert "`${start + 1}–${Math.min(start + POS_PAGE_SIZE, rows.length)} de ${rows.length}`" in hold_js
+    assert "$('hold-prev').disabled = page <= 1; $('hold-next').disabled = page >= pages;" in hold_js
+    assert "renderHold(((state.live || {}).positions) || [])" in hold_js.split("const holdPage = ")[1]   # sem fetch
+    tv_js = js.split("function tableView(")[1].split("const watchFilter")[0]
+    handlers = tv_js.split("const render = ")[1].split("\n", 1)[1]
+    assert "const render = () => { v.page = 1; cfg.render(); };" in tv_js and "cfg.render();" not in handlers

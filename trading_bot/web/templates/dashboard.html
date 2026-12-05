@@ -209,6 +209,7 @@
                 <thead><tr><th scope="col" class="idx">#</th><th scope="col" data-sort="symbol"><button type="button">Ativo</button></th><th scope="col" class="r" data-sort="quantity"><button type="button">Contratos</button></th><th scope="col" class="r" data-sort="notional" aria-sort="descending"><button type="button">Valor</button></th><th scope="col" class="r" data-sort="roe"><button type="button">Retorno</button></th><th scope="col" data-sort="notional"><button type="button">Alocação</button></th>{% if user.role == 'admin' %}<th scope="col" class="r" id="hold-drain-h">Drenagem</th>{% endif %}</tr></thead>
                 <tbody><tr><td colspan="7" class="empty sans">Sem posições abertas.</td></tr></tbody>
             </table></div>
+            <div class="pager" id="hold-pager" hidden><button type="button" class="pg-btn" id="hold-prev" aria-label="Página anterior">‹</button><span class="pg-info" id="hold-page">—</span><button type="button" class="pg-btn" id="hold-next" aria-label="Próxima página">›</button></div>
         </section>
         <!-- 7a. Atividade recente: trades fechados + créditos (recarga/cobrança/PIX pendente) -->
         <section class="card c6" id="act-card" aria-labelledby="act-h">
