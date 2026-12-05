@@ -93,6 +93,7 @@
 .ring-card .tile .tf { white-space:normal; }
 @media (max-width: 1100px) { .ring-card.status-row .status { grid-template-columns:repeat(2, minmax(0,1fr)); } }
 @media (max-width: 760px) {
+    .ruler-legend { grid-template-columns:repeat(2, minmax(0,1fr)); }
     .ring-card .status { grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; }
     .ring-card .tile { padding:12px 14px; min-height:100px; } .ring-card .tile .tv { font-size:22px; }
 }
@@ -132,24 +133,26 @@
 .leg-ladder .meter { margin:0; height:5px; }
 .leg-ladder .meter i { background:var(--brand-gradient); }
 .leg-ladder b { color:var(--text); font-weight:600; }
-.leg-ruler { padding:26px 4px 4px; }
+.leg-ruler { padding:30px 4px 4px; }
 .leg-ruler .ruler { height:32px; margin:0 2px; }
 .leg-ruler .ruler .line { top:15px; height:3px; }
 .leg-ruler .ruler .zone { top:12px; height:9px; border-radius:2px; opacity:.28; }
 .leg-ruler .ruler .zone.neg { opacity:.2; }
 .leg-ruler .ruler .mk { top:6px; height:21px; width:3px; }
+.leg-ruler .ruler .mk.hi { top:0; height:32px; }
 .leg-ruler .ruler .mk.mark { top:9px; width:15px; height:15px; border-width:3px; box-shadow:0 0 0 3px var(--accent-soft); }
-.leg-ruler .ruler .now { position:absolute; top:-22px; transform:translateX(-50%); font-family:var(--font-mono); font-size:11px; font-weight:600; color:var(--text); white-space:nowrap; background:var(--bg-elevated); padding:1px 7px; border-radius:999px; border:1px solid var(--border-strong); }
-.leg-ruler .ruler .edge { top:-4px; }
-.ruler-anchors { position:relative; height:68px; margin:0 2px; }
-.ruler-anchors .ra { position:absolute; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; line-height:1.15; white-space:nowrap; font-size:10.5px; color:var(--text-muted); }
-.ruler-anchors .ra::before { content:""; width:1px; height:6px; background:var(--border-strong); margin-bottom:2px; }
-.ruler-anchors .ra.r1 { top:28px; } .ruler-anchors .ra.r1::before { height:34px; margin-top:-28px; }
-.ruler-anchors .ra b { font-family:var(--font-mono); font-size:11.5px; color:var(--text-dim); font-weight:500; }
-.ruler-anchors .ra em { font-style:normal; font-weight:500; }
-.ruler-anchors .ra.stop em { color:var(--bad); } .ruler-anchors .ra.tp em { color:var(--good); } .ruler-anchors .ra.add em { color:var(--warn); } .ruler-anchors .ra.entry em { color:var(--text-dim); }
-.ruler-anchors .ra:first-child { transform:none; align-items:flex-start; } .ruler-anchors .ra:last-child { transform:translateX(-100%); align-items:flex-end; }
-.leg-ruler .gain { margin-top:6px; }
+.leg-ruler .ruler .now { position:absolute; top:-26px; transform:translateX(-50%); font-family:var(--font-mono); font-size:13px; font-weight:600; color:var(--text); white-space:nowrap; background:var(--bg-elevated); padding:2px 9px; border-radius:999px; border:1px solid var(--text-muted); }
+.leg-ruler .ruler .edge { top:-4px; font-size:12px; font-weight:600; color:var(--bad); }
+/* Legenda fixa sob a régua: 4 células em ordem de preço (ponto da cor do marcador, nome, preço, P&L) — nada ancorado no marcador, nada se sobrepõe */
+.ruler-legend { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:6px 10px; margin:10px 2px 0; font-size:14px; color:var(--text); line-height:1.3; }
+.ruler-legend .rl { display:flex; align-items:baseline; flex-wrap:wrap; gap:0 5px; min-width:0; }
+.ruler-legend .rl::before { content:""; align-self:center; flex:none; width:9px; height:9px; border-radius:50%; background:var(--text-muted); }
+.ruler-legend .rl.stop::before { background:var(--bad); } .ruler-legend .rl.tp::before { background:var(--good); } .ruler-legend .rl.add::before { background:var(--warn); }
+.ruler-legend .rl em { font-style:normal; font-weight:600; }
+.ruler-legend .rl.entry em { color:var(--text-muted); }
+.ruler-legend .rl b { font-family:var(--font-mono); font-weight:500; }
+.ruler-legend .rl small { font-family:var(--font-mono); font-size:13px; }
+.ruler-legend .rl small.pos { color:var(--good); } .ruler-legend .rl small.neg { color:var(--bad); }
 /* Botões: Fechar como pill de perigo suave (vermelho translúcido → sólido no hover); confirmar sólido, cancelar discreto */
 .leg .pr-close .btn { border-radius:999px; padding:7px 14px; font-size:12.5px; font-weight:600; border:1px solid transparent; min-height:34px; transition:background .12s ease, color .12s ease; }
 .leg .pr-close [data-close="ask"], .leg .pr-close [data-close="yes"] { background:var(--bad-soft); color:var(--bad); }
@@ -209,7 +212,6 @@
     .leg-grid { grid-template-columns:repeat(2, minmax(0,1fr)); }
     .leg-pnl b { font-size:20px; }
     .leg .pr-close { grid-column:auto; width:100%; }
-    .ruler-anchors { height:64px; } .ruler-anchors .ra { font-size:10px; }
 }
 
 /* Mercado › BTC: gráfico de velas (lightweight-charts) + KPIs do perpétuo */

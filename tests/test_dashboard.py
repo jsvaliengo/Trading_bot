@@ -696,8 +696,8 @@ def test_martingale_dashboard_is_ring_legs_sheet_pnl_health():
     assert "$('eqperf-row').hidden" not in js   # Equity × Performance aparecem também no martingale
     assert "rc.appendChild(st)" in js and "$('mg-list').addEventListener('click', onClose)" in js
     assert 'id="ring-stats"' in html and html.index('class="kpis kpis-top"') < html.index('id="ring-stats"') < html.index('id="ring-card"')   # KPIs logo abaixo do saldo
-    # pernas como cards: cabeçalho, escada em barra, régua com rótulos ancorados, grade de métricas; perna vazia compacta
-    for marker in ('class="leg-h', 'class="leg-ladder"', 'class="ruler-anchors"', 'class="leg-grid"', 'class="leg wait"'):
+    # pernas como cards: cabeçalho, escada em barra, régua com legenda fixa (sem rótulo ancorado), grade de métricas; perna vazia compacta
+    for marker in ('class="leg-h', 'class="leg-ladder"', 'class="ruler-legend"', 'class="leg-grid"', 'class="leg wait"'):
         assert marker in js, marker
     assert "WebSocket de klines" not in js
 

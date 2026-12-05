@@ -577,8 +577,8 @@
         const mgRuler = (l) => {
             const long = l.side === 'LONG', avg = l.avg_price, be = l.breakeven_price, tp = l.tp_price, st = l.stop_price, nx = l.next_add_price, mk = l.mark_price;
             if (![avg, be, tp].every(isNum)) return '';
-            const pnlAt = (p) => fmt.money((p - be) * l.quantity * (long ? 1 : -1), { signed: true });   // líquido: do empate (fees já descontadas)
-            const marks = [[st, 'stop', 'Stop'], [nx, 'add', `Degrau ${l.level + 1}`], [be, 'entry', 'Empate'], [tp, 'tp', 'Alvo']].filter(m => isNum(m[0]));
+            const pnlNum = (p) => (p - be) * l.quantity * (long ? 1 : -1), pnlAt = (p) => fmt.money(pnlNum(p), { signed: true });   // líquido: do empate (fees já descontadas)
+            const marks = [[st, 'stop', 'Stop'], [nx, 'add', `Degrau ${l.level + 1}`], [be, 'entry', 'Empate'], [tp, 'tp', 'Alvo']].filter(m => isNum(m[0])).sort((a, b) => a[0] - b[0]);
             // Eixo: alvo → marco mais distante entre empate e degrau seguinte, + margem (maior de alvo→empate, 1 passo da escada).
             // Stop/preço fora do eixo prendem na borda com seta em vez de esticar a escala (stop de portfólio pode estar a 6× do preço).
             const far = isNum(nx) ? nx : be, margin = Math.max(Math.abs(tp - be), isNum(nx) ? Math.abs(avg - nx) : 0);
@@ -589,33 +589,16 @@
             const zone = (a, b, c) => `<div class="zone ${c}" style="left:${at(Math.min(a, b))};width:${(Math.abs(clamp(a) - clamp(b)) / (hi - lo) * 100).toFixed(2)}%"></div>`;
             const worst = isNum(st) ? st : (long ? lo : hi);   // sem stop (hedge cobre): vermelho até a borda
             const arrow = (v, txt) => out(v) === 'r' ? `${txt} →` : out(v) === 'l' ? `← ${txt}` : txt;
-            const edge = (v, txt) => out(v) ? `<span class="edge ${out(v)}">${arrow(v, txt)}</span>` : '';
-            // Escala de ganho sobre o verde: mín (empate) → máx (alvo), preenchida até o preço quando ele está dentro.
-            const z0 = Math.min(be, tp), z1 = Math.max(be, tp), zw = pct(z1) - pct(z0), inside = isNum(mk) && mk >= z0 && mk <= z1;
-            const fillCut = inside ? (long ? `0 ${100 - (pct(mk) - pct(z0)) / zw * 100}% 0 0` : `0 0 0 ${(pct(mk) - pct(z0)) / zw * 100}%`) : '';
-            const gl = (v, txt, side) => `<span class="gl ${side}" style="${side === 'r' ? `right:${(100 - pct(v)).toFixed(2)}%` : `left:${at(v)}`}">${txt}</span>`;
-            const [mn, mx] = [`mín ${pnlAt(be)}`, `máx ${pnlAt(tp)}`];
-            // faixa estreita: os 3 rótulos (mín/meio/máx) não cabem → uma linha só, ancorada no lado com espaço. A largura é a do CARD (grade de 2 no desktop).
-            const cardW = $('mg-list').clientWidth / (legsMode === 'detailed' && matchMedia('(min-width: 1101px)').matches ? 2 : 1) - 44;
-            const narrow = zw / 100 * cardW < 260;
-            const gain = `<div class="gain" aria-hidden="true">
-                ${inside && !narrow ? gl(mk, `agora ${pnlAt(mk)}`, 'now') : ''}
-                <div class="gbar${long ? '' : ' rev'}" style="left:${at(z0)};width:${zw.toFixed(2)}%"></div>
-                ${inside ? `<div class="gbar gfill${long ? '' : ' rev'}" style="left:${at(z0)};width:${zw.toFixed(2)}%;clip-path:inset(${fillCut})"></div>` : ''}
-                ${narrow
-                    ? gl(pct(z0) < 50 ? z0 : z1, `0 → ${mx}${inside ? ` · agora ${pnlAt(mk)}` : ''}`, pct(z0) < 50 ? 'l' : 'r')
-                    : gl(z0, long ? mn : mx, 'l') + gl((z0 + z1) / 2, pnlAt((be + tp) / 2), 'c') + gl(z1, long ? mx : mn, 'r')}
-            </div>`;
-            // Rótulos ancorados no próprio marcador (duas fileiras alternadas pra não se sobrepor), preço atual acima do eixo.
-            const anchored = marks.slice().sort((a, b) => a[0] - b[0]).map(([v, c, n], i) =>
-                `<span class="ra ${c} r${i % 2}" style="left:${at(v)}"><em>${arrow(v, n)}</em><b>${fmt.price(v)}</b><small>${pnlAt(v)}</small></span>`).join('');
+            // Marcadores a menos de 3% da largura um do outro alternam altura pra não virar um traço só.
+            const tall = []; marks.forEach(([v], i) => tall.push(i > 0 && pct(v) - pct(marks[i - 1][0]) < 3 && !tall[i - 1]));
+            const legend = marks.map(([v, c, n]) => `<span class="rl ${c}"><em>${arrow(v, n)}</em> <b>${fmt.price(v)}</b> <small class="${cls(pnlNum(v))}">(${pnlAt(v)})</small></span>`).join('');
             return `<div class="ruler" aria-hidden="true">
                 <div class="line"></div>${zone(worst, be, 'neg')}${zone(be, tp, '')}
-                ${marks.map(([v, c, n]) => `<span class="mk ${c}" style="left:${at(v)}" title="${n} ${fmt.price(v)} (${pnlAt(v)})"></span>`).join('')}
+                ${marks.map(([v, c, n], i) => `<span class="mk ${c}${tall[i] ? ' hi' : ''}" style="left:${at(v)}" title="${n} ${fmt.price(v)} (${pnlAt(v)})"></span>`).join('')}
                 ${isNum(mk) ? `<span class="mk mark" style="left:${at(mk)}" title="preço ${fmt.price(mk)}"></span><span class="now" style="left:${at(mk)}">${arrow(mk, 'preço')} ${fmt.price(mk)}</span>` : ''}
-                ${isNum(st) ? edge(st, `Stop ${fmt.price(st)}`) : ''}${isNum(mk) && !(isNum(st) && out(st) === out(mk)) ? edge(mk, `preço ${fmt.price(mk)}`) : ''}
+                ${isNum(st) && out(st) ? `<span class="edge ${out(st)}">${arrow(st, 'Stop')}</span>` : ''}
             </div>
-            <div class="ruler-anchors" aria-hidden="true">${anchored}</div>${gain}`;
+            <div class="ruler-legend" title="P&L da perna em cada ponto · máx ${pnlAt(tp)} no alvo">${legend}</div>`;
         };
         const unreal = (positions || []).map(p => p.unrealized_pnl_usd).filter(isNum);
         $('legs-sum').textContent = unreal.length ? `não realizado ${fmt.money(sum(unreal), { signed: true })}` : '';
