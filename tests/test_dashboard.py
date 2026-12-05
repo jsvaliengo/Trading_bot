@@ -1273,6 +1273,58 @@ def test_collect_summary_includes_kpis(monkeypatch):
     assert summary["exchange"] == exchange_label(global_config)
 
 
+def test_income_since_sums_by_type_caches_and_falls_back(monkeypatch):
+    """Helper único do "desde o início": filtra REALIZED_PNL/FUNDING_FEE/COMMISSION (TRANSFER fora) a partir de
+    `since` (piso PNL_SINCE_UTC), 1 chamada por conta a cada 5 min; None sem since, sem método ou com erro (1 WARNING)."""
+    monkeypatch.setattr(global_config, "PNL_SINCE_UTC", "", raising=False)
+    dashboard_data._income_cache.clear()
+    calls = []
+
+    def hist(**kw):
+        calls.append(kw)
+        return [_inc(1_000, "REALIZED_PNL", 5.0), _inc(2_000, "COMMISSION", -0.5), _inc(3_000, "FUNDING_FEE", -0.1), _inc(4_000, "TRANSFER", 100.0)]
+    ex = SimpleNamespace(get_income_history=hist)
+    rows = dashboard_data.income_since(ex, 1_000)
+    assert calls == [{"limit": 5000, "start_time": 1_000, "raise_errors": True}]
+    assert dashboard_data.income_totals(rows) == pytest.approx({"trades": 5.0, "funding": -0.1, "commission": -0.5, "net": 4.4})
+    assert dashboard_data.income_totals(rows, 2_000)["net"] == pytest.approx(-0.6)
+    assert dashboard_data.income_since(ex, 1_000) is rows and len(calls) == 1          # cache por conta
+    assert dashboard_data.income_since(ex, None) is None and dashboard_data.income_since(SimpleNamespace(), 1_000) is None
+    monkeypatch.setattr(global_config, "PNL_SINCE_UTC", "1970-01-01T00:00:02Z", raising=False)
+    assert dashboard_data.income_since(ex, 1_000) is not rows and calls[-1]["start_time"] == 2_000   # piso do reset de banca
+
+    def boom(**kw):
+        raise RuntimeError("bills off")
+    assert dashboard_data.income_since(SimpleNamespace(get_income_history=boom), 1_000) is None
+
+
+def test_collect_summary_capital_and_since_start_from_exchange_statement(monkeypatch):
+    """Capital inicial exibido = wallet − extrato desde o início; P&L total = equity − esse capital; funding/taxas
+    acumulados do mesmo extrato. O bot_state (initial_capital=100) só vale sem extrato."""
+    monkeypatch.setattr(global_config, "SIMULATED_BALANCE_USD", 0.0, raising=False)
+    monkeypatch.setattr(global_config, "PNL_SINCE_UTC", "", raising=False)
+    dashboard_data._income_cache.clear()
+    bot = _make_bot(initial_capital=100.0)
+    bot.account_created_ms = 1_000
+    bot.exchange = SimpleNamespace(
+        get_daily_pnl_from_binance=lambda: {"total": 5.0},
+        get_account_info=lambda: {"wallet_balance": 120.0, "unrealized_pnl": 2.0},
+        get_income_history=lambda **kw: [_inc(1_500, "REALIZED_PNL", 30.0), _inc(1_600, "COMMISSION", -1.0), _inc(1_700, "FUNDING_FEE", 0.5),
+                                         _inc(1_800, "TRANSFER", 50.0)],
+    )
+    s = dashboard_data.collect_summary(bot)
+    assert s["since_start"] == pytest.approx({"trades": 30.0, "funding": 0.5, "commission": -1.0, "net": 29.5, "from": s["since_start"]["from"]})
+    assert s["since_start"]["from"].startswith("1970-01-01T00:00:01")
+    assert s["initial_capital"] == pytest.approx(90.5) and s["total_pnl"] == pytest.approx(31.5) and s["last_balance"] == 122.0
+    assert s["roi_percent"] == pytest.approx(31.5 / 90.5 * 100, abs=1e-3)
+    assert s["funding_fee_total"] == 0.5 and s["commission_total"] == -1.0
+    # fallback: extrato indisponível → bot_state/DB como antes, sem quebrar
+    bot.exchange.get_income_history = lambda **kw: (_ for _ in ()).throw(RuntimeError("off"))
+    dashboard_data._income_cache.clear()
+    s = dashboard_data.collect_summary(bot)
+    assert s["since_start"] is None and s["initial_capital"] == 100.0 and s["total_pnl"] == 22.0
+
+
 def test_collect_summary_daily_pnl_breakdown(monkeypatch):
     """Subtítulo do card "Realizado hoje": parcelas por tipo somam o total."""
     monkeypatch.setattr(global_config, "SIMULATED_BALANCE_USD", 0.0, raising=False)
@@ -1953,7 +2005,7 @@ def test_index_has_cointech2u_sheet_card_and_hidden_cards():
     client = app.test_client()
     _login(client)
     html = client.get("/").data.decode()
-    assert 'id="sheet-card" hidden' in html and "Planilha — Estratégia Padrão" in html and "CoinTech2u" not in html
+    assert 'id="sheet-card" hidden' in html and "Planilha — Perfis de estratégia" in html and "CoinTech2u" not in html
     assert 'id="eng-card"' in html and 'id="trades-card"' in html
     for i in ("tile-last-bar", "tile-next-bar", "rdist-card", "cal-sub"):
         assert f'id="{i}"' in html
@@ -2806,6 +2858,10 @@ def _worker_account(monkeypatch, tmp_path, *, state=True, trades=True):
     uid = store.create_user("maria", "senha-forte")
     aid = store.create_account(uid, "bitget", "com worker", environment="prod", **_FAKE_KEYS)   # demo não consome crédito
     plain = store.create_account(uid, "bitget", "sem worker", **_FAKE_KEYS)
+    # contas criadas há 45 dias: o extrato "desde o início" do _FakeExchange fica determinístico (inclui os 9.0 de 40 dias atrás)
+    with store._conn:
+        store._conn.execute("UPDATE accounts SET created_at = ? WHERE id IN (?, ?)",
+                            ((datetime.now(timezone.utc) - timedelta(days=45)).isoformat(), aid, plain))
     d = tmp_path / "rt" / "accounts" / str(aid)
     d.mkdir(parents=True)
     if state:
@@ -2839,7 +2895,13 @@ def test_worker_account_reads_state_and_trades_from_worker_files(monkeypatch, tm
     app, client, aid, plain, d, made = _worker_account(monkeypatch, tmp_path)
     live = client.get(f"/api/live?account={aid}").get_json()
     s = live["summary"]
-    assert s["paused"] is True and s["running"] is False and s["initial_capital"] == 150.0 and s["closed_trades"] == 2
+    assert s["paused"] is True and s["running"] is False and s["closed_trades"] == 2
+    # capital exibido = wallet (95) − extrato desde o created_at (9.409), não os 150 do bot_state; P&L total = extrato + não realizado
+    assert s["initial_capital"] == pytest.approx(85.591) and s["total_pnl"] == pytest.approx(s["last_balance"] - 85.591)
+    assert s["since_start"]["net"] == pytest.approx(9.409) and s["since_start"]["commission"] == pytest.approx(-0.081)
+    assert s["funding_fee_total"] == pytest.approx(-0.01) and s["roi_percent"] == pytest.approx(s["total_pnl"] / 85.591 * 100, abs=1e-3)
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()   # KPI "Desde o início" lê o extrato, DB só como fallback
+    assert "const ss = s.since_start, net = ss ? ss.net : ft.net_usd;" in js
     assert [(p["symbol"], p["strategy_name"], p["mark_price"]) for p in live["positions"]] == [("ADAUSDT", "martingale_hedge", 0.51)]
     assert len(made) == 1 and made[0].creds == _FAKE_KEYS
     assert isinstance(app.config["HANDLES"][aid], acc_mod.WorkerAccount) and app.config["HANDLES"][aid].peak_equity == 160.0
@@ -2863,10 +2925,6 @@ def test_admin_clients_endpoint_one_row_per_account_and_user_403(monkeypatch, tm
     vêm do extrato da corretora (income desde o created_at da conta), não do banco de trades; cliente sem o método → None;
     drawdown/nível de conta só-leitura → None. Cache de 10 s por processo."""
     app, maria, aid, plain, d, _ = _worker_account(monkeypatch, tmp_path)
-    # contas criadas há 45 dias: o income de 40 dias atrás (9.0) entra em "desde o início" mas não em "7 dias"
-    with app.config["PLATFORM"]._conn:
-        app.config["PLATFORM"]._conn.execute("UPDATE accounts SET created_at = ? WHERE id IN (?, ?)",
-                                             ((datetime.now(timezone.utc) - timedelta(days=45)).isoformat(), aid, plain))
     assert maria.get("/api/admin/clients").status_code == 403
     admin = app.test_client()
     _login(admin)

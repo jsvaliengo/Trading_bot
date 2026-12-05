@@ -25,7 +25,7 @@ from ..core.config import config, exchange_label
 from . import accounts, asaas, assistant_routes, auth, credits, klines, users
 from .auth import login_required
 from .data import (_deploy_info, collect_forward_test, collect_history, collect_live, collect_martingale, collect_positions,
-                   collect_snapshot, collect_summary)
+                   collect_snapshot, collect_summary, income_since, income_totals)
 from .platform import PlatformStore
 
 logger = logging.getLogger(__name__)
@@ -173,6 +173,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             # shortcut: missing_symbols do worker lidos ao criar o handle; par marcado depois aparece após restart do dashboard
             client = accounts.exchange_client(acc["exchange"], creds, acc["environment"], worker_dir)
             handles[account_id] = accounts.WorkerAccount(client, worker_dir, account_id) if worker_dir else accounts.ReadOnlyAccount(client)
+            handles[account_id].account_created_ms = created_ms(acc)   # início do "desde o início" pelo extrato (collect_summary)
         return handles[account_id]
 
     app.config["ACCOUNT_BOT"] = account_bot   # outras rotas de conta (assistant_routes) resolvem a conta do mesmo jeito
@@ -268,21 +269,19 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         rows = [{**a, "has_bot": accounts.has_bot(a["id"])} for a in app.config["PLATFORM"].accounts_for(user["id"])]
         return jsonify({"user": user, "accounts": rows, "asaas": app.config.get("ASAAS_CLIENT") is not None})
 
+    def created_ms(acc):
+        return int(datetime.fromisoformat(acc["created_at"]).timestamp() * 1000)
+
     def exchange_income(acc, handle):
         """"7 dias" e "Desde o início" pelo extrato da corretora (trade + taxa + funding, líquido; dia UTC), não pelo
-        banco de trades (que nasce no reset e perdia a noite anterior): um fetch de bills desde o created_at da conta
-        na plataforma, somado por janela. (None, None) se o cliente não tem o método ou a chamada falhar.
-        shortcut: bills da Bitget cobrem 90 dias; conta mais antiga fica truncada, revisar se alguém reclamar."""
-        from ..core.trade_store import pnl_since_ms, trading_day_start
-        try:
-            start = max(int(datetime.fromisoformat(acc["created_at"]).timestamp() * 1000), pnl_since_ms() or 0)
-            rows = handle.exchange.get_income_history(limit=5000, start_time=start, raise_errors=True)
-        except Exception as exc:
-            logger.warning(f"Clientes: extrato da conta {acc['id']} indisponível: {exc}")
+        banco de trades (que nasce no reset e perdia a noite anterior): o mesmo extrato cacheado do card de KPIs
+        (`income_since`), somado por janela. (None, None) se o cliente não tem o método ou a chamada falhar."""
+        from ..core.trade_store import trading_day_start
+        rows = income_since(getattr(handle, "exchange", None), created_ms(acc))
+        if rows is None:
             return None, None
         week = int((trading_day_start() - timedelta(days=6)).timestamp() * 1000)
-        pnl = [(int(r["time"]), float(r["income"])) for r in rows if r["incomeType"] in ("REALIZED_PNL", "FUNDING_FEE", "COMMISSION")]
-        return round(sum(v for t, v in pnl if t >= week), 4), round(sum(v for _, v in pnl), 4)
+        return round(income_totals(rows, week)["net"], 4), round(income_totals(rows)["net"], 4)
 
     def client_row(acc):
         """Linha da página Clientes: números que o painel já monta por conta (summary/positions/forward test/créditos).

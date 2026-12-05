@@ -281,7 +281,11 @@
         setTile('st-unreal', fmt.money(s.unrealized_pnl, { signed: true }), legTxt || 'nenhuma posição aberta', cls(s.unrealized_pnl), s.unrealized_pnl);
         const bd = s.daily_pnl_breakdown || {};
         setTile('st-today', fmt.money(s.daily_pnl, { signed: true }), `trades ${fmt.money(bd.trades, { signed: true })} · funding ${fmt.money(bd.funding, { signed: true })} · comissão ${fmt.money(bd.commission, { signed: true })} · ${s.closed_trades_today ?? 0} fechado(s)`, cls(s.daily_pnl), s.daily_pnl);
-        setTile('st-net', fmt.money(ft.net_usd, { signed: true }), `${ft.trades || 0} trades · taxas ${fmt.money(-(ft.fees_usd || 0), { signed: true })} · funding ${fmt.money(s.funding_fee_total, { signed: true })}`, cls(ft.net_usd), ft.net_usd);
+        // extrato da corretora (summary.since_start) quando disponível; senão o banco de trades (ft)
+        const ss = s.since_start, net = ss ? ss.net : ft.net_usd;
+        setTile('st-net', fmt.money(net, { signed: true }), ss
+            ? `${s.closed_trades ?? 0} trades · taxas ${fmt.money(ss.commission, { signed: true })} · funding ${fmt.money(ss.funding, { signed: true })} · extrato desde ${fmt.day(String(ss.from || '').slice(0, 10))}`
+            : `${ft.trades || 0} trades · taxas ${fmt.money(-(ft.fees_usd || 0), { signed: true })} · funding ${fmt.money(s.funding_fee_total, { signed: true })}`, cls(net), net);
     }
     function renderNext() {
         const e = state.live && state.live.engine;
@@ -700,7 +704,7 @@
         }
         const maxCoins = Math.max(1, ...rows.map(r => Number(r[8]) || 0));
         $('sheet-table').querySelector('tbody').innerHTML = rows.map((r, i) => `<tr class="${i === cur ? 'cur' : ''}">
-            <td class="idx">${i + 1}</td><td>${esc(r[0])}</td><td class="sans">${esc(r[2])}</td><td class="r">${pcell(i)[0] ?? r[3]}</td><td class="r">${pcell(i)[0] ?? r[4]}</td><td class="r">${r[5]}</td><td class="r">${tab.rows.length ? pcell(i)[1] : Number(r[6]).toLocaleString('pt-BR')}</td><td class="sans"><span class="spill ${r[7] ? 'ok' : ''}">${r[7] ? 'ON' : 'OFF'}</span></td><td class="r"><span class="abar"><i style="width:${(Number(r[8]) / maxCoins * 100).toFixed(0)}%"></i></span>${r[8]}</td></tr>`).join('');
+            <td class="idx">${i + 1}</td><td>${esc(r[0])}</td><td class="sans">${esc(tab.name || r[2])}</td><td class="r">${pcell(i)[0] ?? r[3]}</td><td class="r">${pcell(i)[0] ?? r[4]}</td><td class="r">${r[5]}</td><td class="r">${tab.rows.length ? pcell(i)[1] : Number(r[6]).toLocaleString('pt-BR')}</td><td class="sans"><span class="spill ${r[7] ? 'ok' : ''}">${r[7] ? 'ON' : 'OFF'}</span></td><td class="r"><span class="abar"><i style="width:${(Number(r[8]) / maxCoins * 100).toFixed(0)}%"></i></span>${r[8]}</td></tr>`).join('');
         const bases = new Set((botPairs || []).map(p => String(p).replace(/USDT$/, '')));
         // Score por regras (verde/amarelo/vermelho/cinza=sem dado) com os números no tooltip.
         const scores = sh.scores || {}, cls = { green: 'l', yellow: 'w', red: 's' };
