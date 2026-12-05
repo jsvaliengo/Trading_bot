@@ -32,6 +32,7 @@ STRATEGY_TYPE = "martingale_hedge"
 SIDES = ("LONG", "SHORT")
 STALE_READ_GRACE_SECONDS = 30.0   # até aqui após um fill, leitura da exchange com qty menor é stale
 BASE_REJECT_LIMIT = 3             # bases rejeitadas seguidas (qualquer código) até tratar o par como indisponível
+ADD_RETRY_BACKOFF_S = 300.0       # adição de nível recusada pela exchange: espera antes de tentar de novo
 
 
 # ───────────────────────── matemática da escada (puras, testadas) ─────────────────────────
@@ -147,9 +148,10 @@ class Leg:
     qty: float = 0.0
     last_add_ts: float = 0.0  # epoch do último fill: intervalo mínimo entre adições
     base: float = 0.0         # B com que o ciclo abriu (FOLLOW_SHEET troca a base só pra ciclo novo); 0 = runner.base
+    add_retry_at: float = 0.0  # monotonic até o qual uma adição recusada não é retentada (não persiste)
 
     def reset(self) -> None:
-        self.level, self.last_fill, self.avg, self.qty, self.base = 0, 0.0, 0.0, 0.0, 0.0
+        self.level, self.last_fill, self.avg, self.qty, self.base, self.add_retry_at = 0, 0.0, 0.0, 0.0, 0.0, 0.0
 
 
 @dataclass
@@ -429,6 +431,7 @@ class MartingaleRunner:
             return
         if (not self.bot.paused and plan.symbol not in self.drain and leg.level < c.MARTINGALE_MAX_LEVELS
                 and time.time() - leg.last_add_ts >= c.MARTINGALE_MIN_ADD_INTERVAL_SECONDS
+                and time.monotonic() >= leg.add_retry_at
                 and add_triggered(price, leg.side, next_trigger(leg.last_fill, leg.side, c.MARTINGALE_STEP_PERCENT))):
             self._open(plan, leg, price, k=leg.level)
 
@@ -580,24 +583,30 @@ class MartingaleRunner:
         order = ex.place_market_order(symbol=sym, side="BUY" if side == "LONG" else "SELL",
                                       position_side=side, quantity=qty)
         if not order:
+            if k > 0:
+                # 45121 (mark vs market) no LINK SHORT, 05/12/26: sem isto a adição era retentada a cada tick.
+                leg.add_retry_at = time.monotonic() + ADD_RETRY_BACKOFF_S
+                logger.warning(f"⚠️ Martingale: {side} {sym} adição nível {k} recusada — nova tentativa em "
+                               f"{ADD_RETRY_BACKOFF_S / 60:.0f} min")
+                return False
             logger.error(f"❌ Martingale: ordem {what} {side} {sym} falhou")
-            if k == 0:
-                # Genérico pros códigos que não tratamos um a um (40805 "Unsupported operation" no CRV,
-                # 05/12/26): a base que a exchange recusa seguidas vezes não vai abrir no tick seguinte.
-                self._base_rejects[sym] = self._base_rejects.get(sym, 0) + 1
-                if self._base_rejects[sym] >= BASE_REJECT_LIMIT:
-                    mark = getattr(ex, "_mark_missing", None)   # Bitget persiste; _rebalance não o escolhe de novo
-                    if mark:
-                        mark(sym)
-                    self.pairs.pop(sym, None)
-                    self._base_rejects.pop(sym, None)
-                    logger.warning(f"⚠️ Martingale: {sym} base rejeitada {BASE_REJECT_LIMIT}× seguidas — vaga liberada")
+            # Genérico pros códigos que não tratamos um a um (40805 "Unsupported operation" no CRV,
+            # 05/12/26): a base que a exchange recusa seguidas vezes não vai abrir no tick seguinte.
+            self._base_rejects[sym] = self._base_rejects.get(sym, 0) + 1
+            if self._base_rejects[sym] >= BASE_REJECT_LIMIT:
+                mark = getattr(ex, "_mark_missing", None)   # Bitget persiste; _rebalance não o escolhe de novo
+                if mark:
+                    mark(sym)
+                self.pairs.pop(sym, None)
+                self._base_rejects.pop(sym, None)
+                logger.warning(f"⚠️ Martingale: {sym} base rejeitada {BASE_REJECT_LIMIT}× seguidas — vaga liberada")
             return False
         fill = _fill_price(order, price, f"Martingale {what} {side} {sym}")
         if k == 0:
             leg.reset()
             leg.base = base
             self._base_rejects.pop(sym, None)
+        leg.add_retry_at = 0.0
         leg.avg, leg.qty = add_fill(leg.avg, leg.qty, fill, float(order.get("executedQty") or 0) or qty)
         # Degrau medido do pior entre fill e mark: um fill acima do mercado (book raso do testnet,
         # 08/11/26) deixaria o próximo gatilho já satisfeito no tick seguinte.
