@@ -2676,12 +2676,40 @@ def test_strategy_profile_column_defaults_to_aggressive_and_migrates_old_db(tmp_
     con.close()
     store = PlatformStore(str(db), secret="s")
     assert store.account_profile(1) == "aggressive" and store.account(1)["strategy_profile"] == "aggressive"
+    assert store.account(1)["strategy_profile_auto"] is False   # conta antiga já escolheu: a banca não mexe nela
     store.set_account_profile(1, "moderate")
     assert PlatformStore(str(db), secret="s").account_profile(1) == "moderate"   # idempotente e persistido
     with pytest.raises(ValueError):
         store.set_account_profile(1, "yolo")
     with pytest.raises(KeyError):
         store.account_profile(99)
+
+
+def test_new_account_profile_follows_equity_until_user_picks(monkeypatch):
+    """Conta nova nasce auto: probe (96,5) → moderate; test com 5000 → aggressive; escolha manual desliga o automático."""
+    from trading_bot.web import accounts as acc_mod
+    app, made = _app_with_secret(monkeypatch)
+    uid = app.config["PLATFORM"].create_user("maria", "senha-forte")
+    maria = app.test_client()
+    _login(maria, user="maria", pw="senha-forte")
+    acc = _post(maria, "/api/accounts", {"label": "nova", "user_id": uid, **_FAKE_NEW}).get_json()["account"]
+    aid = acc["id"]
+    assert acc["strategy_profile"] == "moderate" and acc["strategy_profile_auto"] is True and acc["last_check_ok"] is True
+    monkeypatch.setattr(acc_mod, "probe", lambda *a, **k: {"ok": True, "equity": 5000.0, "available": 1.0, "positions": 0})
+    assert _post(maria, f"/api/accounts/{aid}/test", {}).get_json()["account"]["strategy_profile"] == "aggressive"
+    r = maria.get(f"/api/accounts/{aid}/profile").get_json()
+    assert r["profile"] == "aggressive" and r["auto"] is True
+    r = _post(maria, f"/api/accounts/{aid}/profile", {"profile": "conservative"}).get_json()
+    assert r["profile"] == "conservative" and r["auto"] is False
+    monkeypatch.setattr(acc_mod, "probe", lambda *a, **k: {"ok": True, "equity": 500.0, "available": 1.0, "positions": 0})
+    assert _post(maria, f"/api/accounts/{aid}/test", {}).get_json()["account"]["strategy_profile"] == "conservative"
+    monkeypatch.setattr(acc_mod, "probe", lambda *a, **k: {"ok": False, "error": "apikey inválida"})
+    aid2 = _post(maria, "/api/accounts", {"label": "sem banca", **_FAKE_NEW}).get_json()["account"]
+    assert aid2["strategy_profile"] == "aggressive" and aid2["strategy_profile_auto"] is True   # probe falhou: não decide
+    html = maria.get("/").data.decode()
+    assert 'data-profile-auto="0"' in html and 'id="profile-auto"' in html
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert "Perfil definido automaticamente pela banca" in js and "Perfil escolhido por você." in js and "O perfil inicial sai da banca" in js
 
 
 def test_profile_route_owner_ok_observer_403_invalid_400(monkeypatch, tmp_path):

@@ -26,7 +26,7 @@ from ..core import control_file
 from ..core.bot_state_serde import BotStatePersistence
 from ..core.config import config
 from ..core.martingale import portfolio_stop_floor
-from ..services.strategy_profiles import PROFILES, profile_row
+from ..services.strategy_profiles import PROFILES, default_profile_for, profile_row
 from . import auth, credits, fx
 from .data import collect_summary
 from .auth import admin_required, login_required
@@ -229,6 +229,14 @@ def _owned(store, account_id: int) -> Optional[Dict[str, Any]]:
     return acc
 
 
+def _check_and_auto_profile(store, account_id: int, result: Dict[str, Any]) -> None:
+    """Grava a checagem e, enquanto o usuário não escolheu perfil (auto=1), define o perfil pela banca."""
+    store.record_account_check(account_id, result["ok"], "" if result["ok"] else result["error"])
+    profile = default_profile_for(result.get("equity")) if result["ok"] else None
+    if profile and store.account(account_id)["strategy_profile_auto"]:
+        store.set_account_profile(account_id, profile, auto=True)
+
+
 def _keys(body: Dict[str, Any]) -> Optional[Dict[str, str]]:
     keys = {k: str(body.get(k) or "").strip() for k in ("api_key", "api_secret", "passphrase")}
     return keys if all(keys.values()) else None
@@ -280,6 +288,7 @@ def register(app: Flask) -> None:
         except RuntimeError as exc:   # sem segredo da plataforma: não dá pra cifrar
             return _bad(str(exc), 503)
         store.set_account_cpf(account_id, cpf)
+        _check_and_auto_profile(store, account_id, probe(exchange, keys, environment))
         logger.info(f"🧩 Conta {account_id} ({exchange}) criada para o usuário {owner} por {user['username']!r}")
         return jsonify({"ok": True, "account": store.account(account_id)}), 201
 
@@ -330,7 +339,8 @@ def register(app: Flask) -> None:
             except ValueError as exc:
                 return _bad(str(exc))
             logger.info(f"🎯 Conta {account_id} agora no perfil {profile!r} por {auth.current_user()['username']!r}")
-        return jsonify({"ok": True, "profile": store.account_profile(account_id), "profiles": PROFILES})
+        return jsonify({"ok": True, "profile": store.account_profile(account_id), "profiles": PROFILES,
+                        "auto": store.account(account_id)["strategy_profile_auto"]})
 
     @app.route("/api/accounts/<int:account_id>/profile/preview")
     @login_required
@@ -461,5 +471,5 @@ def register(app: Flask) -> None:
         if acc is None:
             return _bad("conta não existe", 404)
         result = probe(acc["exchange"], store.account_credentials(account_id), acc["environment"])
-        store.record_account_check(account_id, result["ok"], "" if result["ok"] else result["error"])
+        _check_and_auto_profile(store, account_id, result)
         return jsonify({**result, "account": store.account(account_id)})

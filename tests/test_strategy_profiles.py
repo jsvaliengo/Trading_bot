@@ -6,8 +6,14 @@ import logging
 import pytest
 
 from trading_bot.services.martingale_pair_score import COINTECH2U_SHEET
-from trading_bot.services.strategy_profiles import (DEFAULT_PROFILE, PROFILES, AccountProfile, profile_row,
-                                                    profile_stop_usdt, profile_tables)
+from trading_bot.services.strategy_profiles import (AUTO_PROFILE_THRESHOLD_USDT, DEFAULT_PROFILE, PROFILES, AccountProfile,
+                                                    default_profile_for, profile_row, profile_stop_usdt, profile_tables)
+
+
+def test_default_profile_for_splits_at_2000_and_skips_unknown_equity():
+    assert AUTO_PROFILE_THRESHOLD_USDT == 2000.0
+    assert default_profile_for(1999.99) == "moderate" and default_profile_for(2000.0) == "aggressive"
+    assert default_profile_for(None) is None and default_profile_for(0.0) is None
 
 
 @pytest.mark.parametrize("profile, equity, first, stop_usdt, stop_pct", [

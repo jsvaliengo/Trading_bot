@@ -35,6 +35,14 @@ PROFILES: Dict[str, Dict[str, str]] = {
                                   "mas um stop pode levar boa parte da banca."},
 }
 STOP_PCT = {"conservative": 15.0, "moderate": 25.0}   # ausente = stop em $ da planilha
+AUTO_PROFILE_THRESHOLD_USDT = 2000.0   # perfil inicial pela banca (dono, 05/12/26): abaixo = moderate, a partir = aggressive
+
+
+def default_profile_for(equity: Optional[float]) -> Optional[str]:
+    """Perfil inicial da conta pela banca; None quando a equity é desconhecida (não decide)."""
+    if equity is None or equity <= 0:
+        return None
+    return "aggressive" if equity >= AUTO_PROFILE_THRESHOLD_USDT else "moderate"
 
 
 def profile_row(profile: str, equity: Optional[float]) -> Optional[Dict[str, Any]]:
