@@ -62,23 +62,34 @@
     <button class="burger" id="sidebar-toggle" type="button" aria-label="Abrir menu" aria-controls="sidebar" aria-expanded="false">☰</button>
     <div class="top-id">
         <h1 class="top-title" id="top-title">Orbe</h1>
-        <span class="env env-{{ environment }}">{{ exchange_label }}</span>
-        <span class="state" id="state-pill" aria-live="polite">carregando</span>
+        <span class="chip ctx" id="ctx-chip"><span class="env env-{{ environment }}">{{ exchange_label }}</span><span class="state" id="state-pill" aria-live="polite">carregando</span></span>
+        <a class="chip" id="profile-tag" href="#sheet" data-page="sheet" hidden title="Perfil de estratégia desta conta (trocar na página Estratégia)"></a>
         <span class="tag warn" id="ro-tag" hidden title="Conta sem bot neste processo: saldo e posições lidos da corretora; sem Pausar/Retomar/Fechar">só leitura</span>
         <span class="tag warn" id="observer-tag" hidden title="Conta de outro usuário: o painel mostra tudo, mas Pausar/Retomar/Fechar/Drenar e créditos ficam com o dono"></span>
-        <a class="tag" id="profile-tag" href="#sheet" data-page="sheet" hidden title="Perfil de estratégia desta conta (trocar na página Estratégia)"></a>
-                <span class="tag" id="credits-tag" hidden title="Créditos pré-pagos: 20% do lucro líquido de cada ciclo positivo; sem saldo o martingale não abre ciclo novo"></span>
-        <span class="fx" id="fx-badge" hidden><b id="fx-rate"></b><span class="fx-pill" id="fx-at"></span><button class="fx-toggle" id="fx-toggle" type="button" aria-label="Trocar moeda principal">ver em R$</button></span>
+        <span class="tag" id="credits-tag" hidden title="Créditos pré-pagos: 20% do lucro líquido de cada ciclo positivo; sem saldo o martingale não abre ciclo novo"></span>
     </div>
     <div class="hero" aria-label="Resumo">
         <span><span class="tl">Equity</span><b class="tv" id="hd-equity">—</b></span>
         <span><span class="tl">Hoje</span><b class="tv" id="hd-today">—</b></span>
     </div>
+    <!-- câmbio + tema: no celular o main.js move este bloco para dentro do menu do avatar -->
+    <div class="top-tools" id="top-tools">
+        <span class="chip fx" id="fx-badge" hidden><b id="fx-rate"></b><button class="fx-toggle" id="fx-toggle" type="button" aria-label="Trocar moeda principal">R$</button></span>
+        <button class="icon-btn" id="theme-toggle" type="button" aria-label="Alternar tema claro/escuro" title="Tema">◐</button>
+    </div>
     <time class="clock" id="clock" aria-label="Hora em São Paulo">--:--:--</time>
-    <button class="icon-btn" id="theme-toggle" type="button" aria-label="Alternar tema claro/escuro" title="Tema">◐</button>
-    {% if accounts|length > 1 %}<select class="acct-sel" id="acct-sel" aria-label="Conta" title="Conta exibida no painel">{% for a in accounts %}<option value="{{ a.id }}" data-has-bot="{{ '1' if a.id in bots else '0' }}" data-proc="{{ '1' if a.id in proc else '0' }}" data-owner="{{ a.user_id }}" data-owner-name="{{ a.owner }}" data-profile="{{ a.strategy_profile }}" data-profile-auto="{{ '1' if a.strategy_profile_auto else '0' }}" data-env="{{ a.environment }}">{{ a.label }}{{ ' (' ~ a.owner ~ ')' if a.user_id != user.id else '' }} · {{ 'PROD' if a.environment == 'prod' else 'DEMO' }}</option>{% endfor %}</select><span class="tag" id="acct-env" title="Ambiente da conta exibida"></span>{% endif %}
-    <div class="profile" id="profile"><button class="profile-btn" id="profile-btn" type="button" title="Meu perfil: trocar a senha"><span class="avatar" aria-hidden="true">{{ (user.display_name or user.username or '?')[:1]|upper }}</span><span class="profile-name">{{ user.display_name or user.username }}<small>{{ 'admin · ' if user.role == 'admin' else '' }}{{ accounts|length }} conta(s)</small></span></button>
-        <form class="user-menu" action="/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}">{% if push_key %}<button class="btn btn-quiet btn-xs" type="button" id="push-btn" title="Notificação do navegador/celular a cada trade fechado">Ativar notificações</button> <small class="dim" id="push-state"></small> {% endif %}<a class="btn btn-quiet btn-xs" href="/termos">Termos de uso</a> <button class="btn btn-quiet btn-xs" type="submit">Sair</button></form></div>
+    {% if accounts|length > 1 %}<span class="acct" id="acct"><select class="acct-sel" id="acct-sel" aria-label="Conta" title="Conta exibida no painel">{% for a in accounts %}<option value="{{ a.id }}" data-has-bot="{{ '1' if a.id in bots else '0' }}" data-proc="{{ '1' if a.id in proc else '0' }}" data-owner="{{ a.user_id }}" data-owner-name="{{ a.owner }}" data-profile="{{ a.strategy_profile }}" data-profile-auto="{{ '1' if a.strategy_profile_auto else '0' }}" data-env="{{ a.environment }}">{{ a.label }}{{ ' (' ~ a.owner ~ ')' if a.user_id != user.id else '' }}</option>{% endfor %}</select><span class="tag" id="acct-env" title="Ambiente da conta exibida"></span></span>{% endif %}
+    <div class="profile" id="profile">
+        <button class="profile-btn" id="profile-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="user-menu" title="Meu perfil"><span class="avatar" aria-hidden="true">{{ (user.display_name or user.username or '?')[:1]|upper }}</span><span class="sr-only">Meu perfil</span></button>
+        <div class="user-menu" id="user-menu" hidden>
+            <div class="um-head"><b>{{ user.display_name or user.username }}</b><small>{{ 'admin · ' if user.role == 'admin' else '' }}{{ accounts|length }} conta(s)</small></div>
+            <div class="um-tools" id="um-tools"></div>
+            <button class="um-item" type="button" id="password-btn">Trocar a senha</button>
+            {% if push_key %}<button class="um-item" type="button" id="push-btn" title="Notificação do navegador/celular a cada trade fechado">Ativar notificações</button><small class="um-note" id="push-state"></small>{% endif %}
+            <a class="um-item" href="/termos">Termos de uso</a>
+            <form action="/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="um-item" type="submit">Sair</button></form>
+        </div>
+    </div>
 </header>
 
 <div class="banner" id="pause-banner" hidden role="status"></div>

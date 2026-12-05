@@ -641,6 +641,12 @@ def test_index_requires_auth_returns_html():
     # Topo: relógio (main.js atualiza a cada segundo), toggle de tema e Sair (POST com CSRF).
     assert b'id="clock"' in r.data and b'id="theme-toggle"' in r.data
     assert b'action="/logout"' in r.data and b'name="csrf"' in r.data
+    # Topo em uma linha: chip de contexto (exchange + estado), câmbio/tema num bloco e menu do avatar (Esc/clique fora no main.js)
+    html = r.data.decode()
+    assert 'id="ctx-chip"' in html and 'id="state-pill"' in html and 'id="top-tools"' in html and 'id="fx-toggle"' in html
+    assert 'id="profile-btn"' in html and 'aria-expanded="false" aria-controls="user-menu"' in html and 'id="user-menu" hidden' in html
+    menu = html.split('id="user-menu"')[1].split("</header>")[0]
+    assert 'id="password-btn"' in menu and 'href="/termos">Termos de uso' in menu and 'action="/logout"' in menu and 'id="um-tools"' in menu
     # Versão na URL dos assets: sem isso o navegador usa JS antigo após deploy.
     assert b"/static/js/main.js?v=" in r.data and b"/static/css/style.css?v=" in r.data
 
@@ -2439,7 +2445,8 @@ def test_account_environment_api_probe_and_handle_use_account_environment(monkey
     assert r.get_json()["account"]["environment"] == "prod"
     store.create_account(store.user_by_name("maria")["id"], "bitget", "Bitget demo", **_FAKE_KEYS)   # 2 contas → seletor no topo
     html = maria.get("/").data.decode()
-    assert 'data-env="prod">Bitget real · PROD' in html and 'data-env="demo">Bitget demo · DEMO' in html
+    # a opção traz só o nome; o ambiente vai no badge #acct-env dentro do mesmo controle (main.js lê data-env)
+    assert 'data-env="prod">Bitget real</option>' in html and 'data-env="demo">Bitget demo</option>' in html and 'id="acct-env"' in html
     # Testar conexão e o handle só-leitura criam o cliente no ambiente DA CONTA
     _post(maria, f"/api/accounts/{aid}/test", {})
     assert made[-1].environment == "prod"

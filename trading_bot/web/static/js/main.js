@@ -238,11 +238,12 @@
         if (isNum(fx.usd_brl)) {
             // fonte intradiária congela fora do horário de mercado: > 15 min sem cotação nova vira "atrasado" (amarelo)
             const stale = Date.now() - new Date(fx.fetched_at).getTime() > 15 * 60e3;
-            $('fx-rate').textContent = `${fx.pair === 'USDT/BRL' ? '1 USDT' : 'US$ 1'} = R$ ${fmt.num(fx.usd_brl)}`;
-            $('fx-at').textContent = stale ? `câmbio atrasado · ${fmt.dateTime(fx.fetched_at)}` : `câmbio ao vivo · ${fmt.time(fx.fetched_at)}`;
-            $('fx-at').className = 'fx-pill' + (stale ? ' warn' : '');
+            $('fx-rate').textContent = `${fx.pair === 'USDT/BRL' ? 'USDT' : 'US$'} ${fmt.num(fx.usd_brl)}`;
+            $('fx-badge').title = stale ? `câmbio atrasado · ${fmt.dateTime(fx.fetched_at)}` : `câmbio ao vivo · ${fmt.time(fx.fetched_at)}`;
+            $('fx-badge').classList.toggle('warn', stale);
         }
-        $('fx-toggle').textContent = currency === 'BRL' ? 'ver em US$' : 'ver em R$';
+        $('fx-toggle').textContent = currency === 'BRL' ? 'US$' : 'R$';
+        $('fx-toggle').title = $('fx-toggle').ariaLabel = currency === 'BRL' ? 'Ver valores em US$' : 'Ver valores em R$';
         $('btn-pause').disabled = !!s.paused; $('btn-resume').disabled = !s.paused;
         $('ctl-pause').disabled = !!s.paused; $('ctl-resume').disabled = !s.paused; $('ctl-pause').classList.toggle('on', !s.paused); $('ctl-resume').classList.toggle('on', !!s.paused);
         const banner = $('pause-banner');
@@ -726,7 +727,7 @@
         // 3 perfis (servidor: sh.profiles): abas trocam as colunas 1ª ordem/stop; o seletor troca o perfil da conta
         const profiles = sh.profiles || [], mine = profileKey(), tab = profiles.find(p => p.key === (sheetTab || mine)) || profiles[0] || { rows: [] };
         const pname = (k) => ((profiles.find(p => p.key === k) || {}).name || k);
-        const tag = $('profile-tag'); if (tag && profiles.length) { tag.hidden = false; tag.textContent = `Perfil ${pname(mine)}`; }
+        const tag = $('profile-tag'); if (tag && profiles.length) { tag.hidden = false; tag.textContent = pname(mine); }
         $('sheet-tabs').innerHTML = profiles.map(p => `<button type="button" role="tab" aria-selected="${p.key === tab.key}" class="chip${p.key === tab.key ? ' on' : ''}" data-ptab="${p.key}">${esc(p.name)}</button>`).join('');
         // cartões: 1ª ordem/stop da faixa atual (ou da 1ª faixa, abaixo dela); alavancagem da planilha, 9 níveis
         const row = rows[cur == null ? 0 : cur] || [], ri = cur == null ? 0 : cur;
@@ -1944,9 +1945,17 @@
     }
     const PW_FIELD = (label, hint) => ({ name: 'password', label, type: 'password', autocomplete: 'new-password', hint: hint || 'em branco = o painel gera uma senha e mostra uma vez' });
 
-    // Meu perfil (avatar do topo): trocar a própria senha.
-    const profileBtn = $('profile-btn');
-    if (profileBtn) profileBtn.addEventListener('click', async () => {
+    // Menu do perfil (avatar do topo): abre/fecha com clique, Esc e clique fora; no celular recebe câmbio + tema.
+    const profileBtn = $('profile-btn'), userMenu = $('user-menu');
+    const menuOpen = (on) => { userMenu.hidden = !on; profileBtn.setAttribute('aria-expanded', String(on)); };
+    profileBtn.addEventListener('click', () => menuOpen(userMenu.hidden));
+    document.addEventListener('click', (e) => { if (!userMenu.hidden && !$('profile').contains(e.target)) menuOpen(false); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !userMenu.hidden) { menuOpen(false); profileBtn.focus(); } });
+    { const mq = matchMedia('(max-width: 760px)'), tools = $('top-tools');
+      const place = () => (mq.matches ? $('um-tools') : $('clock').parentNode).insertBefore(tools, mq.matches ? null : $('clock'));
+      place(); mq.addEventListener('change', place); }
+    $('password-btn').addEventListener('click', async () => {
+        menuOpen(false);
         const ok = await formModal({ title: 'Meu perfil', hint: 'Trocar a senha de acesso ao painel.', submit: 'Trocar senha',
             fields: [{ name: 'current', label: 'Senha atual', type: 'password', autocomplete: 'current-password', required: true },
                      { name: 'new', label: 'Nova senha', type: 'password', autocomplete: 'new-password', required: true, hint: 'mínimo 8 caracteres' },

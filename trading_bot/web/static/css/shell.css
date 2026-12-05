@@ -307,7 +307,6 @@
     .kpi { min-height:120px; } .kpis-top .kpi { min-height:0; }
     .kpi-h { padding:12px 14px 0; } .kpis-top .kpi-h { padding:12px 14px; grid-template-columns:32px minmax(0,1fr); } .kpi-bar, .kpi-legs { margin-left:14px; margin-right:14px; }
     .kpi-v { font-size:22px; }
-    .top .user-menu, .top .profile-name { display:none; } /* no celular sobra o avatar; o Sair fica no rodapé do menu lateral */
     .page { gap:12px; }
     .shell { --gutter:12px; }
 }
@@ -316,19 +315,27 @@
 @media (max-width: 600px) {
     .pnl-wins > :last-child:nth-child(odd) { grid-column:1 / -1; } /* 3 blocos em 2 colunas: o 3º ocupa a linha */
     .hero { display:none; } /* os KPIs já trazem equity e P&L do dia logo abaixo do topo */
-    .burger { order:0; }
-    .top-id { order:1; }
-    .clock, .icon-btn { order:1; }
 }
 
 /* Plataforma › Usuários / Contas / Meu perfil: tabela do shell + ações em pílulas + formulário no modal genérico */
-.profile { display:flex; align-items:center; gap:8px; }
-.avatar { width:32px; height:32px; border-radius:50%; display:grid; place-items:center; background:var(--brand-gradient); color:var(--on-accent); font-weight:700; font-size:12.5px; flex:none; }
-.profile-name { display:flex; flex-direction:column; line-height:1.15; font-size:12.5px; font-weight:600; white-space:nowrap; }
-.profile-name small { font-weight:400; color:var(--text-muted); font-size:11px; }
-.profile-btn { all:unset; display:flex; align-items:center; gap:8px; cursor:pointer; border-radius:999px; padding:2px 6px 2px 2px; }
-.profile-btn:hover { background:var(--bg-elevated); }
+.profile { position:relative; display:flex; align-items:center; }
+.avatar { width:34px; height:34px; border-radius:50%; display:grid; place-items:center; background:var(--brand-gradient); color:var(--on-accent); font-weight:700; font-size:13px; flex:none; }
+.profile-btn { all:unset; display:flex; cursor:pointer; border-radius:50%; }
+.profile-btn:hover .avatar, .profile-btn[aria-expanded="true"] .avatar { box-shadow:0 0 0 3px var(--accent-soft); }
 .profile-btn:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+/* menu do avatar: nome/papel, (celular: câmbio + tema), senha, notificações, termos, sair */
+.top .user-menu { position:absolute; top:calc(100% + 10px); right:0; z-index:40; min-width:250px; display:flex; flex-direction:column; gap:2px; padding:8px; background:var(--bg-solid); border:1px solid var(--border); border-radius:16px; box-shadow:var(--shadow-nav); }
+.top .user-menu[hidden] { display:none; }
+.um-head { display:flex; flex-direction:column; gap:2px; padding:8px 10px 10px; margin-bottom:4px; border-bottom:1px solid var(--border); font-size:14px; }
+.um-head small { color:var(--text-muted); font-size:13px; }
+.um-item { all:unset; display:block; width:100%; box-sizing:border-box; padding:9px 10px; border-radius:10px; font-size:14px; font-weight:600; color:var(--text-dim); cursor:pointer; }
+.um-item:hover { background:var(--bg-elevated); color:var(--text); }
+.um-item:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+.um-item:disabled { opacity:.5; cursor:not-allowed; }
+.um-note { display:block; padding:0 10px 8px; font-size:13px; color:var(--text-muted); }
+.um-note:empty { display:none; }
+.um-tools:empty { display:none; }
+.um-tools .top-tools { justify-content:space-between; margin:0; padding:6px 10px 10px; margin-bottom:4px; border-bottom:1px solid var(--border); }
 .pill-btn { border-radius:999px; padding:8px 18px; font-weight:700; background:var(--accent); color:var(--on-accent); border-color:transparent; white-space:nowrap; box-shadow:var(--shadow-brand); }
 .pill-btn:hover:not(:disabled) { background:var(--accent-dark); border-color:transparent; }
 .btn-primary { background:var(--accent); color:var(--on-accent); border-color:transparent; font-weight:700; box-shadow:var(--shadow-brand); }
@@ -363,10 +370,15 @@
 .acct-sel { font:inherit; font-size:12.5px; font-weight:600; color:var(--text); background:var(--bg-elevated); border:1px solid var(--border-strong); border-radius:999px; padding:6px 30px 6px 12px; max-width:170px; cursor:pointer; appearance:none; -webkit-appearance:none;
     background-image:linear-gradient(45deg, transparent 50%, var(--text-dim) 50%), linear-gradient(135deg, var(--text-dim) 50%, transparent 50%); background-position:calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size:5px 5px; background-repeat:no-repeat; }
 .acct-sel:hover { border-color:var(--accent-text); }
-#ro-tag { font-size:11px; }
+/* topo: seletor + ambiente num controle só (a opção traz só o nome; o badge DEMO/PROD vem do data-env no main.js) */
+.acct { display:inline-flex; align-items:center; border:1px solid var(--border-strong); border-radius:999px; background:var(--bg-elevated); padding-right:6px; }
+.acct:hover, .acct:focus-within { border-color:var(--accent-text); }
+.acct .acct-sel { border:0; background-color:transparent; font-size:14px; max-width:200px; padding-right:24px; }
+.acct .acct-sel:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+#acct-env { padding:3px 9px; }
 .table td.key { font-family:var(--font-mono); }
 /* o seletor rouba ~170px do topo: até 1500px a linha de meta (deploy/no ar há) sai pra não quebrar em 2 linhas */
-@media (max-width: 760px) { .acct-sel { flex-basis:100%; order:3; max-width:none; min-height:40px; } #acct-env { display:none; } }   /* no celular o texto da opção já traz · DEMO/PROD */
+@media (max-width: 760px) { .acct .acct-sel { flex:1; max-width:none; min-height:40px; } }
 body.readonly #pause-banner, body.readonly [data-action], body.readonly .pr-close, body.readonly #ft-card, body.readonly #eqperf-row,
 body.readonly #rdist-row, body.readonly #trades-card, body.readonly #eng-card { display:none !important; }
 /* observador (admin em conta de terceiros): some tudo que controla a conta ou mexe em crédito; o saldo (#credits-tag) fica */

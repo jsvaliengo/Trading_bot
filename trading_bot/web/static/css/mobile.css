@@ -8,10 +8,6 @@
     /* Topo fixo: linha 1 = título/estado/ambiente + relógio; linha 2 = hero (equity, hoje). */
     .top { gap:6px 8px; padding:6px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); border-radius:0; box-shadow:none; border-bottom:1px solid var(--border); }
     .banner { margin:10px max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); }
-    .top-id { flex:1; min-width:0; gap:8px; order:1; }
-    .clock { order:1; }
-    .top-title { font-size:13px; color:var(--text-muted); flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
-    .fx { flex-basis:100%; font-size:12px; gap:6px; flex-wrap:wrap; }
     .hero { display:flex; width:100%; gap:16px; order:2; }
     /* com o anel na tela, o saldo/hoje vive no centro dele: o topo fixo encolhe para título + estado + ações */
     body:has(#ring-card:not([hidden])) .hero { display:none; }
