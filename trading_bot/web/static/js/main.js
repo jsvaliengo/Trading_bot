@@ -764,7 +764,7 @@
             : `${c}: sem dado ainda`;
         const pill = (c) => { const sc = scores[c + 'USDT']; return `<span class="side ${cls[(sc || {}).color] || 'u'}${bases.has(c) ? ' on' : ''}" title="${esc(tip(c, sc))}">${esc(c)}</span>`; };
         const at = sh.scores_updated_at ? Date.parse(sh.scores_updated_at) : NaN;
-        $('sheet-coins').innerHTML = 'Moedas da planilha: ' + (sh.green || []).map(pill).join('') + ' <span>planilha: evitar (voláteis/memecoins):</span> ' + (sh.red || []).map(pill).join('')
+        $('sheet-coins').innerHTML = 'Moedas da estratégia: ' + (sh.green || []).map(pill).join('') + ' <span>estratégia: evitar (voláteis/memecoins):</span> ' + (sh.red || []).map(pill).join('')
             + ` <small>· score ${isNum(at) ? 'atualizado há ' + fmt.ago((Date.now() - at) / 1000) : 'ainda sem dado'}</small>`
             + ((sh.unavailable || []).length ? `<br><small>não negociáveis nesta conta/ambiente: ${esc(sh.unavailable.join(', '))}</small>` : '');
         // Ranking pelo score: top N (N = moedas da faixa atual) + onde ficaram os pares ativos fora do top.
@@ -1571,9 +1571,9 @@
         const syms = tableView('watch', watchSyms(), { sort: null, render: renderWatch, match: () => true, text: () => '',   // filtro/busca já aplicados em watchSyms (antes do corte)
             cols: { symbol: s => coinBase(s), last: s => (ov.mini[s] || {}).last, change: s => (ov.mini[s] || {}).change_24h_pct, star: s => (act.includes(s) ? 1 : 0) } });
         dropCharts('watch-spark-');
-        if (!syms.length) { tb.innerHTML = `<tr><td colspan="6" class="empty sans">${$('watch-card').classList.contains('filtered') ? 'Nenhuma moeda com esse filtro.' : 'Sem moedas na planilha.'}</td></tr>`; return; }
+        if (!syms.length) { tb.innerHTML = `<tr><td colspan="6" class="empty sans">${$('watch-card').classList.contains('filtered') ? 'Nenhuma moeda com esse filtro.' : 'Sem moedas na estratégia.'}</td></tr>`; return; }
         tb.innerHTML = syms.map((sym, i) => { const q = ov.mini[sym] || {}, sc = scores[sym] || {}, ch = q.change_24h_pct;
-            return `<tr><td class="idx">${i + 1}</td><td class="sans">${coinCell(sym, `USDT perp`)} <span class="side mini ${cl[sc.color] || 'u'}" title="score da planilha">${esc(sc.color === 'green' ? 'verde' : sc.color === 'yellow' ? 'amarelo' : sc.color === 'red' ? 'vermelho' : '—')}</span></td><td class="r">${fmt.price(q.last)}</td><td class="r ${cls(ch)}">${fmt.pct(ch)}</td><td><span class="wspark"><canvas id="watch-spark-${esc(coinBase(sym))}"></canvas></span></td><td class="r"><span class="star${act.includes(sym) ? ' on' : ''}" title="${act.includes(sym) ? 'par ativo no robô' : 'fora do robô'}">${act.includes(sym) ? '★' : '☆'}</span></td></tr>`; }).join('');
+            return `<tr><td class="idx">${i + 1}</td><td class="sans">${coinCell(sym, `USDT perp`)} <span class="side mini ${cl[sc.color] || 'u'}" title="score da estratégia">${esc(sc.color === 'green' ? 'verde' : sc.color === 'yellow' ? 'amarelo' : sc.color === 'red' ? 'vermelho' : '—')}</span></td><td class="r">${fmt.price(q.last)}</td><td class="r ${cls(ch)}">${fmt.pct(ch)}</td><td><span class="wspark"><canvas id="watch-spark-${esc(coinBase(sym))}"></canvas></span></td><td class="r"><span class="star${act.includes(sym) ? ' on' : ''}" title="${act.includes(sym) ? 'par ativo no robô' : 'fora do robô'}">${act.includes(sym) ? '★' : '☆'}</span></td></tr>`; }).join('');
         syms.forEach(sym => { const sp = (ov.mini[sym] || {}).spark || []; sparkline(`watch-spark-${coinBase(sym)}`, sp, sp.length > 1 && sp[sp.length - 1] < sp[0] ? p.bad : p.good); });
     }
     // Controle rápido: estado dos botões (os handlers são os mesmos data-action), ciclos novos e parâmetros da faixa
@@ -1733,7 +1733,7 @@
             kpi(`2. O bot ganha hoje por dia, com ${esc(cap)}`, perDay(obs.daily_usd, obs.daily_brl),
                 `${fmt.pct(obs.daily_pct)} ao dia (média de ${st.sample_days} dias) · pior quartil ${fmt._usd(sc[0].daily_usd)} · melhor ${fmt._usd(sc[2].daily_usd)} · ${both(obs.monthly_usd, obs.monthly_brl)}/mês`, cls(obs.daily_usd)),
             kpi('3. Capital necessário na corretora', isNum(req.capital) ? fmt._usd(req.capital) : '—',
-                isNum(req.capital) ? `para render ${fmt._usd(t.daily_usd)}/dia nessa taxa · ${fmt._usd(req.capital - d.capital, { signed: true })} em relação a hoje${req.sheet ? ` · planilha ${esc(req.sheet.label)}` : ''}`
+                isNum(req.capital) ? `para render ${fmt._usd(t.daily_usd)}/dia nessa taxa · ${fmt._usd(req.capital - d.capital, { signed: true })} em relação a hoje${req.sheet ? ` · estratégia ${esc(req.sheet.label)}` : ''}`
                     + `<br>com reserva de segurança: ${esc(fmt._usd(req.reserve_floor))} <small>(capital + stop da faixa $${req.sheet ? req.sheet.stop : 0} + ${fmt.num(d.reserve_pct, 0)}%)</small>` : 'o retorno observado não é positivo: nenhum capital chega lá nesse ritmo'),
             kpi('4. Dias reinvestindo até lá (sem depositar)', isNum(req.days_to_target) && req.days_to_target > 0 ? `~${req.days_to_target} dias` : dz(req.days_to_target),
                 `ritmo observado · pior quartil dos dias: ${dz(sc[0].days_to_target)} · melhor: ${dz(sc[2].days_to_target)}` + (isNum(req.capital) ? ` · depois disso, saque ${fmt._usd(t.daily_usd)}/dia e o capital fica` : '')),
@@ -1745,14 +1745,14 @@
         if (sh && (sh.today_row || sh.target_row)) {
             const faixa = (r) => `faixa ${esc(r.label)} USDT${r.max_bank ? ` (${r.min_bank}–${r.max_bank})` : ` (≥ ${r.min_bank})`}`;
             const resumo = (r) => `${faixa(r)} · 1ª ordem $${r.first_order} / $${r.first_order_short} · ${r.leverage}× · stop $${r.stop}${r.stop_pct ? ` (${r.stop_pct}% do pico)` : ''} · ${r.coins} moeda(s)`;
-            const hoje = `Hoje (${esc(fmt._usd(d.capital))}): ` + (sh.today_row ? resumo(sh.today_row) : 'abaixo da 1ª faixa da planilha (90 USDT)');
+            const hoje = `Hoje (${esc(fmt._usd(d.capital))}): ` + (sh.today_row ? resumo(sh.today_row) : 'abaixo da 1ª faixa da estratégia (90 USDT)');
             const meta = !isNum(req.capital) ? 'Meta: sem capital necessário (retorno não positivo)'
-                : sh.above_last ? `Meta (${esc(fmt._usd(req.capital))}): acima da última faixa da planilha (${sh.last_bank} USDT); fora do plano da planilha`
+                : sh.above_last ? `Meta (${esc(fmt._usd(req.capital))}): acima da última faixa da estratégia (${sh.last_bank} USDT); fora do plano da estratégia`
                 : sh.target_row ? `Meta (${esc(fmt._usd(req.capital))}): ${resumo(sh.target_row)}` + (sh.steps_up === 0 ? ' · mesma faixa de hoje' : ` · ${sh.steps_up} faixa(s) acima`)
-                : `Meta (${esc(fmt._usd(req.capital))}): abaixo da 1ª faixa da planilha`;
+                : `Meta (${esc(fmt._usd(req.capital))}): abaixo da 1ª faixa da estratégia`;
             const ti = sh.today_row && sh.today_row.index, gi = sh.target_row && sh.target_row.index;
             const rows = sh.rows_between.map(r => `<tr class="${r.index === ti || r.index === gi ? 'cur' : ''}"><td class="sans">${esc(r.label)}${r.index === ti ? '<small>hoje</small>' : ''}${r.index === gi ? '<small>meta</small>' : ''}</td><td class="r">$${r.first_order} / $${r.first_order_short}</td><td class="r">${r.leverage}×</td><td class="r">$${r.stop}</td><td class="r">${r.coins}</td></tr>`).join('');
-            steps.splice(3, 0, `<article class="kpi sim-lead sim-sheet" id="sim-sheet"><div class="kpi-h"><span class="kpi-l">Faixa da planilha para a meta</span><small class="kpi-s">${hoje}</small><small class="kpi-s">${meta}</small></div>`
+            steps.splice(3, 0, `<article class="kpi sim-lead sim-sheet" id="sim-sheet"><div class="kpi-h"><span class="kpi-l">Faixa da estratégia para a meta</span><small class="kpi-s">${hoje}</small><small class="kpi-s">${meta}</small></div>`
                 + (rows ? `<div class="table-scroll"><table class="table"><thead><tr><th scope="col">Banca (USDT)</th><th scope="col" class="r">1ª ordem L / S</th><th scope="col" class="r">Alavancagem</th><th scope="col" class="r">Stop</th><th scope="col" class="r">Moedas</th></tr></thead><tbody>${rows}</tbody></table></div>` : '') + '</article>');
         }
         // Rumo ao capital necessário: progresso capital atual / necessário; dias = o mesmo cálculo do passo 4, refeito a cada carga
@@ -2082,7 +2082,7 @@
                             ENV_FIELD];
             if (IS_ADMIN && usersForOwner.length) fields.push({ name: 'user_id', label: 'Dono', type: 'select', value: String(ME_ID), options: usersForOwner.map(u => [String(u.id), `${u.display_name || u.username} (${u.username})`]) });
             fields.push(CPF_FIELD);
-            const out = await formModal({ title: 'Nova conta', hint: 'As chaves são cifradas ao salvar e não são exibidas depois. O perfil inicial sai da banca: menos de 2.000 USDT = Moderado; 2.000 ou mais = Agressivo (você troca depois na Planilha).', submit: 'Cadastrar', fields: fields.concat(KEY_FIELDS), onSubmit: (v) => apiPost('/api/accounts', v) });
+            const out = await formModal({ title: 'Nova conta', hint: 'As chaves são cifradas ao salvar e não são exibidas depois. O perfil inicial sai da banca: menos de 2.000 USDT = Moderado; 2.000 ou mais = Agressivo (você troca depois na Estratégia).', submit: 'Cadastrar', fields: fields.concat(KEY_FIELDS), onSubmit: (v) => apiPost('/api/accounts', v) });
             if (out) { loadAccounts(); formModal({ title: 'Conta cadastrada', hint: 'Use "Testar conexão" para validar as chaves. O seletor de conta no topo aparece depois de recarregar a página.' }); }
         });
         acctTable.addEventListener('click', async (e) => {

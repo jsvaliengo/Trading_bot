@@ -207,7 +207,7 @@ def _recommendations(sim: Dict[str, Any], stats: Dict[str, Any]) -> List[str]:
                        f"vs. {req['cycles_observed_per_day']:g} ciclos/dia observados.")
         if req["sheet"]:
             sh = req["sheet"]
-            rec.append(f"Faixa da planilha para ~{_money(req['capital'])}: banca {sh['label']} → 1ª ordem ${sh['first_order']}, "
+            rec.append(f"Faixa da estratégia para ~{_money(req['capital'])}: banca {sh['label']} → 1ª ordem ${sh['first_order']}, "
                        f"stop ${sh['stop']}, {sh['coins']} moeda(s).")
     if risks["stop_pct_of_capital"] is not None:
         rec.append(f"Risco: o stop de portfólio (${risks['stop_usd']:g}) vale {risks['stop_pct_of_capital']:.0f}% do capital atual"

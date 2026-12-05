@@ -2045,7 +2045,7 @@ def test_index_has_cointech2u_sheet_card_and_hidden_cards():
     client = app.test_client()
     _login(client)
     html = client.get("/").data.decode()
-    assert 'id="sheet-card" hidden' in html and "Planilha — Perfis de estratégia" in html and "CoinTech2u" not in html
+    assert 'id="sheet-card" hidden' in html and "Estratégia — Perfis" in html and "CoinTech2u" not in html
     assert 'id="eng-card"' in html and 'id="trades-card"' in html
     for i in ("tile-last-bar", "tile-next-bar", "rdist-card", "cal-sub"):
         assert f'id="{i}"' in html
@@ -2584,7 +2584,7 @@ def test_simulation_route_requires_store_and_returns_scenarios(tmp_path, monkeyp
     # resposta em passos + bloco de progresso "Rumo ao capital necessário" (estado verde é só JS: capital ≥ necessário)
     for txt in ("você precisa ganhar", "O bot ganha hoje por dia", "Capital necessário na corretora", "Dias reinvestindo até lá",
                 "Ciclos por dia necessários", 'id="sim-goal"', "Rumo ao capital necessário", "Capital atingido",
-                'id="sim-sheet"', "Faixa da planilha para a meta", "fora do plano da planilha", "faixa(s) acima"):
+                'id="sim-sheet"', "Faixa da estratégia para a meta", "fora do plano da estratégia", "faixa(s) acima"):
         assert txt in js, txt
     assert "Precisa ganhar por dia" in html and "Dias reinvestindo</th>" in html
     assert 'title="folga acima do capital necessário, protege a banca"' in html and "com reserva de segurança" in js and "reserve_pct: d.reserve_pct" in js

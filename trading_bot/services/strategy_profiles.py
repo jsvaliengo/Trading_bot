@@ -27,9 +27,9 @@ PROFILES: Dict[str, Dict[str, str]] = {
     "conservative": {"name": "Conservador",
                      "description": "Entradas menores e corte cedo: protege a banca, ganha menos por ciclo."},
     "moderate": {"name": "Moderado",
-                 "description": "Entradas da planilha e corte em 25%: equilíbrio entre ganho e proteção."},
+                 "description": "Entradas da estratégia e corte em 25%: equilíbrio entre ganho e proteção."},
     "aggressive": {"name": "Agressivo",
-                   "description": "Planilha completa e corte tardio: ganha mais por ciclo, mas uma queda forte "
+                   "description": "Estratégia completa e corte tardio: ganha mais por ciclo, mas uma queda forte "
                                   "pode levar boa parte da banca."},
 }
 STOP_PCT = {"conservative": 15.0, "moderate": 25.0}   # ausente = stop em $ da planilha
