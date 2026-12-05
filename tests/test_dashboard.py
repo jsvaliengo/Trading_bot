@@ -2751,11 +2751,11 @@ def test_profile_route_owner_ok_observer_403_invalid_400(monkeypatch, tmp_path):
     _login(joao, "joao", "senha-forte")
     assert joao.get(f"/api/accounts/{aid}/profile").status_code == 404                           # conta invisível
     html = maria.get("/").data.decode()
-    assert 'data-profile="conservative"' in html and 'id="profile-sel"' in html and 'id="profile-tag"' in html
+    assert 'data-profile="conservative"' in html and 'id="profile-cards"' in html and 'id="profile-tag"' in html
     live = maria.get(f"/api/live?account={aid}").get_json()
     assert [p["key"] for p in live["sheet"]["profiles"]] == ["conservative", "moderate", "aggressive"]
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
-    assert "/profile`" in js and "Vale para as próximas entradas; o stop muda agora." in js and "sel.disabled = observer" in js
+    assert "/profile`" in js and "Vale para as próximas entradas; o stop muda agora." in js and 'disabled title="somente visualização"' in js and "Usar este perfil" in js and "Em uso nesta conta" in js
 
 
 def test_profile_preview_flags_switch_whose_stop_floor_is_above_equity(monkeypatch, tmp_path):

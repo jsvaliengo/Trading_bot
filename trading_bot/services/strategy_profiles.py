@@ -25,14 +25,12 @@ DEFAULT_PROFILE = "aggressive"
 MIN_FIRST_ORDER_USDT = 5.0   # minNotional da Bitget: ordem abaixo disso é recusada
 PROFILES: Dict[str, Dict[str, str]] = {
     "conservative": {"name": "Conservador",
-                     "description": "1ª ordem pela metade da planilha e stop em 15% da banca: cada ciclo rende menos, "
-                                    "mas um dia ruim custa no máximo 15% do pico."},
+                     "description": "Entradas menores e corte cedo: protege a banca, ganha menos por ciclo."},
     "moderate": {"name": "Moderado",
-                 "description": "1ª ordem da planilha e stop em 25% da banca: rende como a planilha, "
-                                "mas um dia ruim custa no máximo 25% do pico."},
+                 "description": "Entradas da planilha e corte em 25%: equilíbrio entre ganho e proteção."},
     "aggressive": {"name": "Agressivo",
-                   "description": "Planilha completa: 1ª ordem e stop de 60× a 1ª ordem; rende mais por ciclo, "
-                                  "mas um stop pode levar boa parte da banca."},
+                   "description": "Planilha completa e corte tardio: ganha mais por ciclo, mas uma queda forte "
+                                  "pode levar boa parte da banca."},
 }
 STOP_PCT = {"conservative": 15.0, "moderate": 25.0}   # ausente = stop em $ da planilha
 AUTO_PROFILE_THRESHOLD_USDT = 2000.0   # perfil inicial pela banca (dono, 05/12/26): abaixo = moderate, a partir = aggressive
