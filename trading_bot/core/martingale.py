@@ -392,6 +392,11 @@ class MartingaleRunner:
             except Exception as exc:
                 logger.warning(f"⚠️ Martingale: preço de {sym} indisponível ({exc})")
                 continue
+            if getattr(ex, "demo", False):
+                # demo: o ticker público é do mainnet; o simulador executa/marca pelo preço DELE (LTC divergiu 3%
+                # e abria/fechava em loop). Com perna aberta, usa o mark da posição; só a base vira pelo ticker.
+                marks = [float(by_key[k].get("mark_price") or 0) for k in (f"{sym}_{s}" for s in SIDES) if k in by_key]
+                price = next((m for m in marks if m > 0), price)
             if price <= 0:
                 continue
             for side in SIDES:

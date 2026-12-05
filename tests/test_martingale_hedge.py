@@ -183,6 +183,22 @@ def test_tp_closes_leg_at_average_plus_tp_and_reopens_next_tick(side, price):
     assert len(ex.positions) == 2 and len(ex.orders) == 3
 
 
+@pytest.mark.parametrize("demo,closed", [(True, []), (False, [("LTCUSDT", "SHORT", "Martingale TP nível 1")])])
+def test_demo_tick_uses_position_mark_not_mainnet_ticker(demo, closed):
+    # Bitget demo: ticker público (mainnet) 33,6 vs mark do simulador 34,4; SHORT aberta a 34,57 (TP 1% = 34,22)
+    ex = _Ex(price=34.57, min_notional=1.0)
+    ex.demo = demo
+    bot = _bot(ex, pairs=("LTCUSDT",))
+    r = mg.MartingaleRunner(bot)
+    r.start()
+    r.tick()
+    for p in ex.positions:
+        p["mark_price"] = 34.4
+    ex.price = 33.6
+    r.tick()
+    assert bot.closed == closed
+
+
 def test_paused_bot_still_takes_profit_but_opens_nothing():
     ex = _Ex(min_notional=1.0)
     bot = _bot(ex)
