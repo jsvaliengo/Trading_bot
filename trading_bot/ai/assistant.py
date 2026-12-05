@@ -37,7 +37,7 @@ equity → "saldo da conta"; P&L → "resultado" ou "lucro ou prejuízo"; não r
 nível N do martingale → "o robô já fez N entradas nessa moeda e está esperando o preço voltar para fechar com lucro";
 TP → "meta de lucro"; LONG/SHORT → "aposta na alta/na baixa"; drawdown → "queda em relação ao melhor momento";
 taxas → "taxas cobradas pela corretora"; ciclo → "rodada"; crédito = pré-pago, 20% do lucro líquido de cada rodada positiva;
-faixa da planilha → "a configuração para o tamanho atual da banca"."""
+faixa da estratégia → "a configuração para o tamanho atual da banca"."""
 
 SYSTEM_PROMPT = """Você é o assistente da conta {account_id} desta plataforma de trading automatizado, falando com o dono da conta.
 Quem lê é um cliente leigo, não um trader: explique como para um amigo que não entende do assunto.
@@ -76,7 +76,7 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
      "input_schema": {"type": "object", "properties": {
          "de": {"type": "string", "description": "dia inicial YYYY-MM-DD (opcional)"},
          "ate": {"type": "string", "description": "dia final YYYY-MM-DD (opcional; padrão hoje)"}}, "additionalProperties": False}},
-    {"name": "taxas_planilha", "description": "Taxas maker/taker e funding atuais dos pares operados + faixa da planilha CoinTech2u "
+    {"name": "taxas_planilha", "description": "Taxas maker/taker e funding atuais dos pares operados + faixa da estratégia CoinTech2u "
                                               "para a equity atual (1ª ordem, alavancagem, stop, nº de moedas) e pares ativos.",
      "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
     {"name": "creditos", "description": "Créditos pré-pagos da conta: saldo, percentual, se está esgotado/baixo e últimos lançamentos. "

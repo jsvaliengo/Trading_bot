@@ -53,7 +53,7 @@ Entregue aqui:
   conta 1 = exchange ativa com as chaves do .env, cifradas).
 - Login: `auth.authenticate()` (hash da tabela; .env como fallback), sessão guarda `user_id`/`username`.
 - Rotas: `account_bot()` resolve `?account=N`; `/api/me` lista usuário e contas (sem chaves).
-- Shell: menu lateral (Visão geral, P&L, Planilha, Sistema; "Contas" e "Usuários" como *em breve*),
+- Shell: menu lateral (Visão geral, P&L, Estratégia, Sistema; "Contas" e "Usuários" como *em breve*),
   perfil com o usuário logado, tema claro/escuro, KPIs de **perpétuo** (equity, margem usada ×
   disponível, P&L não realizado por perna, realizado do dia UTC, funding acumulado) e, por posição,
   alavancagem, notional, margem, marca, liquidação e ROE.

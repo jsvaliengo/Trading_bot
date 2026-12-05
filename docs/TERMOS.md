@@ -19,7 +19,7 @@
 
 A plataforma roda um robô de negociação automatizada em contratos perpétuos (futuros USDT-M) da Bitget, **dentro da conta do próprio cliente**.
 
-A estratégia é o *martingale com hedge*, seguindo a planilha de referência por faixa de banca (estilo CoinTech2u): o tamanho da primeira ordem, o número de moedas e o stop dependem do saldo da conta.
+A estratégia é o *martingale com hedge*, seguindo a tabela de referência por faixa de banca (estilo CoinTech2u): o tamanho da primeira ordem, o número de moedas e o stop dependem do saldo da conta.
 
 O operador (Josias) configura o robô, acompanha o funcionamento e atualiza o software. Cada cliente tem um processo próprio do robô, isolado dos demais.
 
@@ -29,7 +29,7 @@ O operador (Josias) configura o robô, acompanha o funcionamento e atualiza o so
 
 - Ter uma conta própria na Bitget, com futuros habilitados e em **Hedge Mode** (posições LONG e SHORT ao mesmo tempo).
 - Criar uma **chave de API só de negociação**, **sem permissão de saque**, e cadastrá-la no painel. A chave é guardada cifrada e nunca é exibida de volta (só os 4 últimos caracteres).
-- Depositar o capital na própria Bitget. A planilha de referência começa na faixa de 90 USDT; depósito mínimo recomendado: **90 USDT** (primeira faixa da planilha).
+- Depositar o capital na própria Bitget. A estratégia de referência começa na faixa de 90 USDT; depósito mínimo recomendado: **90 USDT** (primeira faixa da estratégia).
 - Manter a chave válida (não revogar, não expirar, não trocar permissões) enquanto quiser o serviço ativo. Chave inválida = robô parado.
 - Não operar manualmente no mesmo par enquanto o robô roda: posições abertas à mão confundem a escada.
 
@@ -38,7 +38,7 @@ O operador (Josias) configura o robô, acompanha o funcionamento e atualiza o so
 - **Perda total do capital é possível.** O backtest da própria estratégia (2022–2026, 31 moedas) liquidou uma conta de $300 dezenas de vezes na versão sem stop, e nenhuma variante teve queda de equity menor que 20%.
 - **Martingale aumenta a exposição a cada entrada.** Cada nível dobra a ordem anterior (até 9 níveis). Uma queda longa e sem volta leva a posição ao tamanho máximo com o prejuízo máximo.
 - **Alavancagem 20×.** Pequenas variações de preço viram grandes variações no saldo.
-- **Liquidação.** Em bancas pequenas, o stop em USDT da planilha pode ser maior que a própria banca; nesse caso a corretora liquida a posição **antes** do stop agir.
+- **Liquidação.** Em bancas pequenas, o stop em USDT da estratégia pode ser maior que a própria banca; nesse caso a corretora liquida a posição **antes** do stop agir.
 - **O stop de portfólio é uma proteção, não uma garantia.** Ele fecha tudo a mercado quando a perda desde o pico atinge o valor configurado e pausa o robô. Depende de preço disponível, de a corretora aceitar a ordem e do robô estar rodando. Após o stop, só uma pessoa retoma o robô.
 - **Resultados passados não garantem resultados futuros.** Taxa de acerto alta convive com perda do capital inteiro.
 - **Mercado 24 horas.** Movimentos acontecem de madrugada e em fins de semana; o robô opera o tempo todo.
@@ -57,7 +57,7 @@ O operador (Josias) configura o robô, acompanha o funcionamento e atualiza o so
 
 ## 5. O que o operador faz e não faz
 
-Faz: configura o robô conforme a planilha e a faixa de banca; monitora o funcionamento; atualiza o software; pode **pausar o robô por segurança** (falha técnica, mercado anormal, suspeita de problema) e avisar o cliente.
+Faz: configura o robô conforme a estratégia e a faixa de banca; monitora o funcionamento; atualiza o software; pode **pausar o robô por segurança** (falha técnica, mercado anormal, suspeita de problema) e avisar o cliente.
 
 Não faz: **não acessa fundos**; **não saca**; não transfere; **não garante resultado**; **não dá conselho de investimento**; não escolhe por conta própria aumentar o risco combinado.
 
