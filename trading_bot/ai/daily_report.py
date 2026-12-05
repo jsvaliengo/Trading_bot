@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 from ..core.config import config
 from ..core.trade_store import trading_day_start
 from ..observability.log_redaction import redact
+from ..web.pnl_report import account_day_pnl
 from . import pricing
 from .assistant import PLAIN_LANGUAGE_RULES, AccountTools, FakeProvider  # noqa: F401  (FakeProvider reexportado para os testes)
 
@@ -128,6 +129,11 @@ def collect(bot, platform, account_id: int, day: str) -> Dict[str, Any]:
             "worst": _trade(min(rows, key=lambda r: _f(r.get("pnl_net")))) if rows else None,
         }
 
+    # shortcut: o extrato é por dia UTC enquanto day_bounds segue DAILY_PNL_TZ_OFFSET_HOURS (0 em prod); revisar se mudar o fuso
+    acc = account_day_pnl(getattr(bot, "exchange", None), day)
+    if acc is not None:
+        facts["account_day"] = acc
+
     try:
         estado = tools.tool_estado()
         legs = estado.get("martingale_legs") or {}
@@ -170,6 +176,9 @@ def fallback_text(facts: Dict[str, Any]) -> str:
          f"já descontadas as taxas da corretora ({t['fees']:.2f} USDT).",
          f"Melhor rodada: {lado.get(t['best']['side'], '')} em {t['best']['symbol']} {t['best']['pnl_net']:.2f} USDT; "
          f"pior: {lado.get(t['worst']['side'], '')} em {t['worst']['symbol']} {t['worst']['pnl_net']:.2f} USDT."])
+    acc = facts.get("account_day")
+    if acc is not None:
+        ontem.append(f"Pelo extrato da corretora, o dia fechou em {acc['net']:.2f} USDT (resultado das rodadas, taxas e financiamento).")
     atencao = []
     for leg in facts.get("open_legs") or []:
         if (leg.get("level") or 0) >= 3:

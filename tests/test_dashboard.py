@@ -1590,11 +1590,11 @@ def test_pnl_report_aggregates_period_in_utc_day(_brt):
     assert t["start_equity"] == 110.0 and t["pct"] == pytest.approx(-2 / 110 * 100, rel=1e-4)
     # dia UTC (como na Bitget), mesmo com o bot em BRT: o trade de 03/11 01:00 UTC fica em 03/11
     assert [(d["day"], d["net"], d["trades"]) for d in out["daily"]] == [("2026-11-02", 3.0, 1), ("2026-11-03", -1.0, 1), ("2026-11-05", -4.0, 1)]
-    # sem income da exchange, o extrato da conta é zero dia a dia (calendário/acumulado)
+    # sem income da exchange, o extrato da conta é zero dia a dia (calendário/acumulado) e a tabela por símbolo fica vazia
     assert out["calendar"][:2] == [{"day": "2026-11-01", "net": 0.0}, {"day": "2026-11-02", "net": 0.0}]
     assert len(out["calendar"]) == len(out["cumulative"]) == 7 and all(c["value"] == 0.0 for c in out["cumulative"])
     assert out["period"] == {"usd": 0.0, "pct": None, "start_equity": None}
-    assert [(s["symbol"], s["net"], s["trades"], s["win_rate"]) for s in out["by_symbol"]] == [("ETHUSDT", -4.0, 1, 0.0), ("ADAUSDT", 2.0, 2, 50.0)]
+    assert out["by_symbol"] == []   # por símbolo vem do mesmo extrato do calendário (taxas por par batem com o total)
     assert [tr["symbol"] for tr in out["trades"]] == ["ETHUSDT", "ADAUSDT", "ADAUSDT"]  # saída desc
     # Análise de trading: N lucro / N perda, long : short, índice de P&L = 3 / |−5|
     assert (t["losses"], t["long"], t["short"]) == (2, 2, 1) and t["profit_factor"] == pytest.approx(0.6)
@@ -2243,7 +2243,10 @@ def test_accounts_api_crud_ownership_test_connection_and_no_secret_leak(monkeypa
     # a conta do bot deste processo mostra o ambiente do processo (BITGET_DEMO), não a coluna do banco
     monkeypatch.setattr(acc_mod.config, "BITGET_DEMO", True, raising=False)
     assert admin.get("/api/accounts").get_json()["accounts"][0]["environment"] == "demo"
+    html = admin.get("/").data.decode()   # seletor do topo e badge seguem a mesma regra
+    assert 'data-acct-env="demo"' in html and '<option value="1"' in html and 'data-env="demo">' in html.split('<option value="1"')[1].split("</option>")[0]
     monkeypatch.setattr(acc_mod.config, "BITGET_DEMO", False, raising=False)
+    assert 'data-acct-env="prod"' in admin.get("/").data.decode()
     assert admin.get("/api/accounts").get_json()["accounts"][0]["environment"] == "prod"
     # maria não mexe na conta 1 (do admin); mexe na dela
     assert _post(maria, "/api/accounts/1/label", {"label": "hack"}).status_code == 404
