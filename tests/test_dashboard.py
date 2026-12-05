@@ -697,7 +697,7 @@ def test_martingale_dashboard_is_ring_legs_sheet_pnl_health():
     assert "rc.appendChild(st)" in js and "$('mg-list').addEventListener('click', onClose)" in js
     assert 'id="ring-stats"' in html and html.index('class="kpis kpis-top"') < html.index('id="ring-stats"') < html.index('id="ring-card"')   # KPIs logo abaixo do saldo
     # pernas como cards: cabeçalho, escada em barra, régua com rótulos ancorados, grade de métricas; perna vazia compacta
-    for marker in ('class="leg-h"', 'class="leg-ladder"', 'class="ruler-anchors"', 'class="leg-grid"', 'class="leg wait"'):
+    for marker in ('class="leg-h', 'class="leg-ladder"', 'class="ruler-anchors"', 'class="leg-grid"', 'class="leg wait"'):
         assert marker in js, marker
     assert "WebSocket de klines" not in js
 
@@ -744,6 +744,26 @@ def test_legs_drawdown_flag_ui_present():
     assert "function legFlag(" in js and "const LEG_FLAG = " in js and "badge leg-flag" in js and "flag-${flag}" in js
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
     assert ".leg.flag-warn" in css and ".leg.flag-bad" in css and ".legs-flag" in css
+
+
+def test_legs_compact_mode_ui_present():
+    """Posições: chips Compacto|Detalhado (aria-pressed), linha compacta por par com toque que expande uma perna
+    (role=button + aria-expanded), ordenação por atenção e liquidação "—" quando 0/ausente/longe demais (>100%)."""
+    from trading_bot.web.app import create_app
+    app, _ = create_app(_make_bot())
+    client = app.test_client()
+    _login(client)
+    html = client.get("/").data.decode()
+    legs = html.split('id="legs-card"')[1].split("</section>")[0]
+    for s in ('data-legs-mode="compact"', 'data-legs-mode="detailed"', ">Compacto<", ">Detalhado<", 'aria-pressed="true"'):
+        assert s in legs, s
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert "function renderLegs(" in js and "const LEGS_MODE_KEY = " in js and "function setLegsMode(" in js
+    assert 'class="leg-row" role="button" tabindex="0" aria-expanded="false"' in js and 'aria-expanded="true"' in js
+    assert "legOpen === legKey(l) ? card(l, true) : mini(l)" in js and "const byRisk = " in js
+    assert "function liqCell(" in js and "dist > 100 ? '—'" in js and "liqCell(pos.liquidation_price, pos.mark_price)" in js
+    css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
+    assert ".leg.mini" in css and ".leg-pair" in css and "#mg-list.compact" in css and ".leg-pair > .leg.open" in css
 
 
 def test_overview_chart_autorotate_chip_present():

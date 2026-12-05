@@ -97,6 +97,12 @@
         if (l.level >= LEG_FLAG.warnLevel || loss >= LEG_FLAG.warnPct) return 'warn';
         return '';
     }
+    // Liquidação só informa quando está perto: em cross com conta grande ela vem 0 ou a centenas de % da marca → "—".
+    function liqCell(liq, mark) {
+        if (!isNum(liq) || liq <= 0 || !isNum(mark) || mark <= 0) return '—';
+        const dist = Math.abs(liq - mark) / mark * 100;
+        return dist > 100 ? '—' : `<b class="neg">${fmt.price(liq)}</b> <small>(${fmt.pct(dist, 1, false)})</small>`;
+    }
     const RING_C = ['#a78bfa', '#34d399', '#2dd4bf', '#60a5fa', '#fbbf24'];   // mesma ordem dos gradientes rg0..4 do anel
     const coinBase = (sym) => String(sym || '').replace(/USDT$/, '');
     const coinColor = (sym) => COIN_C[[...coinBase(sym)].reduce((h, c) => h + c.charCodeAt(0), 0) % COIN_C.length];
@@ -537,6 +543,34 @@
         if (!m) return;
         const rc = $('ring-stats'), st = $('status'); if (st.parentElement !== rc) rc.appendChild(st);   // tiles viram a linha de métricas abaixo da grade
         renderRing(m, s);
+        legsLast = [m, s, positions]; renderLegs(m, s, positions);
+    }
+
+    // Pernas: Compacto (padrão) = uma linha por par com LONG | SHORT, toque abre o card detalhado de UMA perna;
+    // Detalhado = todos os cards abertos (comportamento antigo). Modo lembrado em localStorage.
+    const LEGS_MODE_KEY = 'tradingbot-legs-mode';
+    let legsMode = 'compact', legOpen = null, legsLast = null;
+    const legKey = (l) => `${l.symbol}_${l.side}`;
+    function setLegsMode(mode) {
+        legsMode = mode; legOpen = null;
+        $$('[data-legs-mode]').forEach(b => { const on = b.dataset.legsMode === mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+        try { localStorage.setItem(LEGS_MODE_KEY, mode); } catch (e) { /* storage bloqueado */ }
+        if (legsLast) renderLegs(...legsLast);
+    }
+    $$('[data-legs-mode]').forEach(b => b.addEventListener('click', () => setLegsMode(b.dataset.legsMode)));
+    try { if (localStorage.getItem(LEGS_MODE_KEY) === 'detailed') legsMode = 'detailed'; } catch (e) { /* storage bloqueado */ }
+    setLegsMode(legsMode);
+    const legToggle = (e) => {   // acordeão: uma perna aberta por vez; botões internos (gráfico, Fechar) não alternam
+        const row = e.target.closest('.leg-row');
+        if (!row || !row.dataset.leg || !legsLast || e.target.closest('button, .pr-close')) return;
+        if (e.type === 'keydown') { if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); }
+        const k = row.dataset.leg; legOpen = legOpen === k ? null : k;
+        renderLegs(...legsLast);
+        const el = $('mg-list').querySelector(`[data-leg="${k}"]`); if (el) el.focus();
+    };
+    $('mg-list').addEventListener('click', legToggle); $('mg-list').addEventListener('keydown', legToggle);
+
+    function renderLegs(m, s, positions) {
         const away = (px, pct) => isNum(px) ? `<b>${fmt.price(px)}</b>${isNum(pct) ? ` <small>(${fmt.pct(pct)})</small>` : ''}` : '<b>—</b>';
         // Barra de saída: stop ─ degrau N+1 ─ empate ─ alvo, ponteiro no preço atual (anda a cada poll);
         // vermelho do stop ao empate, verde do empate ao alvo; rótulo = preço + P&L da perna naquele preço.
@@ -562,7 +596,7 @@
             const gl = (v, txt, side) => `<span class="gl ${side}" style="${side === 'r' ? `right:${(100 - pct(v)).toFixed(2)}%` : `left:${at(v)}`}">${txt}</span>`;
             const [mn, mx] = [`mín ${pnlAt(be)}`, `máx ${pnlAt(tp)}`];
             // faixa estreita: os 3 rótulos (mín/meio/máx) não cabem → uma linha só, ancorada no lado com espaço. A largura é a do CARD (grade de 2 no desktop).
-            const cardW = $('mg-list').clientWidth / (matchMedia('(min-width: 1101px)').matches ? 2 : 1) - 44;
+            const cardW = $('mg-list').clientWidth / (legsMode === 'detailed' && matchMedia('(min-width: 1101px)').matches ? 2 : 1) - 44;
             const narrow = zw / 100 * cardW < 260;
             const gain = `<div class="gain" aria-hidden="true">
                 ${inside && !narrow ? gl(mk, `agora ${pnlAt(mk)}`, 'now') : ''}
@@ -590,35 +624,61 @@
         $('legs-flag').hidden = !flagged.length;
         $('legs-flag').className = 'legs-flag ' + (flagged.some(l => legFlag(l, s.last_balance) === 'bad') ? 'bad' : 'warn');
         $('legs-flag').textContent = `${flagged.length} ${flagged.length === 1 ? 'perna' : 'pernas'} em atenção: ${flagged.map(l => `${coinBase(l.symbol)} ${l.side}`).join(', ')}`;
-        // Um card por perna, como a tela de posições de uma exchange: cabeçalho (par, lado, alavancagem),
-        // P&L + ROE em destaque, escada N de 9 como barra, a régua de saída grande e a grade de métricas.
-        // Perna sem posição vira um card compacto "aguardando entrada" com a próxima adição e o alvo.
+        // Card detalhado por perna (cabeçalho par/lado/alavancagem, P&L + ROE, escada N de 9, régua de saída, grade);
+        // linha compacta = cabeçalho + escada numa linha; perna sem posição = uma linha "aguardando entrada".
         const kv = (k, v) => isNum(v) || typeof v === 'string' ? `<div><dt>${k}</dt><dd>${v}</dd></div>` : '';
-        $('mg-list').innerHTML = (m.legs || []).map(l => {
-            const pos = (positions || []).find(p => p.symbol === l.symbol && p.side === l.side);
-            const age = pos && pos.entry_time ? (Date.now() - new Date(pos.entry_time).getTime()) / 36e5 : null;
+        const posOf = (l) => (positions || []).find(p => p.symbol === l.symbol && p.side === l.side);
+        const rank = (l) => { const f = posOf(l) ? legFlag(l, s.last_balance) : ''; return f === 'bad' ? 0 : f === 'warn' ? 1 : posOf(l) ? 2 : 3; };
+        const pnl = (l) => isNum(l.unrealized_pnl_usd) ? l.unrealized_pnl_usd : 0;
+        const byRisk = (a, b) => rank(a) - rank(b) || pnl(a) - pnl(b);   // atenção (vermelho, amarelo) → mais negativo → aguardando
+        const next = (l) => l.level >= l.max_levels ? 'teto da escada' : `próx. degrau @ ${away(l.next_add_price, l.next_add_pct)}`;
+        const head = (l, pos, flag, toggle) => {
             const long = l.side === 'LONG', lev = pos && isNum(pos.leverage) ? `<span class="leg-lev">${pos.leverage}×</span>` : '';
-            const flag = pos ? legFlag(l, s.last_balance) : '';
             const flagBadge = flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}: ${l.level}ª entrada, ${fmt.money(l.unrealized_pnl_usd, { signed: true })}</span>` : '';
-            const head = `<header class="leg-h">
-                <div class="leg-id"><button type="button" class="sym-btn leg-sym" data-chart="${esc(l.symbol)}">${esc(l.symbol.replace(/USDT$/, ''))}<small>USDT perp</small></button><span class="side ${long ? 'l' : 's'}">${esc(l.side)}</span>${lev}${draining.has(l.symbol) ? '<span class="badge warn">drenando</span>' : ''}${flagBadge}</div>
+            return `<header class="leg-h${toggle ? ' leg-row' : ''}"${toggle ? ` role="button" tabindex="0" aria-expanded="true" data-leg="${esc(legKey(l))}" title="Toque para recolher"` : ''}>
+                <div class="leg-id"><button type="button" class="sym-btn leg-sym" data-chart="${esc(l.symbol)}">${esc(coinBase(l.symbol))}<small>USDT perp</small></button><span class="side ${long ? 'l' : 's'}">${esc(l.side)}</span>${lev}${draining.has(l.symbol) ? '<span class="badge warn">drenando</span>' : ''}${flagBadge}</div>
                 ${pos ? `<div class="leg-pnl ${cls(l.unrealized_pnl_usd)}"><b>${fmt.money(l.unrealized_pnl_usd, { signed: true })}</b><small>${isNum(pos.roe_percent) ? `ROE ${fmt.pct(pos.roe_percent, 1)}` : fmt.pct(pos.unrealized_pnl_percent)}</small></div>` : ''}
                 ${pos ? closeCell(pos) : ''}
             </header>`;
-            if (!pos) return `<article class="leg wait">${head}
+        };
+        const card = (l, toggle) => {
+            const pos = posOf(l), long = l.side === 'LONG';
+            if (!pos) return `<article class="leg wait">${head(l, null, '', false)}
                 <p class="leg-wait">Aguardando entrada<small>${l.level >= l.max_levels ? 'teto da escada' : `próx. adição @ ${away(l.next_add_price, l.next_add_pct)}`} · alvo @ ${away(l.tp_price, l.tp_pct)}</small></p>
             </article>`;
+            const age = pos.entry_time ? (Date.now() - new Date(pos.entry_time).getTime()) / 36e5 : null, flag = legFlag(l, s.last_balance);
             const ladder = `<div class="leg-ladder"><span>Escada <b>${l.level} de ${l.max_levels}</b> ordens</span><div class="meter"><i style="width:${(l.level / l.max_levels * 100).toFixed(0)}%"></i></div><span>${l.level >= l.max_levels ? 'teto' : `próx. degrau @ ${away(l.next_add_price, l.next_add_pct)}`}</span></div>`;
-            const liq = isNum(pos.liquidation_price) ? `<b class="neg">${fmt.price(pos.liquidation_price)}</b>${isNum(pos.mark_price) && pos.mark_price > 0 ? ` <small>(${fmt.pct(Math.abs(pos.liquidation_price - pos.mark_price) / pos.mark_price * 100, 1, false)})</small>` : ''}` : '—';
             const grid = `<dl class="leg-grid">
                 ${kv('Contratos', fmt.price(l.quantity))}${kv('Notional', fmt.money(l.notional))}${kv('Margem', fmt.money(pos.margin_usd))}
-                ${kv('Média', fmt.price(l.avg_price))}${kv('Marca', fmt.price(l.mark_price))}${kv('Liquidação', liq)}
+                ${kv('Média', fmt.price(l.avg_price))}${kv('Marca', fmt.price(l.mark_price))}${kv('Liquidação', liqCell(pos.liquidation_price, pos.mark_price))}
                 ${kv('Alvo', away(l.tp_price, l.tp_pct))}${kv('Idade', fmt.dur(age))}
             </dl>`;
-            return `<article class="leg ${long ? 'long' : 'short'}${flag ? ` flag-${flag}` : ''}">${head}${ladder}
+            return `<article class="leg ${long ? 'long' : 'short'}${flag ? ` flag-${flag}` : ''}${toggle ? ' open' : ''}">${head(l, pos, flag, toggle)}${ladder}
                 <div class="leg-ruler">${mgRuler(l) || `<div class="ruler-l"><span>próx. adição @ ${away(l.next_add_price, l.next_add_pct)}</span><span>TP @ ${away(l.tp_price, l.tp_pct)}</span></div>`}</div>
                 ${grid}
-            </article>`; }).join('') || '<p class="empty">Nenhum par na escada (estratégia não iniciou ou nenhum par cabe na ordem base).</p>';
+            </article>`;
+        };
+        const mini = (l) => {
+            const pos = posOf(l), long = l.side === 'LONG', flag = pos ? legFlag(l, s.last_balance) : '';
+            const id = `<div class="leg-id"><b class="leg-sym">${esc(coinBase(l.symbol))}</b><span class="side ${long ? 'l' : 's'}">${esc(l.side)}</span>${draining.has(l.symbol) ? '<span class="badge warn">drenando</span>' : ''}${flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}</span>` : ''}</div>`;
+            if (!pos) return `<article class="leg mini wait"><div class="leg-row">${id}<p class="leg-wait">Aguardando entrada <small>· ${next(l).replace('degrau', 'adição')} · alvo @ ${away(l.tp_price, l.tp_pct)}</small></p></div></article>`;
+            return `<article class="leg mini ${long ? 'long' : 'short'}${flag ? ` flag-${flag}` : ''}">
+                <div class="leg-row" role="button" tabindex="0" aria-expanded="false" data-leg="${esc(legKey(l))}" title="Toque para ver régua e detalhes">
+                    ${id}<div class="leg-pnl ${cls(l.unrealized_pnl_usd)}"><b>${fmt.money(l.unrealized_pnl_usd, { signed: true })}</b></div>
+                    <div class="leg-ladder"><span>Escada <b>${l.level}/${l.max_levels}</b></span><div class="meter"><i style="width:${(l.level / l.max_levels * 100).toFixed(0)}%"></i></div><span>${next(l)} · alvo @ ${away(l.tp_price, l.tp_pct)}</span></div>
+                </div>${closeCell(pos)}
+            </article>`;
+        };
+        const legs = (m.legs || []).slice().sort(byRisk), list = $('mg-list');
+        list.classList.toggle('compact', legsMode !== 'detailed');
+        let html;
+        if (legsMode === 'detailed') html = legs.map(l => card(l, false)).join('');
+        else {
+            const pairs = new Map();   // ordem dos pares = ordem da perna mais crítica (legs já vem ordenado)
+            for (const l of legs) (pairs.get(l.symbol) || pairs.set(l.symbol, []).get(l.symbol)).push(l);
+            html = [...pairs.values()].map(ls => `<div class="leg-pair">${ls.sort((a, b) => a.side === 'LONG' ? -1 : 1).map(l => legOpen === legKey(l) ? card(l, true) : mini(l)).join('')}</div>`).join('');
+        }
+        list.innerHTML = html || '<p class="empty">Nenhum par na escada (estratégia não iniciou ou nenhum par cabe na ordem base).</p>';
     }
 
     // ───────── Anel da carteira ─────────
