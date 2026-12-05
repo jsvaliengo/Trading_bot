@@ -1196,7 +1196,7 @@
     // ───────── Controles + modal ─────────
     const modal = $('confirm-modal');
     let pending = null, lastFocus = null;
-    function ask(title, msg, action) { $('confirm-title').textContent = title; $('confirm-message').textContent = msg; pending = action; lastFocus = document.activeElement; modal.hidden = false; $('confirm-cancel').focus(); }
+    function ask(title, msg, action, danger = false) { $('confirm-title').textContent = title; $('confirm-message').textContent = msg; $('confirm-message').style.color = danger ? 'var(--bad)' : ''; pending = action; lastFocus = document.activeElement; modal.hidden = false; $('confirm-cancel').focus(); }
     function closeModal() { modal.hidden = true; pending = null; if (lastFocus) lastFocus.focus(); }
     $('confirm-cancel').addEventListener('click', closeModal);
     $('confirm-ok').addEventListener('click', () => { const a = pending; closeModal(); if (a) a(); });
@@ -1308,19 +1308,24 @@
 
     // Planilha: abas por perfil e troca do perfil da conta (confirmação; o servidor recusa observador com 403)
     $('sheet-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-ptab]'); if (!b) return; sheetTab = b.dataset.ptab; renderSheet(state.live && state.live.sheet, activePairs()); });
-    $('profile-sel').addEventListener('change', () => {
+    $('profile-sel').addEventListener('change', async () => {
         const sel = $('profile-sel'), key = sel.value, p = (JSON.parse(sel.dataset.profiles || '[]').find(x => x.key === key)) || { name: key, description: '' };
         sel.value = profileKey();   // só muda depois do servidor confirmar
-        ask(`Trocar para ${p.name}?`, `${p.description} Vale para as próximas entradas; o stop muda agora.`, async () => {
+        const id = accountId() || document.body.dataset.accountId;
+        // piso do stop do perfil novo com o pico atual vs equity de agora: acima da equity = fecha tudo no próximo tick
+        const pv = await fetch(`/api/accounts/${encodeURIComponent(id)}/profile/preview?profile=${encodeURIComponent(key)}`, { credentials: 'include' }).then(r => r.ok ? r.json() : {}).catch(() => ({}));
+        const msg = pv.would_stop === true
+            ? `ATENÇÃO: com o perfil ${p.name} o stop ficaria em ${fmt.money(pv.stop_floor_usd)} e sua banca está em ${fmt.money(pv.equity_usd)}. Trocar agora FECHA TODAS as posições no próximo ciclo. Trocar mesmo assim?`
+            : `${p.description} Vale para as próximas entradas; o stop muda agora.` + (pv.would_stop === false ? ` Stop passa a ${fmt.money(pv.stop_floor_usd)} (folga ${fmt.money(pv.room_usd)}).` : '');
+        ask(`Trocar para ${p.name}?`, msg, async () => {
             try {
-                const id = accountId() || document.body.dataset.accountId;
                 const r = await fetch(`/api/accounts/${encodeURIComponent(id)}/profile`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': document.body.dataset.csrf || '' }, body: JSON.stringify({ profile: key }), credentials: 'include' });
                 const d = await r.json().catch(() => ({}));
                 if (!r.ok || !d.ok) throw new Error(d.error || ('HTTP ' + r.status));
                 profileEl().dataset.profile = d.profile; sheetTab = null;
                 renderSheet(state.live && state.live.sheet, activePairs()); reqRefresh();
             } catch (e) { const b = $('pause-banner'); b.textContent = 'Falha ao trocar o perfil: ' + e.message; b.className = 'banner bad'; b.hidden = false; }
-        });
+        }, pv.would_stop === true);
     });
 
     // ───────── Conexão ─────────

@@ -2655,6 +2655,37 @@ def test_profile_route_owner_ok_observer_403_invalid_400(monkeypatch, tmp_path):
     assert "/profile`" in js and "Vale para as próximas entradas; o stop muda agora." in js and "sel.disabled = observer" in js
 
 
+def test_profile_preview_flags_switch_whose_stop_floor_is_above_equity(monkeypatch, tmp_path):
+    """Piso do perfil novo com o pico atual (state 160) vs equity da exchange (95 + 1,5): conservador 15% → 136 > 96,5
+    fecharia tudo; pico 100 → piso 85, folga 11,5; chave inválida 400; conta invisível 404; só-leitura sem pico → None."""
+    import json
+    from trading_bot.web import accounts as acc_mod
+    monkeypatch.setattr(global_config, "SIMULATED_BALANCE_USD", 0.0, raising=False)   # equity = wallet + não-realizado
+    app, maria, aid, plain, d, _ = _worker_account(monkeypatch, tmp_path)
+    r = maria.get(f"/api/accounts/{aid}/profile/preview?profile=conservative")
+    pv = r.get_json()
+    assert r.status_code == 200 and pv["would_stop"] is True and pv["profile"] == "conservative"
+    assert (pv["peak_usd"], pv["equity_usd"], pv["stop_floor_usd"], pv["room_usd"]) == (160.0, pytest.approx(96.5), pytest.approx(136.0), pytest.approx(-39.5))
+    assert maria.get(f"/api/accounts/{aid}/profile/preview?profile=aggressive").get_json()["would_stop"] is False   # 160 − 300 < 96,5
+    assert maria.get(f"/api/accounts/{aid}/profile/preview?profile=yolo").status_code == 400
+    assert maria.get(f"/api/accounts/{aid}/profile/preview").status_code == 400
+    monkeypatch.setattr(acc_mod, "STATE_TTL_S", 0.0)
+    state = json.loads((d / "bot_state.prod.mainnet.json").read_text())
+    state["martingale_peak_equity"] = 100.0
+    (d / "bot_state.prod.mainnet.json").write_text(json.dumps(state))
+    pv = maria.get(f"/api/accounts/{aid}/profile/preview?profile=conservative").get_json()
+    assert pv["would_stop"] is False and pv["stop_floor_usd"] == pytest.approx(85.0) and pv["room_usd"] == pytest.approx(11.5)
+    pv = maria.get(f"/api/accounts/{plain}/profile/preview?profile=moderate").get_json()
+    assert pv["would_stop"] is None and pv["stop_floor_usd"] is None and pv["peak_usd"] is None and pv["equity_usd"] == pytest.approx(96.5)
+    joao = app.test_client()
+    app.config["PLATFORM"].create_user("joao", "senha-forte")
+    _login(joao, "joao", "senha-forte")
+    assert joao.get(f"/api/accounts/{aid}/profile/preview?profile=moderate").status_code == 404
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert "/profile/preview?profile=" in js and "Trocar agora FECHA TODAS as posições no próximo ciclo. Trocar mesmo assim?" in js
+    assert "Stop passa a ${fmt.money(pv.stop_floor_usd)} (folga ${fmt.money(pv.room_usd)})" in js and "pv.would_stop === true);" in js
+
+
 def test_plan_state_withdrawable_only_above_reserve_floor():
     from trading_bot.web.plan import plan_state
     plan = {"required_capital_usd": 1000.0, "monthly_target_usd": 300.0, "reserve_pct": 20}   # piso 1.680

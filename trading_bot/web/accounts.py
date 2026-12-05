@@ -25,8 +25,10 @@ from flask import Flask, current_app, jsonify, request
 from ..core import control_file
 from ..core.bot_state_serde import BotStatePersistence
 from ..core.config import config
-from ..services.strategy_profiles import PROFILES
+from ..core.martingale import portfolio_stop_floor
+from ..services.strategy_profiles import PROFILES, profile_row
 from . import auth, credits, fx
+from .data import collect_summary
 from .auth import admin_required, login_required
 from .platform import ENVIRONMENTS
 
@@ -329,6 +331,30 @@ def register(app: Flask) -> None:
                 return _bad(str(exc))
             logger.info(f"🎯 Conta {account_id} agora no perfil {profile!r} por {auth.current_user()['username']!r}")
         return jsonify({"ok": True, "profile": store.account_profile(account_id), "profiles": PROFILES})
+
+    @app.route("/api/accounts/<int:account_id>/profile/preview")
+    @login_required
+    def account_profile_preview(account_id: int):
+        """Piso do stop que o perfil pedido teria com o pico atual, contra a equity de agora (mesma conta do runner:
+        linha da planilha pela max(pico, equity)). `would_stop` True = a troca fecha tudo no próximo tick; None sem
+        pico/equity (conta só-leitura, worker sem state, abaixo da 1ª faixa)."""
+        store = current_app.config["PLATFORM"]
+        acc = _owned(store, account_id)
+        if acc is None:
+            return _bad("conta não existe", 404)
+        profile = str(request.args.get("profile") or "")
+        if profile not in PROFILES:
+            return _bad(f"perfil desconhecido: {profile!r}")
+        handle = current_app.config["ACCOUNT_HANDLE"](acc)
+        peak = float(getattr(handle, "peak_equity", 0.0) or 0.0)
+        equity = collect_summary(handle).get("last_balance") if handle is not None else None
+        out = {"ok": True, "profile": profile, "peak_usd": peak or None, "equity_usd": equity,
+               "stop_floor_usd": None, "room_usd": None, "would_stop": None}
+        row = profile_row(profile, max(peak, equity)) if peak > 0 and equity else None
+        if row is not None:
+            floor = portfolio_stop_floor(peak, row["stop_pct"] or config.MARTINGALE_PORTFOLIO_STOP_PERCENT, row["stop_usdt"])
+            out.update(stop_floor_usd=floor, room_usd=equity - floor, would_stop=equity <= floor)
+        return jsonify(out)
 
     @app.route("/api/accounts/<int:account_id>/keys", methods=["POST"])
     @login_required
