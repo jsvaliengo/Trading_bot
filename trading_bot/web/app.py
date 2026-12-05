@@ -160,7 +160,8 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             creds = app.config["PLATFORM"].account_credentials(account_id)
             if not all(creds.values()):
                 return None
-            client = accounts.exchange_client(acc["exchange"], creds, acc["environment"])
+            # shortcut: missing_symbols do worker lidos ao criar o handle; par marcado depois aparece após restart do dashboard
+            client = accounts.exchange_client(acc["exchange"], creds, acc["environment"], worker_dir)
             handles[account_id] = accounts.WorkerAccount(client, worker_dir, account_id) if worker_dir else accounts.ReadOnlyAccount(client)
         return handles[account_id]
 

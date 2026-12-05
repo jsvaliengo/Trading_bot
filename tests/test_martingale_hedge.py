@@ -511,6 +511,20 @@ def test_symbol_missing_on_exchange_frees_slot_once_and_is_not_retried(_one_slot
     assert caplog.text.count("BNBUSDT não existe nesta exchange/ambiente (40034) — vaga liberada") == 1
 
 
+def test_symbol_missing_loaded_at_boot_is_skipped_without_set_leverage(_one_slot_auto, caplog):
+    # restart: missing_symbols veio do missing_symbols.json; o par do state/config nem passa pelo set-leverage
+    ex = _Ex(balance=300.0, min_notional=1.0)
+    ex.missing_symbols = {"BNBUSDT"}
+    caplog.set_level("WARNING")
+    bot, r = _runner(ex, pairs=("ADAUSDT", "BNBUSDT"))
+    assert list(r.pairs) == ["ADAUSDT"]
+    assert [c.args[0] for c in ex.set_leverage.call_args_list] == ["ADAUSDT"]
+    assert "BNBUSDT não existe nesta exchange/ambiente — pulado" in caplog.text
+    _scored(r, ADA="yellow", BNB="green", TRX="green")
+    r.tick()
+    assert list(r.pairs) == ["ADAUSDT", "TRXUSDT"] and not [o for o in ex.orders if o["symbol"] == "BNBUSDT"]
+
+
 def test_logs_once_per_hour_when_row_wants_more_coins_but_none_is_eligible(_one_slot_auto, caplog, monkeypatch):
     ex = _Ex(balance=300.0, min_notional=1.0)   # faixa 300 → 2 moedas, só ADA ativo; BNB vermelho mas com posição órfã
     bot, r = _runner(ex)

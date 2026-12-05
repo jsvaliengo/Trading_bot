@@ -57,7 +57,9 @@ class FakeHttp:
         return _Resp(route(query, body) if callable(route) else route)
 
 
-def _make(monkeypatch, demo=False):
+def _make(monkeypatch, demo=False, runtime_dir=None):
+    if runtime_dir is not None:   # missing_symbols.json nasce em config.RUNTIME_DIR; nunca no runtime/ real
+        monkeypatch.setattr(config, "RUNTIME_DIR", str(runtime_dir))
     monkeypatch.setattr(config, "BITGET_API_KEY", "key", raising=False)
     monkeypatch.setattr(config, "BITGET_API_SECRET", "secret", raising=False)
     monkeypatch.setattr(config, "BITGET_PASSPHRASE", "pass", raising=False)
@@ -71,8 +73,8 @@ def _make(monkeypatch, demo=False):
 
 
 @pytest.fixture
-def conn(monkeypatch):
-    return _make(monkeypatch)
+def conn(monkeypatch, tmp_path):
+    return _make(monkeypatch, runtime_dir=tmp_path)
 
 
 # ---- assinatura / headers ----
@@ -188,6 +190,30 @@ def test_private_40034_marks_symbol_missing_but_public_does_not(conn):
     conn.http.routes[("GET", "/api/v2/mix/market/candles")] = {"code": "40034", "msg": "Parameter 1000PEPEUSDT does not exist", "data": None}
     conn.get_klines_raw("1000PEPEUSDT", "1d", limit=5)
     assert conn.missing_symbols == {"AAVEUSDT"}
+
+
+def test_missing_symbols_persist_per_environment_and_reload_on_boot(conn, monkeypatch, tmp_path):
+    conn.http.routes[("POST", "/api/v2/mix/account/set-margin-mode")] = {"code": "40034", "msg": "Parameter AAVEUSDT does not exist", "data": None}
+    conn.set_leverage("AAVEUSDT", 20)
+    conn.set_leverage("AAVEUSDT", 20)   # repetição não reescreve
+    path = tmp_path / bg.MISSING_FILE
+    assert json.loads(path.read_text()) == {"prod": ["AAVEUSDT"]} and not (tmp_path / (bg.MISSING_FILE + ".tmp")).exists()
+    assert _make(monkeypatch, runtime_dir=tmp_path).missing_symbols == {"AAVEUSDT"}        # restart no mesmo ambiente
+    assert _make(monkeypatch, demo=True, runtime_dir=tmp_path).missing_symbols == set()    # outro ambiente não herda
+    path.write_text("{lixo")
+    assert _make(monkeypatch, runtime_dir=tmp_path).missing_symbols == set()               # arquivo inválido = vazio, sem levantar
+
+
+def test_readonly_client_reads_worker_runtime_dir_but_never_main_runtime(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "RUNTIME_DIR", str(tmp_path / "main"))
+    worker = tmp_path / "accounts" / "2"
+    worker.mkdir(parents=True)
+    (worker / bg.MISSING_FILE).write_text(json.dumps({"demo": ["ARBUSDT", "OPUSDT"], "prod": ["XUSDT"]}))
+    (tmp_path / "main").mkdir()
+    (tmp_path / "main" / bg.MISSING_FILE).write_text(json.dumps({"demo": ["AAVEUSDT"]}))
+    creds = {"api_key": "k", "api_secret": "s", "passphrase": "p"}
+    assert BitgetConnection(credentials=creds, demo=True, runtime_dir=str(worker)).missing_symbols == {"ARBUSDT", "OPUSDT"}
+    assert BitgetConnection(credentials=creds, demo=True).missing_symbols == set()   # só-leitura sem worker: nada do processo principal
 
 
 def test_set_hedge_mode_posts_hedge_mode(conn):

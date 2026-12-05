@@ -43,12 +43,12 @@ def _bad(msg: str, status: int = 400):
     return jsonify({"ok": False, "error": msg}), status
 
 
-def exchange_client(exchange: str, creds: Dict[str, str], environment: str = "demo"):
+def exchange_client(exchange: str, creds: Dict[str, str], environment: str = "demo", runtime_dir: Optional[str] = None):
     """Cliente privado da exchange com as chaves da conta (sem testar no construtor), no ambiente DA CONTA."""
     if exchange != "bitget":
         raise LookupError(f"exchange {exchange!r} sem cliente de plataforma")
     from ..infra.bitget_client import BitgetConnection
-    return BitgetConnection(credentials=creds, demo=environment != "prod")
+    return BitgetConnection(credentials=creds, demo=environment != "prod", runtime_dir=runtime_dir)
 
 
 def probe(exchange: str, creds: Dict[str, str], environment: str = "demo") -> Dict[str, Any]:
