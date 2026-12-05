@@ -1040,3 +1040,38 @@ def test_pair_outside_drain_list_behaves_as_before(_drain_ada):
     bot, r = _runner(ex, pairs=("TRXUSDT",))
     r.tick()
     assert [o["symbol"] for o in ex.orders] == ["TRXUSDT", "TRXUSDT"] and r.snapshot()["draining"] == []
+
+
+def test_base_rejected_three_times_frees_slot_and_marks_symbol_missing(_one_slot_auto, caplog):
+    # 40805 "Unsupported operation" no CRV (05/12/26): código novo, mesmo loop de base LONG+SHORT a cada ciclo.
+    # Genérico: 3 rejeições seguidas da base → par indisponível neste ambiente, persistido via _mark_missing.
+    ex = _Ex(balance=300.0, min_notional=1.0)   # faixa 300 → 2 moedas, só ADA ativo
+    ex.missing_symbols = set()
+    ex._mark_missing = MagicMock(side_effect=ex.missing_symbols.add)
+    real = ex.place_market_order
+    ex.place_market_order = lambda **kw: None if kw["symbol"] == "BNBUSDT" else real(**kw)
+    bot, r = _runner(ex)
+    _scored(r, ADA="yellow", BNB="green", TRX="green")   # BNB 1º do ranking
+    caplog.set_level("WARNING")
+    r.tick()                                              # BNB entra; base LONG+SHORT rejeitadas (2×)
+    assert "BNBUSDT" in r.pairs
+    r.tick()                                              # 3ª rejeição → vaga liberada
+    assert "BNBUSDT" not in r.pairs
+    ex._mark_missing.assert_called_once_with("BNBUSDT")
+    assert caplog.text.count("BNBUSDT base rejeitada 3× seguidas — vaga liberada") == 1
+    r.tick()
+    assert list(r.pairs) == ["ADAUSDT", "TRXUSDT"]        # próximo do ranking entra; BNB não volta
+    assert {o["symbol"] for o in ex.orders if o["symbol"] != "ADAUSDT"} == {"TRXUSDT"}
+
+
+def test_base_rejected_twice_then_filled_resets_counter_and_keeps_pair():
+    ex = _Ex(balance=100.0, min_notional=1.0)
+    ex._mark_missing = MagicMock()
+    real, rejects = ex.place_market_order, iter([True, True])
+    ex.place_market_order = lambda **kw: None if next(rejects, False) else real(**kw)
+    bot, r = _runner(ex)
+    r.tick()                                              # LONG e SHORT rejeitadas (2×)
+    assert r._base_rejects == {"ADAUSDT": 2} and "ADAUSDT" in r.pairs
+    r.tick()                                              # abre → zera
+    assert r._base_rejects == {} and "ADAUSDT" in r.pairs and len(ex.positions) == 2
+    ex._mark_missing.assert_not_called()

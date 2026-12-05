@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 STRATEGY_TYPE = "martingale_hedge"
 SIDES = ("LONG", "SHORT")
 STALE_READ_GRACE_SECONDS = 30.0   # até aqui após um fill, leitura da exchange com qty menor é stale
+BASE_REJECT_LIMIT = 3             # bases rejeitadas seguidas (qualquer código) até tratar o par como indisponível
 
 
 # ───────────────────────── matemática da escada (puras, testadas) ─────────────────────────
@@ -185,6 +186,7 @@ class MartingaleRunner:
         self.stops = 0
         self._no_candidate_logged_at = 0.0
         self._no_credit_logged: set = set()   # pares já avisados de "sem crédito" (1 log por par até liberar)
+        self._base_rejects: Dict[str, int] = {}   # rejeições seguidas da ordem base por par (zera ao abrir)
 
     def snapshot(self) -> Dict[str, Any]:
         c = config
@@ -574,11 +576,23 @@ class MartingaleRunner:
                                       position_side=side, quantity=qty)
         if not order:
             logger.error(f"❌ Martingale: ordem {what} {side} {sym} falhou")
+            if k == 0:
+                # Genérico pros códigos que não tratamos um a um (40805 "Unsupported operation" no CRV,
+                # 05/12/26): a base que a exchange recusa seguidas vezes não vai abrir no tick seguinte.
+                self._base_rejects[sym] = self._base_rejects.get(sym, 0) + 1
+                if self._base_rejects[sym] >= BASE_REJECT_LIMIT:
+                    mark = getattr(ex, "_mark_missing", None)   # Bitget persiste; _rebalance não o escolhe de novo
+                    if mark:
+                        mark(sym)
+                    self.pairs.pop(sym, None)
+                    self._base_rejects.pop(sym, None)
+                    logger.warning(f"⚠️ Martingale: {sym} base rejeitada {BASE_REJECT_LIMIT}× seguidas — vaga liberada")
             return False
         fill = _fill_price(order, price, f"Martingale {what} {side} {sym}")
         if k == 0:
             leg.reset()
             leg.base = base
+            self._base_rejects.pop(sym, None)
         leg.avg, leg.qty = add_fill(leg.avg, leg.qty, fill, float(order.get("executedQty") or 0) or qty)
         # Degrau medido do pior entre fill e mark: um fill acima do mercado (book raso do testnet,
         # 08/11/26) deixaria o próximo gatilho já satisfeito no tick seguinte.
