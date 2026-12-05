@@ -59,6 +59,16 @@ def _no_add_interval(monkeypatch):
     monkeypatch.setattr(config, "MARTINGALE_MIN_ADD_INTERVAL_SECONDS", 0)
 
 
+PROFILE = {"key": "aggressive"}   # perfil da conta "no platform.db" (os testes trocam em runtime)
+
+
+@pytest.fixture(autouse=True)
+def _fake_platform_store(monkeypatch):
+    # o runner lê o perfil do platform.db; aqui um stub (nunca abre runtime/platform.db do repo)
+    PROFILE["key"] = "aggressive"
+    monkeypatch.setattr(mg, "_platform_store", lambda: SimpleNamespace(account_profile=lambda _id: PROFILE["key"]))
+
+
 class _Ex:
     def __init__(self, price=100.0, hedge=True, balance=300.0, min_notional=5.0, stale=False, fill_price=None):
         self.price, self.hedge, self.balance, self.min_notional = price, hedge, balance, min_notional
@@ -891,6 +901,56 @@ def test_follow_sheet_row_change_moves_stop_now_but_base_only_for_new_cycles(_en
     assert [o["quantity"] for o in ex.orders[-2:]] == [pytest.approx(2.8)] * 2   # ciclo novo: 2 × 140 @ 100
     r.tick()
     assert "planilha: faixa" in caplog.text and caplog.text.count("planilha: faixa 500") == 1   # faixa igual não reanuncia
+
+
+@pytest.mark.parametrize("profile, first, base, floor, stop_usdt", [
+    ("conservative", 14.0, 280.0, 8500.0, 0.0),      # metade de 28, piso = pico × 0,85
+    ("moderate", 28.0, 560.0, 7500.0, 0.0),          # planilha, piso = pico × 0,75
+    ("aggressive", 28.0, 560.0, 10_000 - 1680.0, 1680.0),   # como hoje: stop 60 × 1ª ordem
+])
+def test_follow_sheet_applies_account_profile(_env_profile, monkeypatch, caplog, profile, first, base, floor, stop_usdt):
+    monkeypatch.setattr(config, "MARTINGALE_FOLLOW_SHEET", True)
+    PROFILE["key"] = profile
+    ex = _Ex(balance=10_000.0, min_notional=5.0)
+    r = mg.MartingaleRunner(_bot(ex))
+    caplog.set_level("INFO")
+    assert r.start()
+    assert (r.first_order, r.base, r.stop_usdt, r.stop_floor()) == (first, base, stop_usdt, pytest.approx(floor))
+    assert f"perfil {profile} ativo" in caplog.text
+    assert r.snapshot()["params"]["profile"] == profile
+    assert r.ladder([], equity=10_000.0)["portfolio_stop_equity"] == pytest.approx(floor)
+    r.tick()
+    assert [o["quantity"] for o in ex.orders] == [pytest.approx(round(2 * base / 100, 2))] * 2   # double first ON na faixa 10k
+
+
+def test_profile_switch_at_runtime_moves_stop_next_tick_and_keeps_open_ladder_base(_env_profile, monkeypatch, caplog):
+    monkeypatch.setattr(config, "MARTINGALE_FOLLOW_SHEET", True)
+    ex = _Ex(balance=10_000.0, min_notional=5.0)
+    bot = _bot(ex)
+    r = mg.MartingaleRunner(bot)
+    assert r.start()
+    r.tick()                                                   # escada aberta com B = 560 (agressivo)
+    assert r.stop_floor() == pytest.approx(10_000 - 1680)
+    caplog.set_level("INFO")
+    PROFILE["key"] = "conservative"
+    r.profile._read_at = -1e9                                  # expira o cache de 30 s
+    ex.balance = 9_000.0                                       # drawdown: NÃO pode disparar o stop novo (piso 8.500 do PICO)
+    r.tick()
+    assert (r.first_order, r.base, r.stop_usdt, r.stop_pct) == (12.0, 240.0, 0.0, 15.0)   # faixa 9k: 24 / 2
+    assert r.stop_floor() == pytest.approx(8_500.0) and not bot.closed and not bot.paused
+    assert "perfil conservative ativo" in caplog.text and "stop 15% (piso $8500)" in caplog.text
+    assert r.snapshot()["pairs"]["ADAUSDT"]["LONG"]["base"] == 560.0                 # Leg.base congelado
+    ex.price = 98.0
+    r.tick()
+    add = [o for o in ex.orders if o["position_side"] == "LONG"][-1]
+    assert add["quantity"] == pytest.approx(round(2 * 560 / 98.0, 2))                 # adição ainda na base antiga
+    _tp_closed_all(ex, r)
+    ex.price = 100.0
+    r.tick()
+    assert [o["quantity"] for o in ex.orders[-2:]] == [pytest.approx(4.8)] * 2        # ciclo novo: 2 × 240 @ 100
+    ex.balance = 8_400.0
+    r.tick()                                                                          # abaixo do piso 8.500: stop
+    assert bot.paused and bot.closed
 
 
 def test_follow_sheet_off_or_equity_below_first_row_keeps_env(_env_profile, monkeypatch):

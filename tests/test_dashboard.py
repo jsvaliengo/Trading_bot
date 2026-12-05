@@ -2595,11 +2595,64 @@ def test_plan_without_store_has_no_rate_but_still_tracks_equity(tmp_path, monkey
 
 
 def test_reserve_floor_helper():
-    from trading_bot.web.plan import reserve_floor, sheet_stop_usdt
+    from trading_bot.web.plan import plan_state, reserve_floor, sheet_stop_usdt
     assert reserve_floor(1000.0, 0, sheet_stop_usdt(1000.0)) == 1480.0          # reserva 0: capital + stop da faixa 1.000
     assert reserve_floor(1000.0, 20, sheet_stop_usdt(1000.0)) == 1680.0         # 20% de folga
     assert sheet_stop_usdt(50.0) == 0.0 and reserve_floor(50.0, 20, sheet_stop_usdt(50.0)) == 60.0   # abaixo da 1ª faixa: sem stop
     assert sheet_stop_usdt(None) == 0.0
+    # perfis em %: stop = % do capital necessário (pico) em vez da coluna da planilha
+    assert sheet_stop_usdt(1000.0, "conservative") == 150.0 and sheet_stop_usdt(1000.0, "moderate") == 250.0
+    plan = {"required_capital_usd": 1000.0, "monthly_target_usd": 300.0, "reserve_pct": 20}
+    assert plan_state(plan, 1500.0, 0.01, profile="conservative")["reserve_floor_usd"] == 1350.0
+    assert plan_state(plan, 1500.0, 0.01)["reserve_floor_usd"] == 1680.0
+
+
+def test_strategy_profile_column_defaults_to_aggressive_and_migrates_old_db(tmp_path):
+    import sqlite3
+    from trading_bot.web.platform import PlatformStore
+    db = tmp_path / "p.db"
+    con = sqlite3.connect(str(db))   # banco antigo: accounts sem a coluna
+    con.executescript("""CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,
+        display_name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
+        CREATE TABLE accounts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, exchange TEXT NOT NULL, label TEXT NOT NULL DEFAULT '',
+        api_key_enc TEXT NOT NULL DEFAULT '', api_secret_enc TEXT NOT NULL DEFAULT '', passphrase_enc TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
+        INSERT INTO users VALUES (1, 'admin', 'x', '', '2026-01-01'); INSERT INTO accounts (id, user_id, exchange, created_at) VALUES (1, 1, 'bitget', '2026-01-01');""")
+    con.commit()
+    con.close()
+    store = PlatformStore(str(db), secret="s")
+    assert store.account_profile(1) == "aggressive" and store.account(1)["strategy_profile"] == "aggressive"
+    store.set_account_profile(1, "moderate")
+    assert PlatformStore(str(db), secret="s").account_profile(1) == "moderate"   # idempotente e persistido
+    with pytest.raises(ValueError):
+        store.set_account_profile(1, "yolo")
+    with pytest.raises(KeyError):
+        store.account_profile(99)
+
+
+def test_profile_route_owner_ok_observer_403_invalid_400(monkeypatch, tmp_path):
+    app, maria, aid, plain, _, _ = _worker_account(monkeypatch, tmp_path)
+    r = maria.get(f"/api/accounts/{aid}/profile")
+    assert r.status_code == 200 and r.get_json()["profile"] == "aggressive" and set(r.get_json()["profiles"]) == {"conservative", "moderate", "aggressive"}
+    assert _post(maria, f"/api/accounts/{aid}/profile", {"profile": "yolo"}).status_code == 400
+    assert maria.post(f"/api/accounts/{aid}/profile", json={"profile": "moderate"}).status_code == 400   # sem CSRF
+    r = _post(maria, f"/api/accounts/{aid}/profile", {"profile": "conservative"})
+    assert r.status_code == 200 and r.get_json()["profile"] == "conservative"
+    assert app.config["PLATFORM"].account_profile(aid) == "conservative"
+    admin = app.test_client()
+    _login(admin)
+    assert admin.get(f"/api/accounts/{aid}/profile").get_json()["profile"] == "conservative"   # observador lê
+    assert _post(admin, f"/api/accounts/{aid}/profile", {"profile": "moderate"}).status_code == 403   # mas não troca
+    assert _post(admin, "/api/accounts/1/profile", {"profile": "moderate"}).status_code == 200    # a própria conta sim
+    joao = app.test_client()
+    app.config["PLATFORM"].create_user("joao", "senha-forte")
+    _login(joao, "joao", "senha-forte")
+    assert joao.get(f"/api/accounts/{aid}/profile").status_code == 404                           # conta invisível
+    html = maria.get("/").data.decode()
+    assert 'data-profile="conservative"' in html and 'id="profile-sel"' in html and 'id="profile-tag"' in html
+    live = maria.get(f"/api/live?account={aid}").get_json()
+    assert [p["key"] for p in live["sheet"]["profiles"]] == ["conservative", "moderate", "aggressive"]
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert "/profile`" in js and "Vale para as próximas entradas; o stop muda agora." in js and "sel.disabled = observer" in js
 
 
 def test_plan_state_withdrawable_only_above_reserve_floor():

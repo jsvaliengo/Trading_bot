@@ -14,6 +14,7 @@ pullback (análise, IA, TP/SL/trailing por ordem, kill switches, rotação de pa
 from __future__ import annotations
 
 import logging
+import os
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
@@ -21,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 from ..execution.engine import _fill_price, _round_qty_for_min_notional
 from ..services.martingale_pair_score import (COINTECH2U_GREEN, COINTECH2U_RED, COINTECH2U_SHEET, PairScoreCache,
                                               rank_pairs, sheet_row_index)
+from ..services.strategy_profiles import AccountProfile, profile_row
 from .config import config
 
 if TYPE_CHECKING:
@@ -128,6 +130,13 @@ def portfolio_stop_hit(equity: float, peak: float, stop_pct: float, stop_usdt: f
     return peak > 0 and equity <= portfolio_stop_floor(peak, stop_pct, stop_usdt)
 
 
+def _platform_store():
+    """platform.db do processo (mesma resolução do dashboard/worker); import tardio: web.platform não depende do config."""
+    from ..web.platform import PlatformStore
+    path = config.PLATFORM_DB_PATH or os.path.join(config.RUNTIME_DIR, "platform.db")
+    return PlatformStore(path, config.PLATFORM_SECRET or config.DASHBOARD_SECRET_KEY)
+
+
 def _pct_away(px: Optional[float], mark: Optional[float]) -> Optional[float]:
     """Distância % do mark até `px` (negativa = abaixo do preço atual)."""
     return (px - mark) / mark * 100.0 if (px and mark) else None
@@ -176,6 +185,10 @@ class MartingaleRunner:
         self.first_order: float = config.MARTINGALE_FIRST_ORDER_USDT
         self.double_first: bool = config.MARTINGALE_DOUBLE_FIRST
         self.stop_usdt: float = config.MARTINGALE_STOP_LOSS_USDT
+        self.stop_pct: float = config.MARTINGALE_PORTFOLIO_STOP_PERCENT   # perfis em % trocam este e zeram stop_usdt
+        # perfil de estratégia da conta (platform.db; conta 1 no processo principal, worker injeta o id)
+        self.profile = AccountProfile(_platform_store, int(os.getenv("TRADING_BOT_ACCOUNT_ID", "1") or 1))
+        self._profile: Optional[str] = None     # perfil em uso (None = ainda não aplicado)
         self._sheet_row: Optional[int] = None
         self._stop_row: Optional[int] = None    # faixa do pico (stop)
         self.capital: float = 0.0
@@ -201,11 +214,16 @@ class MartingaleRunner:
             "params": {
                 "step_percent": c.MARTINGALE_STEP_PERCENT, "multiplier": c.MARTINGALE_MULTIPLIER,
                 "tp_percent": c.MARTINGALE_TP_PERCENT, "max_levels": c.MARTINGALE_MAX_LEVELS,
-                "portfolio_stop_percent": c.MARTINGALE_PORTFOLIO_STOP_PERCENT, "leverage": c.MARTINGALE_LEVERAGE,
+                "portfolio_stop_percent": self.stop_pct, "leverage": c.MARTINGALE_LEVERAGE,
                 "first_order_usdt": self.first_order, "double_first": self.double_first,
                 "stop_loss_usdt": self.stop_usdt, "follow_sheet": c.MARTINGALE_FOLLOW_SHEET,
+                "profile": self._profile,
             },
         }
+
+    def stop_floor(self) -> float:
+        """Equity que dispara o stop de portfólio no modo em uso ($ da planilha ou % do pico)."""
+        return portfolio_stop_floor(self.peak, self.stop_pct, self.stop_usdt)
 
     def ladder(self, positions: List[Dict[str, Any]], equity: Optional[float] = None) -> Dict[str, Any]:
         """snapshot() + escada por perna pro dashboard: nível, média, próxima adição e TP
@@ -213,7 +231,7 @@ class MartingaleRunner:
         dashboard (symbol, side, entry_price, quantity, mark_price, unrealized_pnl_usd)."""
         c = config
         out = self.snapshot()
-        stop_eq = portfolio_stop_floor(self.peak, c.MARTINGALE_PORTFOLIO_STOP_PERCENT, self.stop_usdt)
+        stop_eq = self.stop_floor()
         out["portfolio_stop_equity"] = stop_eq
         out["portfolio_stop_room_pct"] = (equity - stop_eq) / equity * 100.0 if equity else None
         room = equity - stop_eq if equity else None
@@ -272,7 +290,8 @@ class MartingaleRunner:
         symbols = list(self.saved_pairs) if c.MARTINGALE_AUTO_PAIRS and self.saved_pairs else list(c.MARTINGALE_PAIRS or [])
         self.first_order, self.double_first, self.stop_usdt = (c.MARTINGALE_FIRST_ORDER_USDT, c.MARTINGALE_DOUBLE_FIRST,
                                                                c.MARTINGALE_STOP_LOSS_USDT)
-        self._sheet_row = self._stop_row = None
+        self.stop_pct = c.MARTINGALE_PORTFOLIO_STOP_PERCENT
+        self._sheet_row = self._stop_row = self._profile = None
         fixed = self.first_order > 0
         if fixed:
             src = "planilha" if self._follow_sheet(self.capital, announce=False) else "env"
@@ -326,28 +345,35 @@ class MartingaleRunner:
 
     def _follow_sheet(self, equity: float, *, announce: bool = True) -> bool:
         """FOLLOW_SHEET + sizing fixo: 1ª ordem e double first da linha da planilha pela equity (ciclo
-        novo); stop da linha do PICO de equity, pra não apertar no drawdown (stop pela equity atual
-        subia o piso ao cruzar a fronteira de faixa e disparava na hora). Troca só quando a faixa
-        muda; abaixo da 1ª faixa mantém o que está (env no start). Devolve True se os valores em uso
-        vêm da planilha."""
+        novo), ajustadas ao perfil da conta (strategy_profiles); stop da linha do PICO de equity, pra não
+        apertar no drawdown (stop pela equity atual subia o piso ao cruzar a fronteira de faixa e disparava
+        na hora). Troca só quando a faixa ou o perfil muda; abaixo da 1ª faixa mantém o que está (env no
+        start). Devolve True se os valores em uso vêm da planilha."""
         c = config
         if not (c.MARTINGALE_FOLLOW_SHEET and c.MARTINGALE_FIRST_ORDER_USDT > 0):
             return False
         row, stop_row = sheet_row_index(equity), sheet_row_index(max(self.peak, equity))
         if row is None and stop_row is None:
             return self._sheet_row is not None
-        changed = False
-        if row is not None and row != self._sheet_row:
+        profile = self.profile.get()
+        switched, changed = profile != self._profile, False
+        self._profile = profile
+        if row is not None and (switched or row != self._sheet_row):
             self._sheet_row, changed = row, True
-            first, double = COINTECH2U_SHEET[row][3], COINTECH2U_SHEET[row][7]
-            self.first_order, self.double_first = float(first), bool(double)
-            self.base = fixed_base_notional(first, c.MARTINGALE_LEVERAGE, c.MARTINGALE_FIRST_ORDER_IS_NOTIONAL)
-        if stop_row is not None and stop_row != self._stop_row:
+            p = profile_row(profile, equity)
+            self.first_order, self.double_first = p["first_order"], p["double_first"]
+            self.base = fixed_base_notional(self.first_order, c.MARTINGALE_LEVERAGE, c.MARTINGALE_FIRST_ORDER_IS_NOTIONAL)
+            if self.pairs:   # mesma regra do start(): a 1ª ordem (meia planilha no conservador) cobre o minNotional
+                need = max(float(pl.info.get("minNotional", 0) or 0) for pl in self.pairs.values())
+                self.base = max(self.base, need / (2.0 if self.double_first else 1.0))
+        if stop_row is not None and (switched or stop_row != self._stop_row):
             self._stop_row, changed = stop_row, True
-            self.stop_usdt = float(COINTECH2U_SHEET[stop_row][6])
+            p = profile_row(profile, max(self.peak, equity))
+            self.stop_usdt, self.stop_pct = p["stop_usdt"], p["stop_pct"] or c.MARTINGALE_PORTFOLIO_STOP_PERCENT
         if changed:
             label = COINTECH2U_SHEET[self._sheet_row][0] if self._sheet_row is not None else "env"
-            msg = (f"planilha: faixa {label} (pico ${max(self.peak, equity):.0f} → stop ${self.stop_usdt:g}) · "
+            stop = f"${self.stop_usdt:g}" if self.stop_usdt > 0 else f"{self.stop_pct:g}% (piso ${self.stop_floor():.0f})"
+            msg = (f"perfil {profile} ativo · planilha: faixa {label} (pico ${max(self.peak, equity):.0f} → stop {stop}) · "
                    f"1ª ordem ${self.first_order:g}, double first {'ON' if self.double_first else 'OFF'}")
             if announce:
                 self._announce(msg)
@@ -377,7 +403,7 @@ class MartingaleRunner:
             return
         self.peak = max(self.peak, equity)
         self._follow_sheet(equity)   # stop novo vale já neste tick; base nova só em ciclo novo (Leg.base)
-        if portfolio_stop_hit(equity, self.peak, c.MARTINGALE_PORTFOLIO_STOP_PERCENT, self.stop_usdt):
+        if portfolio_stop_hit(equity, self.peak, self.stop_pct, self.stop_usdt):
             self._portfolio_stop(positions, equity)
             return
         by_key = {f"{p['symbol']}_{p['side']}": p for p in positions}
@@ -541,9 +567,8 @@ class MartingaleRunner:
         self.bot.telegram.send_message(f"🎰 <b>Martingale</b>: {msg}")
 
     def _portfolio_stop(self, positions: List[Dict[str, Any]], equity: float) -> None:
-        c = config
         self.stops += 1
-        floor = portfolio_stop_floor(self.peak, c.MARTINGALE_PORTFOLIO_STOP_PERCENT, self.stop_usdt)
+        floor = self.stop_floor()
         logger.error(f"🛑 Martingale: STOP DE PORTFÓLIO — equity ${equity:.2f} ≤ piso ${floor:.2f} "
                      f"(pico ${self.peak:.2f}). Fechando {len(positions)} posição(ões) e pausando o bot.")
         failed = [p for p in positions if not self.bot.close_position(p, "Stop de portfólio")]

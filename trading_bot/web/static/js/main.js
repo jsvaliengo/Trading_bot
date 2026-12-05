@@ -18,6 +18,9 @@
     const accountIsProc = () => (acctSel ? acctSel.selectedOptions[0].dataset.proc : document.body.dataset.proc) === '1';
     // observador: admin olhando conta de outro usuário — tudo visível, nenhum controle (o servidor também recusa com 403)
     const observer = !!acctSel && acctSel.selectedOptions[0].dataset.owner !== document.body.dataset.userId;
+    // perfil de estratégia da conta exibida (template; o POST da página Planilha atualiza o dataset)
+    const profileEl = () => acctSel ? acctSel.selectedOptions[0] : document.body;
+    const profileKey = () => profileEl().dataset.profile || 'aggressive';
     const ACCT_FREE = /^\/api\/(me|users|accounts|market|klines|healthz)\b/;
     const withAccount = (url) => { const u = String(url); if (!acctSel || !u.startsWith('/api/') || ACCT_FREE.test(u) || /[?&]account=/.test(u)) return u; return u + (u.includes('?') ? '&' : '?') + 'account=' + encodeURIComponent(accountId()); };
     const envName = (env) => env === 'prod' ? 'PROD' : 'DEMO', envTag = (env) => `<span class="tag env-${envName(env).toLowerCase()}">${envName(env)}</span>`;
@@ -668,10 +671,22 @@
     });
 
     // Planilha de banca: linha da equity atual destacada, moedas da planilha com as do bot marcadas.
+    let sheetTab = null;   // aba escolhida na página Planilha; null = perfil da conta
     function renderSheet(sh, botPairs) {
         if (!sh) return;
         const eq = state.live && state.live.summary && state.live.summary.last_balance;
         const cur = sh.current, rows = sh.rows || [], nxt = rows[cur == null ? 0 : cur + 1];
+        // 3 perfis (servidor: sh.profiles): abas trocam as colunas 1ª ordem/stop; o seletor troca o perfil da conta
+        const profiles = sh.profiles || [], mine = profileKey(), tab = profiles.find(p => p.key === (sheetTab || mine)) || profiles[0] || { rows: [] };
+        const pname = (k) => ((profiles.find(p => p.key === k) || {}).name || k);
+        const tag = $('profile-tag'); if (tag && profiles.length) { tag.hidden = false; tag.textContent = `Perfil ${pname(mine)}`; }
+        $('sheet-tabs').innerHTML = profiles.map(p => `<button type="button" role="tab" aria-selected="${p.key === tab.key}" class="btn btn-xs${p.key === tab.key ? '' : ' btn-quiet'}" data-ptab="${p.key}">${esc(p.name)}${p.key === mine ? ' · desta conta' : ''}</button>`).join(' ')
+            + (tab.stop_pct ? ` <small>stop = ${tab.stop_pct}% do pico de equity; 1ª ordem ${tab.key === 'conservative' ? 'metade da' : 'da'} planilha</small>` : ' <small>stop = 60 × 1ª ordem (planilha)</small>');
+        const sel = $('profile-sel');
+        if (sel.options.length !== profiles.length) sel.innerHTML = profiles.map(p => `<option value="${p.key}">${esc(p.name)}</option>`).join('');
+        sel.value = mine; sel.disabled = observer; sel.dataset.profiles = JSON.stringify(profiles.map(p => ({ key: p.key, name: p.name, description: p.description })));
+        $('profile-desc').textContent = (profiles.find(p => p.key === mine) || {}).description || '';
+        const pcell = (i) => { const r = tab.rows[i] || {}; return [r.first_order, r.stop_pct ? `${r.stop_pct}% do pico` : Number(r.stop_usdt).toLocaleString('pt-BR')]; };
         // linha: [rótulo, banca mín., estratégia, 1ª long, 1ª short, alavancagem, stop, double first, moedas]
         $('sheet-sub').textContent = `Banca ${fmt.money(eq)} → ` + (cur == null ? 'abaixo da 1ª faixa (90 USDT)' : `faixa ${rows[cur][1]} USDT · ${rows[cur][8]} moeda(s)`)
             + (nxt ? ` · próxima faixa $${nxt[1]} (${nxt[8]} moedas)` : '');
@@ -685,7 +700,7 @@
         }
         const maxCoins = Math.max(1, ...rows.map(r => Number(r[8]) || 0));
         $('sheet-table').querySelector('tbody').innerHTML = rows.map((r, i) => `<tr class="${i === cur ? 'cur' : ''}">
-            <td class="idx">${i + 1}</td><td>${esc(r[0])}</td><td class="sans">${esc(r[2])}</td><td class="r">${r[3]}</td><td class="r">${r[4]}</td><td class="r">${r[5]}</td><td class="r">${Number(r[6]).toLocaleString('pt-BR')}</td><td class="sans"><span class="spill ${r[7] ? 'ok' : ''}">${r[7] ? 'ON' : 'OFF'}</span></td><td class="r"><span class="abar"><i style="width:${(Number(r[8]) / maxCoins * 100).toFixed(0)}%"></i></span>${r[8]}</td></tr>`).join('');
+            <td class="idx">${i + 1}</td><td>${esc(r[0])}</td><td class="sans">${esc(r[2])}</td><td class="r">${pcell(i)[0] ?? r[3]}</td><td class="r">${pcell(i)[0] ?? r[4]}</td><td class="r">${r[5]}</td><td class="r">${tab.rows.length ? pcell(i)[1] : Number(r[6]).toLocaleString('pt-BR')}</td><td class="sans"><span class="spill ${r[7] ? 'ok' : ''}">${r[7] ? 'ON' : 'OFF'}</span></td><td class="r"><span class="abar"><i style="width:${(Number(r[8]) / maxCoins * 100).toFixed(0)}%"></i></span>${r[8]}</td></tr>`).join('');
         const bases = new Set((botPairs || []).map(p => String(p).replace(/USDT$/, '')));
         // Score por regras (verde/amarelo/vermelho/cinza=sem dado) com os números no tooltip.
         const scores = sh.scores || {}, cls = { green: 'l', yellow: 'w', red: 's' };
@@ -1291,6 +1306,23 @@
         else if (a === 'close_all') ask('Fechar todas as posições', 'Envia ordens a mercado fechando todas as posições agora. Isso encerra trades fora da regra do teste e entra na amostra. Confirma?', () => postControl('/api/control/close_all', { reason: 'Dashboard: fechar tudo' }));
     }));
 
+    // Planilha: abas por perfil e troca do perfil da conta (confirmação; o servidor recusa observador com 403)
+    $('sheet-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-ptab]'); if (!b) return; sheetTab = b.dataset.ptab; renderSheet(state.live && state.live.sheet, activePairs()); });
+    $('profile-sel').addEventListener('change', () => {
+        const sel = $('profile-sel'), key = sel.value, p = (JSON.parse(sel.dataset.profiles || '[]').find(x => x.key === key)) || { name: key, description: '' };
+        sel.value = profileKey();   // só muda depois do servidor confirmar
+        ask(`Trocar para ${p.name}?`, `${p.description} Vale para as próximas entradas; o stop muda agora.`, async () => {
+            try {
+                const id = accountId() || document.body.dataset.accountId;
+                const r = await fetch(`/api/accounts/${encodeURIComponent(id)}/profile`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': document.body.dataset.csrf || '' }, body: JSON.stringify({ profile: key }), credentials: 'include' });
+                const d = await r.json().catch(() => ({}));
+                if (!r.ok || !d.ok) throw new Error(d.error || ('HTTP ' + r.status));
+                profileEl().dataset.profile = d.profile; sheetTab = null;
+                renderSheet(state.live && state.live.sheet, activePairs()); reqRefresh();
+            } catch (e) { const b = $('pause-banner'); b.textContent = 'Falha ao trocar o perfil: ' + e.message; b.className = 'banner bad'; b.hidden = false; }
+        });
+    });
+
     // ───────── Conexão ─────────
     const pollInterval = (parseInt(document.body.dataset.pollInterval, 10) || 5) * 1000;
     const HISTORY_INTERVAL = 120 * 1000;
@@ -1492,7 +1524,7 @@
         $('ctl-lev').textContent = isNum(prm.leverage) ? `${prm.leverage}×` : '—';
         $('ctl-pair').textContent = activePairs().map(coinBase).join(', ') || '—';
         $('ctl-first').textContent = isNum(prm.first_order_usdt) ? `$${fmt.num(prm.first_order_usdt, 0)}${prm.double_first ? ' ×2' : ''}` : '—';
-        $('ctl-stop').textContent = isNum(prm.stop_loss_usdt) ? `$${fmt.num(prm.stop_loss_usdt, 0)}` : (isNum(m.portfolio_stop_equity) ? fmt.money(m.portfolio_stop_equity) : '—');
+        $('ctl-stop').textContent = isNum(prm.stop_loss_usdt) && prm.stop_loss_usdt > 0 ? `$${fmt.num(prm.stop_loss_usdt, 0)}` : (isNum(m.portfolio_stop_equity) ? fmt.money(m.portfolio_stop_equity) : '—');
         $('ctl-band').textContent = row ? `${row[1]} USDT` : 'abaixo da 1ª';
         $('ctl-close').disabled = !(state.live && (state.live.positions || []).length);
     }
@@ -1652,7 +1684,7 @@
         const sh = d.sheet;
         if (sh && (sh.today_row || sh.target_row)) {
             const faixa = (r) => `faixa ${esc(r.label)} USDT${r.max_bank ? ` (${r.min_bank}–${r.max_bank})` : ` (≥ ${r.min_bank})`}`;
-            const resumo = (r) => `${faixa(r)} · 1ª ordem $${r.first_order} / $${r.first_order_short} · ${r.leverage}× · stop $${r.stop} · ${r.coins} moeda(s)`;
+            const resumo = (r) => `${faixa(r)} · 1ª ordem $${r.first_order} / $${r.first_order_short} · ${r.leverage}× · stop $${r.stop}${r.stop_pct ? ` (${r.stop_pct}% do pico)` : ''} · ${r.coins} moeda(s)`;
             const hoje = `Hoje (${esc(fmt._usd(d.capital))}): ` + (sh.today_row ? resumo(sh.today_row) : 'abaixo da 1ª faixa da planilha (90 USDT)');
             const meta = !isNum(req.capital) ? 'Meta: sem capital necessário (retorno não positivo)'
                 : sh.above_last ? `Meta (${esc(fmt._usd(req.capital))}): acima da última faixa da planilha (${sh.last_bank} USDT); fora do plano da planilha`

@@ -24,6 +24,7 @@ from ..core.martingale import STRATEGY_TYPE as MARTINGALE_STRATEGY
 from ..core.trade_store import pnl_since_ms, trading_day_start
 from ..services.martingale_pair_score import (COINTECH2U_GREEN, COINTECH2U_RED, COINTECH2U_SHEET, PairScoreCache,
                                               rank_pairs, rank_score, sheet_row_index)
+from ..services.strategy_profiles import profile_tables
 from . import forward_test as ft
 from .fx import usd_brl
 
@@ -163,7 +164,7 @@ def collect_sheet(bot, equity: Optional[float], active: set, with_scores: bool) 
                for i, sym in enumerate(rank_pairs(full))]
     cur = sheet_row_index(equity)
     nxt = COINTECH2U_SHEET[0 if cur is None else cur + 1] if cur is None or cur + 1 < len(COINTECH2U_SHEET) else None
-    return {"rows": COINTECH2U_SHEET, "current": cur,
+    return {"rows": COINTECH2U_SHEET, "current": cur, "profiles": profile_tables(),
             "green": COINTECH2U_GREEN, "red": COINTECH2U_RED,
             "scores": scores["scores"], "scores_updated_at": scores["updated_at"], "ranking": ranking,
             "projection": _martingale_projection(bot, equity, nxt[1] if nxt else None)}

@@ -25,6 +25,7 @@ from flask import Flask, current_app, jsonify, request
 from ..core import control_file
 from ..core.bot_state_serde import BotStatePersistence
 from ..core.config import config
+from ..services.strategy_profiles import PROFILES
 from . import auth, credits, fx
 from .auth import admin_required, login_required
 from .platform import ENVIRONMENTS
@@ -307,6 +308,27 @@ def register(app: Flask) -> None:
         current_app.config["HANDLES"].pop(account_id, None)   # o próximo poll cria o cliente no ambiente novo
         logger.info(f"🧩 Conta {account_id} agora em {environment} por {auth.current_user()['username']!r}")
         return jsonify({"ok": True, "account": store.account(account_id)})
+
+    @app.route("/api/accounts/<int:account_id>/profile", methods=["GET", "POST"])
+    @login_required
+    def account_profile(account_id: int):
+        """Perfil de estratégia da conta (strategy_profiles.PROFILES). Lê quem vê a conta; troca só o dono
+        (admin observando conta de terceiro → 403, regra do modo observador). O bot aplica em ≤30 s:
+        stop no próximo tick, 1ª ordem só em ciclo novo."""
+        store = current_app.config["PLATFORM"]
+        acc = _owned(store, account_id)
+        if acc is None:
+            return _bad("conta não existe", 404)
+        if request.method == "POST":
+            if acc["user_id"] != auth.current_user()["id"]:
+                return _bad("só o dono da conta troca o perfil", 403)
+            profile = str((request.get_json(silent=True) or {}).get("profile") or "")
+            try:
+                store.set_account_profile(account_id, profile)
+            except ValueError as exc:
+                return _bad(str(exc))
+            logger.info(f"🎯 Conta {account_id} agora no perfil {profile!r} por {auth.current_user()['username']!r}")
+        return jsonify({"ok": True, "profile": store.account_profile(account_id), "profiles": PROFILES})
 
     @app.route("/api/accounts/<int:account_id>/keys", methods=["POST"])
     @login_required

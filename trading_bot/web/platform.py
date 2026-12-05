@@ -168,7 +168,8 @@ class PlatformStore:
             for col, ddl in (("active", "INTEGER NOT NULL DEFAULT 1"), ("last_check_at", "TEXT"),
                              ("last_check_ok", "INTEGER"), ("last_check_msg", "TEXT NOT NULL DEFAULT ''"),
                              ("environment", "TEXT NOT NULL DEFAULT 'demo'"),
-                             ("credit_pct", "REAL NOT NULL DEFAULT 20.0"), ("cpf", "TEXT"), ("asaas_customer_id", "TEXT")):
+                             ("credit_pct", "REAL NOT NULL DEFAULT 20.0"), ("cpf", "TEXT"), ("asaas_customer_id", "TEXT"),
+                             ("strategy_profile", "TEXT NOT NULL DEFAULT 'aggressive'")):
                 if col not in acols:
                     self._conn.execute(f"ALTER TABLE accounts ADD COLUMN {col} {ddl}")
             self._conn.execute("UPDATE accounts SET credit_pct = 0 WHERE id = 1")   # a conta do operador não paga
@@ -274,7 +275,8 @@ class PlatformStore:
             return int(cur.lastrowid)
 
     _ACCOUNT_COLS = ("a.id, a.user_id, a.exchange, a.label, a.created_at, a.active, a.last_check_at, a.last_check_ok,"
-                     " a.last_check_msg, a.environment, a.credit_pct, a.cpf, a.asaas_customer_id, a.api_key_enc, u.username AS owner")
+                     " a.last_check_msg, a.environment, a.credit_pct, a.cpf, a.asaas_customer_id, a.strategy_profile, a.api_key_enc,"
+                     " u.username AS owner")
 
     def _account_row(self, row) -> Dict[str, Any]:
         """Linha pública da conta: nunca secret/passphrase; da key só os 4 últimos caracteres."""
@@ -322,6 +324,20 @@ class PlatformStore:
     def set_account_active(self, account_id: int, active: bool) -> None:
         with self._lock, self._conn:
             self._conn.execute("UPDATE accounts SET active = ? WHERE id = ?", (1 if active else 0, account_id))
+
+    def account_profile(self, account_id: int) -> str:
+        """Chave do perfil de estratégia da conta (strategy_profiles.PROFILES); KeyError se a conta não existe."""
+        rows = self._select("SELECT strategy_profile FROM accounts WHERE id = ?", (account_id,))
+        if not rows:
+            raise KeyError(f"conta {account_id} não existe")
+        return str(rows[0]["strategy_profile"])
+
+    def set_account_profile(self, account_id: int, profile: str) -> None:
+        from ..services.strategy_profiles import PROFILES
+        if profile not in PROFILES:
+            raise ValueError("perfil precisa ser " + ", ".join(PROFILES))
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE accounts SET strategy_profile = ? WHERE id = ?", (profile, account_id))
 
     def set_account_cpf(self, account_id: int, cpf: str) -> None:
         """CPF só dígitos (já validado pela rota); vazio apaga. Nunca sai inteiro em `account()` (só mascarado)."""

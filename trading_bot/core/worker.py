@@ -74,6 +74,8 @@ def build_env(account_id: int) -> dict[str, str]:
         "BITGET_DEMO": "false" if acc["environment"] == "prod" else "true",
         "TRADING_BOT_EXCHANGE": "bitget",
         "TRADING_BOT_RUNTIME_DIR": runtime_dir,
+        "TRADING_BOT_ACCOUNT_ID": str(account_id),       # perfil de estratégia da conta (martingale lê do platform.db)
+        "TRADING_BOT_PLATFORM_DB_PATH": db_path,         # RUNTIME_DIR do worker não é o do platform.db
         "TRADING_BOT_TELEGRAM_ENABLED": "false",
         "TELEGRAM_TOKEN": "",
         "TELEGRAM_CHAT_ID": "",
