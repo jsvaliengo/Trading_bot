@@ -1091,3 +1091,29 @@ def test_base_rejected_twice_then_filled_resets_counter_and_keeps_pair():
     r.tick()                                              # abre → zera
     assert r._base_rejects == {} and "ADAUSDT" in r.pairs and len(ex.positions) == 2
     ex._mark_missing.assert_not_called()
+
+
+def test_rejected_level_add_backs_off_five_minutes_then_retries(monkeypatch, caplog):
+    # 45121 (mark vs market) no LINK SHORT (05/12/26): a adição era retentada a cada tick, 26 erros em 4 min.
+    clock = [1000.0]
+    monkeypatch.setattr(mg.time, "monotonic", lambda: clock[0])
+    ex = _Ex(min_notional=1.0)
+    bot, r = _runner(ex)
+    r.tick()                                              # bases
+    real = ex.place_market_order
+    ex.place_market_order = lambda **kw: None if kw["position_side"] == "LONG" else real(**kw)
+    long_leg = r.pairs["ADAUSDT"].legs["LONG"]
+    caplog.set_level("WARNING")
+    ex.price = 98.5                                       # −1,5%: adição LONG recusada
+    r.tick()
+    longs = lambda: [o for o in ex.orders if o["position_side"] == "LONG"]   # noqa: E731
+    assert long_leg.level == 1 and long_leg.add_retry_at == 1000.0 + mg.ADD_RETRY_BACKOFF_S
+    for _ in range(3):                                    # dentro dos 5 min: nenhuma tentativa nova na perna
+        clock[0] += 60
+        r.tick()
+    assert len(longs()) == 1 and long_leg.level == 1
+    assert caplog.text.count("LONG ADAUSDT adição nível 1 recusada — nova tentativa em 5 min") == 1
+    ex.place_market_order = real
+    clock[0] += mg.ADD_RETRY_BACKOFF_S                    # prazo vencido: tenta de novo e entra → backoff zera
+    r.tick()
+    assert long_leg.level == 2 and long_leg.add_retry_at == 0.0 and len(longs()) == 2
