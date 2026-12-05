@@ -423,10 +423,12 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         stats = measure(store, pnl_since_ms())
         if stats is None:
             return jsonify({"ok": False, "error": "nenhum trade fechado do martingale desde o reset de banca"}), 400
+        runner = getattr(bot, "martingale", None)
+        stop_usd = (runner.peak - runner.stop_floor()) if hasattr(runner, "stop_floor") else float(getattr(config, "MARTINGALE_STOP_LOSS_USDT", 0.0) or 0.0)
         return jsonify({"ok": True, "stats": stats, **simulate(
             stats, capital, target_daily=num("target_daily", None), days_per_month=int(num("days", 30)),
-            fx=fx, target_brl=num("target_brl", 6000.0), reserve_pct=num("reserve", 20.0), stop_usd=float(getattr(getattr(bot, "martingale", None), "stop_usdt", None)
-                           or getattr(config, "MARTINGALE_STOP_LOSS_USDT", 0.0) or 0.0))})
+            fx=fx, target_brl=num("target_brl", 6000.0), reserve_pct=num("reserve", 20.0), stop_usd=max(0.0, stop_usd),
+            profile=app.config["PLATFORM"].account_profile(plan_account_id()))})
 
     def plan_account_id() -> int:
         """Conta do plano: ?account=N validado por account_bot(), senão a 1ª conta ativa do usuário."""
@@ -448,7 +450,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         equity = float(collect_summary(bot).get("last_balance") or 0.0)
         store = getattr(bot, "trade_store", None)
         stats = measure(store, pnl_since_ms()) if store is not None else None
-        st = plan_state(plan, equity, observed_daily_pct(stats, equity))
+        st = plan_state(plan, equity, observed_daily_pct(stats, equity), profile=platform.account_profile(account_id))
         changes = {}
         if st["reached"] and plan["status"] == "active":
             changes.update(status="reached", reached_at=datetime.now(timezone.utc).isoformat())

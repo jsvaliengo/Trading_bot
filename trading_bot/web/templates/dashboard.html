@@ -20,7 +20,7 @@
     <!-- tema antes do primeiro paint (sem flash); o botão do topo grava a escolha -->
     <script>try{var t=localStorage.getItem('tradingbot-theme');if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
-<body data-environment="{{ environment }}" data-acct-env="{{ accounts[0].environment if accounts else '' }}" data-poll-interval="{{ poll_interval }}" data-strategy="{{ strategy }}" data-csrf="{{ csrf_token }}" data-user-id="{{ user.id }}" data-role="{{ user.role }}" data-has-bot="{{ '1' if accounts and accounts[0].id in bots else '0' }}" data-proc="{{ '1' if accounts and accounts[0].id in proc else '0' }}">
+<body data-environment="{{ environment }}" data-acct-env="{{ accounts[0].environment if accounts else '' }}" data-account-id="{{ accounts[0].id if accounts else '' }}" data-profile="{{ accounts[0].strategy_profile if accounts else 'aggressive' }}" data-poll-interval="{{ poll_interval }}" data-strategy="{{ strategy }}" data-csrf="{{ csrf_token }}" data-user-id="{{ user.id }}" data-role="{{ user.role }}" data-has-bot="{{ '1' if accounts and accounts[0].id in bots else '0' }}" data-proc="{{ '1' if accounts and accounts[0].id in proc else '0' }}">
 
 <div class="shell">
 <!-- Menu lateral igual ao wallet-rail.tsx do AdityveCRM: no desktop é uma rail de ícones (um cartão por grupo, tiles de 42px,
@@ -66,6 +66,7 @@
         <span class="state" id="state-pill" aria-live="polite">carregando</span>
         <span class="tag warn" id="ro-tag" hidden title="Conta sem bot neste processo: saldo e posições lidos da corretora; sem Pausar/Retomar/Fechar">só leitura</span>
         <span class="tag warn" id="observer-tag" hidden title="Conta de outro usuário: o painel mostra tudo, mas Pausar/Retomar/Fechar/Drenar e créditos ficam com o dono"></span>
+        <a class="tag" id="profile-tag" href="#sheet" data-page="sheet" hidden title="Perfil de estratégia desta conta (trocar na página Planilha)"></a>
                 <span class="tag" id="credits-tag" hidden title="Créditos pré-pagos: 20% do lucro líquido de cada ciclo positivo; sem saldo o martingale não abre ciclo novo"></span>
         <span class="fx" id="fx-badge" hidden><b id="fx-rate"></b><span class="fx-pill" id="fx-at"></span><button class="fx-toggle" id="fx-toggle" type="button" aria-label="Trocar moeda principal">ver em R$</button></span>
     </div>
@@ -75,7 +76,7 @@
     </div>
     <time class="clock" id="clock" aria-label="Hora em São Paulo">--:--:--</time>
     <button class="icon-btn" id="theme-toggle" type="button" aria-label="Alternar tema claro/escuro" title="Tema">◐</button>
-    {% if accounts|length > 1 %}<select class="acct-sel" id="acct-sel" aria-label="Conta" title="Conta exibida no painel">{% for a in accounts %}<option value="{{ a.id }}" data-has-bot="{{ '1' if a.id in bots else '0' }}" data-proc="{{ '1' if a.id in proc else '0' }}" data-owner="{{ a.user_id }}" data-owner-name="{{ a.owner }}" data-env="{{ a.environment }}">{{ a.label }}{{ ' (' ~ a.owner ~ ')' if a.user_id != user.id else '' }} · {{ 'PROD' if a.environment == 'prod' else 'DEMO' }}</option>{% endfor %}</select><span class="tag" id="acct-env" title="Ambiente da conta exibida"></span>{% endif %}
+    {% if accounts|length > 1 %}<select class="acct-sel" id="acct-sel" aria-label="Conta" title="Conta exibida no painel">{% for a in accounts %}<option value="{{ a.id }}" data-has-bot="{{ '1' if a.id in bots else '0' }}" data-proc="{{ '1' if a.id in proc else '0' }}" data-owner="{{ a.user_id }}" data-owner-name="{{ a.owner }}" data-profile="{{ a.strategy_profile }}" data-env="{{ a.environment }}">{{ a.label }}{{ ' (' ~ a.owner ~ ')' if a.user_id != user.id else '' }} · {{ 'PROD' if a.environment == 'prod' else 'DEMO' }}</option>{% endfor %}</select><span class="tag" id="acct-env" title="Ambiente da conta exibida"></span>{% endif %}
     <div class="profile" id="profile"><button class="profile-btn" id="profile-btn" type="button" title="Meu perfil: trocar a senha"><span class="avatar" aria-hidden="true">{{ (user.display_name or user.username or '?')[:1]|upper }}</span><span class="profile-name">{{ user.display_name or user.username }}<small>{{ 'admin · ' if user.role == 'admin' else '' }}{{ accounts|length }} conta(s)</small></span></button>
         <form class="user-menu" action="/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><a class="btn btn-quiet btn-xs" href="/termos">Termos de uso</a> <button class="btn btn-quiet btn-xs" type="submit">Sair</button></form></div>
 </header>
@@ -579,6 +580,9 @@
     <!-- Planilha de banca (no lugar de Trades, só no martingale) -->
     <details class="card" id="sheet-card" hidden>
         <summary class="card-head"><h2>Planilha — Estratégia Padrão</h2><span class="cs" id="sheet-sub">—</span></summary>
+        <!-- Perfil da conta (1ª ordem e stop por perfil; faixas/pares iguais). Observador: só vê. -->
+        <p class="cs sheet-coins" id="sheet-profile"><label>Perfil desta conta: <select id="profile-sel" aria-label="Perfil de estratégia desta conta"></select></label> <span id="profile-desc"></span></p>
+        <p class="cs sheet-coins" id="sheet-tabs" role="tablist" aria-label="Tabela por perfil"></p>
         <p class="cs sheet-coins" id="sheet-pace" hidden></p>
         <div class="table-scroll">
             <table class="table sheet" id="sheet-table">

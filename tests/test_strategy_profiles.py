@@ -1,0 +1,84 @@
+"""Perfis de estratégia (services/strategy_profiles.py): puros, derivados da linha da planilha."""
+from __future__ import annotations
+
+import logging
+
+import pytest
+
+from trading_bot.services.martingale_pair_score import COINTECH2U_SHEET
+from trading_bot.services.strategy_profiles import (DEFAULT_PROFILE, PROFILES, AccountProfile, profile_row,
+                                                    profile_stop_usdt, profile_tables)
+
+
+@pytest.mark.parametrize("profile, equity, first, stop_usdt, stop_pct", [
+    ("conservative", 300.0, 3.0, 0.0, 15.0),      # planilha 6 → ceil(3)
+    ("conservative", 10_000.0, 14.0, 0.0, 15.0),  # 28 / 2
+    ("moderate", 300.0, 6.0, 0.0, 25.0),
+    ("moderate", 10_000.0, 28.0, 0.0, 25.0),
+    ("aggressive", 300.0, 6.0, 360.0, None),      # como hoje: stop 60 × 1ª ordem
+    ("aggressive", 10_000.0, 28.0, 1680.0, None),
+])
+def test_profile_row_first_order_and_stop_mode(profile, equity, first, stop_usdt, stop_pct):
+    row = profile_row(profile, equity)
+    assert (row["first_order"], row["stop_usdt"], row["stop_pct"]) == (first, stop_usdt, stop_pct)
+    assert (row["leverage"], row["levels"], row["mult"], row["profile"]) == (20, 9, 2, profile)
+    assert row["coins"] == COINTECH2U_SHEET[1 if equity == 300.0 else -1][8]   # faixas/pares são os da planilha
+
+
+def test_profile_row_conservative_rounds_half_up_and_keeps_double_first():
+    assert profile_row("conservative", 500.0)["first_order"] == 4.0    # 7 / 2 = 3,5 → 4
+    assert profile_row("conservative", 300.0)["double_first"] is True and profile_row("conservative", 3000.0)["double_first"] is False
+
+
+def test_profile_row_below_first_band_and_unknown_key():
+    assert profile_row("aggressive", 80.0) is None and profile_row("moderate", None) is None
+    with pytest.raises(ValueError):
+        profile_row("yolo", 300.0)
+    assert DEFAULT_PROFILE == "aggressive" and set(PROFILES) == {"conservative", "moderate", "aggressive"}
+    assert all(p["name"] and p["description"] for p in PROFILES.values())
+
+
+def test_profile_stop_usdt_resolves_pct_profiles_at_that_equity():
+    assert profile_stop_usdt("aggressive", 10_000.0) == 1680.0
+    assert profile_stop_usdt("conservative", 10_000.0) == 1500.0 and profile_stop_usdt("moderate", 10_000.0) == 2500.0
+    assert profile_stop_usdt("conservative", 50.0) == 0.0
+
+
+def test_profile_tables_aligned_with_sheet_rows():
+    tables = profile_tables()
+    assert [t["key"] for t in tables] == list(PROFILES)
+    for t in tables:
+        assert len(t["rows"]) == len(COINTECH2U_SHEET) and t["name"] == PROFILES[t["key"]]["name"]
+    aggr = next(t for t in tables if t["key"] == "aggressive")
+    assert [r["stop_usdt"] for r in aggr["rows"]] == [row[6] for row in COINTECH2U_SHEET]
+    assert next(t for t in tables if t["key"] == "conservative")["rows"][0] == {"first_order": 3.0, "stop_usdt": 0.0, "stop_pct": 15.0}
+
+
+def test_account_profile_caches_and_fails_safe(monkeypatch, caplog):
+    import trading_bot.services.strategy_profiles as sp
+    clock = [0.0]
+    monkeypatch.setattr(sp.time, "monotonic", lambda: clock[0])
+    store = {"key": "conservative", "fail": False}
+
+    class _Store:
+        def account_profile(self, _id):
+            if store["fail"]:
+                raise RuntimeError("db locked")
+            return store["key"]
+    reader = AccountProfile(lambda: _Store(), account_id=7, ttl=30.0)
+    assert reader.get() == "conservative"
+    store["key"] = "moderate"
+    assert reader.get() == "conservative"          # cache de 30 s
+    clock[0] = 31.0
+    assert reader.get() == "moderate"
+    store["fail"] = True
+    clock[0] = 62.0
+    caplog.set_level(logging.WARNING)
+    assert reader.get() == "moderate" and "Perfil da conta 7 ilegível" in caplog.text    # mantém o último conhecido
+    caplog.clear()
+    clock[0] = 93.0
+    assert reader.get() == "moderate" and caplog.text == ""                              # 1 WARNING só
+    store.update(fail=False, key="lixo")
+    clock[0] = 124.0
+    assert reader.get() == "moderate"                                                    # chave fora da lista: ignora
+    assert AccountProfile(lambda: 1 / 0, 1).get() == DEFAULT_PROFILE                     # factory quebrada → default

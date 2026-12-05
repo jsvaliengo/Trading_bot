@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 
 from ..core.martingale import STRATEGY_TYPE as MARTINGALE_STRATEGY
 from ..services.martingale_pair_score import COINTECH2U_SHEET, sheet_row_index
+from ..services.strategy_profiles import DEFAULT_PROFILE, profile_row, profile_stop_usdt
 from .forward_test import parse_utc
 
 MAX_DAYS = 3650
@@ -72,29 +73,32 @@ def measure(store, since_ms: Optional[int] = None) -> Optional[Dict[str, Any]]:
     }
 
 
-def _sheet_row(idx: int) -> Dict[str, Any]:
-    label, min_bank, _, first_long, first_short, lev, stop, double_first, coins = COINTECH2U_SHEET[idx]
+def _sheet_row(idx: int, profile: str = DEFAULT_PROFILE) -> Dict[str, Any]:
+    """Linha da planilha no perfil da conta; `stop` em $ com o pico na banca mínima da faixa (perfis em %)."""
+    min_bank = COINTECH2U_SHEET[idx][1]
+    p = profile_row(profile, min_bank)
     nxt = COINTECH2U_SHEET[idx + 1][1] if idx + 1 < len(COINTECH2U_SHEET) else None
-    return {"index": idx, "label": label, "min_bank": min_bank, "max_bank": nxt, "first_order": first_long,
-            "first_order_short": first_short, "leverage": lev, "stop": stop, "double_first": double_first, "coins": coins}
+    return {"index": idx, "label": p["label"], "min_bank": min_bank, "max_bank": nxt, "first_order": p["first_order"],
+            "first_order_short": p["first_order"], "leverage": p["leverage"], "stop": profile_stop_usdt(profile, min_bank),
+            "stop_pct": p["stop_pct"], "double_first": p["double_first"], "coins": p["coins"]}
 
 
-def _sheet_for(capital: Optional[float]) -> Optional[Dict[str, Any]]:
+def _sheet_for(capital: Optional[float], profile: str = DEFAULT_PROFILE) -> Optional[Dict[str, Any]]:
     """Linha da planilha CoinTech2u pra esse capital (1ª ordem, stop, moedas); None abaixo da 1ª faixa."""
     idx = sheet_row_index(capital)
-    return None if idx is None else _sheet_row(idx)
+    return None if idx is None else _sheet_row(idx, profile)
 
 
-def sheet_path(capital: float, required: Optional[float]) -> Dict[str, Any]:
+def sheet_path(capital: float, required: Optional[float], profile: str = DEFAULT_PROFILE) -> Dict[str, Any]:
     """Faixa de hoje, faixa da meta e as linhas da planilha entre elas (inclusive), pro card
     "Faixa da planilha para a meta". `above_last`: meta acima da banca da última linha (fora do plano)."""
-    today, target = _sheet_for(capital), _sheet_for(required)
+    today, target = _sheet_for(capital, profile), _sheet_for(required, profile)
     lo = 0 if today is None else today["index"]
     hi = None if target is None else target["index"]
     return {
         "today_row": today, "target_row": target,
         "steps_up": None if hi is None else max(0, hi - lo),
-        "rows_between": [] if hi is None else [_sheet_row(i) for i in range(min(lo, hi), max(lo, hi) + 1)],
+        "rows_between": [] if hi is None else [_sheet_row(i, profile) for i in range(min(lo, hi), max(lo, hi) + 1)],
         "above_last": required is not None and required > COINTECH2U_SHEET[-1][1],
         "last_bank": COINTECH2U_SHEET[-1][1],
     }
@@ -114,7 +118,7 @@ def _days_to(capital: float, required: Optional[float], daily_pct: float) -> Opt
 
 def simulate(stats: Dict[str, Any], capital: float, target_daily: Optional[float] = None, days_per_month: int = 30,
              fx: Optional[float] = None, target_brl: Optional[float] = None, stop_usd: float = 0.0,
-             base_capital: Optional[float] = None, reserve_pct: float = 20.0) -> Dict[str, Any]:
+             base_capital: Optional[float] = None, reserve_pct: float = 20.0, profile: str = DEFAULT_PROFILE) -> Dict[str, Any]:
     """Projeções a partir de `stats` (de measure()). `capital` é o capital a projetar (equity atual por
     padrão); `base_capital` é o capital sobre o qual a amostra rendeu (default: capital − P&L da amostra).
     Alvo diário em US$ = target_daily, senão target_brl ÷ fx ÷ days_per_month."""
@@ -136,7 +140,7 @@ def simulate(stats: Dict[str, Any], capital: float, target_daily: Optional[float
             "daily_brl": to_brl(daily), "monthly_brl": to_brl(daily * days_per_month),
             "required_capital": round(required, 2) if required else None,
             "days_to_target": _days_to(capital, required, pct),
-            "sheet": _sheet_for(required),
+            "sheet": _sheet_for(required, profile),
             "stop_pct_of_required": round(stop_usd / required * 100, 2) if required and stop_usd > 0 else None,
         })
     obs = scenarios[1]
@@ -157,11 +161,11 @@ def simulate(stats: Dict[str, Any], capital: float, target_daily: Optional[float
         "reserve_pct": reserve_pct,
         "required": {"capital": obs["required_capital"], "days_to_target": obs["days_to_target"], "sheet": obs["sheet"],
                      # piso do plano de saque: capital × (1 + reserva%) + stop da faixa (ver plan.reserve_floor)
-                     "reserve_floor": round(obs["required_capital"] * (1 + reserve_pct / 100) + (obs["sheet"]["stop"] if obs["sheet"] else 0), 2)
+                     "reserve_floor": round(obs["required_capital"] * (1 + reserve_pct / 100) + profile_stop_usdt(profile, obs["required_capital"]), 2)
                      if obs["required_capital"] else None,
                      "cycles_needed_per_day": cycles_needed, "cycles_observed_per_day": stats["cycles_per_day"],
                      "pnl_per_cycle": per_cycle},
-        "sheet": sheet_path(capital, obs["required_capital"]),
+        "sheet": sheet_path(capital, obs["required_capital"], profile),
         "risks": {"stop_usd": stop_usd, "stop_pct_of_capital": round(stop_usd / capital * 100, 2) if stop_usd > 0 and capital > 0 else None,
                   "stop_pct_of_required": obs["stop_pct_of_required"], "sample_days": stats["sample_days"],
                   "small_sample": stats["sample_days"] < MIN_SAMPLE_DAYS},

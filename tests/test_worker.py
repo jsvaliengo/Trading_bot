@@ -68,6 +68,8 @@ def test_main_populates_env_and_calls_bot(store, fake_bot, tmp_path, monkeypatch
     assert os.environ["TRADING_BOT_DASHBOARD_ENABLED"] == "false"
     assert os.environ["TRADING_BOT_METRICS_ENABLED"] == "false"
     assert os.environ["TRADING_BOT_START_PAUSED"] == "true"
+    assert os.environ["TRADING_BOT_ACCOUNT_ID"] == str(acc)                     # perfil de estratégia da conta
+    assert os.environ["TRADING_BOT_PLATFORM_DB_PATH"] == str(tmp_path / "platform.db")
     assert os.environ["TRADING_BOT_CONTROL_FILE_ENABLED"] == "true"
 
 
