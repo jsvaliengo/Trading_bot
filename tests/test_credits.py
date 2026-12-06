@@ -134,7 +134,8 @@ def test_account_one_and_zero_pct_never_consume_nor_gate(monkeypatch, tmp_path):
     assert credits.settle_credits(store, aid, str(d))["ledger"] == [] and cf.read_control(str(d))["new_cycles"] is True
     admin = app.test_client()
     _login(admin)
-    assert "credits" not in admin.get("/api/live").get_json()   # conta 1 (bot do processo): sem payload de créditos
+    own = admin.get("/api/live").get_json()["credits"]   # conta 1 (bot do processo): resumo sem consumo, card mostra "isenta"
+    assert own["credit_pct"] == 0 and own["level"] == "exempt"
 
 
 def test_demo_account_never_consumes_and_reopens_gate(monkeypatch, tmp_path):
