@@ -459,3 +459,10 @@ body.observer [data-action], body.observer .pr-close, body.observer [data-drain]
 .sheet-tabs-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px; font-size:14px; color:var(--text-dim); }
 .sheet-tabs-row .chips { margin:0; } .sheet-tabs-row .chip { font-size:14px; }
 @media (max-width: 760px) { .profile-cards { grid-template-columns:1fr; } }
+/* 2FA: aviso bloqueante do admin sem 2FA (só Ativar e Sair) e QR/códigos de recuperação no formulário genérico */
+.twofa-gate { position:fixed; inset:0; z-index:60; display:grid; place-items:center; padding:16px; background:color-mix(in srgb, var(--bg-solid) 88%, transparent); backdrop-filter:blur(6px); }
+.twofa-gate[hidden] { display:none; }
+.twofa-gate .modal-card { width:min(440px,100%); display:flex; flex-direction:column; gap:12px; }
+.twofa-qr { display:grid; place-items:center; padding:10px; background:#fff; border-radius:12px; }
+.twofa-qr svg { width:180px; height:180px; }
+.twofa-codes { columns:2; margin:0; padding:10px 12px; border-radius:12px; background:var(--bg-elevated); border:1px dashed var(--border-strong); font-family:var(--font-mono); font-size:14px; line-height:1.7; }

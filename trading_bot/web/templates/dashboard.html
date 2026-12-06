@@ -20,7 +20,7 @@
     <!-- tema antes do primeiro paint (sem flash); o botão do topo grava a escolha -->
     <script>try{var t=localStorage.getItem('tradingbot-theme');if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
-<body data-environment="{{ environment }}" data-acct-env="{{ accounts[0].environment if accounts else '' }}" data-account-id="{{ accounts[0].id if accounts else '' }}" data-profile="{{ accounts[0].strategy_profile if accounts else 'aggressive' }}" data-profile-auto="{{ '1' if accounts and accounts[0].strategy_profile_auto else '0' }}" data-poll-interval="{{ poll_interval }}" data-strategy="{{ strategy }}" data-csrf="{{ csrf_token }}" data-push-key="{{ push_key }}" data-user-id="{{ user.id }}" data-role="{{ user.role }}" data-has-bot="{{ '1' if accounts and accounts[0].id in bots else '0' }}" data-proc="{{ '1' if accounts and accounts[0].id in proc else '0' }}">
+<body data-environment="{{ environment }}" data-acct-env="{{ accounts[0].environment if accounts else '' }}" data-account-id="{{ accounts[0].id if accounts else '' }}" data-profile="{{ accounts[0].strategy_profile if accounts else 'aggressive' }}" data-profile-auto="{{ '1' if accounts and accounts[0].strategy_profile_auto else '0' }}" data-poll-interval="{{ poll_interval }}" data-strategy="{{ strategy }}" data-csrf="{{ csrf_token }}" data-push-key="{{ push_key }}" data-user-id="{{ user.id }}" data-role="{{ user.role }}" data-2fa="{{ '1' if user.totp_enabled else '0' }}" data-has-bot="{{ '1' if accounts and accounts[0].id in bots else '0' }}" data-proc="{{ '1' if accounts and accounts[0].id in proc else '0' }}">
 
 <div class="shell">
 <!-- Menu lateral igual ao wallet-rail.tsx do AdityveCRM: no desktop é uma rail de ícones (um cartão por grupo, tiles de 42px,
@@ -85,6 +85,7 @@
             <div class="um-head"><b>{{ user.display_name or user.username }}</b><small>{{ 'admin · ' if user.role == 'admin' else '' }}{{ accounts|length }} conta(s)</small></div>
             <div class="um-tools" id="um-tools"></div>
             <button class="um-item" type="button" id="password-btn">Trocar a senha</button>
+            <button class="um-item" type="button" id="twofa-btn" title="Verificação em duas etapas com app autenticador">Segurança: 2FA {{ 'ativo' if user.totp_enabled else 'inativo' }}</button>
             {% if push_key %}<button class="um-item" type="button" id="push-btn" title="Notificação do navegador/celular a cada trade fechado">Ativar notificações</button><small class="um-note" id="push-state"></small>{% endif %}
             <a class="um-item" href="/termos">Termos de uso</a>
             <form action="/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="um-item" type="submit">Sair</button></form>
@@ -93,6 +94,15 @@
 </header>
 
 <div class="banner" id="pause-banner" hidden role="status"></div>
+{% if require_2fa_admin and user.role == 'admin' and not user.totp_enabled %}
+<div class="twofa-gate" id="twofa-gate" role="dialog" aria-modal="true" aria-labelledby="twofa-gate-title">
+    <div class="modal-card">
+        <h3 id="twofa-gate-title">Ative o 2FA para continuar</h3>
+        <p class="cs">Sua conta é de administrador. Para proteger o painel, a verificação em duas etapas é obrigatória: além da senha, você vai digitar um código de 6 dígitos gerado por um app no celular (Google Authenticator ou Authy). Leva um minuto.</p>
+        <div class="modal-actions"><form action="/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn" type="submit">Sair</button></form><button class="btn btn-primary" type="button" id="twofa-gate-start">Ativar 2FA</button></div>
+    </div>
+</div>
+{% endif %}
 <div class="banner plan-banner" id="plan-banner" hidden role="status"></div>
 
 <main class="wrap">

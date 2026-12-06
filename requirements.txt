@@ -33,6 +33,8 @@ anthropic>=2.14,<3
 segno>=1.6,<2
 # Web Push (notificação do navegador a cada trade fechado): cripto RFC 8291 + VAPID
 pywebpush==2.5.0
+# 2FA por app autenticador (TOTP); o QR reaproveita o segno acima
+pyotp==2.12.4
 
 # Para testes (opcional)
 pytest>=7.0.0

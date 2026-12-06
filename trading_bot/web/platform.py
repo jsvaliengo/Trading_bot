@@ -33,7 +33,10 @@ CREATE TABLE IF NOT EXISTS users (
     display_name TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'user',
-    active INTEGER NOT NULL DEFAULT 1
+    active INTEGER NOT NULL DEFAULT 1,
+    totp_secret_enc TEXT,
+    totp_enabled INTEGER NOT NULL DEFAULT 0,
+    totp_recovery_enc TEXT
 );
 CREATE TABLE IF NOT EXISTS accounts (
     id INTEGER PRIMARY KEY,
@@ -173,6 +176,10 @@ class PlatformStore:
                 self._conn.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'")
             if "active" not in cols:
                 self._conn.execute("ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1")
+            for col, ddl in (("totp_secret_enc", "TEXT"), ("totp_enabled", "INTEGER NOT NULL DEFAULT 0"),
+                             ("totp_recovery_enc", "TEXT")):
+                if col not in cols:
+                    self._conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
             self._conn.execute("UPDATE users SET role = 'admin' WHERE id = 1")
             acols = {r["name"] for r in self._conn.execute("PRAGMA table_info(accounts)")}
             for col, ddl in (("active", "INTEGER NOT NULL DEFAULT 1"), ("last_check_at", "TEXT"),
@@ -238,7 +245,8 @@ class PlatformStore:
 
     def user(self, user_id: int) -> Optional[Dict[str, Any]]:
         """Usuário sem o hash; None se não existe."""
-        rows = self._select("SELECT id, username, display_name, created_at, role, active FROM users WHERE id = ?", (user_id,))
+        rows = self._select("SELECT id, username, display_name, created_at, role, active, totp_enabled FROM users WHERE id = ?",
+                            (user_id,))
         return dict(rows[0]) if rows else None
 
     def users(self) -> List[Dict[str, Any]]:
@@ -252,7 +260,7 @@ class PlatformStore:
         row = self.user_by_name(username)
         if not row or not row["active"] or not check_password_hash(row["password_hash"], password):
             return None
-        return {k: v for k, v in row.items() if k != "password_hash"}
+        return {k: v for k, v in row.items() if k not in ("password_hash", "totp_secret_enc", "totp_recovery_enc")}
 
     def verify_password(self, user_id: int, password: str) -> bool:
         rows = self._select("SELECT password_hash FROM users WHERE id = ?", (user_id,))
@@ -271,6 +279,42 @@ class PlatformStore:
             raise ValueError("papel precisa ser admin ou user")
         with self._lock, self._conn:
             self._conn.execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
+
+    # ---- 2FA (TOTP) ----
+    @staticmethod
+    def _recovery_hash(code: str) -> str:
+        # códigos têm 40 bits aleatórios: sha256 basta e checar 10 por login não custa nada
+        return hashlib.sha256(code.strip().lower().encode("utf-8")).hexdigest()
+
+    def totp_secret(self, user_id: int) -> str:
+        """Segredo TOTP decifrado ('' se 2FA desligado ou sem segredo). Nunca sai pela API."""
+        rows = self._select("SELECT totp_secret_enc FROM users WHERE id = ? AND totp_enabled = 1", (user_id,))
+        return self.decrypt(rows[0]["totp_secret_enc"] or "") if rows else ""
+
+    def enable_totp(self, user_id: int, secret: str, recovery_codes: List[str]) -> None:
+        hashes = json.dumps([self._recovery_hash(c) for c in recovery_codes])
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE users SET totp_secret_enc = ?, totp_recovery_enc = ?, totp_enabled = 1 WHERE id = ?",
+                               (self.encrypt(secret), self.encrypt(hashes), user_id))
+
+    def disable_totp(self, user_id: int) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE users SET totp_secret_enc = NULL, totp_recovery_enc = NULL, totp_enabled = 0 WHERE id = ?",
+                               (user_id,))
+
+    def consume_recovery(self, user_id: int, code: str) -> bool:
+        """True se `code` é um código de recuperação ainda não usado; ele é apagado da lista."""
+        rows = self._select("SELECT totp_recovery_enc FROM users WHERE id = ? AND totp_enabled = 1", (user_id,))
+        if not rows or not rows[0]["totp_recovery_enc"]:
+            return False
+        hashes = json.loads(self.decrypt(rows[0]["totp_recovery_enc"]) or "[]")
+        wanted = self._recovery_hash(code)
+        if wanted not in hashes:
+            return False
+        hashes.remove(wanted)
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE users SET totp_recovery_enc = ? WHERE id = ?", (self.encrypt(json.dumps(hashes)), user_id))
+        return True
 
     # ---- contas ----
     def create_account(self, user_id: int, exchange: str, label: str = "", api_key: str = "",

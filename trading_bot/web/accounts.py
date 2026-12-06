@@ -368,6 +368,7 @@ def register(app: Flask) -> None:
 
     @app.route("/api/accounts/<int:account_id>/keys", methods=["POST"])
     @login_required
+    @auth.require_2fa_code
     def account_keys(account_id: int):
         store = current_app.config["PLATFORM"]
         if _owned(store, account_id) is None:

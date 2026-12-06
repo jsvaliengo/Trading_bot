@@ -22,7 +22,7 @@ from flask import Flask, Response, abort, jsonify, redirect, render_template, re
 from flask_socketio import SocketIO
 
 from ..core.config import config, exchange_label
-from . import accounts, asaas, assistant_routes, auth, credits, klines, users, webpush
+from . import accounts, asaas, assistant_routes, auth, credits, klines, twofa, users, webpush
 from .auth import login_required
 from .data import (_deploy_info, collect_forward_test, collect_history, collect_live, collect_martingale, collect_positions,
                    collect_snapshot, collect_summary, income_since, income_totals)
@@ -71,11 +71,13 @@ def create_app(bot) -> tuple[Flask, SocketIO]:
         DASHBOARD_USERNAME=username,
         DASHBOARD_PASSWORD=password,
         DASHBOARD_TRUST_PROXY=bool(getattr(config, "DASHBOARD_TRUST_PROXY", False)),
+        TWOFA_REQUIRE_ADMIN=bool(getattr(config, "DASHBOARD_2FA_REQUIRE_ADMIN", True)),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=bool(getattr(config, "DASHBOARD_HTTPS", False)),
         PERMANENT_SESSION_LIFETIME=timedelta(days=int(getattr(config, "DASHBOARD_SESSION_DAYS", 30) or 30)),
         LOGIN_LIMITER=auth.LoginRateLimiter(),
+        TWOFA_LIMITER=auth.LoginRateLimiter(window=5 * 60),   # 5 códigos errados em 5 min (por IP e por usuário)
         BOT=bot,
         # SocketIO em modo threading (sem eventlet/gevent) pra coexistir com
         # o threading nativo do bot sem monkey-patch do stdlib.
@@ -114,6 +116,7 @@ def create_app(bot) -> tuple[Flask, SocketIO]:
     klines.register(app)
     users.register(app)
     accounts.register(app)
+    twofa.register(app)
     asaas.register(app)
     assistant_routes.register(app)
     if webpush.enabled():
@@ -201,6 +204,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             proc=set(app.config["BOTS"]),   # conta do bot deste processo: a única que recebe eventos do socket
             assistant_enabled=bool(getattr(config, "ASSISTANT_ENABLED", False)),
             push_key=config.WEBPUSH_VAPID_PUBLIC if webpush.enabled() else "",   # vazio = sem botão, sem service worker
+            require_2fa_admin=app.config["TWOFA_REQUIRE_ADMIN"],
         )
 
     @app.route("/login", methods=["GET", "POST"])
@@ -220,12 +224,14 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             elif (found := auth.authenticate(user, request.form.get("password", ""))) is not None:
                 limiter.reset(ip)
                 limiter.reset(f"user:{user}")
-                session.clear()
-                session[auth.SESSION_KEY] = True
-                session["user_id"] = int(found["id"])
-                session["username"] = found["username"]
-                session["display_name"] = found.get("display_name") or found["username"]
-                session.permanent = bool(request.form.get("remember"))
+                if found.get("totp_enabled"):
+                    # senha ok, falta o código: estado pendente na sessão (não é login) e a mesma tela mostra o passo 2
+                    session.clear()
+                    session[auth.PENDING_KEY] = int(found["id"])
+                    session["2fa_next"] = auth.safe_next(request.form.get("next"))
+                    session["2fa_remember"] = bool(request.form.get("remember"))
+                    return redirect("/login")
+                auth.start_session(found, bool(request.form.get("remember")))
                 logger.info(f"Login no dashboard: usuário={user!r} ip={ip}")
                 return redirect(auth.safe_next(request.form.get("next")))
             else:
@@ -239,6 +245,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             next=auth.safe_next(request.values.get("next")),
             csrf_token=auth.csrf_token(),
             username=request.form.get("username", "")[:128],
+            pending=bool(session.get(auth.PENDING_KEY)) and request.method == "GET",
             environment="testnet" if getattr(config, "USE_TESTNET", False) else "mainnet",
         ), status
 
@@ -536,6 +543,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
 
     @app.route("/api/control/pause", methods=["POST"])
     @login_required
+    @auth.require_2fa_code
     def pause():
         bot = account_bot(control=True)
         bot.paused = True
@@ -545,6 +553,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
 
     @app.route("/api/control/resume", methods=["POST"])
     @login_required
+    @auth.require_2fa_code
     def resume():
         bot = account_bot(control=True)
         bot.paused = False
@@ -554,6 +563,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
 
     @app.route("/api/control/close_all", methods=["POST"])
     @login_required
+    @auth.require_2fa_code
     def close_all():
         bot = account_bot(control=True)
         payload = request.get_json(silent=True) or {}
@@ -593,6 +603,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
 
     @app.route("/api/positions/<symbol>/close", methods=["POST"])
     @login_required
+    @auth.require_2fa_code
     def close_position(symbol: str):
         bot = account_bot(control=True)
         payload = request.get_json(silent=True) or {}
