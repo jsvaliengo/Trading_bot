@@ -35,6 +35,8 @@ SETTLE_EVERY_S = 60.0   # /api/live liquida no máximo 1× por minuto por conta
 DAEMON_EVERY_S = 300.0  # thread do dashboard: todas as contas com worker, mesmo sem ninguém no painel
 LOW_FLOOR_USD = 5.0     # aviso amarelo: saldo < max(5, 2 × último consumo)
 MIN_TOPUP_BRL = 50.0    # recarga mínima por PIX (TERMOS §4)
+GAUGE_N = 30            # card Créditos: média de consumo sobre as últimas N rodadas cobradas
+WARN_PCT, BAD_PCT = 15.0, 10.0   # semáforo do card: saldo ≤ 15% da última recarga amarelo, ≤ 10% vermelho
 
 _clock = time.monotonic
 _last_settle: Dict[int, float] = {}
@@ -66,8 +68,34 @@ def _pct(acc: Optional[Dict[str, Any]]) -> float:
     return 0.0 if _is_demo(acc) else float((acc or {}).get("credit_pct") or 0.0)
 
 
+def gauge(ledger: List[Dict[str, Any]], balance: float, pct: float, topup: Optional[float]) -> Dict[str, Any]:
+    """Card Créditos: {avg_cycle_cost, cycles_left, last_topup_usd, pct_of_topup, level}. `ledger` = credit_ledger() (mais
+    novo primeiro); `topup` = platform.last_topup(). Média = últimas GAUGE_N rodadas cobradas (ref `ia:` é o assistente, não
+    rodada). Referência do semáforo = recarga mais recente; sem recarga, o maior saldo já visto no ledger. level: exempt
+    (pct 0 / demo) | bad (saldo ≤ 0 ou ≤ BAD_PCT) | warn (≤ WARN_PCT) | ok."""
+    costs = [e["amount"] for e in ledger if e["kind"] == "consume" and not str(e.get("ref") or "").startswith("ia:")][:GAUGE_N]
+    avg = round(sum(costs) / len(costs), 4) if costs else None
+    if topup is None:
+        run = peak = 0.0
+        for e in reversed(ledger):
+            run += e["amount"] if e["kind"] == "topup" else -e["amount"]
+            peak = max(peak, run)
+        topup = peak or None
+    frac = round(balance / topup * 100, 2) if topup else None
+    if pct <= 0:
+        level = "exempt"
+    elif balance <= 0 or (frac is not None and frac <= BAD_PCT):
+        level = "bad"
+    elif frac is not None and frac <= WARN_PCT:
+        level = "warn"
+    else:
+        level = "ok"
+    return {"avg_cycle_cost": avg, "cycles_left": None if avg is None else int(max(balance, 0.0) // avg),
+            "last_topup_usd": topup, "pct_of_topup": frac, "level": level}
+
+
 def summary(platform, account_id: int) -> Dict[str, Any]:
-    """{balance, credit_pct, demo, exhausted, low, ledger (últimos 50), pending_charges (PIX em aberto)} da conta."""
+    """{balance, credit_pct, demo, exhausted, low, ledger (últimos 50), pending_charges (PIX em aberto)} da conta + gauge()."""
     acc = platform.account(account_id) or {}
     pct = _pct(acc)
     balance = round(platform.credit_balance(account_id), 4)
@@ -78,7 +106,7 @@ def summary(platform, account_id: int) -> Dict[str, Any]:
                for c in platform.pix_charges_open() if c.get("account_id") == account_id]
     return {"balance": balance, "credit_pct": pct, "demo": _is_demo(acc), "exhausted": exhausted,
             "low": pct > 0 and not exhausted and balance < max(LOW_FLOOR_USD, 2 * last), "ledger": ledger,
-            "pending_charges": pending}
+            "pending_charges": pending, **gauge(ledger, balance, pct, platform.last_topup(account_id))}
 
 
 def settle_credits(platform, account_id: int, runtime_dir: Optional[str], now: Optional[datetime] = None) -> Dict[str, Any]:
