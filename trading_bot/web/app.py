@@ -355,6 +355,10 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         data = collect_live(bot)
         if isinstance(bot, accounts.WorkerAccount):   # conta pré-paga: consome ciclos novos (≤1×/min) e devolve o saldo
             data["credits"] = credits.settle_throttled(app.config["PLATFORM"], bot.account_id, bot.runtime_dir)
+        else:   # bot deste processo: só o resumo (isenta/demo), para o card Créditos aparecer também aqui
+            own = next((i for i, b in app.config["BOTS"].items() if b is bot), None)
+            if own is not None:
+                data["credits"] = credits.summary(app.config["PLATFORM"], own)
         return jsonify(data)
 
     @app.route("/api/history")
