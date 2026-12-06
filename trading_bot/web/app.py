@@ -353,15 +353,20 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
     @app.route("/api/live")
     @login_required
     def live():
-        bot = account_bot()
+        return jsonify(live_payload(account_bot()))
+
+    def live_payload(bot):
+        """collect_live + créditos: worker consome ciclos (≤1×/min); bot deste processo só o resumo (isenta/demo).
+        Usado pelo /api/live e pelo snapshot do socket, senão o card Créditos some na conta do processo."""
         data = collect_live(bot)
-        if isinstance(bot, accounts.WorkerAccount):   # conta pré-paga: consome ciclos novos (≤1×/min) e devolve o saldo
+        if isinstance(bot, accounts.WorkerAccount):
             data["credits"] = credits.settle_throttled(app.config["PLATFORM"], bot.account_id, bot.runtime_dir)
-        else:   # bot deste processo: só o resumo (isenta/demo), para o card Créditos aparecer também aqui
+        else:
             own = next((i for i, b in app.config["BOTS"].items() if b is bot), None)
             if own is not None:
                 data["credits"] = credits.summary(app.config["PLATFORM"], own)
-        return jsonify(data)
+        return data
+    app.config["LIVE_PAYLOAD"] = live_payload
 
     @app.route("/api/history")
     @login_required
@@ -670,10 +675,10 @@ def _register_sockets(socketio: SocketIO) -> None:
             return False
         # No connect, envia o estado vivo; o histórico o client pede por HTTP.
         bot = current_app.config["BOT"]
-        socketio.emit("snapshot", collect_live(bot))
+        socketio.emit("snapshot", current_app.config["LIVE_PAYLOAD"](bot))
 
     @socketio.on("request_snapshot")
     def on_request_snapshot():
         from flask import current_app
         bot = current_app.config["BOT"]
-        socketio.emit("snapshot", collect_live(bot))
+        socketio.emit("snapshot", current_app.config["LIVE_PAYLOAD"](bot))
