@@ -494,9 +494,10 @@
         } else if (btn.dataset.close === 'no') {
             cell.innerHTML = '<button type="button" class="btn btn-quiet btn-xs" data-close="ask">Fechar</button>';
         } else {
+            const code = await askCode(); if (code === null) return;
             closing.add(sym); cell.innerHTML = '<small class="dim">fechando…</small>';
             try {
-                const r = await fetch(`/api/positions/${encodeURIComponent(sym)}/close`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: sym, side }), credentials: 'include' });
+                const r = await fetch(`/api/positions/${encodeURIComponent(sym)}/close`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-2FA-Code': code }, body: JSON.stringify({ confirm: sym, side }), credentials: 'include' });
                 const body = await r.json().catch(() => ({}));
                 if (!r.ok || !body.ok) throw new Error(body.error || ('HTTP ' + r.status));
             } catch (err) {
@@ -1349,8 +1350,9 @@
     chart.addEventListener('click', (e) => { if (e.target === chart) closeChart(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !chart.hidden) closeChart(); });
     async function postControl(path, body) {
+        const code = await askCode(); if (code === null) return;
         try {
-            const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}), credentials: 'include' });
+            const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-2FA-Code': code }, body: JSON.stringify(body || {}), credentials: 'include' });
             if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()));
             reqRefresh();
         } catch (e) { const b = $('pause-banner'); b.textContent = 'Falha no comando: ' + e.message; b.className = 'banner bad'; b.hidden = false; }
@@ -1900,8 +1902,8 @@
     // POST JSON com o token CSRF da sessão no header (o servidor exige em /api/users* e /api/me/*).
     const CSRF = document.body.dataset.csrf || '';
     const ME_ID = parseInt(document.body.dataset.userId, 10) || 0;
-    async function apiPost(path, body, method = 'POST') {
-        const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify(body || {}), credentials: 'include' });
+    async function apiPost(path, body, method = 'POST', code = '') {
+        const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF, 'X-2FA-Code': code }, body: JSON.stringify(body || {}), credentials: 'include' });
         const data = await r.json().catch(() => ({}));
         if (!r.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + r.status));
         return data;
@@ -1916,7 +1918,7 @@
             const id = 'ff-' + f.name, req = f.required ? ' required' : '';
             const input = f.type === 'select'
                 ? `<select id="${id}" name="${esc(f.name)}">${(f.options || []).map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(f.value ?? '') ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`
-                : `<input id="${id}" name="${esc(f.name)}" type="${esc(f.type || 'text')}" value="${esc(f.value ?? '')}" autocomplete="${esc(f.autocomplete || 'off')}" autocapitalize="none" spellcheck="false"${req}${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}>`;
+                : `<input id="${id}" name="${esc(f.name)}" type="${esc(f.type || 'text')}" value="${esc(f.value ?? '')}" autocomplete="${esc(f.autocomplete || 'off')}" autocapitalize="none" spellcheck="false"${req}${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}${f.inputmode ? ` inputmode="${esc(f.inputmode)}"` : ''}>`;
             return `<label>${esc(f.label)}${input}${f.hint ? `<small>${f.hint}</small>` : ''}</label>`;
         }).join('') + (o.body || '');
         fmErr.hidden = true; fmErr.textContent = '';
@@ -1959,10 +1961,42 @@
         const ok = await formModal({ title: 'Meu perfil', hint: 'Trocar a senha de acesso ao painel.', submit: 'Trocar senha',
             fields: [{ name: 'current', label: 'Senha atual', type: 'password', autocomplete: 'current-password', required: true },
                      { name: 'new', label: 'Nova senha', type: 'password', autocomplete: 'new-password', required: true, hint: 'mínimo 8 caracteres' },
-                     { name: 'again', label: 'Repita a nova senha', type: 'password', autocomplete: 'new-password', required: true }],
-            onSubmit: (v) => apiPost('/api/me/password', v) });
+                     { name: 'again', label: 'Repita a nova senha', type: 'password', autocomplete: 'new-password', required: true }, ...CODE_FIELDS],
+            onSubmit: (v) => apiPost('/api/me/password', v, 'POST', v.code) });
         if (ok) formModal({ title: 'Senha alterada', hint: 'A nova senha já vale no próximo login.' });
     });
+
+    // ───────── 2FA (app autenticador) ─────────
+    // Com 2FA ativo, as ações sensíveis pedem o código num modal e mandam em X-2FA-Code; sem 2FA passam direto.
+    const TWOFA = document.body.getAttribute('data-2fa') === '1';
+    const CODE_FIELD = { name: 'code', label: 'Código do app autenticador', inputmode: 'numeric', autocomplete: 'one-time-code', required: true, placeholder: '6 dígitos', hint: 'ou um código de recuperação' };
+    const CODE_FIELDS = TWOFA ? [CODE_FIELD] : [];
+    async function askCode() {
+        if (!TWOFA) return '';
+        const out = await formModal({ title: 'Confirme com o código', hint: 'Abra o app autenticador no celular e digite o código de 6 dígitos.', submit: 'Confirmar', fields: [CODE_FIELD], onSubmit: (v) => v.code });
+        return typeof out === 'string' ? out : null;
+    }
+    async function twofaSetup() {
+        menuOpen(false);
+        let setup; try { setup = await apiPost('/api/2fa/setup'); } catch (e) { formModal({ title: 'Não deu', hint: esc(e.message) }); return; }
+        const body = `<div class="twofa-qr">${setup.qr_svg}</div><p class="cs">Não consegue ler o QR? Digite esta chave no app: <code>${esc(setup.secret)}</code></p>`;
+        const out = await formModal({ title: 'Ativar 2FA', hint: 'Instale o <b>Google Authenticator</b> ou <b>Authy</b> no celular, toque em adicionar e aponte a câmera para o QR. Depois digite o código que aparecer.',
+            body, fields: [CODE_FIELD], submit: 'Ativar', onSubmit: (v) => apiPost('/api/2fa/enable', { code: v.code }) });
+        if (!out || !out.recovery) return;
+        const codes = out.recovery;
+        const shown = formModal({ title: '2FA ativado', body: `<p class="cs">Guarde estes <b>códigos de recuperação</b> num lugar seguro (anotados ou no gerenciador de senhas). Cada um entra UMA vez no lugar do app, se você perder o celular. Eles não serão mostrados de novo.</p><ul class="twofa-codes">${codes.map(c => `<li>${esc(c)}</li>`).join('')}</ul><button type="button" class="btn btn-quiet btn-xs" id="secret-copy">Copiar</button>` });
+        const b = $('secret-copy'); if (b) b.addEventListener('click', async () => { try { await navigator.clipboard.writeText(codes.join('\n')); b.textContent = 'Copiado'; } catch (e) { b.textContent = 'Selecione e copie'; } });
+        shown.then(() => location.reload());   // menu/gate passam a refletir "2FA ativo"
+    }
+    async function twofaDisable() {
+        menuOpen(false);
+        const ok = await formModal({ title: 'Desativar 2FA', hint: 'Sem o 2FA, só a senha protege o painel. Confirme com a senha e um código do app.', submit: 'Desativar',
+            fields: [{ name: 'password', label: 'Senha atual', type: 'password', autocomplete: 'current-password', required: true }, CODE_FIELD],
+            onSubmit: (v) => apiPost('/api/2fa/disable', { password: v.password }, 'POST', v.code) });
+        if (ok) location.reload();
+    }
+    $('twofa-btn').addEventListener('click', TWOFA ? twofaDisable : twofaSetup);
+    if ($('twofa-gate-start')) $('twofa-gate-start').addEventListener('click', twofaSetup);
 
     // Notificações Web Push (só com data-push-key no body = flag + chaves VAPID no servidor): registra /sw.js,
     // mostra o estado e alterna assinar (permissão + pushManager.subscribe + POST) / desassinar (DELETE).
@@ -2115,7 +2149,7 @@
                     return r; } });
                 if (ok) loadAccounts();
             } else if (act === 'keys') {
-                if (await formModal({ title: `Substituir chaves de ${name}`, hint: 'As três chaves são trocadas juntas; as antigas deixam de valer no painel.', submit: 'Substituir', fields: KEY_FIELDS, onSubmit: (v) => apiPost(`/api/accounts/${id}/keys`, v) })) loadAccounts();
+                if (await formModal({ title: `Substituir chaves de ${name}`, hint: 'As três chaves são trocadas juntas; as antigas deixam de valer no painel.', submit: 'Substituir', fields: [...KEY_FIELDS, ...CODE_FIELDS], onSubmit: (v) => apiPost(`/api/accounts/${id}/keys`, v, 'POST', v.code) })) loadAccounts();
             } else if (act === 'credits') {
                 let cur = null; try { const r = await fetch(`/api/accounts/${id}/credits`, { credentials: 'include' }); cur = await r.json(); } catch (e) { cur = null; }
                 const rate = cur && isNum(cur.rate_brl) ? cur.rate_brl : fxRate();

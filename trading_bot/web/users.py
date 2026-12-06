@@ -120,6 +120,7 @@ def register(app: Flask) -> None:
 
     @app.route("/api/me/password", methods=["POST"])
     @login_required
+    @auth.require_2fa_code
     def change_my_password():
         store = current_app.config["PLATFORM"]
         user = auth.current_user()

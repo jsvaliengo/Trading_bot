@@ -46,6 +46,7 @@ def _dashboard_config(monkeypatch, tmp_path):
     monkeypatch.setattr(global_config, "ENVIRONMENT", "testnet", raising=False)
     monkeypatch.setattr(global_config, "AI_CONSULTIVE_MODE", "off", raising=False)
     monkeypatch.setattr(global_config, "REGIME_CLASSIFIER_ENABLED", True, raising=False)
+    monkeypatch.setattr(global_config, "DASHBOARD_2FA_REQUIRE_ADMIN", False, raising=False)   # test_auth_2fa liga de volta
 
 
 # ---------- Bot mock factory ----------
