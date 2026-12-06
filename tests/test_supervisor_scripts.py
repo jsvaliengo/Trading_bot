@@ -15,6 +15,7 @@ import pytest
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 UPDATE_SERVER = PROJECT_ROOT / "scripts" / "update_server.sh"
 RUN_BOT_LOOP = PROJECT_ROOT / "scripts" / "run_bot_loop.sh"
+START_WORKER = PROJECT_ROOT / "scripts" / "start_worker.sh"
 
 
 def _write_exec(path: Path, body: str) -> Path:
@@ -23,7 +24,7 @@ def _write_exec(path: Path, body: str) -> Path:
     return path
 
 
-@pytest.mark.parametrize("script", [UPDATE_SERVER, RUN_BOT_LOOP])
+@pytest.mark.parametrize("script", [UPDATE_SERVER, RUN_BOT_LOOP, START_WORKER])
 def test_scripts_parse(script):
     subprocess.run(["bash", "-n", str(script)], check=True)
 
@@ -96,6 +97,30 @@ def test_worker_enabled_starts_bot_acc2_via_wrapper(fake_env, tmp_path):
     assert "BOT_ARGS='2'" in worker
     assert f"RESTART_LOG='{acc2}/restart.log'" in worker
     assert f"'{tmp_path}/scripts/run_bot_loop.sh' >> '{acc2}/worker.out.log' 2>&1" in worker
+
+
+def test_update_server_holds_deploy_lock_only_while_running(fake_env, tmp_path):
+    env, screen_log = fake_env
+    # o screen falso grava se o lock existia enquanto o deploy rodava
+    _write_exec(tmp_path / "bin" / "screen", f'[[ -f "{tmp_path}/runtime/deploy.lock" ]] && echo LOCKED >> "{screen_log}"\nprintf "%s\\n" "$*" >> "{screen_log}"\n')
+    res = _run_update_server(env)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "LOCKED" in screen_log.read_text() and not (tmp_path / "runtime" / "deploy.lock").exists()
+
+
+def test_start_worker_validates_n_and_is_idempotent(fake_env, tmp_path):
+    env, screen_log = fake_env
+    acc2 = tmp_path / "runtime" / "accounts" / "2"
+    for bad in ("", "x", "1", "2; rm -rf /"):
+        assert subprocess.run(["bash", str(START_WORKER), bad], env=env, capture_output=True, text=True).returncode == 2
+    res = subprocess.run(["bash", str(START_WORKER), "2"], env=env, capture_output=True, text=True)
+    assert res.returncode == 0 and acc2.is_dir()
+    [start] = _screen_starts(screen_log)
+    assert start.startswith("-dmS bot-acc2 bash -lc ") and "BOT_ARGS='2'" in start and f"RESTART_LOG='{acc2}/restart.log'" in start
+    # screen já listado → não relança
+    _write_exec(tmp_path / "bin" / "screen", f'[[ "$1" == "-ls" ]] && printf "\\t99.bot-acc2\\t(Detached)\\n"\nprintf "%s\\n" "$*" >> "{screen_log}"\n')
+    res = subprocess.run(["bash", str(START_WORKER), "2"], env=env, capture_output=True, text=True)
+    assert res.returncode == 0 and "já existe" in res.stdout and len(_screen_starts(screen_log)) == 1
 
 
 def test_run_bot_loop_passes_module_and_args(tmp_path):

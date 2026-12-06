@@ -101,6 +101,9 @@ class DashboardServer:
             from . import webpush
             if webpush.enabled():
                 webpush.start_daemon(self._app)   # notificação do navegador a cada trade fechado
+            if bool(getattr(config, "WORKER_SUPERVISOR_ENABLED", True)):
+                from . import worker_supervisor
+                worker_supervisor.start_daemon(self._app)   # liga/desliga o screen bot-accN conforme worker.enabled
             self._started = True
             logger.info(f"📊 Dashboard ativo em http://{host}:{port}/ (auth Basic obrigatória)")
             return True
