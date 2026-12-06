@@ -311,6 +311,14 @@
             <b class="tv" id="st-stop">—</b>
             <span class="tf" id="st-stop-f">—</span>
         </div>
+        <!-- Créditos (conta com worker): saldo, rodadas restantes e semáforo pela fração da última recarga (15% amarelo, 10% vermelho) -->
+        <div class="tile" id="tile-credits" hidden title="Créditos pré-pagos: 20% do líquido de cada rodada positiva">
+            <span class="tl">Créditos</span>
+            <b class="tv" id="st-credits">—</b>
+            <span class="tf" id="st-credits-r">—</span>
+            <span class="tf" id="st-credits-f">—</span>
+            <div class="kpi-bar" id="st-credits-bar" role="progressbar" aria-label="Saldo sobre a última recarga" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+        </div>
     </section>
 
     <!-- 2. Progresso do forward test (oculto fora do Donchian) -->

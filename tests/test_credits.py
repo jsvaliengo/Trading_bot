@@ -128,7 +128,8 @@ def test_account_one_and_zero_pct_never_consume_nor_gate(monkeypatch, tmp_path):
     store = app.config["PLATFORM"]
     out = credits.settle_credits(store, 1, str(d))   # mesmo com um runtime_dir cheio de ciclos
     assert out == {"balance": 0.0, "credit_pct": 0.0, "demo": store.account(1)["environment"] == "demo", "exhausted": False,
-                   "low": False, "ledger": [], "pending_charges": []}
+                   "low": False, "ledger": [], "pending_charges": [],
+                   "avg_cycle_cost": None, "cycles_left": None, "last_topup_usd": None, "pct_of_topup": None, "level": "exempt"}
     store.set_credit_pct(aid, 0)
     assert credits.settle_credits(store, aid, str(d))["ledger"] == [] and cf.read_control(str(d))["new_cycles"] is True
     admin = app.test_client()
@@ -241,3 +242,57 @@ def test_buy_credits_modal_markup():
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "Comprar créditos" in js and "id=\"pix-copy\">Copiar" in js and "/api/pix/credits?amount_brl=" in js
     assert "addEventListener('click', buyCredits)" in js   # o chip de créditos abre o modal
+
+
+# ---------- card "Créditos" da visão geral: gauge() puro + campos no summary ----------
+def _led(*rows):
+    """[(kind, amount[, ref])...] do mais antigo pro mais novo → ledger como credit_ledger() devolve (mais novo primeiro)."""
+    return [{"kind": r[0], "amount": r[1], "ref": (r[2] if len(r) > 2 else "")} for r in reversed(rows)]
+
+
+def test_gauge_without_history_and_exempt():
+    assert credits.gauge([], 0.0, 20.0, None) == {"avg_cycle_cost": None, "cycles_left": None, "last_topup_usd": None, "pct_of_topup": None, "level": "bad"}
+    assert credits.gauge(_led(("topup", 50.0)), 50.0, 20.0, 50.0) == {"avg_cycle_cost": None, "cycles_left": None, "last_topup_usd": 50.0, "pct_of_topup": 100.0, "level": "ok"}
+    assert credits.gauge(_led(("topup", 50.0), ("consume", 1.0)), 49.0, 0.0, 50.0)["level"] == "exempt"   # admin (pct 0) e demo (_pct → 0)
+    assert credits.gauge(_led(("topup", 50.0), ("consume", 1.0, "ia:abc")), 49.0, 20.0, 50.0)["avg_cycle_cost"] is None   # assistente não é rodada
+
+
+def test_gauge_average_of_last_30_rounds_and_cycles_left():
+    rows = [("topup", 100.0)] + [("consume", 1.0)] * 5 + [("consume", 0.48)] * 30   # os 5 de 1.0 ficam fora da janela de 30
+    g = credits.gauge(_led(*rows)[:50], 80.6, 20.0, 100.0)   # como o summary: só 50 linhas, recarga vem do DB
+    assert g["avg_cycle_cost"] == pytest.approx(0.48) and g["cycles_left"] == 167 and g["last_topup_usd"] == 100.0 and g["level"] == "ok"
+    assert credits.gauge(_led(("topup", 10.0), ("consume", 0.5)), -1.0, 20.0, 10.0)["cycles_left"] == 0   # saldo negativo nunca dá rodada
+
+
+@pytest.mark.parametrize("balance, level", [(7.6, "ok"), (7.5, "warn"), (5.01, "warn"), (5.0, "bad"), (0.0, "bad"), (-0.2, "bad")])
+def test_gauge_levels_at_15_10_and_zero(balance, level):
+    g = credits.gauge(_led(("topup", 20.0), ("topup", 50.0), ("consume", 0.5)), balance, 20.0, 50.0)   # referência = recarga mais recente (50)
+    assert g["last_topup_usd"] == 50.0 and g["pct_of_topup"] == pytest.approx(balance / 50 * 100, abs=0.01) and g["level"] == level
+
+
+def test_gauge_without_topup_uses_peak_balance_seen():
+    g = credits.gauge(_led(("consume", 0.6), ("consume", 0.25)), -0.85, 20.0, None)   # só consumo: saldo nunca passou de 0
+    assert g["last_topup_usd"] is None and g["pct_of_topup"] is None and g["level"] == "bad"
+
+
+def test_summary_carries_gauge_fields(monkeypatch, tmp_path):
+    app, client, aid, plain, d = _setup(monkeypatch, tmp_path)
+    out = credits.settle_credits(app.config["PLATFORM"], aid, str(d))   # consumos 0.6 e 0.25, sem recarga
+    assert (out["avg_cycle_cost"], out["cycles_left"], out["last_topup_usd"], out["pct_of_topup"], out["level"]) == (pytest.approx(0.425), 0, None, None, "bad")
+    live = client.get(f"/api/live?account={aid}").get_json()["credits"]
+    assert live["level"] == "bad" and live["avg_cycle_cost"] == pytest.approx(0.425)
+
+
+def test_credits_kpi_card_in_overview_html_and_js():
+    html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
+    status = html.split('id="status"')[1].split("</section>")[0]
+    assert status.index('id="tile-stop"') < status.index('id="tile-credits"')   # último tile da linha de KPIs
+    for marker in ('<span class="tl">Créditos</span>', 'id="st-credits"', 'id="st-credits-r"', 'id="st-credits-f"', 'id="st-credits-bar"'):
+        assert marker in status, marker
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    for marker in ("function renderCreditsTile(c)", "renderCreditsTile(c);", "`≈ ${c.cycles_left} rodadas`", "consumo médio ${fmt.money(c.avg_cycle_cost)}/rodada",
+                   "'sem rodadas cobradas ainda'", "'sem crédito: o robô não abre rodada nova'", "'DEMO · sem consumo de créditos'", "setTile('st-credits', 'sem consumo'",
+                   "c.level === 'bad' ? 'neg' : c.level === 'warn' ? 'warn' : ''", "if (c && c.level !== 'exempt') buyCredits();"):
+        assert marker in js, marker
+    css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
+    assert ".kpi-bar.warn i { background:var(--warn); }" in css and ".tile .kpi-bar {" in css

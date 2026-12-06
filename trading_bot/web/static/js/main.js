@@ -148,6 +148,7 @@
     // ───────── Topo + status ─────────
     // Créditos pré-pagos (conta com worker e credit_pct > 0): verde ok, amarelo baixo, vermelho esgotado (ciclos novos não abrem)
     function renderCredits(c) {
+        renderCreditsTile(c);
         const el = $('credits-tag'); if (!el) return;
         if (c && c.demo) { el.hidden = false; el.textContent = 'DEMO · sem consumo de créditos'; el.className = 'tag env-demo'; el.style.cursor = ''; el.title = 'Conta demo: lucro fictício, créditos não são consumidos'; return; }
         if (!c || !(c.credit_pct > 0)) { el.hidden = true; return; }
@@ -156,6 +157,23 @@
         el.textContent = c.exhausted ? `sem crédito — ciclos novos não abrem · ${bal}` : `créditos ${bal} · ${c.credit_pct}%`;
         el.className = 'tag ' + (c.exhausted ? 'off' : c.low ? 'warn' : 'on');
         el.style.cursor = observer ? '' : 'pointer'; el.title = observer ? 'Saldo de créditos do cliente' : 'Comprar créditos: chave PIX, QR code e copia-e-cola';
+    }
+    // Card "Créditos" na linha de KPIs: saldo, rodadas restantes (saldo ÷ média das últimas rodadas cobradas) e semáforo
+    // pela fração da última recarga (level do backend: ok | warn ≤15% | bad ≤10% ou saldo ≤ 0 | exempt = pct 0 / demo)
+    function renderCreditsTile(c) {
+        const t = $('tile-credits'); if (!t) return;
+        t.hidden = !c; if (!c) return;
+        const bar = $('st-credits-bar'), r = $('st-credits-r'), exempt = c.level === 'exempt';
+        bar.hidden = exempt; t.style.cursor = exempt || observer ? '' : 'pointer';
+        if (exempt) { setTile('st-credits', 'sem consumo', c.demo ? 'DEMO · sem consumo de créditos' : 'conta isenta de créditos'); r.textContent = ''; r.title = ''; return; }
+        const k = c.level === 'bad' ? 'neg' : c.level === 'warn' ? 'warn' : '';
+        setTile('st-credits', fmt.money(c.balance), isNum(c.avg_cycle_cost) ? `consumo médio ${fmt.money(c.avg_cycle_cost)}/rodada`
+            : (isNum(c.last_topup_usd) ? `última recarga ${fmt.money(c.last_topup_usd)}` : '—'), k, c.balance);
+        r.className = 'tf ' + k; r.title = isNum(c.cycles_left) ? '' : 'sem rodadas cobradas ainda';
+        r.textContent = c.balance <= 0 ? 'sem crédito: o robô não abre rodada nova' : isNum(c.cycles_left) ? `≈ ${c.cycles_left} rodadas` : '—';
+        bar.className = 'kpi-bar ' + (c.level === 'bad' ? 'hot' : c.level === 'warn' ? 'warn' : 'ok');
+        const p = Math.max(0, Math.min(100, Number(c.pct_of_topup) || 0));
+        bar.firstElementChild.style.width = p + '%'; bar.setAttribute('aria-valuenow', String(Math.round(p)));
     }
     const MIN_TOPUP_BRL = 50;
     const fmtBrl = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -227,6 +245,7 @@
     }
     { const el = $('credits-tag'); if (el && !observer) el.addEventListener('click', buyCredits); }
     { const el = $('buy-credits-btn'); if (el) el.addEventListener('click', buyCredits); }
+    { const el = $('tile-credits'); if (el && !observer) el.addEventListener('click', () => { const c = state.live && state.live.credits; if (c && c.level !== 'exempt') buyCredits(); }); }
     const BAR_MS = 4 * 3600e3;
     function renderTop(s, h, e) {
         const pill = $('state-pill');

@@ -69,6 +69,7 @@
 .kpi-bar { margin:auto 18px 18px; height:8px; border-radius:4px; background:var(--bg-elevated); overflow:hidden; }
 .kpi-bar i { display:block; height:100%; width:0; border-radius:4px; background:var(--brand-gradient); transition:width .3s ease; }
 .kpi-bar.hot i { background:var(--bad); } .kpi-bar.ok i { background:var(--good); }
+.kpi-bar.warn i { background:var(--warn); } .tile .kpi-bar { margin:8px 0 0; height:4px; }   /* barra fina do card Créditos */
 .sim-goal .kpi-bar { margin-top:10px; } .sim-goal:not(.ok) .kpi-bar i { background:var(--warn); } .sim-goal.ok { border-color:var(--good); }
 .kpi-legs { margin:auto 18px 14px; display:flex; flex-wrap:wrap; gap:4px 10px; font-size:11.5px; color:var(--text-dim); font-family:var(--font-mono); }
 .kpi-legs span.pos { color:var(--good); } .kpi-legs span.neg { color:var(--bad); }

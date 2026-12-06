@@ -458,6 +458,11 @@ class PlatformStore:
                             " ORDER BY id DESC LIMIT ?", (account_id, int(limit)))
         return [dict(r) for r in rows]
 
+    def last_topup(self, account_id: int) -> Optional[float]:
+        """Valor da recarga mais recente (referência do semáforo do card Créditos); None sem recarga."""
+        rows = self._select("SELECT amount FROM credit_ledger WHERE account_id = ? AND kind = 'topup' ORDER BY id DESC LIMIT 1", (account_id,))
+        return float(rows[0]["amount"]) if rows else None
+
     def credit_by_ref(self, account_id: int, ref: str) -> Optional[float]:
         rows = self._select("SELECT amount FROM credit_ledger WHERE account_id = ? AND ref = ? LIMIT 1", (account_id, ref))
         return float(rows[0]["amount"]) if rows else None
