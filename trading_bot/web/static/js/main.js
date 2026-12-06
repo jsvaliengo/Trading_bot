@@ -558,14 +558,17 @@
     // ───────── Escada martingale ─────────
     function renderMartingale(m, s, positions, sheet) {
         // Equity × Performance ficam em qualquer estratégia (abaixo do anel/pernas no martingale)
-        $('ft-card').hidden = $('pos-card').hidden = $('tile-equity').hidden = $('tile-unreal').hidden = $('tile-today').hidden = $('rdist-row').hidden = !!m; $('ring-card').hidden = $('legs-card').hidden = !m;   // não realizado/realizado hoje já são KPIs do topo
+        $('ft-card').hidden = $('pos-card').hidden = $('rdist-row').hidden = !!m; $('ring-card').hidden = $('legs-card').hidden = $('tile-stop').hidden = !m;
+        $('tile-equity').hidden = $('tile-unreal').hidden = $('tile-today').hidden = true;   // equity/não realizado/realizado hoje já são KPIs do topo
         $$('.mg-only').forEach(el => { el.hidden = !m; });
         $('trades-card').hidden = !!m;
         // a planilha é estática: renderiza sempre, com a faixa da equity atual (o runner só acrescenta score/pares ativos)
         $('sheet-card').hidden = !sheet; renderSheet(sheet, Object.keys((m && m.pairs) || {}));
+        // linha de KPIs (drawdown, posições, desde o início, créditos) abaixo dos cards de saldo em QUALQUER conta:
+        // worker/só-leitura não têm snapshot do martingale (m = null) e a linha ficava perdida no fim da página
+        const rc = $('ring-stats'), st = $('status'); if (st.parentElement !== rc) rc.appendChild(st);
         pageEmpties();
         if (!m) return;
-        const rc = $('ring-stats'), st = $('status'); if (st.parentElement !== rc) rc.appendChild(st);   // tiles viram a linha de métricas abaixo da grade
         renderRing(m, s);
         legsLast = [m, s, positions]; renderLegs(m, s, positions);
     }
@@ -1500,7 +1503,8 @@
     // visível; o resto deriva do /api/live (posições, martingale, créditos) e do /api/history (trades fechados).
     const OV_ROTATE_MS = 30000, OV_ROTATE_KEY = 'tradingbot-ov-rotate';   // o gráfico alterna sozinho entre os pares do seletor
     const ov = { sym: null, tf: '1m', g: null, shown: null, timer: null, miniTimer: null, rotTimer: null, rotate: true, miniKey: '', mini: {}, trades: [] };
-    const activePairs = () => Object.keys((state.live && state.live.martingale && state.live.martingale.pairs) || {});
+    // pares ativos do runner; sem snapshot do martingale (worker/só-leitura) os pares com posição aberta, pro seletor do gráfico não ficar vazio
+    const activePairs = () => { const l = state.live || {}, mp = Object.keys((l.martingale && l.martingale.pairs) || {}); return mp.length ? mp : [...new Set((l.positions || []).map(p => p.symbol))]; };
     const rankedPairs = () => (((state.live && state.live.sheet) || {}).ranking || []).filter(r => !r.sheet_red).map(r => r.symbol);
     // mini-cards: todo par com posição aberta (mesmas pernas do anel, drenagem inclusa); sem posição, os pares ativos do runner. Máx 12 (planilha e /api/market/mini)
     const miniSyms = () => { const open = [...new Set((((state.live || {}).martingale || {}).legs || []).filter(l => isNum(l.quantity) && l.quantity > 0).map(l => l.symbol))]; return (open.length ? open : activePairs()).slice(0, 12); };
