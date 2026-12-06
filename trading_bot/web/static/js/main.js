@@ -638,7 +638,7 @@
         const rank = (l) => { const f = posOf(l) ? legFlag(l, s.last_balance) : ''; return f === 'bad' ? 0 : f === 'warn' ? 1 : posOf(l) ? 2 : 3; };
         const pnl = (l) => isNum(l.unrealized_pnl_usd) ? l.unrealized_pnl_usd : 0;
         const byRisk = (a, b) => rank(a) - rank(b) || pnl(a) - pnl(b);   // atenção (vermelho, amarelo) → mais negativo → aguardando
-        const next = (l) => l.level >= l.max_levels ? 'teto da escada' : `próx. degrau @ ${away(l.next_add_price, l.next_add_pct)}`;
+        const next = (l) => l.level >= l.max_levels ? 'teto da escada' : `próx. ${away(l.next_add_price, l.next_add_pct)}`;   // curto: cabe na linha compacta do celular
         const head = (l, pos, flag, toggle) => {
             const long = l.side === 'LONG', lev = pos && isNum(pos.leverage) ? `<span class="leg-lev">${pos.leverage}×</span>` : '';
             const flagBadge = flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}: ${l.level}ª entrada, ${fmt.money(l.unrealized_pnl_usd, { signed: true })}</span>` : '';
@@ -668,11 +668,11 @@
         const mini = (l) => {
             const pos = posOf(l), long = l.side === 'LONG', flag = pos ? legFlag(l, s.last_balance) : '';
             const id = `<div class="leg-id"><b class="leg-sym">${esc(coinBase(l.symbol))}</b><span class="side ${long ? 'l' : 's'}">${esc(l.side)}</span>${draining.has(l.symbol) ? '<span class="badge warn">drenando</span>' : ''}${flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}</span>` : ''}</div>`;
-            if (!pos) return `<article class="leg mini wait"><div class="leg-row">${id}<p class="leg-wait">Aguardando entrada <small>· ${next(l).replace('degrau', 'adição')} · alvo @ ${away(l.tp_price, l.tp_pct)}</small></p></div></article>`;
+            if (!pos) return `<article class="leg mini wait"><div class="leg-row">${id}<p class="leg-wait">Aguardando entrada <small>· ${next(l)} · alvo ${away(l.tp_price, l.tp_pct)}</small></p></div></article>`;
             return `<article class="leg mini ${long ? 'long' : 'short'}${flag ? ` flag-${flag}` : ''}">
                 <div class="leg-row" role="button" tabindex="0" aria-expanded="false" data-leg="${esc(legKey(l))}" title="Toque para ver régua e detalhes">
                     ${id}<div class="leg-pnl ${cls(l.unrealized_pnl_usd)}"><b>${fmt.money(l.unrealized_pnl_usd, { signed: true })}</b></div>
-                    <div class="leg-ladder"><span>Escada <b>${l.level}/${l.max_levels}</b></span><div class="meter"><i style="width:${(l.level / l.max_levels * 100).toFixed(0)}%"></i></div><span>${next(l)} · alvo @ ${away(l.tp_price, l.tp_pct)}</span></div>
+                    <div class="leg-ladder"><span>Escada <b>${l.level}/${l.max_levels}</b></span><div class="meter"><i style="width:${(l.level / l.max_levels * 100).toFixed(0)}%"></i></div><span>${next(l)} · alvo ${away(l.tp_price, l.tp_pct)}</span></div>
                 </div>${closeCell(pos)}
             </article>`;
         };

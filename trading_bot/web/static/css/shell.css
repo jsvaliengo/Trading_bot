@@ -205,14 +205,29 @@
 .leg.mini .leg-wait { flex-direction:row; align-items:baseline; gap:4px; font-size:12px; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin:0; }
 .leg.mini .leg-wait small { overflow:hidden; text-overflow:ellipsis; }
 .leg.open .leg-h.leg-row { cursor:pointer; border-radius:8px; }
-@media (max-width: 760px) { .leg-pair { grid-template-columns:1fr; } .leg.mini .leg-ladder { grid-template-columns:auto minmax(32px, 60px) minmax(0,1fr); } }
+/* Celular: as duas pernas do par empilhadas num bloco só (separador fino); cada linha compacta = 2 linhas
+   (par/lado/atenção … P&L | escada+barra … próx/alvo + Fechar pequeno). O Fechar fica alinhado embaixo (align-items)
+   e NÃO herda o 100% do mobile.css nem o `.leg .pr-close { width:100% }` do card detalhado (abaixo). */
+@media (max-width: 760px) {
+    .leg-pair { grid-template-columns:1fr; gap:0; }
+    .leg-pair > .leg.mini:has(+ .leg.mini) { border-bottom:0; border-bottom-left-radius:0; border-bottom-right-radius:0; }
+    .leg-pair > .leg.mini + .leg.mini { border-top-left-radius:0; border-top-right-radius:0; }
+    .leg.mini { flex-wrap:wrap; align-items:flex-end; padding:8px 10px 8px 12px; }
+    .leg.mini .leg-row { flex:1 1 0; gap:4px 8px; }
+    .leg.mini .leg-ladder { grid-template-columns:auto minmax(32px, 44px) minmax(0,1fr); gap:6px; }
+    .leg.mini .leg-ladder small, .leg.mini .leg-wait small small { display:none; }   /* só preço; a % volta no detalhe */
+    .leg.mini .pr-close, .leg.mini .pr-close .btn-xs { width:auto; }
+    .leg.mini .pr-close .btn { min-height:32px; padding:4px 10px; font-size:12px; }
+    .leg.mini .pr-close [data-close="ask"] { font-size:0; padding:4px 9px; }   /* só o × (o ::before tem 15px); o texto segue no DOM pro leitor de tela */
+    .leg.mini .pr-close:has([data-close="yes"]) { flex-basis:100%; flex-wrap:wrap; justify-content:flex-end; }   /* confirmar: linha própria */
+}
 @media (max-width: 600px) {
     #legs-card .pills { display:flex; flex-wrap:wrap; gap:8px 0; }
     #legs-card .pills #btn-close-all { flex-basis:100%; margin-left:0; }
     .leg { padding:14px 12px 12px; }
     .leg-grid { grid-template-columns:repeat(2, minmax(0,1fr)); }
     .leg-pnl b { font-size:20px; }
-    .leg .pr-close { grid-column:auto; width:100%; }
+    .leg:not(.mini) .pr-close { grid-column:auto; width:100%; }
 }
 
 /* Mercado › BTC: gráfico de velas (lightweight-charts) + KPIs do perpétuo */
