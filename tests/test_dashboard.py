@@ -773,6 +773,10 @@ def test_legs_compact_mode_ui_present():
     assert "function liqCell(" in js and "dist > 100 ? '—'" in js and "liqCell(pos.liquidation_price, pos.mark_price)" in js
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
     assert ".leg.mini" in css and ".leg-pair" in css and "#mg-list.compact" in css and ".leg-pair > .leg.open" in css
+    # celular: a linha compacta não herda o Fechar 100% do mobile.css nem o `.leg .pr-close { width:100% }` do card detalhado
+    mobile = css.split("/* Celular: as duas pernas do par empilhadas")[1].split("}\n@media")[0]
+    assert ".leg.mini .pr-close, .leg.mini .pr-close .btn-xs { width:auto; }" in mobile and ".leg.mini { flex-wrap:wrap; align-items:flex-end;" in mobile
+    assert ".leg:not(.mini) .pr-close { grid-column:auto; width:100%; }" in css
 
 
 def test_overview_chart_autorotate_chip_present():
