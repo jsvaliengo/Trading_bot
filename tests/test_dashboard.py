@@ -3246,3 +3246,44 @@ def test_overview_positions_table_paginates_four_rows():
     tv_js = js.split("function tableView(")[1].split("const watchFilter")[0]
     handlers = tv_js.split("const render = ")[1].split("\n", 1)[1]
     assert "const render = () => { v.page = 1; cfg.render(); };" in tv_js and "cfg.render();" not in handlers
+
+
+def test_defensive_route_sets_bot_flag_and_live_carries_breaker():
+    from trading_bot.web.app import create_app
+    bot = _make_bot(paused=False)
+    bot.breaker = {"active": False, "manual": False, "until": None, "reason": "", "drop_15m": 0.3, "drop_1h": 1.1, "price": 90000.0, "last_events": []}
+    app, _ = create_app(bot)
+    client = app.test_client()
+    _login(client)
+    r = client.post("/api/control/defensive", json={"on": True})
+    assert r.status_code == 200 and r.get_json() == {"ok": True, "defensive": True} and bot.defensive is True
+    assert client.post("/api/control/defensive", json={"on": False}).status_code == 200 and bot.defensive is False
+    assert client.get("/api/live").get_json()["breaker"]["drop_15m"] == 0.3
+    html = client.get("/").data.decode()
+    assert 'id="ctl-defensive" data-action="defensive"' in html and "Modo defensivo" in html and 'id="clients-def-all"' in html
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert "'● defensivo'" in js and "/api/control/defensive" in js and "state.live.breaker" in js and "data-def=" in js
+    css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
+    assert ".seg-b.defensive.on" in css
+
+
+def test_defensive_worker_account_writes_control_admin_allowed_on_any_account_plain_409(monkeypatch, tmp_path):
+    import json
+    from trading_bot.core import control_file as cf
+    app, maria, aid, plain, d, _ = _worker_account(monkeypatch, tmp_path, trades=False)
+    state = json.loads((d / "bot_state.prod.mainnet.json").read_text())
+    state["breaker"] = {"active": True, "manual": False, "until": "2026-12-04T23:49:00+00:00", "reason": "BTC caiu 4.3% em 15 min",
+                        "drop_15m": 4.3, "drop_1h": 6.0, "price": 88000.0, "last_events": [{"ts": "2026-12-04T22:49:00+00:00", "kind": "trip", "reason": "BTC caiu 4.3% em 15 min"}]}
+    (d / "bot_state.prod.mainnet.json").write_text(json.dumps(state))
+    live = maria.get(f"/api/live?account={aid}").get_json()
+    assert live["breaker"]["active"] is True and live["breaker"]["reason"] == "BTC caiu 4.3% em 15 min"
+    assert maria.post(f"/api/control/defensive?account={aid}", json={"on": True}).get_json() == {"ok": True, "defensive": True}
+    assert cf.read_control(str(d))["defensive"] is True
+    admin = app.test_client()
+    _login(admin)
+    assert admin.post(f"/api/control/pause?account={aid}").status_code == 403          # pausa segue só do dono
+    assert admin.post(f"/api/control/defensive?account={aid}", json={"on": False}).status_code == 200   # freio: admin em qualquer conta
+    assert cf.read_control(str(d))["defensive"] is False
+    assert maria.post(f"/api/control/defensive?account={plain}", json={"on": True}).status_code == 409
+    rows = {c["id"]: c for c in admin.get("/api/admin/clients").get_json()["clients"]}
+    assert rows[aid]["defensive"] is True and rows[plain]["defensive"] is None

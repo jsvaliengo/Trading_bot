@@ -169,6 +169,18 @@ class WorkerAccount(ReadOnlyAccount):
         control_file.write_control(self.runtime_dir, paused=bool(value))
 
     @property
+    def breaker(self) -> Optional[Dict[str, Any]]:
+        return self._state.get("breaker")
+
+    @property
+    def defensive(self) -> bool:
+        return bool((self._state.get("breaker") or {}).get("manual"))
+
+    @defensive.setter
+    def defensive(self, on: bool) -> None:
+        control_file.write_control(self.runtime_dir, defensive=bool(on))
+
+    @property
     def running(self) -> bool:
         log = _newest(os.path.join(self.runtime_dir, "trading_bot.*.log"))
         return log is not None and time.time() - os.path.getmtime(log) < WORKER_STALE_S

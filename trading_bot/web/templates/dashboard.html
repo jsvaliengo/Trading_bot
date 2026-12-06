@@ -189,6 +189,7 @@
             <div class="seg" role="group" aria-label="Entradas">
                 <button class="seg-b" id="ctl-pause" data-action="pause" type="button">Pausar</button>
                 <button class="seg-b" id="ctl-resume" data-action="resume" type="button">Retomar</button>
+                <button class="seg-b defensive" id="ctl-defensive" data-action="defensive" type="button" title="Freio de mercado: sem rodadas novas; escadas abertas seguem">Modo defensivo</button>
             </div>
             <dl class="ctl-kv">
                 <div title="Ligado quando o robô não está pausado e há crédito; sem botão: depende do crédito e da pausa"><dt>Novos ciclos</dt><dd id="ctl-cycles">—</dd></div>
@@ -765,8 +766,8 @@
             <header class="ch card-head"><div><h2 id="clients-h">Clientes</h2><p class="cs">todas as contas ativas · saldo = equity com não realizado · Hoje, 7 dias e Desde o início = extrato da corretora (líquido de taxas e funding, dia UTC; extrato da Bitget cobre 90 dias) · clique na linha para abrir a conta no painel (<b>somente visualização</b> quando não é sua) · <span id="clients-at">—</span> · <b id="clients-cap"></b></p></div></header>
             <div class="table-scroll">
                 <table class="table" id="clients-table">
-                    <thead><tr><th scope="col">Conta</th><th scope="col">Ambiente</th><th scope="col">Status</th><th scope="col" class="r">Saldo</th><th scope="col" class="r">Hoje</th><th scope="col" class="r">7 dias</th><th scope="col" class="r">Desde o início</th><th scope="col" class="r">Drawdown</th><th scope="col" class="r">Pares</th><th scope="col" class="r">Nível máx.</th><th scope="col" class="r">Créditos</th></tr></thead>
-                    <tbody><tr><td colspan="11" class="empty">Carregando…</td></tr></tbody>
+                    <thead><tr><th scope="col">Conta</th><th scope="col">Ambiente</th><th scope="col">Status</th><th scope="col" class="r">Saldo</th><th scope="col" class="r">Hoje</th><th scope="col" class="r">7 dias</th><th scope="col" class="r">Desde o início</th><th scope="col" class="r">Drawdown</th><th scope="col" class="r">Pares</th><th scope="col" class="r">Nível máx.</th><th scope="col" class="r">Créditos</th><th scope="col">Freio <span class="pills"><button class="btn" type="button" id="clients-def-all" data-all="1" title="Modo defensivo em todas as contas">Defensivo em todas</button><button class="btn" type="button" id="clients-def-none" data-all="0" title="Desligar o modo defensivo manual em todas as contas">Liberar todas</button></span></th></tr></thead>
+                    <tbody><tr><td colspan="12" class="empty">Carregando…</td></tr></tbody>
                 </table>
             </div>
             <p class="empty" id="clients-error" hidden></p>

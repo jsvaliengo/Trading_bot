@@ -249,9 +249,12 @@
     const BAR_MS = 4 * 3600e3;
     function renderTop(s, h, e) {
         const pill = $('state-pill');
-        const run = s.running && !s.paused, ro = !accountHasBot();
-        pill.textContent = ro ? 'conta' : s.paused ? 'pausado' : (run ? 'rodando' : 'parado');
-        pill.className = 'state ' + (ro ? 'ok' : s.paused ? 'warn' : (run ? 'ok' : 'bad'));
+        const run = s.running && !s.paused, ro = !accountHasBot(), brk = (state.live && state.live.breaker) || {};
+        pill.textContent = ro ? 'conta' : s.paused ? 'pausado' : brk.active ? '● defensivo' : (run ? 'rodando' : 'parado');
+        pill.className = 'state ' + (ro ? 'ok' : s.paused || brk.active ? 'warn' : (run ? 'ok' : 'bad'));
+        pill.title = brk.active ? `Freio de mercado: ${brk.reason === 'manual' ? 'ligado à mão' : brk.reason}${brk.until ? ' · até ' + fmt.time(brk.until) : ''}` : '';
+        $('ctl-defensive').classList.toggle('on', !!brk.active); $('ctl-defensive').disabled = state.live && state.live.breaker === null;
+        $('ctl-defensive').title = brk.active ? pill.title + (brk.manual ? '' : ' · automático: o botão não solta o hold') : `Freio de mercado: sem rodadas novas; escadas abertas seguem · BTC 15 min ${fmt.num(brk.drop_15m || 0, 1)}% · 1 h ${fmt.num(brk.drop_1h || 0, 1)}%`;
         $('top-title').textContent = 'Orbe';
         const fx = state.fx || {}; $('fx-badge').hidden = !isNum(fx.usd_brl);
         if (isNum(fx.usd_brl)) {
@@ -1380,6 +1383,7 @@
         const a = btn.dataset.action;
         if (a === 'pause') ask('Pausar o bot', 'O bot para de abrir posições novas. As abertas seguem com stop na exchange e saída pelo canal. A pausa é só em memória: um restart (deploy) volta ao estado do .env.', () => postControl('/api/control/pause'));
         else if (a === 'resume') ask('Retomar o bot', 'O bot volta a abrir posições no próximo fechamento de barra 4h com sinal.', () => postControl('/api/control/resume'));
+        else if (a === 'defensive') { const on = !((state.live && state.live.breaker) || {}).manual; ask(on ? 'Ligar modo defensivo' : 'Desligar modo defensivo', on ? 'Sem rodadas novas (base e par novo) até você desligar. Escadas abertas seguem com adições, TP e stop de portfólio.' : 'Volta a abrir rodadas novas. Um freio automático em curso (queda do BTC) continua até o fim do hold.', () => postControl('/api/control/defensive', { on })); }
         else if (a === 'close_all') ask('Fechar todas as posições', 'Envia ordens a mercado fechando todas as posições agora. Isso encerra trades fora da regra do teste e entra na amostra. Confirma?', () => postControl('/api/control/close_all', { reason: 'Dashboard: fechar tudo' }));
     }));
 
@@ -1601,7 +1605,7 @@
     // Controle rápido: estado dos botões (os handlers são os mesmos data-action), ciclos novos e parâmetros da faixa
     function renderCtl(m, s, credits) {
         const prm = m.params || {}, sheet = m.sheet || {}, row = sheet.rows && sheet.current != null ? sheet.rows[sheet.current] : null;
-        const cycles = !s.paused && !(credits && credits.exhausted);
+        const cycles = !s.paused && !(credits && credits.exhausted) && !((state.live && state.live.breaker) || {}).active;
         $('ctl-cycles').textContent = cycles ? 'ON' : 'OFF'; $('ctl-cycles').className = cycles ? 'pos' : 'neg';
         $('ctl-lev').textContent = isNum(prm.leverage) ? `${prm.leverage}×` : '—';
         $('ctl-pair').textContent = activePairs().map(coinBase).join(', ') || '—';
@@ -2216,10 +2220,28 @@
                 <td class="sans">${envTag(c.environment)}</td><td class="sans">${st(c)}</td>
                 <td class="r">${isNum(c.equity) ? fmt.money(c.equity) : '—'}</td><td class="r">${money(c.pnl_today)}</td><td class="r">${money(c.pnl_7d)}</td><td class="r">${money(c.pnl_total)}</td>
                 <td class="r">${isNum(c.drawdown_pct) ? fmt.pct(c.drawdown_pct, 2, false) : '—'}</td><td class="r">${isNum(c.positions) ? c.positions : '—'}</td><td class="r">${isNum(c.max_level) ? c.max_level : '—'}</td>
-                <td class="r">${isNum(c.credits) ? fmt._usd(c.credits) : '—'}</td></tr>`).join('') || '<tr><td colspan="11" class="empty">Nenhuma conta ativa.</td></tr>';
+                <td class="r">${isNum(c.credits) ? fmt._usd(c.credits) : '—'}</td>
+                <td class="sans">${c.defensive == null ? '—' : `<button class="btn ${c.defensive ? 'warn' : ''}" type="button" data-def="${c.defensive ? 0 : 1}" data-acc="${c.id}" title="${c.defensive ? 'Desligar o modo defensivo manual' : 'Sem rodadas novas nesta conta'}">${c.defensive ? '● defensivo' : 'Modo defensivo'}</button>`}</td></tr>`).join('') || '<tr><td colspan="12" class="empty">Nenhuma conta ativa.</td></tr>';
+            clientsRows = d.clients || [];
         } catch (err) { $('clients-error').textContent = 'Clientes indisponíveis: ' + err.message; $('clients-error').hidden = false; }
     }
+    let clientsRows = [];
+    // Freio manual por conta (admin em qualquer conta): um código 2FA serve para a leva toda ("em todas")
+    async function setDefensive(ids, on) {
+        const code = await askCode(); if (code === null) return;
+        for (const id of ids) {
+            try {
+                const r = await fetch(`/api/control/defensive?account=${encodeURIComponent(id)}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-2FA-Code': code }, body: JSON.stringify({ on }), credentials: 'include' });
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+            } catch (err) { $('clients-error').textContent = `Freio da conta #${id}: ${err.message}`; $('clients-error').hidden = false; }
+        }
+        loadClients();
+    }
     if (clientsTable) clientsTable.addEventListener('click', (e) => {
+        const def = e.target.closest('button[data-def]');
+        if (def) { e.stopPropagation(); setDefensive([def.dataset.acc], def.dataset.def === '1'); return; }
+        const all = e.target.closest('button[data-all]');
+        if (all) { e.stopPropagation(); setDefensive(clientsRows.filter(c => c.defensive != null).map(c => c.id), all.dataset.all === '1'); return; }
         const tr = e.target.closest('tr[data-id]'); if (!tr) return;
         try { localStorage.setItem(ACCT_KEY, tr.dataset.id); } catch (err) { /* storage bloqueado */ }
         location.hash = '#overview'; location.reload();   // o seletor lê a conta do storage no boot (mesmo caminho do change)

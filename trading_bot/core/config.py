@@ -415,6 +415,12 @@ class TradingConfig:
     # nem a de fechamento; o 0.0 é zero-a-zero bruto, suba o piso pra cobrir fees.
     MARTINGALE_RED_EXIT_AT_BREAKEVEN: bool = _env_bool("TRADING_BOT_MARTINGALE_RED_EXIT_AT_BREAKEVEN", True)
     MARTINGALE_RED_EXIT_MIN_PNL_USDT: float = _env_float("TRADING_BOT_MARTINGALE_RED_EXIT_MIN_PNL_USDT", 0.0)
+    # Freio de mercado (docs/MARTINGALE_HEDGE.md, "Freio de mercado"): BTC caindo ≥ DROP_15M em 15 min ou ≥ DROP_1H em
+    # 1 h → sem ciclo novo/par novo por HOLD_MINUTES; escadas abertas seguem. Incidente 04/12: alts −10% em 5 min.
+    MARKET_BREAKER_ENABLED: bool = _env_bool("TRADING_BOT_MARKET_BREAKER_ENABLED", True)
+    MARKET_BREAKER_DROP_15M_PCT: float = _env_float("TRADING_BOT_MARKET_BREAKER_DROP_15M_PCT", 4.0)
+    MARKET_BREAKER_DROP_1H_PCT: float = _env_float("TRADING_BOT_MARKET_BREAKER_DROP_1H_PCT", 8.0)
+    MARKET_BREAKER_HOLD_MINUTES: float = _env_float("TRADING_BOT_MARKET_BREAKER_HOLD_MINUTES", 120.0)
     MIN_VOLATILITY_PERCENT: float = 1.5       # Volatilidade mínima 1.5%
     MAX_MIN_NOTIONAL: float = 10.0            # Mínimo notional máximo $10 (exclui BTC $100, ETH $20)
     # RVOL = volume da última hora fechada ÷ média horária recente. Piso baixo

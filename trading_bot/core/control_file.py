@@ -4,11 +4,11 @@ Canal de controle por arquivo entre o dashboard (processo da conta 1) e o worker
 ciclo do monitor (bot._apply_control_file), aplica e responde em `control_ack.json`.
 
 Formato do control.json:
-    {"paused": bool, "new_cycles": bool,
+    {"paused": bool, "new_cycles": bool, "defensive": bool,
      "commands": [{"id": str, "cmd": "close_all"|"close_position", "symbol": str|None,
                    "side": str|None, "reason": str}]}
 
-`paused` e os comandos são consumidos pelo worker (somem do arquivo depois de aplicados);
+`paused`, `defensive` (freio de mercado manual) e os comandos são consumidos pelo worker (somem do arquivo depois de aplicados);
 `new_cycles` é estado (fica): False = sem ciclo novo no martingale, ciclos abertos terminam.
 Escritas são atômicas (tmp + rename), como state_manager.py. read_control nunca levanta.
 """
@@ -69,8 +69,8 @@ def read_control(runtime_dir: str) -> Dict[str, Any]:
     """Lê e normaliza o control.json. Ausente/inválido → paused/new_cycles None e commands [].
     Comando sem id ou com cmd desconhecido fica de fora (não há como dar ack)."""
     raw = _raw_control(runtime_dir)
-    out: Dict[str, Any] = {"paused": None, "new_cycles": None, "commands": []}
-    for key in ("paused", "new_cycles"):
+    out: Dict[str, Any] = {"paused": None, "new_cycles": None, "defensive": None, "commands": []}
+    for key in ("paused", "new_cycles", "defensive"):
         if isinstance(raw.get(key), bool):
             out[key] = raw[key]
     for cmd in raw.get("commands") or []:

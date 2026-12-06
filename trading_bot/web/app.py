@@ -131,7 +131,7 @@ def create_app(bot) -> tuple[Flask, SocketIO]:
 
 def _register_routes(app: Flask, socketio: SocketIO) -> None:
 
-    def account_bot(control: bool = False):
+    def account_bot(control: bool = False, admin_any: bool = False):
         """Bot da conta pedida (?account=N; default = a 1ª conta ativa do usuário logado). 404 se a conta
         não existe, está inativa ou não é visível ao usuário (admin vê todas; controle só na própria → 403). Conta com worker próprio (runtime/accounts/N) →
         WorkerAccount (arquivos do worker + control.json); sem bot nem worker → handle só-leitura
@@ -147,8 +147,8 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         acc = next((a for a in visible if a["id"] == account_id), None)
         if acc is None:
             abort(404)
-        if control and acc["user_id"] != user["id"]:
-            abort(403)   # admin observa a conta de terceiros, não controla
+        if control and acc["user_id"] != user["id"] and not (admin_any and user["role"] == "admin"):
+            abort(403)   # admin observa a conta de terceiros, não controla (exceção: freio de mercado, página Clientes)
         if control and account_id not in app.config["BOTS"] and accounts.worker_runtime_dir(account_id) is None:
             abort(409)
         handle = account_handle(acc)
@@ -303,7 +303,8 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         row = {"id": acc["id"], "label": acc["label"], "owner": acc["owner"], "user_id": acc["user_id"],
                "environment": acc["environment"], "has_bot": accounts.has_bot(acc["id"]), "readonly": True, "status": "sem chaves",
                "equity": None, "pnl_today": None, "pnl_7d": None, "pnl_total": None, "drawdown_pct": None,
-               "positions": None, "max_level": None, "credits": credits.summary(app.config["PLATFORM"], acc["id"])["balance"]}
+               "positions": None, "max_level": None, "credits": credits.summary(app.config["PLATFORM"], acc["id"])["balance"],
+               "defensive": None}
         handle = account_handle(acc)
         if handle is None:
             return row
@@ -315,6 +316,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             row["status"] = "indisponível"
             return row
         row["readonly"] = bool(getattr(handle, "readonly", False))
+        row["defensive"] = (getattr(handle, "breaker", None) or {}).get("active") if not row["readonly"] else None
         row.update(status="só leitura" if row["readonly"] else "pausado" if s["paused"] else "rodando" if s["running"] else "parado",
                    equity=s.get("last_balance"), pnl_today=s.get("daily_pnl"), positions=len(positions))
         row["pnl_7d"], row["pnl_total"] = exchange_income(acc, handle)
@@ -568,6 +570,22 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         logger.warning("▶️ Bot retomado via dashboard /api/control/resume")
         socketio.emit("control_changed", {"paused": False})
         return jsonify({"ok": True, "paused": False})
+
+    @app.route("/api/control/defensive", methods=["POST"])
+    @login_required
+    @auth.require_2fa_code
+    def defensive():
+        """Freio de mercado manual (JSON {on}): bot deste processo direto no runner; worker via control.json.
+        Dono como pause/resume; admin também em conta de terceiros (página Clientes)."""
+        bot = account_bot(control=True, admin_any=True)
+        on = bool((request.get_json(silent=True) or {}).get("on", True))
+        try:
+            bot.defensive = on
+        except LookupError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 409
+        clients_cache["at"] = float("-inf")   # a coluna Freio da página Clientes reflete já no próximo load
+        socketio.emit("control_changed", {"defensive": on})
+        return jsonify({"ok": True, "defensive": on})
 
     @app.route("/api/control/close_all", methods=["POST"])
     @login_required

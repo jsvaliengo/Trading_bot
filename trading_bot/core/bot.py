@@ -4726,6 +4726,12 @@ class TradingBot:
                         self.save_state()   # o painel lê `paused` do bot_state.json; sem isto ficaria defasado até o save periódico
                     except Exception as exc:
                         logger.warning(f"⚠️ control.json: estado não salvo após pausa/retomada: {exc}")
+            if ctl["defensive"] is not None:   # freio de mercado manual: consumido como `paused`
+                drop += ("defensive",)
+                if self.martingale is not None and self.martingale.breaker.set_manual(ctl["defensive"]) is not None:
+                    logger.warning("🛑 Modo defensivo ligado via control.json" if ctl["defensive"]
+                                   else "✅ Modo defensivo desligado via control.json")
+                    self.save_state()
             if ctl["new_cycles"] is not None and ctl["new_cycles"] != self.allow_new_cycles:
                 self.allow_new_cycles = ctl["new_cycles"]
                 logger.warning("🔋 Ciclos novos liberados via control.json" if self.allow_new_cycles
@@ -4749,6 +4755,22 @@ class TradingBot:
                 consume_commands(config.RUNTIME_DIR, [a["id"] for a in acks], drop=drop)
         except Exception:
             logger.exception("⚠️ control.json: falha ao aplicar")
+
+    # freio de mercado (services/market_breaker.py): o painel lê `breaker` e liga/desliga `defensive`, como `paused`
+    @property
+    def breaker(self) -> Optional[Dict[str, Any]]:
+        return self.martingale.breaker.payload() if getattr(self, "martingale", None) is not None else None
+
+    @property
+    def defensive(self) -> bool:
+        return bool(self.martingale is not None and self.martingale.breaker.manual)
+
+    @defensive.setter
+    def defensive(self, on: bool) -> None:
+        if self.martingale is None:
+            raise LookupError("freio de mercado só existe no martingale")
+        if self.martingale.breaker.set_manual(on) is not None:
+            logger.warning("🛑 Modo defensivo ligado via dashboard" if on else "✅ Modo defensivo desligado via dashboard")
 
     def check_global_stop_loss(self) -> bool:
         """Delegador — lógica real em ExecutionEngine."""

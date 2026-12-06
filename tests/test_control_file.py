@@ -12,7 +12,7 @@ def _control(tmp_path):
 
 
 def test_read_control_missing_file_is_all_none(tmp_path):
-    assert cf.read_control(str(tmp_path)) == {"paused": None, "new_cycles": None, "commands": []}
+    assert cf.read_control(str(tmp_path)) == {"paused": None, "new_cycles": None, "defensive": None, "commands": []}
 
 
 def test_read_control_invalid_json_warns_once_per_content(tmp_path, caplog):

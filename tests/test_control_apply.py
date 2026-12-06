@@ -109,3 +109,26 @@ def test_paused_via_control_saves_state_at_once(bot, tmp_path):
     cf.write_control(str(tmp_path), paused=False)
     bot._apply_control_file()
     assert json.loads((tmp_path / "bot_state.test.json").read_text())["paused"] is False
+
+
+def test_defensive_is_applied_to_breaker_and_consumed(bot, tmp_path):
+    from trading_bot.core.martingale import MartingaleRunner
+    bot.telegram = MagicMock()
+    bot.martingale = MartingaleRunner(bot)
+    bot.save_state = MagicMock()
+    cf.write_control(str(tmp_path), defensive=True, new_cycles=True)
+    bot._apply_control_file()
+    assert bot.defensive is True and bot.martingale.breaker.active and bot.breaker["manual"] is True
+    assert _control(tmp_path) == {"new_cycles": True, "commands": []}   # consumido como paused
+    assert bot.save_state.called
+    cf.write_control(str(tmp_path), defensive=False)
+    bot._apply_control_file()
+    assert bot.defensive is False and not bot.martingale.breaker.active
+    bot.defensive = True                                                 # property direta (rota do bot deste processo)
+    assert bot.breaker["active"] and bot.breaker["last_events"][-1]["kind"] == "manual_on"
+
+
+def test_defensive_without_martingale_is_409_material(bot):
+    assert bot.breaker is None and bot.defensive is False
+    with pytest.raises(LookupError):
+        bot.defensive = True

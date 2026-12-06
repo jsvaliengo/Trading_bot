@@ -180,3 +180,16 @@ def test_secret_never_logged(caplog):
         secret, recovery = _enable(client)
     text = caplog.text
     assert "2FA ativado" in text and secret not in text and all(c not in text for c in recovery)
+
+
+def test_defensive_route_demands_code_when_2fa_active():
+    app = _app()
+    client = app.test_client()
+    _login(client)
+    secret, _ = _enable(client)
+    bot = app.config["BOT"]
+    bot.breaker = None
+    r = client.post("/api/control/defensive", json={"on": True})
+    assert r.status_code == 403 and r.get_json()["need_2fa"] is True and not hasattr(bot, "defensive")
+    assert client.post("/api/control/defensive", json={"on": True}, headers={"X-2FA-Code": pyotp.TOTP(secret).now()}).status_code == 200
+    assert bot.defensive is True

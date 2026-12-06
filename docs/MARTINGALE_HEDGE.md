@@ -156,6 +156,25 @@ Posições, badge do anel esmaecido. O admin drena/mantém pelo botão **Drenar/
 (`POST /api/control/drain {symbol, on}`, com confirmação; grava o `bot_state` na hora e é o único jeito de
 desfazer uma drenagem que já persistiu, já que tirar da env não limpa o state).
 
+## Freio de mercado (modo defensivo)
+
+Incidente 04/12/2026 19:44–19:49 BRT: alts −10% em 5 min, conta liquidada. O freio (`services/market_breaker.py`,
+sem IA) mede o **BTCUSDT** pelo ticker público a cada 15 s numa janela em memória de 60 min e dispara quando a queda
+do máximo da janela até o preço atual chega a `TRADING_BOT_MARKET_BREAKER_DROP_15M_PCT` (4%) em 15 min **ou**
+`_DROP_1H_PCT` (8%) em 1 h. Disparado, por `_HOLD_MINUTES` (120) o runner **não abre ciclo novo (base) nem par novo**;
+escadas abertas seguem com adições, TP e stop de portfólio normais. Queda nova durante o hold só estende o prazo. Cada
+processo (conta 1 e cada worker) mede sozinho. `TRADING_BOT_MARKET_BREAKER_ENABLED=false` desliga a parte automática.
+Ticker indisponível = sem amostra = **não dispara** (fail-open, 1 warning).
+
+Convive com as outras travas sem se misturar: pausa (`paused`: nada novo, nem adição), crédito (`new_cycles`:
+só a base não reabre) e freio (`breaker.active`: base e par novo). O card Controle rápido mostra "Novos ciclos OFF"
+se qualquer uma barra. **Manual**: botão *Modo defensivo* no Controle rápido (dono, 2FA como Pausar) e coluna *Freio*
+na página Clientes (admin, qualquer conta, inclusive "em todas"); vai pelo `control.json` (`defensive`, consumido como
+`paused`) pro worker e direto no runner pro bot do processo. Desligar à mão não solta um hold automático em curso.
+Estado em `/api/live.breaker` (`active, manual, until, reason, drop_15m, drop_1h, price, last_events`) e no chip do
+topo (`● defensivo`, amarelo). Aviso: log 1 linha, Telegram (se ligado) e Web Push ao dono da conta no disparo e na
+liberação (a thread do webpush lê `last_events` do bot_state; nada é enviado do tick).
+
 ## O que fica desligado sob esta estratégia
 
 TP/SL/trailing por ordem, IA, kill switches (sequência negativa, win rate, drawdown do pullback), meta de

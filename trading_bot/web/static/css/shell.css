@@ -404,6 +404,7 @@ body.observer [data-action], body.observer .pr-close, body.observer [data-drain]
 .seg { display:flex; padding:3px; gap:2px; border-radius:999px; background:var(--bg-elevated); border:1px solid var(--border); margin-bottom:10px; }
 .seg-b { flex:1; border:0; background:transparent; color:var(--text-dim); font:inherit; font-size:13px; font-weight:600; padding:8px 10px; border-radius:999px; cursor:pointer; text-align:center; }
 .seg-b.on { background:var(--accent); color:var(--on-accent); }
+.seg-b.defensive.on { background:var(--warn-soft); color:var(--warn); }
 .seg-b:disabled { cursor:default; opacity:.9; }
 .ctl-kv { display:grid; grid-template-columns:1fr 1fr; gap:8px 12px; margin:6px 0 14px; }
 .ctl-kv div { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 12px; border-radius:12px; background:var(--bg-elevated); border:1px solid var(--border); min-width:0; }

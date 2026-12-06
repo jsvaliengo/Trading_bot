@@ -73,6 +73,7 @@ def collect_live(bot) -> Dict[str, Any]:
         "sheet": martingale["sheet"] if martingale else collect_sheet(
             bot, _safe_float(summary.get("last_balance")) or None, set(), with_scores=False),
         "engine": engine,
+        "breaker": getattr(bot, "breaker", None),   # freio de mercado (None sem martingale / conta só-leitura)
         "health": collect_health(bot, summary),
         "server_time": datetime.utcnow().isoformat() + "Z",
         # fuso em que o dashboard mostra horários (o mesmo do dia de trading)

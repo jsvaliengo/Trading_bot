@@ -144,4 +144,6 @@ class BotStatePersistence:
             'martingale_drain_pairs': (
                 sorted(bot.martingale.drain) if getattr(bot, 'martingale', None) is not None else None
             ),
+            # freio de mercado (lido pelo painel/Web Push da conta com worker)
+            'breaker': bot.martingale.breaker.payload() if getattr(bot, 'martingale', None) is not None else None,
         }
