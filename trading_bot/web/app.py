@@ -345,6 +345,12 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         return jsonify({"ok": True, "clients": clients_cache["rows"], "workers": clients_cache["workers"],
                         "updated_at": clients_cache["updated_at"]})
 
+    @app.route("/api/admin/credits")
+    @auth.admin_required
+    def admin_credits():
+        """Página Créditos (só admin): totais + uma linha por conta de cliente (credits.admin_overview). Cache de 10 s."""
+        return jsonify({"ok": True, **credits.admin_overview_cached(app.config["PLATFORM"])})
+
     @app.route("/api/snapshot")
     @login_required
     def snapshot():

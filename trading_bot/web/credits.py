@@ -40,6 +40,8 @@ WARN_PCT, BAD_PCT = 15.0, 10.0   # semáforo do card: saldo ≤ 15% da última r
 
 _clock = time.monotonic
 _last_settle: Dict[int, float] = {}
+_last_level: Dict[int, str] = {}      # alerta ao admin: só quando a conta ENTRA em bad (1ª observação só registra)
+admin_cache: Dict[str, Any] = {"at": float("-inf"), "data": None}   # /api/admin/credits (10 s); recarga zera
 
 
 def _positive_cycles(runtime_dir: str, now: datetime) -> List[Tuple[str, float]]:
@@ -109,6 +111,67 @@ def summary(platform, account_id: int) -> Dict[str, Any]:
             "pending_charges": pending, **gauge(ledger, balance, pct, platform.last_topup(account_id))}
 
 
+def _alert_admin_if_bad(platform, account_id: int, out: Dict[str, Any]) -> None:
+    """Web Push aos admins quando o nível da conta vira `bad` (≤ BAD_PCT ou zerado). Fail-open."""
+    prev, level = _last_level.get(account_id), out["level"]
+    _last_level[account_id] = level
+    if level != "bad" or prev in (None, "bad"):
+        return
+    try:
+        from . import webpush
+        label = (platform.account(account_id) or {}).get("label") or f"#{account_id}"
+        how = "sem crédito" if out["exhausted"] else f"em {out['pct_of_topup']:g}% da recarga"
+        webpush.notify_admins(platform, f"Créditos: conta {label} {how} (saldo ${out['balance']:.2f})", f"credits-bad-{account_id}", "/#credits")
+    except Exception as exc:
+        logger.warning(f"⚠️ Alerta de crédito da conta {account_id} falhou: {exc}")
+
+
+def admin_overview(platform, now: Optional[datetime] = None) -> Dict[str, Any]:
+    """Página Créditos (admin): {totals, accounts}. Uma linha por conta de cliente (isenta credit_pct 0 fica fora; demo entra sem
+    consumo). Hoje/7d/30d vêm de credit_daily (SQL por dia); saldo/nível/média/rodadas restantes de summary(); dias restantes =
+    saldo ÷ média diária consumida nos últimos 7 dias (None sem consumo)."""
+    now = now or datetime.now(timezone.utc)
+    today = now.date().isoformat()
+    d7, d30 = (now - timedelta(days=6)).date().isoformat(), (now - timedelta(days=29)).date().isoformat()
+    daily: Dict[int, List[Dict[str, Any]]] = {}
+    for r in platform.credit_daily(d30):
+        daily.setdefault(int(r["account_id"]), []).append(r)
+    tot = {"balance": 0.0, "consumed_today": 0.0, "consumed_7d": 0.0, "consumed_30d": 0.0, "topups_30d": 0.0,
+           "warn": 0, "bad": 0, "exhausted": 0, "accounts": 0}
+    rows = []
+    for acc in platform.all_accounts():
+        if float(acc.get("credit_pct") or 0.0) <= 0:   # isenta (conta 1 inclusa); demo entra pelo credit_pct cadastrado
+            continue
+        s = summary(platform, acc["id"])
+        days = daily.get(acc["id"], [])
+        agg = lambda key, since: round(sum(float(r[key]) for r in days if r["day"] >= since), 4)   # noqa: E731
+        c7 = agg("consumed", d7)
+        last_top, last_use = platform.credit_last(acc["id"], "topup"), platform.credit_last(acc["id"], "consume")
+        row = {"id": acc["id"], "label": acc["label"], "owner": acc["owner"], "active": acc["active"], "demo": s["demo"],
+               "credit_pct": s["credit_pct"], "balance": s["balance"], "level": s["level"], "pct_of_topup": s["pct_of_topup"],
+               "last_topup": last_top, "last_consume_ts": (last_use or {}).get("ts"),
+               "consumed_today": agg("consumed", today), "consumed_7d": c7, "consumed_30d": agg("consumed", d30),
+               "topups_30d": agg("topups", d30), "rounds_30d": int(agg("rounds", d30)),
+               "avg_cycle_cost": s["avg_cycle_cost"], "cycles_left": s["cycles_left"],
+               "days_left": round(max(s["balance"], 0.0) / (c7 / 7), 1) if c7 > 0 else None,
+               "pending_charges": s["pending_charges"]}
+        rows.append(row)
+        tot["accounts"] += 1
+        for k in ("balance", "consumed_today", "consumed_7d", "consumed_30d", "topups_30d"):
+            tot[k] = round(tot[k] + row[k], 4)
+        if s["level"] in ("warn", "bad"):
+            tot[s["level"]] += 1
+        if s["exhausted"]:
+            tot["exhausted"] += 1
+    return {"totals": tot, "accounts": rows, "updated_at": now.isoformat()}
+
+
+def admin_overview_cached(platform, ttl_s: float = 10.0) -> Dict[str, Any]:
+    if _clock() - admin_cache["at"] > ttl_s:
+        admin_cache.update(at=_clock(), data=admin_overview(platform))
+    return admin_cache["data"]
+
+
 def settle_credits(platform, account_id: int, runtime_dir: Optional[str], now: Optional[datetime] = None) -> Dict[str, Any]:
     """Consome os ciclos positivos novos e aplica a trava new_cycles; devolve summary(). Conta 1 ou sem
     runtime_dir: só devolve o resumo. pct 0 / demo: sem consumo e new_cycles sempre true (reabre trava antiga)."""
@@ -121,6 +184,7 @@ def settle_credits(platform, account_id: int, runtime_dir: Optional[str], now: O
         if platform.add_credit(account_id, "consume", round(net * pct / 100.0, 4), ref, f"ciclo {ref}: líquido {net:.4f}"):
             logger.info(f"🪙 Conta {account_id}: ciclo {ref} líquido {net:.4f} → consumo {net * pct / 100.0:.4f} ({pct:g}%)")
     out = summary(platform, account_id)
+    _alert_admin_if_bad(platform, account_id, out)
     want = pct <= 0 or platform.credit_balance(account_id, trading_only=True) > 0   # consumo do assistente (ref ia:) nunca trava ciclo
     if control_file.read_control(runtime_dir)["new_cycles"] is not want:
         control_file.write_control(runtime_dir, new_cycles=want)

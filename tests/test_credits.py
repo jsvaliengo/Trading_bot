@@ -297,3 +297,91 @@ def test_credits_kpi_card_in_overview_html_and_js():
         assert marker in js, marker
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
     assert ".kpi-bar.warn i { background:var(--warn); }" in css and ".tile .kpi-bar {" in css
+
+
+# ---------- página Créditos (admin): /api/admin/credits, alerta push, markup ----------
+def _ledger_at(store, aid, days_ago, kind, amount, ref):
+    """Lançamento com ts no passado (add_credit só sabe 'agora')."""
+    ts = (datetime.now(timezone.utc) - timedelta(days=days_ago)).isoformat()
+    with store._lock, store._conn:
+        store._conn.execute("INSERT INTO credit_ledger (account_id, ts, kind, amount, ref, note) VALUES (?, ?, ?, ?, ?, '')",
+                            (aid, ts, kind, amount, ref))
+
+
+def test_admin_credits_overview_totals_rows_and_403(monkeypatch, tmp_path):
+    """GET /api/admin/credits (só admin): conta 1 (isenta) fora; demo marcada sem cobrança; hoje/7d/30d somados por dia do
+    ledger; `ia:` conta no consumo mas não nas rodadas; dias restantes = saldo ÷ média diária de 7 dias."""
+    app, client, aid, plain, d, _ = _worker_account(monkeypatch, tmp_path, trades=False)
+    store = app.config["PLATFORM"]
+    monkeypatch.setattr(credits, "admin_cache", {"at": float("-inf"), "data": None})
+    _ledger_at(store, aid, 40, "topup", 50.0, "pix")          # recarga fora da janela de 30 dias (mas é a "última recarga")
+    _ledger_at(store, aid, 35, "consume", 1.0, "1@x")          # fora de 30d
+    _ledger_at(store, aid, 10, "consume", 2.0, "2@x")          # só 30d
+    _ledger_at(store, aid, 3, "consume", 3.0, "3@x")           # 7d + 30d
+    _ledger_at(store, aid, 0, "consume", 0.5, "4@x")           # hoje
+    _ledger_at(store, aid, 0, "consume", 0.25, "ia:chat-1")    # IA: consome, não é rodada
+    store.set_account_environment(plain, "demo")
+    assert client.get("/api/admin/credits").status_code == 403   # maria não é admin
+    admin = app.test_client()
+    _login(admin)
+    body = admin.get("/api/admin/credits").get_json()
+    rows = {r["id"]: r for r in body["accounts"]}
+    assert set(rows) == {aid, plain} and body["updated_at"]   # conta 1 (credit_pct 0) fica fora
+    w = rows[aid]
+    assert w["balance"] == pytest.approx(50 - 6.75) and w["level"] == "ok" and w["demo"] is False
+    assert (w["consumed_today"], w["consumed_7d"], w["consumed_30d"]) == (pytest.approx(0.75), pytest.approx(3.75), pytest.approx(5.75))
+    assert w["rounds_30d"] == 3 and w["topups_30d"] == 0.0 and w["last_topup"]["amount"] == 50.0 and w["last_topup"]["ts"] < w["last_consume_ts"]
+    assert w["avg_cycle_cost"] == pytest.approx(6.5 / 4) and w["cycles_left"] == int(43.25 // 1.625)
+    assert w["days_left"] == pytest.approx(round(43.25 / (3.75 / 7), 1)) and w["pending_charges"] == []
+    demo = rows[plain]
+    assert demo["demo"] is True and demo["level"] == "exempt" and demo["balance"] == 0.0 and demo["days_left"] is None and demo["last_topup"] is None
+    t = body["totals"]
+    assert t["accounts"] == 2 and t["balance"] == pytest.approx(43.25) and t["consumed_7d"] == pytest.approx(3.75)
+    assert (t["warn"], t["bad"], t["exhausted"]) == (0, 0, 0)
+    # cache de 10 s: nova cobrança não aparece até a recarga (que zera o cache) ou o prazo
+    _ledger_at(store, aid, 0, "consume", 40.0, "5@x")
+    assert admin.get("/api/admin/credits").get_json()["accounts"][0]["balance"] == pytest.approx(43.25)
+    credits.admin_cache["at"] = float("-inf")
+    body = admin.get("/api/admin/credits").get_json()
+    assert body["accounts"][0]["level"] == "bad" and body["totals"]["bad"] == 1 and body["totals"]["exhausted"] == 0   # 3,25 = 6,5% da recarga
+
+
+def test_admin_push_when_account_enters_bad_only_once(monkeypatch, tmp_path):
+    """settle_credits avisa os admins por Web Push quando a conta ENTRA em bad; não repete; 1ª observação só registra."""
+    from trading_bot.web import webpush
+    app, client, aid, plain, d = _setup(monkeypatch, tmp_path)
+    store = app.config["PLATFORM"]
+    monkeypatch.setattr(credits, "_last_level", {})
+    calls = []
+    monkeypatch.setattr(webpush, "notify_admins", lambda platform, body, tag, url="/", send=None: calls.append((body, tag, url)) or 1)
+    store.add_credit(aid, "topup", 10.0, "manual", "")
+    credits.settle_credits(store, aid, str(d))            # 10 − 0,85 = 9,15 → ok (registra)
+    assert calls == []
+    store.add_credit(aid, "consume", 8.5, "x@1", "")      # 0,65 = 6,5% → bad
+    credits.settle_credits(store, aid, str(d))
+    assert len(calls) == 1 and "6.5% da recarga" in calls[0][0] and calls[0][1] == f"credits-bad-{aid}" and calls[0][2] == "/#credits"
+    credits.settle_credits(store, aid, str(d))            # continua bad: sem repetir
+    assert len(calls) == 1
+    store.add_credit(aid, "topup", 10.0, "manual", "")    # ok de novo…
+    credits.settle_credits(store, aid, str(d))
+    store.add_credit(aid, "consume", 11.0, "x@2", "")     # …e zera: avisa outra vez, agora "sem crédito"
+    credits.settle_credits(store, aid, str(d))
+    assert len(calls) == 2 and "sem crédito" in calls[1][0]
+    # notify_admins real: só admins assinados recebem
+    monkeypatch.undo()
+    monkeypatch.setattr(webpush, "enabled", lambda: True)
+    store.push_subscribe(1, "https://push.example/admin", "P", "A")
+    store.push_subscribe(store.account(aid)["user_id"], "https://push.example/maria", "P", "A")
+    sent = []
+    assert webpush.notify_admins(store, "oi", "t", "/#credits", send=lambda sub, data, **kw: sent.append(sub["endpoint"])) == 1
+    assert sent == ["https://push.example/admin"]
+
+
+def test_admin_credits_page_markup_and_js():
+    html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert 'href="#credits" data-page="credits" title="Créditos"' in html and 'class="page" data-page="credits"' in html
+    assert 'id="credits-table"' in html and 'id="credits-attn"' in html and 'id="credits-totals"' in html and 'data-sort="days_left"' in html
+    assert "fetch('/api/admin/credits'" in js and "function renderCredits(" in js and "async function creditsTopup(" in js
+    assert js.count("creditsTopup(") == 3 and "data-ledger=" in js and "Extrato de ${name}" in js and "DEMO · sem consumo" in js
+    assert "creditsVisible(name === 'credits')" in js and "lvl-${esc(c.level)}" in js

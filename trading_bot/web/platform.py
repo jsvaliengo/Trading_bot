@@ -460,8 +460,25 @@ class PlatformStore:
 
     def last_topup(self, account_id: int) -> Optional[float]:
         """Valor da recarga mais recente (referência do semáforo do card Créditos); None sem recarga."""
-        rows = self._select("SELECT amount FROM credit_ledger WHERE account_id = ? AND kind = 'topup' ORDER BY id DESC LIMIT 1", (account_id,))
-        return float(rows[0]["amount"]) if rows else None
+        row = self.credit_last(account_id, "topup")
+        return float(row["amount"]) if row else None
+
+    def credit_last(self, account_id: int, kind: str) -> Optional[Dict[str, Any]]:
+        """Último lançamento {ts, amount} do tipo (topup/consume) da conta; None sem lançamento."""
+        rows = self._select("SELECT ts, amount FROM credit_ledger WHERE account_id = ? AND kind = ? ORDER BY id DESC LIMIT 1", (account_id, kind))
+        return dict(rows[0]) if rows else None
+
+    def credit_daily(self, since: str) -> List[Dict[str, Any]]:
+        """Página Créditos (admin): por conta e dia UTC desde `since` (ISO) — {account_id, day, consumed (tudo),
+        rounds_usd/rounds (só rodadas: ref não `ia:`), topups}. Agregado no SQL: não carrega o ledger."""
+        rows = self._select(
+            "SELECT account_id, substr(ts, 1, 10) AS day,"
+            " SUM(CASE WHEN kind = 'consume' THEN amount ELSE 0 END) AS consumed,"
+            " SUM(CASE WHEN kind = 'consume' AND ref NOT LIKE 'ia:%' THEN amount ELSE 0 END) AS rounds_usd,"
+            " SUM(CASE WHEN kind = 'consume' AND ref NOT LIKE 'ia:%' THEN 1 ELSE 0 END) AS rounds,"
+            " SUM(CASE WHEN kind = 'topup' THEN amount ELSE 0 END) AS topups"
+            " FROM credit_ledger WHERE ts >= ? GROUP BY account_id, day", (since,))
+        return [dict(r) for r in rows]
 
     def credit_by_ref(self, account_id: int, ref: str) -> Optional[float]:
         rows = self._select("SELECT amount FROM credit_ledger WHERE account_id = ? AND ref = ? LIMIT 1", (account_id, ref))
