@@ -484,6 +484,11 @@ class TradingConfig:
     # fechamentos escritos pelo dashboard pro worker da conta). worker.py liga; conta 1 fica False.
     CONTROL_FILE_ENABLED: bool = _env_bool("TRADING_BOT_CONTROL_FILE_ENABLED", False)
 
+    # Supervisor em runtime (thread do dashboard): liga/desliga o screen bot-accN conforme
+    # runtime/accounts/N/worker.enabled, até MAX_WORKERS por servidor (worker ≈ 90 MB RSS).
+    WORKER_SUPERVISOR_ENABLED: bool = _env_bool("TRADING_BOT_WORKER_SUPERVISOR", True)
+    MAX_WORKERS: int = int(os.getenv("TRADING_BOT_MAX_WORKERS", "15"))
+
     # Percentual da posição para hedge (usado apenas se USE_SIGNAL_STRATEGY = False)
     HEDGE_RATIO: float = 0.5
 

@@ -126,6 +126,13 @@ if [[ "${bot_instances:-0}" -gt 1 ]]; then
   exit 1
 fi
 
+# Trava de deploy: o supervisor em runtime do dashboard (worker_supervisor.py) pula seus ciclos
+# enquanto este arquivo existir (< 10 min), senão relançaria um worker entre o quit e o relançamento abaixo.
+DEPLOY_LOCK="$RUNTIME_DIR/deploy.lock"
+mkdir -p "$RUNTIME_DIR"
+date +%s > "$DEPLOY_LOCK"
+trap 'rm -f "$DEPLOY_LOCK"' EXIT
+
 # Mata o wrapper PRIMEIRO — senão ele relança o bot logo após o kill abaixo.
 # `|| log ...` evita que o set -e derrube o deploy se stop_pattern retornar !=0
 # (straggler imortal): preferimos seguir e relançar a deixar o bot fora do ar.
@@ -196,9 +203,10 @@ else
 fi
 
 # Workers por conta (fase 3): um screen 'bot-accN' por runtime/accounts/N/worker.enabled
-# (marcador criado à mão). O wrapper já foi encerrado acima (WRAPPER_PROCESS_PATTERN casa
+# (marcador criado pelo painel ou à mão). O wrapper já foi encerrado acima (WRAPPER_PROCESS_PATTERN casa
 # todos os run_bot_loop.sh), então aqui só resta o python do worker. Diretório sem
 # marcador = worker parado e não relançado. Sem runtime/accounts/ nada acontece.
+# Fora do deploy quem liga/desliga é o supervisor em runtime (mesmo start_worker.sh).
 for acc_dir in "$RUNTIME_DIR"/accounts/[0-9]*/; do
   acc_dir="${acc_dir%/}"
   acc="$(basename "$acc_dir")"
@@ -212,8 +220,9 @@ for acc_dir in "$RUNTIME_DIR"/accounts/[0-9]*/; do
     log "Conta $acc sem worker.enabled — worker não relançado."
     continue
   fi
-  log "Subindo sessão screen '$worker_screen' (worker da conta $acc) via wrapper de auto-restart..."
-  screen -dmS "$worker_screen" bash -lc "PROJECT_DIR='$PROJECT_DIR' PYTHON_BIN='$PYTHON_BIN' BOT_MODULE='trading_bot.core.worker' BOT_ARGS='$acc' RESTART_LOG='$acc_dir/restart.log' '$BOT_WRAPPER' >> '$acc_dir/worker.out.log' 2>&1"
+  PROJECT_DIR="$PROJECT_DIR" PYTHON_BIN="$PYTHON_BIN" BOT_WRAPPER="$BOT_WRAPPER" RUNTIME_DIR="$RUNTIME_DIR" \
+    bash "$(dirname "${BASH_SOURCE[0]}")/start_worker.sh" "$acc" 2>&1 | while IFS= read -r line; do log "$line"; done \
+    || log "AVISO: start_worker.sh falhou para a conta $acc — o supervisor em runtime tenta de novo."
 done
 
 log "Concluído."

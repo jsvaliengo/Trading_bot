@@ -157,17 +157,31 @@ BOT_ARGS=N RESTART_LOG=runtime/accounts/N/restart.log`; stdout/stderr do worker 
 `runtime/accounts/N/worker.out.log`, o log do bot continua em `runtime/accounts/N/trading_bot.*.log`. A cada
 rodada, os workers existentes são parados como a conta 1 (SIGTERM → SIGKILL por padrão de processo
 `trading_bot\.core\.worker N`, nunca `pkill -f run_bot_loop`) e relançados só se o marcador ainda existir;
-sem marcador = parado e não relançado. Sem `runtime/accounts/` nada muda. Caminho mínimo da 2ª conta na VM:
+sem marcador = parado e não relançado. Sem `runtime/accounts/` nada muda. O comando do screen vive só em
+`scripts/start_worker.sh N` (idempotente: screen já listado = não relança; recusa N não inteiro ou 1), chamado
+pelo deploy e pelo supervisor em runtime abaixo. Caminho da 2ª conta na VM hoje é **automático**:
 
-1. Cadastrar a conta N no painel (prod, Testar conexão OK).
-2. `TRADING_BOT_ACCOUNT_DRY=1 .venv/bin/python -m trading_bot.core.worker N` — conferir o env mascarado
-   (isso cria `runtime/accounts/N/`).
-3. `touch runtime/accounts/N/worker.enabled`
-4. `cd /home/ubuntu/trading_bot && SKIP_GIT_PULL=1 SKIP_TESTS=1 bash scripts/update_server.sh`
-   (reinicia a conta 1 também, como qualquer deploy).
-5. `screen -ls` deve listar `bot` e `bot-accN`; `tail runtime/accounts/N/worker.out.log
-   runtime/accounts/N/trading_bot.*.log` — lock, "Bitget em PRODUÇÃO", pausado.
-6. Retomar: acrescentar `"paused": false` em `runtime/accounts/N/control.json` (PR 2).
+1. Cadastrar a conta N no painel (prod). Testar conexão OK (na criação ou no botão) cria
+   `runtime/accounts/N/worker.enabled` sozinho — **o marcador continua sendo a fonte de verdade**.
+2. Em até 30 s o supervisor em runtime sobe `bot-accN` (pausado, `START_PAUSED`); `screen -ls` lista `bot` e
+   `bot-accN`; `tail runtime/accounts/N/worker.out.log runtime/accounts/N/trading_bot.*.log`.
+3. Retomar pelo painel. Desligar: botão "Desligar bot" na tabela Contas (admin) ou desativar a conta — ambos
+   removem o marcador; trocar o ambiente também remove (o worker nasce com o ambiente da conta) e a próxima
+   checagem ok religa. À mão ainda vale: `touch`/`rm runtime/accounts/N/worker.enabled`.
+
+**Feito: supervisor em runtime (`trading_bot/web/worker_supervisor.py`).** Thread daemon do dashboard (padrão
+de credits/webpush, `TRADING_BOT_WORKER_SUPERVISOR`, default true) a cada 30 s: desejado = conta ativa, com
+chaves, `last_check_ok`, fora do processo (`id ∉ BOTS`) e com marcador; real = screens `bot-accN` em
+`screen -ls`. Falta → `scripts/start_worker.sh N` (N inteiro validado; sem chave em argumento — o worker lê o
+`platform.db`); sobra (marcador removido/conta inativa) → `screen -S bot-accN -X quit` (o bot trata SIGHUP como
+shutdown limpo e salva o estado; nunca `pkill -f`). Checagem falhando numa conta já viva **não** derruba o
+worker. Teto `TRADING_BOT_MAX_WORKERS` (default 15; worker ≈ 90 MB RSS): além dele não lança (WARNING) e a
+conta fica na fila. Falha de lançamento = WARNING e tenta no ciclo seguinte. Durante o deploy o
+`update_server.sh` mantém `runtime/deploy.lock` (trap no EXIT) e o supervisor pula o ciclo (lock > 10 min é
+ignorado: deploy abortado sem trap). Rotas: `POST /api/accounts/<id>/worker {enabled}` (admin; cria/remove o
+marcador), `/api/accounts` traz `worker_enabled`; `/api/admin/clients` traz `worker_state` por conta
+(`running | starting | queued_full | disabled | readonly`) e `workers: {running, max}` — a página Clientes
+mostra "Bots: 3/15 neste servidor" e "fila: servidor cheio (N/15)"/"iniciando" no status.
 
 **Feito (PR 4): heartbeat por conta.** O mesmo `scripts/heartbeat.py` do cron (a cada 2 min, entrada do
 cron inalterada) vigia, além da conta 1, cada `runtime/accounts/N/worker.enabled`: processo
@@ -191,7 +205,8 @@ imediatamente (o payload do state ganhou a chave `paused`), então o painel refl
 posição / Fechar tudo acrescentam um comando com id e esperam o ack em `control_ack.json` por até 15 s
 (erro do worker → 500 com a mensagem; sem resposta → 500 "não respondeu", o comando fica na fila). `has_bot`
 (`/api/me`, `/api/accounts`, `data-has-bot` do painel) passa a valer para contas com worker — os botões aparecem;
-trocar ambiente/desativar uma conta com worker é recusado. Conta sem `runtime/accounts/N/` segue só-leitura
+trocar ambiente/desativar uma conta com worker remove o marcador e o supervisor desliga o worker (ver acima; antes
+era recusado). Conta sem `runtime/accounts/N/` segue só-leitura
 (409 nos controles); conta 1 e `?account` ausente continuam no bot do processo. Fora: painel do martingale
 (escada/pernas) para a conta com worker — precisa do runner, fica `null` (a planilha renderiza sem score).
 **Primeiro PR da fase que mexe no processo do dashboard: o deploy reinicia a conta 1 (~1 min de 502).**
@@ -325,6 +340,8 @@ por conta, perfil por conta, Socket.IO para workers, systemd no lugar do screen.
 | `TRADING_BOT_WEBPUSH_ENABLED` | liga o Web Push a cada trade fechado (§7) | `false` |
 | `TRADING_BOT_WEBPUSH_VAPID_PUBLIC` / `_PRIVATE` | par VAPID (base64url, 87 e 43 chars); sem os dois o recurso fica desligado | vazio |
 | `TRADING_BOT_WEBPUSH_CONTACT` | `mailto:` do operador, exigido pelos push services (Apple/Google/Mozilla) | `mailto:admin@localhost` |
+| `TRADING_BOT_WORKER_SUPERVISOR` | thread do dashboard que liga/desliga o screen `bot-accN` conforme `worker.enabled` (§4) | `true` |
+| `TRADING_BOT_MAX_WORKERS` | teto de workers por servidor; além dele a conta fica na fila ("servidor cheio") | `15` |
 
 Sem segredo nenhum, o seed cria a conta 1 **sem** as chaves e avisa no log (o bot continua usando o
 .env normalmente; só a tabela fica sem elas).

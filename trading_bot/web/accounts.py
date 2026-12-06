@@ -27,7 +27,7 @@ from ..core.bot_state_serde import BotStatePersistence
 from ..core.config import config
 from ..core.martingale import portfolio_stop_floor
 from ..services.strategy_profiles import PROFILES, default_profile_for, profile_row
-from . import auth, credits, fx
+from . import auth, credits, fx, worker_supervisor
 from .data import collect_summary
 from .auth import admin_required, login_required
 from .platform import ENVIRONMENTS
@@ -230,11 +230,14 @@ def _owned(store, account_id: int) -> Optional[Dict[str, Any]]:
 
 
 def _check_and_auto_profile(store, account_id: int, result: Dict[str, Any]) -> None:
-    """Grava a checagem e, enquanto o usuário não escolheu perfil (auto=1), define o perfil pela banca."""
+    """Grava a checagem e, enquanto o usuário não escolheu perfil (auto=1), define o perfil pela banca.
+    Checagem ok numa conta fora do processo liga o marcador do worker (nasce pausado; o supervisor sobe o screen)."""
     store.record_account_check(account_id, result["ok"], "" if result["ok"] else result["error"])
     profile = default_profile_for(result.get("equity")) if result["ok"] else None
     if profile and store.account(account_id)["strategy_profile_auto"]:
         store.set_account_profile(account_id, profile, auto=True)
+    if result["ok"] and account_id not in current_app.config["BOTS"] and worker_supervisor.set_marker(account_id, True):
+        logger.info(f"🧰 Conta {account_id}: worker.enabled criado (chaves ok) — o supervisor sobe o worker pausado")
 
 
 def _keys(body: Dict[str, Any]) -> Optional[Dict[str, str]]:
@@ -258,6 +261,7 @@ def register(app: Flask) -> None:
         # conta do bot deste processo segue BITGET_DEMO (a coluna do banco não é editável nela)
         bot_env = "demo" if getattr(config, "BITGET_DEMO", False) else "prod"
         return jsonify({"accounts": [{**a, "has_bot": has_bot(a["id"]),
+                                      "worker_enabled": os.path.exists(worker_supervisor.marker_path(a["id"])),
                                       **({"environment": bot_env} if a["id"] in current_app.config["BOTS"] else {})}
                                      for a in rows]})
 
@@ -310,11 +314,14 @@ def register(app: Flask) -> None:
         store = current_app.config["PLATFORM"]
         if _owned(store, account_id) is None:
             return _bad("conta não existe", 404)
-        if has_bot(account_id):
-            return _bad("conta com bot rodando segue o ambiente do processo (BITGET_DEMO); pare o worker antes")
+        if account_id in current_app.config["BOTS"]:
+            return _bad("a conta do bot deste processo segue o ambiente do processo (BITGET_DEMO)")
         environment = str((request.get_json(silent=True) or {}).get("environment") or "").lower()
         if environment not in ENVIRONMENTS:
             return _bad("ambiente precisa ser demo ou prod")
+        # o worker nasce com o ambiente da conta: desliga (marcador fora) e a próxima checagem ok religa no ambiente novo
+        if worker_supervisor.set_marker(account_id, False):
+            logger.info(f"🧰 Conta {account_id}: worker.enabled removido ao trocar ambiente — religa na próxima checagem ok")
         store.set_account_environment(account_id, environment)
         current_app.config["HANDLES"].pop(account_id, None)   # o próximo poll cria o cliente no ambiente novo
         logger.info(f"🧩 Conta {account_id} agora em {environment} por {auth.current_user()['username']!r}")
@@ -390,11 +397,27 @@ def register(app: Flask) -> None:
         if _owned(store, account_id) is None:
             return _bad("conta não existe", 404)
         active = bool((request.get_json(silent=True) or {}).get("active"))
-        if not active and has_bot(account_id):
-            return _bad("esta conta tem bot rodando; pare o worker antes de desativar pelo painel")
+        if not active and account_id in current_app.config["BOTS"]:
+            return _bad("esta é a conta do bot deste processo; não dá pra desativar pelo painel")
+        if not active and worker_supervisor.set_marker(account_id, False):
+            logger.info(f"🧰 Conta {account_id}: worker.enabled removido ao desativar — o supervisor desliga o worker")
         store.set_account_active(account_id, active)
         logger.info(f"🧩 Conta {account_id} {'ativada' if active else 'desativada'} por {auth.current_user()['username']!r}")
         return jsonify({"ok": True, "account": store.account(account_id)})
+
+    @app.route("/api/accounts/<int:account_id>/worker", methods=["POST"])
+    @admin_required
+    def account_worker(account_id: int):
+        """Liga/desliga o marcador worker.enabled (só admin); o supervisor sobe/derruba o screen no próximo ciclo."""
+        store = current_app.config["PLATFORM"]
+        if store.account(account_id) is None:
+            return _bad("conta não existe", 404)
+        if account_id in current_app.config["BOTS"]:
+            return _bad("a conta do bot deste processo não tem worker")
+        enabled = bool((request.get_json(silent=True) or {}).get("enabled"))
+        if worker_supervisor.set_marker(account_id, enabled):
+            logger.info(f"🧰 Conta {account_id}: worker {'ligado' if enabled else 'desligado'} por {auth.current_user()['username']!r}")
+        return jsonify({"ok": True, "worker_enabled": enabled})
 
     @app.route("/api/accounts/<int:account_id>/credits")
     @login_required

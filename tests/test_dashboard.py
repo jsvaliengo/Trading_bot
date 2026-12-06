@@ -34,6 +34,8 @@ def _dashboard_config(monkeypatch, tmp_path):
     """
     monkeypatch.setattr(global_config, "PLATFORM_DB_PATH", str(tmp_path / "platform.db"), raising=False)
     monkeypatch.setattr(global_config, "PLATFORM_SECRET", "", raising=False)
+    # worker.enabled nasce em RUNTIME_DIR/accounts/N quando a checagem passa: nunca no runtime/ do repo
+    monkeypatch.setattr(global_config, "RUNTIME_DIR", str(tmp_path / "rt"), raising=False)
     monkeypatch.setattr(global_config, "DASHBOARD_ENABLED", True, raising=False)
     monkeypatch.setattr(global_config, "DASHBOARD_USERNAME", "admin", raising=False)
     monkeypatch.setattr(global_config, "DASHBOARD_PASSWORD", "secret", raising=False)
@@ -2281,11 +2283,11 @@ def test_accounts_api_crud_ownership_test_connection_and_no_secret_leak(monkeypa
     acc = r.get_json()["account"]
     aid = acc["id"]
     assert acc["owner"] == "maria" and acc["key_last4"] == "AB12" and "api_secret" not in acc and "fake-secret" not in r.data.decode()
-    # user comum só vê as próprias; admin vê todas com o dono; a conta do bot vem marcada
+    # user comum só vê as próprias; admin vê todas com o dono; checagem ok na criação já ligou o marcador do worker
     mine = maria.get("/api/accounts").get_json()["accounts"]
-    assert [a["id"] for a in mine] == [aid] and mine[0]["has_bot"] is False
+    assert [a["id"] for a in mine] == [aid] and mine[0]["has_bot"] is True and mine[0]["worker_enabled"] is True
     everything = admin.get("/api/accounts").get_json()["accounts"]
-    assert [(a["id"], a["owner"], a["has_bot"]) for a in everything] == [(1, "admin", True), (aid, "maria", False)]
+    assert [(a["id"], a["owner"], a["has_bot"]) for a in everything] == [(1, "admin", True), (aid, "maria", True)]
     # a conta do bot deste processo mostra o ambiente do processo (BITGET_DEMO), não a coluna do banco
     monkeypatch.setattr(acc_mod.config, "BITGET_DEMO", True, raising=False)
     assert admin.get("/api/accounts").get_json()["accounts"][0]["environment"] == "demo"
@@ -2992,7 +2994,8 @@ def test_worker_account_reads_state_and_trades_from_worker_files(monkeypatch, tm
     html = client.get("/").data.decode()
     assert f'<option value="{aid}" data-has-bot="1"' in html and f'<option value="{plain}" data-has-bot="0"' in html
     assert client.get(f"/api/live?account={plain}").get_json()["summary"]["paused"] is False   # só-leitura, como antes
-    assert _post(client, f"/api/accounts/{aid}/environment", {"environment": "prod"}).status_code == 400   # worker segue o processo
+    # trocar ambiente é aceito: o marcador (se houver) cai e o worker religa no ambiente novo após a próxima checagem ok
+    assert _post(client, f"/api/accounts/{aid}/environment", {"environment": "prod"}).status_code == 200
     admin = app.test_client()
     _login(admin)
     assert admin.post("/api/control/pause").get_json() == {"ok": True, "paused": True} and app.config["BOT"].paused is True
@@ -3026,6 +3029,60 @@ def test_admin_clients_endpoint_one_row_per_account_and_user_403(monkeypatch, tm
     assert (ro["readonly"], ro["status"], ro["positions"]) == (True, "só leitura", 1) and isinstance(ro["equity"], float)
     assert ro["pnl_7d"] == pytest.approx(0.409) and ro["pnl_total"] == pytest.approx(9.409)   # só-leitura: mesmo extrato
     assert ro["drawdown_pct"] is None and ro["max_level"] is None
+
+
+def test_worker_marker_lifecycle_admin_route_and_worker_state(monkeypatch, tmp_path):
+    """Checagem ok cria worker.enabled (conta ≠ 1); desativar/trocar ambiente remove; /worker é só admin (403);
+    /api/admin/clients traz worker_state por conta e a capacidade do servidor."""
+    from trading_bot.web import accounts as acc_mod
+    from trading_bot.web import worker_supervisor as sup
+    app, made = _app_with_secret(monkeypatch)
+    store = app.config["PLATFORM"]
+    uid = store.create_user("maria", "senha-forte")
+    admin, maria = app.test_client(), app.test_client()
+    _login(admin)
+    _login(maria, user="maria", pw="senha-forte")
+    monkeypatch.setattr(acc_mod, "probe", lambda *a, **k: {"ok": False, "error": "apikey inválida"})
+    aid = _post(maria, "/api/accounts", {"label": "nova", **_FAKE_NEW}).get_json()["account"]["id"]
+    marker = tmp_path / "rt" / "accounts" / str(aid) / "worker.enabled"
+    assert not marker.exists()
+    monkeypatch.setattr(acc_mod, "probe", lambda *a, **k: {"ok": True, "equity": 96.5, "available": 1.0, "positions": 0})
+    assert _post(maria, f"/api/accounts/{aid}/test", {}).get_json()["ok"] is True and marker.exists()
+    assert not (tmp_path / "rt" / "accounts" / "1" / "worker.enabled").exists()   # conta do processo nunca ganha marcador
+    # desativar remove o marcador (antes era 400 por "bot rodando"); reativar não recria sozinho
+    assert _post(maria, f"/api/accounts/{aid}/active", {"active": False}).status_code == 200 and not marker.exists()
+    assert _post(maria, f"/api/accounts/{aid}/active", {"active": True}).status_code == 200 and not marker.exists()
+    assert _post(admin, "/api/accounts/1/active", {"active": False}).status_code == 400
+    # rota admin liga/desliga; usuário comum 403; conta 1 recusada
+    assert _post(maria, f"/api/accounts/{aid}/worker", {"enabled": True}).status_code == 403 and not marker.exists()
+    assert _post(admin, f"/api/accounts/{aid}/worker", {"enabled": True}).get_json() == {"ok": True, "worker_enabled": True} and marker.exists()
+    assert admin.get("/api/accounts").get_json()["accounts"][1]["worker_enabled"] is True
+    assert _post(admin, "/api/accounts/1/worker", {"enabled": True}).status_code == 400
+    assert _post(admin, "/api/accounts/999/worker", {"enabled": True}).status_code == 404
+    # trocar ambiente desliga o worker (religa na próxima checagem ok)
+    assert _post(maria, f"/api/accounts/{aid}/environment", {"environment": "prod"}).status_code == 200 and not marker.exists()
+    assert _post(maria, f"/api/accounts/{aid}/test", {}).status_code == 200 and marker.exists()
+    # Clientes: worker_state + capacidade (screen falso: só a conta 2 viva; teto 2)
+    monkeypatch.setattr(sup, "running_workers", lambda run=None: {aid})
+    monkeypatch.setattr(sup.config, "MAX_WORKERS", 2, raising=False)
+    other = store.create_account(uid, "bitget", "outra", **_FAKE_KEYS)
+    store.record_account_check(other, True, "")
+    sup.set_marker(other, True)
+    body = admin.get("/api/admin/clients").get_json()
+    rows = {c["id"]: c["worker_state"] for c in body["clients"]}
+    assert rows == {1: "running", aid: "running", other: "starting"} and body["workers"] == {"running": 1, "max": 2}
+    assert _post(admin, f"/api/accounts/{other}/worker", {"enabled": False}).status_code == 200
+    monkeypatch.setattr(sup, "running_workers", lambda run=None: {aid, 77})
+    import time as _t
+    monkeypatch.setattr(_t, "monotonic", lambda: _t.time() + 1e6)   # fura o cache de 10 s da rota
+    rows = {c["id"]: c["worker_state"] for c in admin.get("/api/admin/clients").get_json()["clients"]}
+    assert rows[other] == "disabled"
+    sup.set_marker(other, True)
+    monkeypatch.setattr(_t, "monotonic", lambda: _t.time() + 2e6)
+    body = admin.get("/api/admin/clients").get_json()
+    assert {c["id"]: c["worker_state"] for c in body["clients"]}[other] == "queued_full" and body["workers"] == {"running": 2, "max": 2}
+    js = admin.get("/static/js/main.js").data.decode()
+    assert "fila: servidor cheio" in js and "neste servidor" in js and "/api/accounts/${id}/worker" in js
 
 
 def test_admin_observes_other_users_account_but_controls_are_403(monkeypatch, tmp_path):
