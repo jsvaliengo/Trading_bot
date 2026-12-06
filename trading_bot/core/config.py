@@ -862,6 +862,8 @@ class TradingConfig:
     DASHBOARD_HTTPS: bool = _env_bool("TRADING_BOT_DASHBOARD_HTTPS", False)
     DASHBOARD_TRUST_PROXY: bool = _env_bool("TRADING_BOT_DASHBOARD_TRUST_PROXY", False)
     DASHBOARD_SESSION_DAYS: int = _env_int("TRADING_BOT_DASHBOARD_SESSION_DAYS", 30)
+    # Admin sem 2FA (app autenticador) só consegue ativar o 2FA e sair; false = 2FA opcional pra todos (emergência/testes).
+    DASHBOARD_2FA_REQUIRE_ADMIN: bool = _env_bool("TRADING_BOT_DASHBOARD_2FA_REQUIRE_ADMIN", True)
     # Intervalo (segundos) do polling fallback no client quando WebSocket cai.
     DASHBOARD_POLL_INTERVAL_SECONDS: int = _env_int("TRADING_BOT_DASHBOARD_POLL_INTERVAL_SECONDS", 5)
 

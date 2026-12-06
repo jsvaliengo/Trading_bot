@@ -31,3 +31,5 @@
 .login-submit:hover { background:var(--accent-dark); }
 .login-submit, .login-field input, .login-error { border-radius:999px; }
 @media (min-width: 600px) { .login-card { padding:34px 32px; } }
+.login-hint { font-size:12.5px; color:var(--text-dim); margin:0; line-height:1.45; }
+.login-back { margin-top:12px; text-align:center; }

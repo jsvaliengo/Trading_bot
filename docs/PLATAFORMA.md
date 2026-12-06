@@ -480,3 +480,24 @@ printf 'TRADING_BOT_WEBPUSH_ENABLED=true\nTRADING_BOT_WEBPUSH_CONTACT=mailto:SEU
 ```
 
 Trocar o par depois invalida todas as assinaturas (os navegadores precisam ativar de novo). HTTPS é obrigatório (o Caddy já serve).
+
+## 8. 2FA — verificação em duas etapas (app autenticador)
+
+TOTP (RFC 6238, `pyotp`) compatível com Google Authenticator/Authy. `web/twofa.py` + passo 2 em `login.html`.
+
+- **Ativar**: menu do perfil → **Segurança: 2FA inativo** (ou o aviso bloqueante do admin) → `POST /api/2fa/setup` gera um
+  segredo **só na sessão** e devolve URI `otpauth://` + QR (SVG via `segno`, o mesmo do PIX) → o usuário digita o código →
+  `POST /api/2fa/enable` valida (janela ±1 passo) e só então grava `users.totp_secret_enc` (Fernet da plataforma, como as
+  chaves de exchange), `totp_enabled=1` e `totp_recovery_enc` (hashes SHA-256 de **10 códigos de recuperação** `xxxxx-xxxxx`,
+  mostrados uma vez). O segredo nunca sai em `/api/*` nem no log.
+- **Login em 2 passos**: senha certa + 2FA ativo → `session['2fa_pending']` (não é login: `login_required` recusa) e a mesma
+  tela pede o código; `POST /login/2fa` aceita código do app **ou** de recuperação (consumido). Rate limit próprio:
+  5 erros / 5 min por IP e por usuário. Basic Auth em `/api/*` (scripts) não passa pelo 2FA.
+- **Admin obrigatório** (`TRADING_BOT_DASHBOARD_2FA_REQUIRE_ADMIN`, default `true`): admin sem 2FA vê o aviso "Ative o 2FA para
+  continuar" e toda rota com login responde **403**, exceto `/`, `/termos`, `/api/me`, `/api/2fa/setup|enable` e `/logout`.
+  Usuário comum: opcional.
+- **Ações sensíveis** (`auth.require_2fa_code`): Pausar/Retomar, Fechar tudo, Fechar posição, Substituir chaves, Trocar senha e
+  Desativar 2FA exigem o header `X-2FA-Code` válido quando o usuário tem 2FA ativo (o painel pede num modal); sem 2FA passam.
+  **Desativar** (`POST /api/2fa/disable`) pede senha atual + código.
+- **Perdeu o celular e os códigos**: na VM, `.venv/bin/python scripts/reset_2fa.py <usuário>` desliga o 2FA direto no
+  `platform.db` (sem restart); o admin volta a ver o aviso e cadastra o app de novo.
