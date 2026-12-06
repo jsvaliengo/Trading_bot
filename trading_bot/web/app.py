@@ -22,7 +22,7 @@ from flask import Flask, Response, abort, jsonify, redirect, render_template, re
 from flask_socketio import SocketIO
 
 from ..core.config import config, exchange_label
-from . import accounts, asaas, assistant_routes, auth, credits, klines, twofa, users, webpush
+from . import accounts, asaas, assistant_routes, auth, credits, klines, twofa, users, webpush, worker_supervisor
 from .auth import login_required
 from .data import (_deploy_info, collect_forward_test, collect_history, collect_live, collect_martingale, collect_positions,
                    collect_snapshot, collect_summary, income_since, income_totals)
@@ -335,9 +335,13 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         """Uma linha por conta ativa (todas; só admin). Cache de 10 s: a montagem lê a exchange de cada conta."""
         import time
         if time.monotonic() - clients_cache["at"] > 10:
-            clients_cache.update(at=time.monotonic(), rows=[client_row(a) for a in visible_accounts(auth.current_user())],
+            running, cap = worker_supervisor.running_workers(), worker_supervisor.max_workers()
+            rows = [{**client_row(a), "worker_state": worker_supervisor.worker_state(a, running, cap - len(running), app.config["BOTS"])}
+                    for a in visible_accounts(auth.current_user())]
+            clients_cache.update(at=time.monotonic(), rows=rows, workers={"running": len(running), "max": cap},
                                  updated_at=datetime.now(timezone.utc).isoformat())
-        return jsonify({"ok": True, "clients": clients_cache["rows"], "updated_at": clients_cache["updated_at"]})
+        return jsonify({"ok": True, "clients": clients_cache["rows"], "workers": clients_cache["workers"],
+                        "updated_at": clients_cache["updated_at"]})
 
     @app.route("/api/snapshot")
     @login_required

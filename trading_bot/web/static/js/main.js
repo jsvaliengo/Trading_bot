@@ -2132,7 +2132,8 @@
                     <button class="btn" data-act="edit" type="button">Editar</button>
                     <button class="btn warn" data-act="keys" type="button">Substituir chaves</button>
                     ${IS_ADMIN && a.id !== 1 ? `<button class="btn" data-act="credits" data-pct="${a.credit_pct}" type="button">Créditos</button>` : ''}
-                    <button class="btn ${a.active ? 'bad' : 'good'}" data-act="active" type="button" ${a.has_bot && a.active ? 'disabled title="conta do bot deste processo"' : ''}>${a.active ? 'Desativar' : 'Ativar'}</button>
+                    ${IS_ADMIN && a.id !== 1 ? `<button class="btn ${a.worker_enabled ? 'warn' : 'good'}" data-act="worker" type="button" ${a.active && a.has_keys ? '' : 'disabled title="conta inativa ou sem chaves"'}>${a.worker_enabled ? 'Desligar bot' : 'Ligar bot'}</button>` : ''}
+                    <button class="btn ${a.active ? 'bad' : 'good'}" data-act="active" type="button" ${a.id === 1 && a.active ? 'disabled title="conta do bot deste processo"' : ''}>${a.active ? 'Desativar' : 'Ativar'}</button>
                 </div></td></tr>`;
         }).join('');
     }
@@ -2188,7 +2189,10 @@
                 if (out) { const t = out.topup; formModal({ title: `Créditos de ${name}`, hint: `${t ? `Recarga ${esc(brl(t.amount_brl))} → <b>${esc(fmt.num(t.amount_usdt, 2))} USDT</b> @ ${esc(fmt.num(t.rate))}. ` : ''}Saldo agora <b>${esc(fmt._usd(out.balance))}</b> · ${out.credit_pct}% por ciclo${out.exhausted ? ' · <b>sem crédito: ciclos novos não abrem</b>' : ''}.` }); loadAccounts(); }
             } else if (act === 'active') {
                 const off = b.textContent === 'Desativar';
-                ask(off ? `Desativar ${name}` : `Ativar ${name}`, off ? 'Some do seletor e das rotas de dados; as chaves ficam guardadas. Dá pra reativar depois.' : 'Volta ao seletor e às rotas de dados.', async () => { try { await apiPost(`/api/accounts/${id}/active`, { active: !off }); loadAccounts(); } catch (err) { formModal({ title: 'Não deu', hint: esc(err.message) }); } });
+                ask(off ? `Desativar ${name}` : `Ativar ${name}`, off ? 'Some do seletor e das rotas de dados; o bot da conta é desligado; as chaves ficam guardadas. Dá pra reativar depois.' : 'Volta ao seletor e às rotas de dados.', async () => { try { await apiPost(`/api/accounts/${id}/active`, { active: !off }); loadAccounts(); } catch (err) { formModal({ title: 'Não deu', hint: esc(err.message) }); } });
+            } else if (act === 'worker') {
+                const off = b.textContent === 'Desligar bot';
+                ask(off ? `Desligar o bot de ${name}` : `Ligar o bot de ${name}`, off ? 'O worker salva o estado e encerra em até 30 s; posições abertas ficam na corretora sem acompanhamento.' : 'O worker sobe pausado em até 30 s (se o servidor tiver vaga); depois é só Retomar no painel.', async () => { try { await apiPost(`/api/accounts/${id}/worker`, { enabled: !off }); loadAccounts(); } catch (err) { formModal({ title: 'Não deu', hint: esc(err.message) }); } });
             }
         });
     }
@@ -2203,8 +2207,10 @@
             const r = await fetch('/api/admin/clients', { credentials: 'include' }); if (!r.ok) throw new Error('HTTP ' + r.status);
             const d = await r.json(); $('clients-error').hidden = true;
             $('clients-at').textContent = d.updated_at ? `atualizado ${fmt.time(d.updated_at)}` : '—';
+            const w = d.workers || {}; $('clients-cap').textContent = isNum(w.max) ? `Bots: ${w.running}/${w.max} neste servidor` : '';
             const money = (v) => isNum(v) ? `<span class="${cls(v)}">${fmt.money(v, { signed: true })}</span>` : '—';
-            const st = (c) => `<span class="tag ${c.status === 'rodando' ? 'on' : c.status === 'pausado' ? 'warn' : c.status === 'parado' || c.status === 'indisponível' ? 'off' : ''}">${esc(c.status)}</span>`;
+            const queue = (c) => c.worker_state === 'queued_full' ? `<br><small class="neg">fila: servidor cheio (${w.running}/${w.max})</small>` : c.worker_state === 'starting' ? '<br><small class="dim">iniciando</small>' : '';
+            const st = (c) => `<span class="tag ${c.status === 'rodando' ? 'on' : c.status === 'pausado' ? 'warn' : c.status === 'parado' || c.status === 'indisponível' ? 'off' : ''}">${esc(c.status)}</span>${queue(c)}`;
             tb.innerHTML = (d.clients || []).map(c => `<tr class="clickable" data-id="${c.id}" title="Abrir ${esc(c.label)} no painel">
                 <td class="who"><b>${esc(c.label)}</b><small class="dim">${esc(c.owner)} · #${c.id}${c.user_id !== ME_ID ? ' · somente visualização' : ''}</small></td>
                 <td class="sans">${envTag(c.environment)}</td><td class="sans">${st(c)}</td>
