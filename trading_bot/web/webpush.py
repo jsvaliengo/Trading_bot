@@ -1,5 +1,5 @@
 """
-Web Push a cada trade fechado (docs/PLATAFORMA.md §7). Opt-in por usuário: o navegador assina
+Web Push a cada trade fechado e a cada disparo/liberação do freio de mercado (docs/PLATAFORMA.md §7). Opt-in por usuário: o navegador assina
 (`POST /api/push/subscribe`) e recebe os trades fechados das contas DELE (admin não recebe de clientes).
 
 Thread daemon do dashboard (padrão de credits/daily_report) a cada EVERY_S: para cada conta ativa com bot/worker,
@@ -99,6 +99,18 @@ def _send(platform, sub: Dict[str, Any], payload: Dict[str, Any], send) -> None:
             logger.warning(f"🔔 Push pro usuário {sub['user_id']} falhou (assinatura {sub['id']}): {str(exc)[:200]}")
 
 
+def _fresh(key: str, items, ts_of, now: str):
+    """(itens com ts > cursor[key], cursor mudou). 1ª vez posiciona o cursor em agora: nada do passado."""
+    if key not in _cursor:
+        _cursor[key] = now
+        return [], True
+    new = [i for i in items if ts_of(i) > _cursor[key]]
+    if not new:
+        return [], False
+    _cursor[key] = max(ts_of(i) for i in new)
+    return new, True
+
+
 def tick(app, send=None) -> int:
     """Uma passagem: notifica os trades fechados novos de cada conta com bot/worker ao dono. Devolve quantos envios fez."""
     from .accounts import worker_runtime_dir
@@ -116,20 +128,26 @@ def tick(app, send=None) -> int:
             store = getattr(handle, "trade_store", None)
             if store is None:
                 continue
-            if key not in _cursor:   # 1ª vez: nada do passado
-                _cursor[key], changed = now, True
-                continue
-            new = [t for t in store.closed_trades_since(48.0) if str(t.get("exit_at") or "") > _cursor[key]]
-            if not new:
-                continue
-            _cursor[key], changed = max(str(t["exit_at"]) for t in new), True
-            subs = platform.push_subscriptions_for(acc["user_id"])
-            if not subs:
-                continue
             demo = getattr(config, "BITGET_DEMO", False) if acc["id"] in app.config["BOTS"] else acc.get("environment") == "demo"
+            prefix = "DEMO · " if demo else ""
+            payloads = []
+            # trades fechados novos (cursor = maior exit_at já avisado)
+            new, fresh = _fresh(key, store.closed_trades_since(48.0), lambda t: str(t.get("exit_at") or ""), now)
+            changed = changed or fresh
             for t in new:
-                body = f"{'DEMO · ' if demo else ''}Fechou {str(t['symbol']).removesuffix('USDT')} {t['side']} {_money(float(t.get('pnl_net') or 0))} · conta {acc['label']}"
-                payload = {"title": "Orbe", "body": body, "url": "/", "tag": f"trade-{acc['id']}-{t['id']}"}
+                body = f"{prefix}Fechou {str(t['symbol']).removesuffix('USDT')} {t['side']} {_money(float(t.get('pnl_net') or 0))} · conta {acc['label']}"
+                payloads.append({"title": "Orbe", "body": body, "url": "/", "tag": f"trade-{acc['id']}-{t['id']}"})
+            # freio de mercado: eventos trip/release novos do bot/worker (bot_state.breaker.last_events)
+            events = [e for e in ((getattr(handle, "breaker", None) or {}).get("last_events") or []) if e.get("kind") in ("trip", "release")]
+            new, fresh = _fresh(f"breaker:{key}", events, lambda e: str(e.get("ts") or ""), now)
+            changed = changed or fresh
+            hold = float(getattr(config, "MARKET_BREAKER_HOLD_MINUTES", 120) or 120)
+            for e in new:
+                body = (f"{prefix}Freio de mercado: {e['reason']}. Sem rodadas novas por {hold / 60:g} h · conta {acc['label']}"
+                        if e["kind"] == "trip" else f"{prefix}Freio de mercado liberado: {e['reason']} · conta {acc['label']}")
+                payloads.append({"title": "Orbe", "body": body, "url": "/", "tag": f"breaker-{acc['id']}-{e['ts']}"})
+            subs = platform.push_subscriptions_for(acc["user_id"]) if payloads else []
+            for payload in payloads:
                 for sub in subs:
                     _send(platform, sub, payload, send)
                     sent += 1

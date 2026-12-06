@@ -5,7 +5,7 @@ import pytest
 
 from trading_bot.core.config import config as global_config
 from trading_bot.core.trade_store import TradeStore
-from trading_bot.web import webpush
+from trading_bot.web import accounts, webpush
 from tests.test_dashboard import _dashboard_config, _login, _post, _worker_account  # noqa: F401  (fixture autouse)
 
 SUB = {"endpoint": "https://push.example/abc", "keys": {"p256dh": "P", "auth": "A"}}
@@ -136,3 +136,34 @@ def test_tick_drops_gone_subscription_and_counts_failures(monkeypatch, tmp_path)
         webpush.tick(app, send=fake)
     assert store.push_subscriptions_for(maria_id) == []   # 5 falhas seguidas → apagada
     ts.close()
+
+
+def test_tick_pushes_breaker_trip_and_release_once_to_owner(monkeypatch, tmp_path):
+    import json
+    app, client, aid, plain, d, _ = _worker_account(monkeypatch, tmp_path, trades=False)
+    store = app.config["PLATFORM"]
+    store.push_subscribe(store.account(aid)["user_id"], "https://push.example/maria", "P", "A")
+    sent = []
+    fake = lambda sub, data, **kw: sent.append(json.loads(data))   # noqa: E731
+    path = d / "bot_state.prod.mainnet.json"
+    state = json.loads(path.read_text())
+
+    def events(*evs):
+        state["breaker"] = {"active": True, "manual": False, "last_events": list(evs)}
+        path.write_text(json.dumps(state))
+        monkeypatch.setattr(accounts, "STATE_TTL_S", -1)   # WorkerAccount relê o state a cada acesso
+
+    old = {"ts": "2026-12-04T22:49:00+00:00", "kind": "trip", "reason": "BTC caiu 4.3% em 15 min"}
+    events(old)
+    TradeStore(str(d / "trades.prod.mainnet.db")).close()
+    assert webpush.tick(app, send=fake) == 0                       # 1ª passagem: histórico não notifica
+    now = datetime.now(timezone.utc)
+    trip = {"ts": (now + timedelta(seconds=1)).isoformat(), "kind": "trip", "reason": "BTC caiu 4.3% em 15 min"}
+    events(old, trip)
+    assert webpush.tick(app, send=fake) == 1
+    assert sent[0]["body"] == "Freio de mercado: BTC caiu 4.3% em 15 min. Sem rodadas novas por 2 h · conta com worker"
+    assert sent[0]["tag"].startswith(f"breaker-{aid}-")
+    rel = {"ts": (now + timedelta(seconds=2)).isoformat(), "kind": "release", "reason": "hold de 120 min encerrado (BTC caiu 4.3% em 15 min)"}
+    events(old, trip, rel, {"ts": (now + timedelta(seconds=3)).isoformat(), "kind": "manual_on", "reason": "x"})
+    assert webpush.tick(app, send=fake) == 1 and sent[1]["body"].startswith("Freio de mercado liberado: hold de 120 min")
+    assert webpush.tick(app, send=fake) == 0 and len(sent) == 2   # manual_on não notifica; nada novo

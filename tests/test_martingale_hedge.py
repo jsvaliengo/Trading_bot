@@ -1177,3 +1177,38 @@ def test_rejected_level_add_backs_off_five_minutes_then_retries(monkeypatch, cap
     clock[0] += mg.ADD_RETRY_BACKOFF_S                    # prazo vencido: tenta de novo e entra → backoff zera
     r.tick()
     assert long_leg.level == 2 and long_leg.add_retry_at == 0.0 and len(longs()) == 2
+
+
+def test_market_breaker_blocks_base_and_new_pair_but_adds_level_and_closes_tp(caplog, monkeypatch):
+    """Freio de mercado ativo: ciclo novo (base) e par novo não abrem; adição de nível e TP seguem normais."""
+    ex = _Ex(min_notional=1.0)
+    bot = _bot(ex)
+    bot.save_state = MagicMock()
+    r = mg.MartingaleRunner(bot)
+    r.start()
+    r.tick()                                   # 2 bases abertas
+    btc = [100.0]
+    r.breaker._fetch = lambda: btc[0]
+    r.breaker._sampled_at = float("-inf")
+    r.tick()                                   # 1ª amostra do BTC a 100
+    btc[0] = 95.0                              # depois cai 5%
+    r.breaker._sampled_at = float("-inf")
+    rebalanced = []
+    monkeypatch.setattr(r, "_rebalance", lambda *a, **k: rebalanced.append(1))
+    monkeypatch.setattr(config, "MARTINGALE_AUTO_PAIRS", True)
+    r.score_cache = SimpleNamespace(get=lambda: {"scores": {"ADAUSDT": {"color": "green"}}})
+    ex.price = 98.5                            # SHORT bate o TP; LONG adiciona
+    with caplog.at_level("INFO"):
+        r.tick()
+        r.tick()
+    assert r.breaker.active and r.breaker.payload()["active"] and r.breaker.payload()["reason"] == "BTC caiu 5.0% em 15 min"
+    assert bot.save_state.called and bot.telegram.send_message.call_args[0][0].startswith("🛑 Freio de mercado: BTC caiu 5.0% em 15 min. Sem rodadas novas por 120 min.")
+    assert rebalanced == []                    # sem par novo
+    assert [c[1] for c in bot.closed] == ["SHORT"]
+    assert r.pairs["ADAUSDT"].legs["LONG"].level == 2 and r.pairs["ADAUSDT"].legs["SHORT"].level == 0
+    assert len(ex.orders) == 3 and sum("modo defensivo" in m for m in caplog.messages) == 1
+    r.breaker.until = 0.0                      # hold acabou e a janela de 60 min já virou (hold 120 > janela)
+    r.breaker.reason = ""
+    r.breaker.prices.clear()
+    r.tick()
+    assert len(ex.orders) == 4 and r.pairs["ADAUSDT"].legs["SHORT"].level == 1 and len(rebalanced) == 1

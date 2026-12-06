@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from ..execution.engine import _fill_price, _round_qty_for_min_notional
+from ..services.market_breaker import SYMBOL as BREAKER_SYMBOL
+from ..services.market_breaker import BreakerConfig, MarketBreaker
 from ..services.martingale_pair_score import (COINTECH2U_GREEN, COINTECH2U_RED, COINTECH2U_SHEET, PairScoreCache,
                                               rank_pairs, sheet_row_index)
 from ..services.strategy_profiles import AccountProfile, profile_row
@@ -198,6 +200,12 @@ class MartingaleRunner:
         self.saved_pairs: List[str] = []                              # idem: conjunto atual de pares
         self.drain: set = set(config.MARTINGALE_DRAIN_PAIRS or [])    # env ∪ state (/drain); não abre nem adiciona
         self.score_cache: Optional[PairScoreCache] = None             # dono do score (dashboard lê daqui)
+        # freio de mercado (services/market_breaker.py): cada processo mede o BTC sozinho; ativo = sem base/par novo
+        self.breaker = MarketBreaker(
+            BreakerConfig(config.MARKET_BREAKER_ENABLED, config.MARKET_BREAKER_DROP_15M_PCT,
+                          config.MARKET_BREAKER_DROP_1H_PCT, config.MARKET_BREAKER_HOLD_MINUTES),
+            lambda: float(self.bot.exchange.get_symbol_ticker(BREAKER_SYMBOL).get("price") or 0))
+        self._breaker_logged: set = set()
         self.stops = 0
         self._no_candidate_logged_at = 0.0
         self._no_credit_logged: set = set()   # pares já avisados de "sem crédito" (1 log por par até liberar)
@@ -402,6 +410,7 @@ class MartingaleRunner:
             logger.warning("⚠️ Martingale: equity 0 (falha ao ler a conta) — tick adiado")
             return
         self.peak = max(self.peak, equity)
+        self._breaker_tick()
         self._follow_sheet(equity)   # stop novo vale já neste tick; base nova só em ciclo novo (Leg.base)
         if portfolio_stop_hit(equity, self.peak, self.stop_pct, self.stop_usdt):
             self._portfolio_stop(positions, equity)
@@ -412,7 +421,7 @@ class MartingaleRunner:
                     and all(leg.level == 0 for leg in p.legs.values())]:
             del self.pairs[sym]
             self._announce(f"{sym} drenado: ambas as pernas zeradas, par removido")
-        if c.MARTINGALE_AUTO_PAIRS and not bot.paused:
+        if c.MARTINGALE_AUTO_PAIRS and not bot.paused and not self.breaker.active:   # defensivo: sem par novo
             self._rebalance(by_key, equity)   # antes do loop: a base do par novo abre neste tick
         for sym, plan in list(self.pairs.items()):
             try:
@@ -438,8 +447,13 @@ class MartingaleRunner:
                 if plan.symbol not in self._no_credit_logged:
                     self._no_credit_logged.add(plan.symbol)
                     logger.info(f"🪫 Martingale: {plan.symbol} sem crédito — ciclo novo ({leg.side}) não abre")
+            elif self.breaker.active:   # freio de mercado: só a base não abre (adições/TP seguem)
+                if plan.symbol not in self._breaker_logged:
+                    self._breaker_logged.add(plan.symbol)
+                    logger.info(f"🛑 Martingale: {plan.symbol} modo defensivo — ciclo novo ({leg.side}) não abre")
             elif not self.bot.paused and plan.symbol not in self.drain:
                 self._no_credit_logged.discard(plan.symbol)
+                self._breaker_logged.discard(plan.symbol)
                 self._open(plan, leg, price, k=0)
             return
         ex_avg, ex_qty = float(pos["entry_price"]), float(pos["quantity"])
@@ -561,6 +575,26 @@ class MartingaleRunner:
             candidates.pop(0)
             self._add_pair(sym, self.bot.exchange.get_symbol_info(sym) or {}, since=now)
         return sym
+
+    def _breaker_tick(self) -> None:
+        """Amostra o BTC e, em trip/release, loga 1 linha, avisa no Telegram e salva o state (o worker expõe o
+        evento ao dashboard/Web Push pelo bot_state). Nunca levanta pro tick."""
+        try:
+            ev = self.breaker.tick()
+        except Exception as exc:
+            logger.warning(f"⚠️ Freio de mercado: avaliação falhou ({exc})")
+            return
+        if ev is None:
+            return
+        hold = self.breaker.cfg.hold_minutes
+        msg = (f"🛑 Freio de mercado: {ev['reason']}. Sem rodadas novas por {hold:g} min." if ev["kind"] == "trip"
+               else f"✅ Freio de mercado liberado: {ev['reason']}.")
+        logger.warning(msg)
+        self.bot.telegram.send_message(msg)
+        try:
+            self.bot.save_state()
+        except Exception as exc:
+            logger.warning(f"⚠️ Freio de mercado: estado não salvo: {exc}")
 
     def _announce(self, msg: str) -> None:
         logger.info(f"🎰 Martingale: {msg}")
