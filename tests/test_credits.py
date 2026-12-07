@@ -254,10 +254,14 @@ def test_topup_below_minimum_is_400(monkeypatch, tmp_path):
 
 
 def test_demo_badges_in_js_and_html():
+    """Conta demo: UMA faixa em largura total no topo (não mais um selo dentro do card de saldo nem um chip ao lado do
+    título); a parte "créditos não são consumidos" só aparece quando a conta demo é isenta."""
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
-    assert "c.demo" in js and "DEMO · sem consumo de créditos" in js and "'kpi-demo'" in js
-    assert 'id="kpi-demo" hidden' in html and "DEMO · valores fictícios" in html and "data-acct-env=" in html
+    assert "c.demo" in js and "$('demo-strip').hidden = false" in js and "$('demo-strip-x')" in js and "'kpi-demo'" not in js
+    assert 'id="demo-strip" hidden' in html and "<b>Conta DEMO</b>, valores fictícios" in html and "data-acct-env=" in html
+    assert 'id="demo-strip-x" hidden> · créditos não são consumidos' in html and 'id="kpi-demo"' not in html
+    assert html.index('id="demo-strip"') < html.index('<div class="shell">')   # acima de tudo, fora do layout com menu
 
 
 def test_buy_credits_modal_markup():
@@ -308,7 +312,8 @@ def test_summary_carries_gauge_fields(monkeypatch, tmp_path):
 def test_credits_kpi_card_in_overview_html_and_js():
     html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
     status = html.split('id="status"')[1].split("</section>")[0]
-    assert status.index('id="tile-stop"') < status.index('id="tile-credits"')   # último tile da linha de KPIs
+    assert status.index('id="tile-next-bar"') < status.index('id="tile-credits"')   # último tile da linha de KPIs
+    assert 'id="tile-stop"' not in status   # o stop de portfólio foi para o painel de risco
     for marker in ('<span class="tl">Créditos</span>', 'id="st-credits"', 'id="st-credits-r"', 'id="st-credits-f"', 'id="st-credits-bar"'):
         assert marker in status, marker
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()

@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 import math
 from datetime import date, datetime, timedelta, timezone
@@ -95,7 +96,89 @@ def collect_history(bot) -> Dict[str, Any]:
         "pnl_analysis": collect_pnl_analysis(bot),
         "pnl_by_symbol": collect_pnl_by_symbol(bot),
         "mfe_distribution": collect_mfe_distribution(bot),
+        "chart_events": collect_chart_events(bot),
     }
+
+
+# Marcadores do gráfico "Desempenho da carteira": o que explica uma queda brusca da curva.
+RESTART_LINE = re.compile(r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\] Iniciando bot")
+RESTART_LOG_TAIL_BYTES = 256 * 1024   # o log cresce a vida toda; a cauda cobre meses de reinícios
+RESTART_EVENTS_CAP = 500
+CLOSE_BURST_GAP_S = 180               # fechamentos a até 3 min um do outro são a mesma rajada
+CLOSE_BURST_MIN = 4                   # um ciclo normal fecha 1–2 pernas; 4+ juntas é stop/fechar tudo
+CLOSE_BURSTS_CAP = 200
+
+
+def _restart_times(bot) -> List[str]:
+    """Horários (ISO UTC) em que o robô da conta foi iniciado, lidos do restart.log que o
+    run_bot_loop.sh escreve na hora local da VM. Conta só-leitura não tem robô: lista vazia."""
+    runtime_dir = getattr(bot, "runtime_dir", None)
+    if not runtime_dir and getattr(bot, "readonly", None) is None:
+        runtime_dir = str(getattr(config, "RUNTIME_DIR", "") or "")   # robô deste processo (conta 1)
+    if not runtime_dir:
+        return []
+    path = os.path.join(str(runtime_dir), "restart.log")
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, fh.tell() - RESTART_LOG_TAIL_BYTES))
+            text = fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    out: List[str] = []
+    for line in text.splitlines():
+        m = RESTART_LINE.match(line)
+        if not m:
+            continue
+        try:
+            local = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")
+            out.append(local.astimezone(timezone.utc).isoformat())   # naive = hora local da VM
+        except (ValueError, OSError, OverflowError):
+            continue
+    return out[-RESTART_EVENTS_CAP:]
+
+
+def _close_bursts(bot) -> List[Dict[str, Any]]:
+    """Rajadas de fechamentos: CLOSE_BURST_MIN+ operações fechadas em sequência, cada uma a até
+    CLOSE_BURST_GAP_S da anterior (stop de portfólio, "fechar tudo", meta do dia). `reason` = o
+    motivo mais comum da rajada; `net` = soma do resultado líquido."""
+    store = getattr(bot, "trade_store", None)
+    if store is None or not hasattr(store, "recent_trades"):
+        return []
+    closed: List[Any] = []
+    try:
+        for t in store.recent_trades(1000):
+            ts = _parse_ts(t.get("exit_time"))
+            if ts is not None:
+                closed.append((ts, _safe_float(t.get("pnl_net")), str(t.get("close_reason") or "").strip()))
+    except Exception:
+        return []
+    closed.sort(key=lambda c: c[0])
+    out: List[Dict[str, Any]] = []
+    group: List[Any] = []
+
+    def flush() -> None:
+        if len(group) >= CLOSE_BURST_MIN:
+            reasons: Dict[str, int] = {}
+            for _ts, _net, why in group:
+                if why:
+                    reasons[why] = reasons.get(why, 0) + 1
+            out.append({"t": group[0][0].isoformat(), "t_end": group[-1][0].isoformat(), "count": len(group),
+                        "net": round(sum(c[1] for c in group), 2),
+                        "reason": max(reasons, key=reasons.get) if reasons else ""})
+
+    for c in closed:
+        if group and (c[0] - group[-1][0]).total_seconds() > CLOSE_BURST_GAP_S:
+            flush()
+            group = []
+        group.append(c)
+    flush()
+    return out[-CLOSE_BURSTS_CAP:]
+
+
+def collect_chart_events(bot) -> Dict[str, Any]:
+    """Eventos marcados sobre a curva do saldo: reinícios do robô e rajadas de fechamentos."""
+    return {"restarts": _restart_times(bot), "close_bursts": _close_bursts(bot)}
 
 
 def collect_forward_test(bot, summary: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -418,6 +501,8 @@ def _binance_summary(exchange, store) -> Dict[str, float]:
         out["unrealized"] = _safe_float(info.get("unrealized_pnl"))
         out["available"] = _safe_float(info.get("available_balance"))
         out["margin_used"] = _safe_float(info.get("total_initial_margin"))
+        if info.get("maintenance_margin") is not None:   # só quando a corretora informa (ver get_account_info dos clients)
+            out["maintenance_margin"] = _safe_float(info.get("maintenance_margin"))
     except Exception:
         ok = False
     # falha transitória não fica presa 15s no cache: só o gap mínimo, depois o poll tenta de novo
@@ -510,11 +595,13 @@ def collect_summary(bot) -> Dict[str, Any]:
     wallet_balance = _safe_float(getattr(bot, "last_known_balance", 0.0) or 0.0)
     available_balance: Optional[float] = None
     margin_used: Optional[float] = None
+    maintenance_margin: Optional[float] = None
     exchange = getattr(bot, "exchange", None)
     if exchange is not None:
         b = _binance_summary(exchange, getattr(bot, "trade_store", None))
         available_balance = b.get("available")
         margin_used = b.get("margin_used")
+        maintenance_margin = b.get("maintenance_margin")
         binance_daily_realized = b.get("daily_realized", 0.0)
         binance_funding_fee = b.get("funding_fee", 0.0)
         binance_commission = b.get("commission", 0.0)
@@ -566,6 +653,15 @@ def collect_summary(bot) -> Dict[str, Any]:
         total_pnl = cumulative_realized + binance_unrealized
         roi_percent = 0.0
 
+    # Distância até a liquidação da CONTA (margem cruzada): a corretora liquida quando a equity encosta na margem de
+    # manutenção, então a folga é equity − manutenção. O preço de liquidação por posição não serve com hedge (cada perna
+    # é calculada isolada e sai negativa ou a milhares de % do preço). None quando a corretora não informa a manutenção.
+    liquidation: Optional[Dict[str, float]] = None
+    if maintenance_margin is not None and effective_balance > 0:
+        cushion = max(0.0, effective_balance - maintenance_margin)
+        liquidation = {"maintenance_margin": maintenance_margin, "cushion_usd": cushion,
+                       "cushion_pct": cushion / effective_balance * 100.0}
+
     return {
         "initial_capital": initial_capital,
         "last_balance": effective_balance,
@@ -577,6 +673,8 @@ def collect_summary(bot) -> Dict[str, Any]:
         # Perpétuos: margem presa nas posições e saldo livre pra novas ordens (None sem exchange).
         "margin_used": margin_used,
         "available_balance": available_balance,
+        # {maintenance_margin, cushion_usd, cushion_pct}: quanto a equity pode cair até a liquidação da conta (None = sem dado).
+        "liquidation": liquidation,
         "funding_fee_today": binance_funding_fee,
         "commission_today": binance_commission,
         # Parcelas que compõem daily_pnl (= soma das três) p/ o subtítulo do card.

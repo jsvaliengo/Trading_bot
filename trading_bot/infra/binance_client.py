@@ -918,13 +918,17 @@ class BinanceConnection:
             available = float(account.get('availableBalance', 0))
             wallet, available = self._apply_simulated_cap(wallet, available)
 
-            return {
+            info = {
                 'wallet_balance': wallet,
                 'available_balance': available,
                 'unrealized_pnl': float(account.get('totalUnrealizedProfit', 0)),
                 'margin_balance': float(account.get('totalMarginBalance', 0)),
                 'total_initial_margin': float(account.get('totalInitialMargin', 0)),
             }
+            # margem de manutenção da conta: o painel mostra a distância até a liquidação da conta inteira
+            if account.get('totalMaintMargin') is not None:
+                info['maintenance_margin'] = float(account.get('totalMaintMargin') or 0)
+            return info
             
         except Exception as e:
             logger.error(f"Erro ao obter info da conta: {e}")

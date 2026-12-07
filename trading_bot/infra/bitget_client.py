@@ -315,8 +315,13 @@ class BitgetConnection:
         cap = _f(getattr(self.config, "SIMULATED_BALANCE_USD", 0.0))
         if cap > 0 and bool(getattr(self.config, "USE_TESTNET", False)):  # nunca capa produção
             wallet, available = cap, max(0.0, cap - max(0.0, wallet - available))
-        return {"wallet": wallet, "available": available, "unrealized": upl, "margin_balance": equity,
-                "initial_margin": _f(acct.get("crossedMargin") or acct.get("locked"))}
+        out = {"wallet": wallet, "available": available, "unrealized": upl, "margin_balance": equity,
+               "initial_margin": _f(acct.get("crossedMargin") or acct.get("locked"))}
+        # Risco da conta em margem cruzada = margem de manutenção ÷ equity (1 = liquidação). A chave só entra quando a
+        # Bitget devolve o campo: o painel mostra a distância até a liquidação da conta inteira a partir dela.
+        if acct.get("crossedRiskRate") not in (None, ""):
+            out["maintenance_margin"] = _f(acct.get("crossedRiskRate")) * equity
+        return out
 
     def get_account_balance(self, force_refresh: bool = False) -> float:
         try:
@@ -335,9 +340,12 @@ class BitgetConnection:
     def get_account_info(self) -> dict:
         try:
             a = self._fetch_account()
-            return {"wallet_balance": a["wallet"], "available_balance": a["available"],
+            info = {"wallet_balance": a["wallet"], "available_balance": a["available"],
                     "unrealized_pnl": a["unrealized"], "margin_balance": a["margin_balance"],
                     "total_initial_margin": a["initial_margin"]}
+            if "maintenance_margin" in a:
+                info["maintenance_margin"] = a["maintenance_margin"]
+            return info
         except Exception as e:
             logger.error(f"Erro ao obter info da conta: {e}")
             return {"wallet_balance": 0, "available_balance": 0, "unrealized_pnl": 0,

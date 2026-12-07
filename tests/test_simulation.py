@@ -39,6 +39,26 @@ def test_target_daily_override_and_already_reached():
     assert sim["required"]["days_to_target"] == 0 and "já cobre" in " ".join(sim["recommendations"])
 
 
+def test_recommendation_tells_reached_scenario_from_unreachable_one():
+    # alvo de $1,30/dia com $320: o otimista (0,5%/dia) já cobre; o observado e o conservador ainda não.
+    # "0 dias" é "já alcançado": antes o texto dizia "não alcança" (0 or '...'), contradizendo o card ao lado.
+    sim = simulate(STATS, capital=320.0, target_daily=1.3)
+    cons, obs, opt = sim["scenarios"]
+    assert opt["days_to_target"] == 0 and obs["days_to_target"] > 0 and cons["days_to_target"] > obs["days_to_target"]
+    line = next(r for r in sim["recommendations"] if "reinvestindo todo o lucro" in r)
+    assert "otimista: já alcançado" in line and "não alcança" not in line
+    # prazo longo sai em anos e meses, não em "~1892 dias"; curto continua em dias
+    from trading_bot.web.simulation import _span
+    assert f"conservador: {_span(cons['days_to_target'])}, otimista" in line and f": {_span(obs['days_to_target'])} (cenário observado" in line
+    assert [_span(d) for d in (1, 2, 59, 60, 330, 365, 400, 730, 1892, 3650)] == [
+        "1 dia", "2 dias", "59 dias", "cerca de 2 meses", "cerca de 11 meses", "cerca de 1 ano", "cerca de 1 ano e 1 mês", "cerca de 2 anos", "cerca de 5 anos e 2 meses", "cerca de 10 anos"]
+    assert "dia(s)" not in " ".join(sim["recommendations"]) and "moeda(s)" not in " ".join(sim["recommendations"])
+    # e "não alcança" só para quem de fato não chega (retorno do cenário ≤ 0)
+    flat = {**STATS, "p25_daily": 0.0}
+    line = next(r for r in simulate(flat, capital=320.0, target_daily=1.3)["recommendations"] if "reinvestindo todo o lucro" in r)
+    assert "conservador: não alcança, otimista: já alcançado" in line
+
+
 def test_non_positive_return_never_reaches():
     neg = {**STATS, "total_net": -20.0, "mean_daily": -1.0, "p25_daily": -2.0, "p75_daily": -0.1, "pnl_per_cycle": -0.5}
     sim = simulate(neg, capital=320.0, target_daily=33.67)
