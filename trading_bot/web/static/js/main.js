@@ -606,10 +606,13 @@
             if (![avg, be, tp].every(isNum)) return '';
             const pnlNum = (p) => (p - be) * l.quantity * (long ? 1 : -1), pnlAt = (p) => fmt.money(pnlNum(p), { signed: true });   // líquido: do empate (fees já descontadas)
             const marks = [[st, 'stop', 'Stop'], [nx, 'add', `Degrau ${l.level + 1}`], [be, 'entry', 'Empate'], [tp, 'tp', 'Alvo']].filter(m => isNum(m[0])).sort((a, b) => a[0] - b[0]);
-            // Eixo: alvo → marco mais distante entre empate e degrau seguinte, + margem (maior de alvo→empate, 1 passo da escada).
-            // Stop/preço fora do eixo prendem na borda com seta em vez de esticar a escala (stop de portfólio pode estar a 6× do preço).
-            const far = isNum(nx) ? nx : be, margin = Math.max(Math.abs(tp - be), isNum(nx) ? Math.abs(avg - nx) : 0);
-            let lo = Math.min(tp, far), hi = Math.max(tp, far); if (long) lo -= margin; else hi += margin;
+            // Eixo: alvo → marco mais distante entre empate, degrau seguinte e preço, + margem (maior de alvo→empate, 1 passo da escada).
+            // Stop entra no eixo se couber em até 3× esse trecho; mais longe que isso (stop de portfólio a 6× do preço) prende
+            // na borda com seta em vez de esticar a escala.
+            const pts = [be, nx, mk].filter(isNum), margin = Math.max(Math.abs(tp - be), isNum(nx) ? Math.abs(avg - nx) : 0);
+            let lo = Math.min(tp, ...pts), hi = Math.max(tp, ...pts);
+            if (isNum(st) && Math.abs(st - tp) <= 3 * (hi - lo)) { lo = Math.min(lo, st); hi = Math.max(hi, st); }
+            if (long) lo -= margin; else hi += margin;
             const pad = (hi - lo) * 0.08 || avg * 0.01; lo -= pad; hi += pad;
             const clamp = (v) => Math.min(hi, Math.max(lo, v)), out = (v) => isNum(v) && (v < lo || v > hi) ? (v > hi ? 'r' : 'l') : '';
             const pct = (v) => (clamp(v) - lo) / (hi - lo) * 100, at = (v) => pct(v).toFixed(2) + '%';
@@ -622,7 +625,7 @@
             return `<div class="ruler" aria-hidden="true">
                 <div class="line"></div>${zone(worst, be, 'neg')}${zone(be, tp, '')}
                 ${marks.map(([v, c, n], i) => `<span class="mk ${c}${tall[i] ? ' hi' : ''}" style="left:${at(v)}" title="${n} ${fmt.price(v)} (${pnlAt(v)})"></span>`).join('')}
-                ${isNum(mk) ? `<span class="mk mark" style="left:${at(mk)}" title="preço ${fmt.price(mk)}"></span><span class="now" style="left:${at(mk)}">${arrow(mk, 'preço')} ${fmt.price(mk)}</span>` : ''}
+                ${isNum(mk) ? `<span class="mk mark" style="left:${at(mk)}" title="preço ${fmt.price(mk)}"></span><span class="now${pct(mk) > 85 ? ' r' : pct(mk) < 15 ? ' l' : ''}" style="left:${at(mk)}">${arrow(mk, 'preço')} ${fmt.price(mk)}</span>` : ''}
                 ${isNum(st) && out(st) ? `<span class="edge ${out(st)}">${arrow(st, 'Stop')}</span>` : ''}
             </div>
             <div class="ruler-legend" title="P&L da perna em cada ponto · máx ${pnlAt(tp)} no alvo">${legend}</div>`;
