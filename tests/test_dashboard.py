@@ -698,8 +698,9 @@ def test_martingale_dashboard_is_ring_legs_sheet_pnl_health():
     assert html.index('id="rdist-row"') < html.index('id="cal-card"') < html.index("</section>", html.index('id="rdist-row"'))
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "'tradingbot-open:' + d.id" in js
-    # Não realizado/Realizado hoje somem no martingale (duplicam os KPIs do topo): ficam 4 tiles, 2×2 ao lado do anel
-    assert "$('ft-card').hidden = $('pos-card').hidden = $('tile-equity').hidden = $('tile-unreal').hidden = $('tile-today').hidden = $('rdist-row').hidden = !!m" in js
+    # Equity/Não realizado/Realizado hoje somem em qualquer conta (duplicam os KPIs do topo); stop só com martingale
+    assert "$('ft-card').hidden = $('pos-card').hidden = $('rdist-row').hidden = !!m; $('ring-card').hidden = $('legs-card').hidden = $('tile-stop').hidden = !m;" in js
+    assert "$('tile-equity').hidden = $('tile-unreal').hidden = $('tile-today').hidden = true;" in js
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
     assert ".ring-card .status { flex:none; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); grid-auto-rows:1fr;" in css
     assert "$('eqperf-row').hidden" not in js   # Equity × Performance aparecem também no martingale
@@ -3004,6 +3005,24 @@ def test_worker_account_reads_state_and_trades_from_worker_files(monkeypatch, tm
     admin = app.test_client()
     _login(admin)
     assert admin.post("/api/control/pause").get_json() == {"ok": True, "paused": True} and app.config["BOT"].paused is True
+
+
+def test_kpi_row_and_credits_tile_in_worker_account_without_martingale(monkeypatch, tmp_path):
+    """Conta com worker: /api/live NÃO traz snapshot do martingale (o WorkerAccount não tem runner — o bot_state só guarda
+    martingale_legs/peak), mas traz credits e as posições. O main.js move #status pra #ring-stats em qualquer conta
+    (antes só com `m`, e a linha de KPIs + card Créditos ficavam perdidos no fim da página), esconde o tile do stop sem
+    martingale e usa os pares com posição aberta no seletor do gráfico quando não há m.pairs."""
+    app, client, aid, plain, d, made = _worker_account(monkeypatch, tmp_path)
+    live = client.get(f"/api/live?account={aid}").get_json()
+    assert live["martingale"] is None and live["credits"]["level"] in ("ok", "warn", "bad", "exempt")
+    assert [p["symbol"] for p in live["positions"]] == ["ADAUSDT"]
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    mg = js.split("function renderMartingale(")[1].split("\n    }\n")[0]
+    assert mg.index("rc.appendChild(st)") < mg.index("pageEmpties();") < mg.index("if (!m) return;")   # linha de KPIs antes do early return
+    assert "$('tile-stop').hidden = !m" in mg
+    ap = js.split("const activePairs = ")[1].split("\n")[0]
+    assert "l.martingale && l.martingale.pairs" in ap and "(l.positions || []).map(p => p.symbol)" in ap
+    assert "t.hidden = !c; if (!c) return;" in js   # tile Créditos aparece sempre que o live traz credits (worker inclusive)
 
 
 def test_admin_clients_endpoint_one_row_per_account_and_user_403(monkeypatch, tmp_path):
