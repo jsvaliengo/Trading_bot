@@ -400,6 +400,15 @@ body.readonly #rdist-row, body.readonly #trades-card, body.readonly #eng-card { 
 /* observador (admin em conta de terceiros): some tudo que controla a conta ou mexe em crédito; o saldo (#credits-tag) fica */
 body.observer [data-action], body.observer .pr-close, body.observer [data-drain], body.observer #buy-credits-btn, body.observer [data-act="credits"] { display:none !important; }
 #clients-table tr.clickable { cursor:pointer; }
+/* Créditos (admin): totais em tiles, linha em atenção com fundo suave (mesmas cores do semáforo do card) */
+.ctot { display:grid; grid-template-columns:repeat(auto-fit, minmax(128px, 1fr)); gap:10px; margin:0 0 12px; }
+.ctot .pcard { gap:2px; padding:12px 14px; } .ctot .pcard small { color:var(--text-dim); font-size:12px; } .ctot .pcard b { font-size:20px; font-weight:600; }
+.ctot .pcard.warn b { color:var(--warn); } .ctot .pcard.bad b { color:var(--bad); }
+#credits-table tr.lvl-warn td { background:var(--warn-soft); } #credits-table tr.lvl-bad td { background:var(--bad-soft); }
+#credits-table td.who { cursor:pointer; } #credits-table th[data-sort] button { all:unset; cursor:pointer; font:inherit; color:inherit; }
+#credits-table th[aria-sort="ascending"] button::after { content:" ↑"; } #credits-table th[aria-sort="descending"] button::after { content:" ↓"; }
+.ledger { width:100%; font-size:12px; border-collapse:collapse; } .ledger td { padding:3px 6px; border-top:1px solid var(--border); } .ledger td.r { text-align:right; font-variant-numeric:tabular-nums; }
+.chk { display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--text-dim); white-space:nowrap; }
 
 #eqperf-row { grid-template-columns:1fr; }   /* só Performance e risco sobrou nesta linha: ocupa a largura toda */
 /* Visão geral: grade de 12 colunas da referência; cada card declara c4/c6/c8/c12; no celular tudo empilha. */

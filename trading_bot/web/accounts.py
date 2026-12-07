@@ -476,6 +476,7 @@ def register(app: Flask) -> None:
                 store.add_credit(account_id, "topup", amount, str(body.get("ref") or "manual"), note)
         except (TypeError, ValueError) as exc:
             return _bad(str(exc) or "valor inválido")
+        credits.admin_cache["at"] = float("-inf")   # a página Créditos (admin) mostra o saldo novo na hora
         who = auth.current_user()["username"]
         logger.info(f"🪙 Conta {account_id}: recarga {amount:.2f} USDT" + (f" (R$ {amount_brl:.2f})" if topup else "")
                     + (f", pct {pct}" if pct is not None else "") + f" por {who!r}")

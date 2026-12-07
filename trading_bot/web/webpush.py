@@ -99,6 +99,22 @@ def _send(platform, sub: Dict[str, Any], payload: Dict[str, Any], send) -> None:
             logger.warning(f"🔔 Push pro usuário {sub['user_id']} falhou (assinatura {sub['id']}): {str(exc)[:200]}")
 
 
+def notify_admins(platform, body: str, tag: str, url: str = "/", send=None) -> int:
+    """Push para todos os admins com assinatura (alerta da plataforma, ex.: cliente sem crédito). Devolve envios."""
+    if not enabled():
+        return 0
+    if send is None:
+        from pywebpush import webpush as send
+    n = 0
+    for u in platform.users():
+        if u["role"] != "admin":
+            continue
+        for sub in platform.push_subscriptions_for(u["id"]):
+            _send(platform, sub, {"title": "Orbe", "body": body, "url": url, "tag": tag}, send)
+            n += 1
+    return n
+
+
 def _fresh(key: str, items, ts_of, now: str):
     """(itens com ts > cursor[key], cursor mudou). 1ª vez posiciona o cursor em agora: nada do passado."""
     if key not in _cursor:
