@@ -143,6 +143,7 @@
 .leg-ruler .ruler .mk.hi { top:0; height:32px; }
 .leg-ruler .ruler .mk.mark { top:9px; width:15px; height:15px; border-width:3px; box-shadow:0 0 0 3px var(--accent-soft); }
 .leg-ruler .ruler .now { position:absolute; top:-26px; transform:translateX(-50%); font-family:var(--font-mono); font-size:13px; font-weight:600; color:var(--text); white-space:nowrap; background:var(--bg-elevated); padding:2px 9px; border-radius:999px; border:1px solid var(--text-muted); }
+.leg-ruler .ruler .now.r { transform:translateX(-100%); } .leg-ruler .ruler .now.l { transform:none; }
 .leg-ruler .ruler .edge { top:-4px; font-size:12px; font-weight:600; color:var(--bad); }
 /* Legenda fixa sob a régua: 4 células em ordem de preço (ponto da cor do marcador, nome, preço, P&L) — nada ancorado no marcador, nada se sobrepõe */
 .ruler-legend { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:6px 10px; margin:10px 2px 0; font-size:14px; color:var(--text); line-height:1.3; }
