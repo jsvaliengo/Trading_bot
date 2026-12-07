@@ -148,6 +148,8 @@ de vez, tire da env). Um par drenando:
 - **não conta pra vaga da planilha**: `_rebalance` vê só os pares não drenados, então a vaga é reocupada pelo
   melhor candidato no mesmo tick, ainda com as pernas do par drenado abertas;
 - **nunca é candidato** enquanto estiver na lista;
+- `TRADING_BOT_PAIR_BLACKLIST` (default `BCHUSDT`, decisão 07/12/26) entra na drenagem de todas as contas e
+  ainda some do score/ranking/painel; `/undrain` e o botão do painel recusam tirar um par da blacklist.
 - com **ambas as pernas zeradas** sai de `self.pairs` (`🎰 Martingale: ADAUSDT drenado: ambas as pernas zeradas,
   par removido`, também no Telegram). Roda independente de `AUTO_PAIRS`.
 

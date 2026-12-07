@@ -641,6 +641,8 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         if symbol not in runner.pairs:
             return jsonify({"ok": False, "error": "símbolo não é um par ativo do martingale"}), 400
         on = bool(payload.get("on"))
+        if not on and symbol in (config.PAIR_BLACKLIST or []):
+            return jsonify({"ok": False, "error": f"{symbol} está na blacklist da plataforma: não sai da drenagem"}), 400
         (runner.drain.add if on else runner.drain.discard)(symbol)
         try:
             bot.save_state()

@@ -138,3 +138,22 @@ def test_sheet_stop_is_60x_first_order_in_every_row_and_low_rows_step_by_one():
         assert row[6] == 60 * row[3] == 60 * row[4], row
     assert [(r[1], r[3], r[6]) for r in ps.COINTECH2U_SHEET[:6]] == [
         (90, 5, 300), (300, 6, 360), (500, 7, 420), (1000, 8, 480), (2000, 9, 540), (3000, 10, 600)]
+
+
+# ───────────── blacklist da plataforma (PAIR_BLACKLIST, default BCH) ─────────────
+def test_blacklisted_coin_never_enters_sheet_or_ranking_even_when_green(monkeypatch):
+    monkeypatch.setattr(config, "PAIR_BLACKLIST", ["BCHUSDT"], raising=False)
+    coins = ps.sheet_coins(ps.COINTECH2U_GREEN)
+    assert "BCH" in ps.COINTECH2U_GREEN and "BCH" not in coins and "ADA" in coins
+    green = {"color": "green", "vol_pct": 1.0, "adx": 10.0, "max_move_pct": 2.0, "volume_usd": 1e9, "reasons": []}
+    assert "BCHUSDT" not in ps.rank_pairs({c + "USDT": green for c in coins})
+
+
+def test_pair_blacklist_env_overrides_default_and_feeds_disabled_pairs(monkeypatch):
+    from trading_bot.core.config import TradingConfig
+    monkeypatch.delenv("TRADING_BOT_PAIR_BLACKLIST", raising=False)
+    assert TradingConfig().PAIR_BLACKLIST == ["BCHUSDT"]
+    monkeypatch.setenv("TRADING_BOT_PAIR_BLACKLIST", "dogeusdt, ADA")
+    c = TradingConfig()
+    assert c.PAIR_BLACKLIST == ["DOGEUSDT", "ADAUSDT"]
+    assert {"DOGEUSDT", "ADAUSDT"} <= set(c.DISABLED_PAIRS) and "BCHUSDT" not in c.PAIR_BLACKLIST

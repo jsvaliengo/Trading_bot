@@ -2133,8 +2133,8 @@ def test_sheet_ranking_excludes_symbols_missing_on_the_account(monkeypatch):
     bot = _make_bot()
     bot.exchange = SimpleNamespace(missing_symbols={"AAVEUSDT", "ARBUSDT"})
     ranking = dashboard_data.collect_sheet(bot, 300.0, set(), with_scores=True)["ranking"]
-    assert len(ranking) == 34 and {r["symbol"] for r in ranking}.isdisjoint({"AAVEUSDT", "ARBUSDT"})
-    assert [r["rank"] for r in ranking] == list(range(1, 35))
+    assert len(ranking) == 33 and {r["symbol"] for r in ranking}.isdisjoint({"AAVEUSDT", "ARBUSDT"})
+    assert [r["rank"] for r in ranking] == list(range(1, 34))
 
 
 def test_sheet_coins_show_only_symbols_tradable_on_the_account(monkeypatch):
@@ -2146,7 +2146,7 @@ def test_sheet_coins_show_only_symbols_tradable_on_the_account(monkeypatch):
     bot.exchange = SimpleNamespace(missing_symbols={"ARBUSDT"}, available_symbols=lambda: listed)
     sheet = dashboard_data.collect_sheet(bot, 300.0, set(), with_scores=True)
     assert sheet["unavailable"] == ["APT", "ARB"]
-    assert {"APT", "ARB"}.isdisjoint(sheet["green"] + sheet["red"]) and len(sheet["green"] + sheet["red"]) == 34
+    assert {"APT", "ARB"}.isdisjoint(sheet["green"] + sheet["red"]) and len(sheet["green"] + sheet["red"]) == 33   # 36 da planilha − BCH (PAIR_BLACKLIST) − 2 indisponíveis
     assert {r["symbol"] for r in sheet["ranking"]}.isdisjoint({"APTUSDT", "ARBUSDT"})
     # exchange sem available_symbols (Binance/OKX) ou lista vazia (falha de rede): só missing filtra
     bot.exchange = SimpleNamespace(missing_symbols={"ARBUSDT"})
@@ -2169,7 +2169,7 @@ def test_api_live_exposes_sheet_ranking(monkeypatch):
     bot.martingale = SimpleNamespace(ladder=lambda positions, eq: {"legs": [], "pairs": {"ADAUSDT": {}, "TRXUSDT": {}}})
     app, _ = create_app(bot)
     ranking = app.test_client().get("/api/live", headers=_basic_auth("admin", "secret")).get_json()["martingale"]["sheet"]["ranking"]
-    assert len(ranking) == 36 and [r["rank"] for r in ranking] == list(range(1, 37))
+    assert len(ranking) == 35 and [r["rank"] for r in ranking] == list(range(1, 36))   # 36 − BCH (blacklist)
     assert [r["symbol"] for r in ranking[:3]] == ["BNBUSDT", "TRXUSDT", "ADAUSDT"]
     assert ranking[0] == {"symbol": "BNBUSDT", "rank": 1, "color": "green", "score": pytest.approx(2 / 5 + 15 / 25 + 5 / 10.5),
                           "active": False, "sheet_red": False}
@@ -2184,7 +2184,7 @@ def test_pair_scores_builds_cache_once_from_bot_exchange(monkeypatch):
     bot.exchange = SimpleNamespace()  # sem get_klines_raw: nenhuma thread, scores vazios
     assert dashboard_data._pair_scores(bot) == {"scores": {}, "updated_at": None}
     cache = dashboard_data._score_cache
-    assert len(cache.symbols) == 36 and "1000PEPEUSDT" in cache.symbols and cache.symbols[0] == "ADAUSDT"
+    assert len(cache.symbols) == 35 and "1000PEPEUSDT" in cache.symbols and cache.symbols[0] == "ADAUSDT"
     dashboard_data._pair_scores(bot)
     assert dashboard_data._score_cache is cache
 
