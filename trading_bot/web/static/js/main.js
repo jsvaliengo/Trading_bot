@@ -1669,11 +1669,11 @@
         try { await apiPost('/api/control/drain', { symbol: sym, on }); reqRefresh(); }
         catch (err) { btn.disabled = false; const b = $('pause-banner'); b.textContent = 'Falha na drenagem: ' + err.message; b.className = 'banner bad'; b.hidden = false; }
     });
-    // Atividade recente: 6 últimos eventos entre trades fechados, extrato de créditos e cobranças PIX em aberto
+    // Atividade recente: 6 últimos eventos entre trades fechados, cobranças de crédito e PIX em aberto (recarga fica no extrato)
     function renderActivity() {
         const ev = ov.trades.filter(t => t.exit_time).map(t => ({ ts: t.exit_time, ic: sgn(t.pnl_net) < 0 ? '↘' : '↗', k: cls(t.pnl_net), title: `Fechou ${coinBase(t.symbol)} ${t.side}`, sub: fmt.dateTime(t.exit_time), v: fmt.money(t.pnl_net, { signed: true }), vk: cls(t.pnl_net), pill: ['ok', 'Concluído'] }));
         const cr = (state.live && state.live.credits) || {};
-        for (const e of cr.ledger || []) ev.push({ ts: e.ts, ic: '$', k: 'ac', title: e.kind === 'topup' ? 'Recarga de créditos' : 'Cobrança de créditos', sub: fmt.dateTime(e.ts), v: `${e.kind === 'topup' ? '+' : '−'}${fmt._usd(Math.abs(e.amount || 0))}`, vk: e.kind === 'topup' ? 'pos' : '', pill: ['ok', 'Concluído'] });
+        for (const e of cr.ledger || []) if (e.kind !== 'topup') ev.push({ ts: e.ts, ic: '$', k: 'ac', title: 'Cobrança de créditos', sub: fmt.dateTime(e.ts), v: `−${fmt._usd(Math.abs(e.amount || 0))}`, vk: '', pill: ['ok', 'Concluído'] });
         for (const c of cr.pending_charges || []) ev.push({ ts: c.ts, ic: '$', k: 'ac', title: 'PIX aguardando pagamento', sub: fmt.dateTime(c.ts), v: fmtBrl(c.amount_brl || 0), vk: '', pill: ['pend', 'Pendente'] });
         ev.sort((a, b) => new Date(b.ts) - new Date(a.ts));
         $('act-list').innerHTML = ev.slice(0, 6).map(e => `<li><span class="act-ic ${e.k}">${esc(e.ic)}</span><span class="act-t"><b>${esc(e.title)}</b><small>${esc(e.sub)}</small></span><span class="act-v"><b class="${e.vk}">${esc(e.v)}</b><span class="spill ${e.pill[0]}">${e.pill[1]}</span></span></li>`).join('') || '<li class="empty">Nada ainda.</li>';

@@ -3255,6 +3255,9 @@ def test_overview_grid_cards_and_ids():
     # mini-cards = todo par com posição aberta (pernas do martingale), até 12; nunca um top 3 completado pelo ranking
     mini = js.split("const miniSyms = ")[1].split("\n")[0]
     assert ".legs" in mini and "quantity > 0" in mini and "slice(0, 12)" in mini and "rankedPairs" not in mini
+    # atividade recente lista só o que o robô fez na conta: trades, cobranças de crédito e PIX pendente; recarga fica no extrato
+    act = js.split("function renderActivity(")[1].split("function renderTact(")[0]
+    assert "if (e.kind !== 'topup') ev.push(" in act and "Recarga de créditos" not in act and "'Cobrança de créditos'" in act and "PIX aguardando pagamento" in act
 
 
 def test_overview_positions_table_paginates_four_rows():
