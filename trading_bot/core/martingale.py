@@ -23,7 +23,7 @@ from ..execution.engine import _fill_price, _round_qty_for_min_notional
 from ..services.market_breaker import SYMBOL as BREAKER_SYMBOL
 from ..services.market_breaker import BreakerConfig, MarketBreaker
 from ..services.martingale_pair_score import (COINTECH2U_GREEN, COINTECH2U_RED, COINTECH2U_SHEET, PairScoreCache,
-                                              rank_pairs, sheet_row_index)
+                                              rank_pairs, sheet_coins, sheet_row_index)
 from ..services.strategy_profiles import AccountProfile, profile_row
 from .config import config
 
@@ -198,7 +198,9 @@ class MartingaleRunner:
         self.pairs: Dict[str, PairPlan] = {}
         self.saved_legs: Dict[str, Dict[str, Dict[str, Any]]] = {}   # do bot_state, aplicado em start()
         self.saved_pairs: List[str] = []                              # idem: conjunto atual de pares
-        self.drain: set = set(config.MARTINGALE_DRAIN_PAIRS or [])    # env ∪ state (/drain); não abre nem adiciona
+        # env ∪ state (/drain) ∪ PAIR_BLACKLIST; não abre nem adiciona. Blacklist drena a perna aberta herdada
+        # do state/exchange em vez de fechá-la à força; zerada, o par sai e nunca volta (não é candidato).
+        self.drain: set = set(config.MARTINGALE_DRAIN_PAIRS or []) | set(config.PAIR_BLACKLIST or [])
         self.score_cache: Optional[PairScoreCache] = None             # dono do score (dashboard lê daqui)
         # freio de mercado (services/market_breaker.py): cada processo mede o BTC sozinho; ativo = sem base/par novo
         self.breaker = MarketBreaker(
@@ -336,7 +338,7 @@ class MartingaleRunner:
             self._refuse(f"nenhum par cabe na ordem base ${self.base:.2f} com capital ${self.capital:.2f}")
             return False
         if c.MARTINGALE_AUTO_PAIRS:
-            self.score_cache = PairScoreCache(ex, [b + "USDT" for b in COINTECH2U_GREEN + COINTECH2U_RED],
+            self.score_cache = PairScoreCache(ex, [b + "USDT" for b in sheet_coins(COINTECH2U_GREEN + COINTECH2U_RED)],
                                               c.MARTINGALE_SCORE_REFRESH_MINUTES)
         self.enabled = True
         logger.info(f"🎰 Martingale: capital ${self.capital:.2f}, ordem base ${self.base:.2f}, "
@@ -488,7 +490,7 @@ class MartingaleRunner:
         row = sheet_row_index(equity)
         slots = COINTECH2U_SHEET[row][8] if row is not None else active()
         busy = {k.rsplit("_", 1)[0] for k in by_key}                      # símbolo com posição na exchange
-        order = rank_pairs({b + "USDT": scores.get(b + "USDT", {"color": "unknown"}) for b in COINTECH2U_GREEN})
+        order = rank_pairs({b + "USDT": scores.get(b + "USDT", {"color": "unknown"}) for b in sheet_coins(COINTECH2U_GREEN)})
         pos = {s: i for i, s in enumerate(order)}
         color = lambda s: scores.get(s, {}).get("color", "unknown")  # noqa: E731
         missing = getattr(self.bot.exchange, "missing_symbols", ())   # contrato inexistente neste ambiente (40034)

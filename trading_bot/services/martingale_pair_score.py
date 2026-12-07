@@ -116,6 +116,13 @@ COINTECH2U_GREEN = ("ADA TRX ARB XRP APT FIL SUSHI ATOM CFX 1INCH MASK THETA OP 
 COINTECH2U_RED = "NOT 1000PEPE SNX SUI 1000SHIB DOGE APE SOL".split()
 
 
+def sheet_coins(coins: Iterable[str], cfg=config) -> List[str]:
+    """Moedas da planilha fora da PAIR_BLACKLIST (BCH fora em definitivo, 07/12/26): única porta de
+    entrada do score, do ranking, das vagas e do painel."""
+    blocked = set(getattr(cfg, "PAIR_BLACKLIST", None) or [])
+    return [c for c in coins if c + "USDT" not in blocked]
+
+
 def sheet_row_index(equity: Optional[float]) -> Optional[int]:
     """Índice da linha da planilha pra equity (None abaixo da 1ª faixa ou sem equity)."""
     if equity is None:
