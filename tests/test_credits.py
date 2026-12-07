@@ -292,9 +292,10 @@ def test_credits_kpi_card_in_overview_html_and_js():
         assert marker in status, marker
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     for marker in ("function renderCreditsTile(c)", "renderCreditsTile(c);", "`≈ ${c.cycles_left} rodadas`", "consumo médio ${fmt.money(c.avg_cycle_cost)}/rodada",
-                   "'sem rodadas cobradas ainda'", "'sem crédito: o robô não abre rodada nova'", "'DEMO · sem consumo de créditos'", "setTile('st-credits', 'sem consumo'",
+                   "'sem rodadas cobradas ainda'", "'sem crédito: o robô não abre rodada nova'", "t.hidden = !c || c.level === 'exempt'; if (t.hidden) return;",
                    "c.level === 'bad' ? 'neg' : c.level === 'warn' ? 'warn' : ''", "if (c && c.level !== 'exempt') buyCredits();"):
         assert marker in js, marker
+    assert "'conta isenta de créditos'" not in js   # isento = card oculto, sem texto
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
     assert ".kpi-bar.warn i { background:var(--warn); }" in css and ".tile .kpi-bar {" in css
 
