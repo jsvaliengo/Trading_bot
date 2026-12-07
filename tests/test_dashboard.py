@@ -1388,7 +1388,7 @@ def test_no_text_below_12px_and_top_cards_never_clip():
     # celular estreito: 2×2 compacto (sem ícone nem frase), para o resumo caber na primeira tela
     assert ".kpis-top { grid-template-columns:1fr; }" not in shell
     assert "    .kpis-top .kpi-ic, .kpis-top .kpi-s { display:none; }" in shell.split("@media (max-width: 480px) {")[-1]
-    kpi_s = [l for l in shell.split("\n") if l.startswith(".kpi-s {")][0]
+    kpi_s = [line for line in shell.split("\n") if line.startswith(".kpi-s {")][0]
     assert "white-space:normal" in kpi_s and "ellipsis" not in kpi_s   # subtítulo quebra, nunca "…"
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "const tickFont = { family: MONO, size: 12 };" in js
@@ -2530,7 +2530,8 @@ def test_chart_events_mark_restarts_and_closing_bursts(tmp_path, monkeypatch):
         "[2026-12-02 03:00:05] Iniciando bot (backoff=10s)\n", encoding="utf-8")
     worker = SimpleNamespace(trade_store=store, runtime_dir=str(d), readonly=False)
     ev = dashboard_data.collect_chart_events(worker)
-    local = lambda s: datetime.strptime(s, "%Y-%m-%d %H:%M:%S").astimezone(timezone.utc).isoformat()   # o log usa a hora local da VM
+    def local(s):   # o log usa a hora local da VM
+        return datetime.strptime(s, "%Y-%m-%d %H:%M:%S").astimezone(timezone.utc).isoformat()
     assert ev["restarts"] == [local("2026-12-01 14:36:00"), local("2026-12-02 03:00:05")]
     assert ev["close_bursts"] == [{"t": t0.isoformat(), "t_end": (t0 + timedelta(seconds=460)).isoformat(), "count": 5,
                                    "net": -62.5, "reason": "Stop de portfólio"}]
