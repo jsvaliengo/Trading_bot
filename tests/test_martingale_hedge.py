@@ -1111,6 +1111,34 @@ def test_draining_pair_is_removed_once_flat_and_never_re_added(_one_slot_auto, _
     assert "ADAUSDT" not in r.pairs
 
 
+def test_blacklisted_pair_with_open_leg_drains_to_tp_and_never_returns(_one_slot_auto, monkeypatch, caplog):
+    # 07/12/26: BCH na blacklist; conta 1 tinha BCH LONG aberto no state. Nada fecha à força: a perna
+    # segue até o TP, não adiciona nem reabre, a vaga é reocupada já no 1º tick e BCH nunca volta.
+    monkeypatch.setattr(config, "PAIR_BLACKLIST", ["BCHUSDT"])
+    monkeypatch.setattr(config, "MARTINGALE_DRAIN_PAIRS", [])
+    ex = _Ex(balance=100.0, min_notional=0.5)                  # 1 vaga
+    bot, r = _runner(ex, pairs=("BCHUSDT", "ADAUSDT"))         # "state" antigo ainda com BCH
+    assert r.drain == {"BCHUSDT"}
+    bch = r.pairs["BCHUSDT"].legs["LONG"]
+    bch.level, bch.last_fill, bch.avg, bch.qty = 2, 100.0, 100.0, 1.0
+    ex.positions = [{"symbol": "BCHUSDT", "side": "LONG", "entry_price": 100.0, "quantity": 1.0, "unrealized_pnl": -0.2, "mark_price": 100.0}]
+    _scored(r, BCH="green", ADA="green")
+    caplog.set_level("INFO")
+    ex.price = 97.0                                            # cruzou a adição do LONG: nada pra BCH
+    r.tick()
+    assert bch.level == 2 and r.snapshot()["draining"] == ["BCHUSDT"]
+    assert {o["symbol"] for o in ex.orders} == {"ADAUSDT"}     # ADA ocupa a vaga; BCH sem base/adição
+    ex.price = 101.5                                           # TP do LONG de BCH (1%)
+    r.tick()
+    assert ("BCHUSDT", "LONG", "Martingale TP nível 2") in bot.closed
+    r.tick()
+    assert "BCHUSDT" not in r.pairs and "BCHUSDT drenado" in caplog.text
+    _tp_closed_all(ex, r)
+    _scored(r, BCH="green", ADA="red")                         # BCH 1º no ranking: mesmo assim não volta
+    r.tick()
+    assert "BCHUSDT" not in r.pairs and all(o["symbol"] != "BCHUSDT" for o in ex.orders)
+
+
 def test_pair_outside_drain_list_behaves_as_before(_drain_ada):
     ex = _Ex(min_notional=1.0)
     bot, r = _runner(ex, pairs=("TRXUSDT",))

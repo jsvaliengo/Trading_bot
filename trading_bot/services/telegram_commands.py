@@ -2026,6 +2026,9 @@ class TelegramCommandHandler:
             self.send_message("❌ Estratégia martingale não ativa")
             return
         sym = self.config.normalize_pair_symbol(args[0]) if args and self.config is not None else ""
+        if sym and undrain and sym in (getattr(self.config, "PAIR_BLACKLIST", None) or []):
+            self.send_message(f"⛔ {sym} está na blacklist da plataforma (TRADING_BOT_PAIR_BLACKLIST): não volta")
+            return
         if sym:
             (runner.drain.discard if undrain else runner.drain.add)(sym)
             self._persist_runtime_state()

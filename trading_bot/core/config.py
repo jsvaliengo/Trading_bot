@@ -268,6 +268,10 @@ class TradingConfig:
 
     # Pares desabilitados manualmente (não entram na seleção de moedas)
     DISABLED_PAIRS: List[str] = None  # Será definido no __post_init__
+    # Blacklist da plataforma (todas as contas/workers): o par nunca é escolhido por score, auto-pairs, vaga
+    # livre nem planilha; perna aberta entra em drenagem (termina no TP, sem ciclo novo). /undrain recusa.
+    # Default BCH (decisão 07/12/26). Env TRADING_BOT_PAIR_BLACKLIST, lista separada por vírgula.
+    PAIR_BLACKLIST: List[str] = None  # Será definido no __post_init__
     
     # Número total de pares a operar (fixos + dinâmicos)
     MAX_TRADING_PAIRS: int = 20
@@ -1223,7 +1227,11 @@ class TradingConfig:
             # pullback mainnet) até 2026-10-31, religado pelo user p/ o Donchian.
             # RIVER/SIGN delistados.
             self.DISABLED_PAIRS = ["RIVERUSDT", "SIGNUSDT"]
-        self.DISABLED_PAIRS = self.normalize_pair_list(self.DISABLED_PAIRS)
+        if self.PAIR_BLACKLIST is None:
+            _raw_bl = os.getenv("TRADING_BOT_PAIR_BLACKLIST", "BCHUSDT").strip()
+            self.PAIR_BLACKLIST = self.normalize_pair_list([p.strip() for p in _raw_bl.split(",")]) if _raw_bl else []
+        # blacklist também vale pras estratégias antigas (pullback/Donchian), que filtram por DISABLED_PAIRS
+        self.DISABLED_PAIRS = self.normalize_pair_list(list(self.DISABLED_PAIRS) + list(self.PAIR_BLACKLIST))
 
         # Buckets do alerta de drawdown intraday — % do capital, ordem crescente.
         if self.DRAWDOWN_ALERT_BUCKETS_PERCENT is None:
