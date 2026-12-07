@@ -596,6 +596,14 @@ def test_healthz_is_public():
     assert r.get_json() == {"ok": True}
 
 
+def test_html_is_no_store_but_static_is_not():
+    from trading_bot.web.app import create_app
+    app, _ = create_app(_make_bot())
+    client = app.test_client()
+    assert client.get("/login").headers.get("Cache-Control") == "no-store"
+    assert "no-store" not in (client.get("/static/js/main.js").headers.get("Cache-Control") or "")
+
+
 def test_snapshot_requires_auth():
     from trading_bot.web.app import create_app
     app, _ = create_app(_make_bot())

@@ -106,6 +106,13 @@ def create_app(bot) -> tuple[Flask, SocketIO]:
     app.config["PLATFORM"] = platform
     app.config["BOTS"] = {seeded["account_id"] or 1: bot}
 
+    @app.after_request
+    def _html_no_store(response):
+        # HTML (sem ?v=) ficava em cache após deploy: sidebar velha até hard reload.
+        if response.mimetype == "text/html":
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.context_processor
     def _static_url():
         def static_url(filename):
