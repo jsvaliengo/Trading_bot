@@ -220,15 +220,15 @@ def summarize(
     dd_floor = peak * (1 - dd_limit_pct / 100.0) if peak > 0 else None
 
     if max_dd >= dd_limit_pct:
-        verdict, label = "failed", f"Falhou: drawdown {max_dd:.1f}% ≥ {dd_limit_pct:g}%"
+        verdict, label = "failed", f"Falhou: queda de {max_dd:.1f}% desde o pico, no limite de {dd_limit_pct:g}%".replace(".", ",")
     elif n < 5:
-        verdict, label = "inconclusive", f"Inconclusivo: n={n}"
+        verdict, label = "inconclusive", f"Inconclusivo: só {n} operações fechadas"
     elif ci and ci[0] > 0:
-        verdict, label = "ahead", "No rumo: IC 95% da expectativa inteiro acima de zero"
+        verdict, label = "ahead", "No rumo: com 95% de confiança, o resultado médio por operação é positivo"
     elif ci and ci[1] < 0:
-        verdict, label = "behind", "Atrás: IC 95% da expectativa inteiro abaixo de zero"
+        verdict, label = "behind", "Atrás: com 95% de confiança, o resultado médio por operação é negativo"
     else:
-        verdict, label = "inconclusive", f"Inconclusivo: n={n}, IC cruza zero"
+        verdict, label = "inconclusive", f"Inconclusivo: com {n} operações, o resultado médio ainda pode ser positivo ou negativo"
 
     done = n >= target_trades and elapsed_days >= target_days
     cal = daily_calendar(rows)

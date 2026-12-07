@@ -25,8 +25,8 @@ MAX_DAYS = 3650
 MIN_SAMPLE_DAYS = 14
 FX_SENSITIVITY = (5.50, 6.00)
 ASSUMPTIONS = (
-    "Retorno diário = P&L líquido (fees da corretora já descontadas) ÷ capital no início da amostra; impostos não incluídos.",
-    "Dia sem trade conta como $0 (cripto roda todo dia); a série usa o dia UTC, como o relatório de P&L.",
+    "Retorno diário = P&L líquido (taxas da corretora já descontadas) ÷ capital no início da amostra; impostos não incluídos.",
+    "Dia sem operação conta como $0 (cripto roda todo dia); a série usa o dia UTC, como o relatório de P&L.",
     "Cenários: conservador = percentil 25 dos dias, observado = média, otimista = percentil 75.",
     "Mensal = diário × dias/mês escolhidos (30 corridos ou 22 úteis); extrapolação linear de uma amostra curta.",
     "Tempo até o alvo reinveste 100% do lucro ao retorno diário observado (juros compostos), sem saques nem depósitos.",
@@ -179,6 +179,12 @@ def _money(v: float) -> str:
     return f"${v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+def _num(v: float) -> str:
+    """Número curto no padrão brasileiro: "15,31", "1.680", "20"."""
+    s = f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return s.rstrip("0").rstrip(",") if "," in s else s
+
+
 def _recommendations(sim: Dict[str, Any], stats: Dict[str, Any]) -> List[str]:
     obs, req, risks, tgt = sim["scenarios"][1], sim["required"], sim["risks"], sim["target"]
     target = tgt["daily_usd"]
@@ -187,11 +193,11 @@ def _recommendations(sim: Dict[str, Any], stats: Dict[str, Any]) -> List[str]:
         rec.append(f"Amostra curta: {stats['sample_days']} dia(s) de trades. Com menos de {MIN_SAMPLE_DAYS} dias a média diária "
                    "muda muito a cada dia novo; trate os números como ordem de grandeza.")
     if obs["daily_pct"] <= 0:
-        rec.append(f"O retorno observado é {obs['daily_pct']:.2f}%/dia (não positivo): nenhum capital alcança {_money(target)}/dia "
+        rec.append(f"O retorno observado é {_num(obs['daily_pct'])}%/dia (não positivo): nenhum capital alcança {_money(target)}/dia "
                    "nesse ritmo. Antes de simular capital, a estratégia precisa fechar o período no positivo.")
         return rec
     if target > 0:
-        rec.append(f"Com o retorno observado de {obs['daily_pct']:.2f}%/dia, {_money(target)}/dia exige ~{_money(req['capital'])} de capital; "
+        rec.append(f"Com o retorno observado de {_num(obs['daily_pct'])}%/dia, {_money(target)}/dia exige ~{_money(req['capital'])} de capital; "
                    f"no capital atual ({_money(sim['capital'])}) a expectativa é {_money(obs['daily_usd'])}/dia "
                    f"({_money(obs['monthly_usd'])}/mês em {sim['days_per_month']} dias).")
         if req["days_to_target"] == 0:
@@ -203,15 +209,15 @@ def _recommendations(sim: Dict[str, Any], stats: Dict[str, Any]) -> List[str]:
         else:
             rec.append(f"Reinvestindo ao ritmo observado o capital não chega a {_money(req['capital'])} em {MAX_DAYS} dias.")
         if req["cycles_needed_per_day"] is not None:
-            rec.append(f"Alternativa no capital atual: {req['cycles_needed_per_day']:g} ciclos/dia a {_money(req['pnl_per_cycle'])}/ciclo, "
-                       f"vs. {req['cycles_observed_per_day']:g} ciclos/dia observados.")
+            rec.append(f"Alternativa no capital atual: {_num(req['cycles_needed_per_day'])} ciclos/dia a {_money(req['pnl_per_cycle'])}/ciclo, "
+                       f"vs. {_num(req['cycles_observed_per_day'])} ciclos/dia observados.")
         if req["sheet"]:
             sh = req["sheet"]
-            rec.append(f"Faixa da estratégia para ~{_money(req['capital'])}: banca {sh['label']} → 1ª ordem ${sh['first_order']}, "
-                       f"stop ${sh['stop']}, {sh['coins']} moeda(s).")
+            rec.append(f"Faixa da estratégia para ~{_money(req['capital'])}: banca {sh['label']} → 1ª ordem ${_num(sh['first_order'])}, "
+                       f"stop ${_num(sh['stop'])}, {sh['coins']} moeda(s).")
     if risks["stop_pct_of_capital"] is not None:
-        rec.append(f"Risco: o stop de portfólio (${risks['stop_usd']:g}) vale {risks['stop_pct_of_capital']:.0f}% do capital atual"
+        rec.append(f"Risco: o stop de portfólio (${_num(risks['stop_usd'])}) vale {risks['stop_pct_of_capital']:.0f}% do capital atual"
                    + (f" e {risks['stop_pct_of_required']:.0f}% do capital necessário" if risks["stop_pct_of_required"] is not None else "")
                    + "; um stop apaga " + (f"~{risks['stop_usd'] / obs['daily_usd']:.0f} dia(s) de lucro observado." if obs["daily_usd"] > 0 else "o lucro."))
-    rec.append("Valores líquidos de fees da corretora; impostos não incluídos. Simulação, não recomendação de investimento.")
+    rec.append("Valores líquidos das taxas da corretora; impostos não incluídos. Simulação, não recomendação de investimento.")
     return rec

@@ -469,7 +469,7 @@ def test_fills_page_and_menu_item_are_wired(tmp_path):
     client = app.test_client()
     _login(client)
     html = client.get("/").data.decode()
-    assert re.search(r'<a class="nav-item" href="#fills" data-page="fills" title="Histórico de fills">.*?<span>Histórico de fills</span></a>', html)
+    assert re.search(r'<a class="nav-item" href="#fills" data-page="fills" title="Histórico de execuções">.*?<span>Execuções</span></a>', html)
     for i in ("fills-table", "fills-filters", "fl-symbol", "fl-side", "fl-from", "fl-to", "fills-csv", "fills-pager"):
         assert f'id="{i}"' in html, i
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
@@ -647,7 +647,7 @@ def test_index_requires_auth_returns_html():
     assert _login(client).status_code == 302
     r = client.get("/")
     assert r.status_code == 200
-    assert b"Forward test" in r.data
+    assert "Teste ao vivo".encode() in r.data and b"Forward test" not in r.data   # termo em inglês só dentro de tabela
     assert b"socket.io" in r.data.lower() or b"socket.io" in r.data
     # Topo: relógio (main.js atualiza a cada segundo), toggle de tema e Sair (POST com CSRF).
     assert b'id="clock"' in r.data and b'id="theme-toggle"' in r.data
@@ -700,14 +700,17 @@ def test_martingale_dashboard_is_ring_legs_sheet_pnl_health():
     _login(client)
     html = client.get("/").data.decode()
     assert "mg-card" not in html and "mg-params" not in html and "Escada martingale" not in html
-    for i in ("status", "tile-equity", "tile-unreal", "tile-today", "pos-card", "eqperf-row", "rdist-row", "legs-sum"):
+    for i in ("status", "tile-equity", "tile-unreal", "tile-today", "hold-card", "eqperf-row", "rdist-row", "legs-sum"):
         assert f'id="{i}"' in html, i
     assert html.index('id="eq-card"') < html.index('id="eqperf-row"') < html.index('id="perf-card"') < html.index("</section>", html.index('id="eqperf-row"'))   # Equity está na grade da visão geral; Performance fica na linha de baixo
     assert html.index('id="rdist-row"') < html.index('id="cal-card"') < html.index("</section>", html.index('id="rdist-row"'))
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "'tradingbot-open:' + d.id" in js
     # Equity/Não realizado/Realizado hoje somem em qualquer conta (duplicam os KPIs do topo); stop só com martingale
-    assert "$('ft-card').hidden = $('pos-card').hidden = $('rdist-row').hidden = !!m; $('ring-card').hidden = $('legs-card').hidden = $('tile-stop').hidden = !m;" in js
+    # posições têm um lugar só: escadas (#legs-card) com martingale, tabela agrupada (#hold-card) sem; a lista #pos-card saiu.
+    # O anel de alocação vale para qualquer conta com posição (renderRing decide), não só com martingale.
+    assert "$('ft-card').hidden = $('hold-card').hidden = $('rdist-row').hidden = !!m; $('legs-card').hidden = $('tile-stop').hidden = !m;" in js
+    assert 'id="pos-card"' not in html and "function renderPositions(" not in js and "$('ring-card').hidden = !m && !list.length;" in js
     assert "$('tile-equity').hidden = $('tile-unreal').hidden = $('tile-today').hidden = true;" in js
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
     assert ".ring-card .status { flex:none; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); grid-auto-rows:1fr;" in css
@@ -739,15 +742,26 @@ def test_ring_card_badges_and_legs_list():
     html = client.get("/").data.decode()
     ring = html.split('id="ring-card"')[1].split("</section>")[0]
     assert html.index('id="ring-card"') < html.index('class="status"')
-    assert '<svg class="ring"' in ring and 'id="rg4"' in ring and 'id="ring-segs"' in ring
-    assert 'id="ring-badges"' in ring and 'id="ring-center"' in ring and 'id="ring-state"' in ring
+    assert '<svg class="ring"' in ring and '<circle class="ring-track"' in ring and 'id="ring-segs"' in ring
+    assert 'id="ring-center"' in ring and 'id="ring-state"' in ring and 'id="ring-list"' in ring
+    assert "ring-badges" not in html and "linearGradient" not in ring   # sem etiquetas flutuando sobre o anel nem gradiente por fatia
     legs = html.split('id="legs-card"')[1].split("</section>")[0]
     assert "Posições abertas" in legs and 'id="legs-sum"' in legs and 'id="mg-list"' in legs
     assert 'id="legs-card"' in html.split('<div class="page" data-page="overview"')[1].split('<div class="page"')[0]
     for b in ("btn-pause", "btn-resume", "btn-close-all"):
         assert f'id="{b}"' in legs and html.count(f'id="{b}"') == 1
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
-    assert "function renderRing(" in js and "ring-badge" in js
+    css = open("trading_bot/web/static/css/style.css", encoding="utf-8").read()
+    # anel: fatias com canto arredondado e vao fino, 5 cores em ordem fixa (o resto neutro), destaque no mouse/clique
+    assert "function renderRing(" in js and "function ringSlice(a0, a1)" in js and "function ringFocus()" in js
+    assert "const ringColor = (i) => `var(--ring-${i < RING_COLORS ? i + 1 : 'rest'})`;" in js and "RING_COLORS = 5" in js
+    assert 'class="ring-row" data-symbol="${esc(p.symbol)}" aria-pressed="false"' in js   # legenda clicavel (teclado incluso)
+    assert "ring-badge" not in js and "ring-mk" not in js and "i % 5" not in js           # cor nunca repete em ciclo
+    assert "$('ring-card').addEventListener('pointerover'" in js and "if (e.pointerType !== 'mouse') return;" in js
+    assert ":root { --ring-1:#9887ef; --ring-2:#e76624; --ring-3:#00a888; --ring-4:#d28e05; --ring-5:#e24d8b; --ring-rest:#5d627b; }" in css
+    assert ':root[data-theme="light"] { --ring-1:#6a4ce2;' in css and "#ring-segs.focus .ring-seg:not(.on) { opacity:.28; }" in css
+    assert ".ring-seg { fill:var(--c); stroke:var(--c); stroke-width:8; stroke-linejoin:round;" in css and ".ring-seg.sel" not in css   # o par escolhido nao vira mais contorno tracejado
+    assert '<circle class="ring-orbit" cx="160" cy="160" r="107"/>' in ring and "RING_RO = 147, RING_RI = 121" in js
 
 
 def test_legs_drawdown_flag_ui_present():
@@ -899,14 +913,14 @@ def test_shell_sidebar_kpis_and_pages():
     assert 'id="kpi-margin-bar"' in html and 'id="kpi-unreal-legs"' in html
     assert "Depósito" not in html and "Buy Coin" not in html   # conta de perpétuos, não spot
     # cada card segue existindo exatamente uma vez, agora dentro de uma página
-    for i in ("ring-card", "legs-card", "status", "ft-card", "pos-card", "pnl-card", "eqperf-row", "sheet-card", "trades-card", "rdist-row", "eng-card", "health-card"):
+    for i in ("ring-card", "legs-card", "status", "ft-card", "hold-card", "pnl-card", "eqperf-row", "sheet-card", "trades-card", "rdist-row", "eng-card", "health-card"):
         assert html.count(f'id="{i}"') == 1, i
     body = html.split("<main")[1]
     assert body.index('id="pnl-card"') > body.index('data-page="pnl"') and body.index('id="sheet-card"') > body.index('data-page="sheet"')
     assert client.get("/static/css/shell.css").status_code == 200
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "function showPage(" in js and "function renderKpis(" in js and "hashchange" in js
-    assert "function futLine(" in js and js.count("${futLine(") == 1   # posições Donchian; as pernas do martingale têm a própria grade
+    assert "function futLine(" in js and js.count("${futLine(") == 1   # posições Donchian (linha extra da tabela); as pernas do martingale têm a própria grade
 
 
 def test_live_always_carries_sheet_and_js_renders_it_without_runner():
@@ -1193,14 +1207,18 @@ def test_overview_tables_have_filters_sort_and_drain_button():
     hold = html.split('id="hold-card"')[1].split("</section>")[0]
     watch = html.split('id="watch-card"')[1].split("</section>")[0]
     assert 'id="hold-filters"' in hold and 'id="hold-q"' in hold and [m for m in re.findall(r'data-f="([^"]*)"', hold)] == ["", "LONG", "SHORT"]
-    assert [m for m in re.findall(r'data-sort="([^"]+)"', hold)] == ["symbol", "quantity", "notional", "roe", "notional"]
-    assert 'id="hold-drain-h"' in hold and 'colspan="7"' in hold
+    assert [m for m in re.findall(r'data-sort="([^"]+)"', hold)] == ["symbol", "pnl", "roe", "notional", "age"]
+    # Drenagem saiu da tabela (oculta com martingale, onde o botão faz sentido) e foi para o card das escadas
+    assert 'id="hold-drain-h"' not in html and 'colspan="8"' in hold and 'id="hold-note" hidden' in hold
     assert 'id="watch-filters"' in watch and 'id="watch-q"' in watch and [m for m in re.findall(r'data-f="([^"]*)"', watch)] == ["", "active", "green", "yellow", "red"]
     assert [m for m in re.findall(r'data-sort="([^"]+)"', watch)] == ["symbol", "last", "change", "star"]
     maria = app.test_client()
     _login(maria, user="maria", pw="senha-forte")
-    assert 'id="hold-drain-h"' not in maria.get("/").data.decode()
+    assert 'data-role="admin"' in html and 'data-role="admin"' not in maria.get("/").data.decode()   # botão Drenar só pro admin
     js = client.get("/static/js/main.js").data.decode()
+    legs_js = js.split("function renderLegs(")[1].split("// ───────── Anel da carteira")[0]
+    assert "const canDrain = document.body.dataset.role === 'admin'" in legs_js and "data-drain=" in legs_js
+    assert "$('mg-list').addEventListener('click', async (e) => {\n        const btn = e.target.closest('[data-drain]')" in js
     assert js.count("function tableView(") == 1 and "tableView('hold'" in js and "tableView('watch'" in js
     assert "data-drain=" in js and "'/api/control/drain'" in js and "confirm(on ?" in js and "'Manter' : 'Drenar'" in js
     assert '<span class="badge warn">drenando</span>' in js
@@ -1285,6 +1303,114 @@ def test_control_endpoints_require_auth():
 
 
 # ---------- Coletor de dados ----------
+
+
+def test_collect_summary_liquidation_is_account_level_cushion(monkeypatch):
+    """summary.liquidation = quanto a equity pode cair até a margem de manutenção (liquidação da CONTA em margem cruzada);
+    None quando a corretora não informa a manutenção. O painel mostra isso no lugar do preço de liquidação por posição."""
+    monkeypatch.setattr(global_config, "SIMULATED_BALANCE_USD", 0.0, raising=False)
+    bot = _make_bot(initial_capital=100.0, last_known_balance=120.0, total_pnl=20.0)
+    bot.exchange = SimpleNamespace(
+        get_daily_pnl_from_binance=lambda: {"total": 0.0}, get_open_positions=lambda: [],
+        get_account_info=lambda: {"wallet_balance": 120.0, "unrealized_pnl": -20.0, "maintenance_margin": 5.0},
+    )
+    liq = dashboard_data.collect_summary(bot)["liquidation"]
+    assert liq == {"maintenance_margin": 5.0, "cushion_usd": 95.0, "cushion_pct": 95.0}   # equity 100 − manutenção 5
+    other = _make_bot(initial_capital=100.0, last_known_balance=120.0, total_pnl=20.0)
+    other.exchange = SimpleNamespace(
+        get_daily_pnl_from_binance=lambda: {"total": 0.0}, get_open_positions=lambda: [],
+        get_account_info=lambda: {"wallet_balance": 120.0, "unrealized_pnl": -20.0},
+    )
+    assert dashboard_data.collect_summary(other)["liquidation"] is None
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
+    assert "const lq = s.liquidation, tl = $('tile-liq'); tl.hidden = !lq || !positions.length;" in js
+    assert 'id="tile-liq" hidden' in html and "Distância até a liquidação" in html
+
+
+def test_numbers_use_brazilian_format_everywhere_in_js():
+    """Preços e quantidades saíam em en-US ("1,455.7", "68,889.7") ao lado de valores em pt-BR ("$14.752,08")."""
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert "'en-US'" not in js and js.count("toLocaleString('pt-BR'") >= 4
+    price = js.split("price(v) {")[1].split("\n")[0]
+    assert "toLocaleString('pt-BR'" in price
+
+
+def test_risk_panel_sits_right_below_the_balance_cards():
+    """Painel de risco no topo da visão geral: queda atual contra o limite, margem em uso e distância até a liquidação
+    da conta (+ stop de portfólio com martingale), cada um com barra. Esses números saíram da linha de tiles e do card
+    "Margem em uso" (um lugar por número); "Desde o início" virou card do topo; a linha de tiles some se ficar vazia."""
+    html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
+    assert html.index('class="kpis kpis-top"') < html.index('id="risk-card"') < html.index('id="ring-stats"') < html.index('id="report-card"') < html.index('<div class="ov-grid">')
+    risk = html.split('id="risk-card"')[1].split("</section>")[0]
+    assert [m for m in re.findall(r'<span class="tl">([^<]+)</span>', risk)] == ["Queda atual desde o pico", "Margem em uso", "Distância até a liquidação", "Stop de portfólio"]
+    for i in ("st-dd", "st-dd-of", "st-dd-f", "st-dd-w", "rk-dd-m", "rk-margin", "rk-margin-f", "rk-margin-m", "st-liq", "st-liq-f", "rk-liq-m", "st-stop", "st-stop-f", "rk-stop-m"):
+        assert f'id="{i}"' in risk and html.count(f'id="{i}"') == 1, i
+    assert 'id="tile-liq" hidden' in risk and 'id="tile-stop" hidden' in risk and risk.count('role="progressbar"') == 4
+    status = html.split('id="status"')[1].split("</section>")[0]
+    assert "Queda desde o pico" not in status and "Desde o início" not in status and 'id="st-net"' not in html
+    assert 'id="kpi-net"' in html and "const netEl = $('kpi-net');" in js and "setTile('st-net'" not in js
+    assert "function riskMeter(id, pct, level) {" in js
+    assert "$('st-dd-of').textContent = `/ ${fmt.flat(lim)}% de limite`;" in js and "riskMeter('rk-dd-m', isNum(dd) ? dd / lim * 100 : null," in js
+    assert "riskMeter('rk-liq-m', 100 - lq.cushion_pct," in js and "riskMeter('rk-margin-m', pct, mLevel);" in js and "riskMeter('rk-stop-m'," in js
+    assert ".status-row:not(:has(.tile:not([hidden]))) { display:none; }" in css and ".risk .meter.hot i { background:var(--bad); }" in css
+
+
+def test_charts_and_loose_numbers_use_brazilian_format():
+    """Eixos dos gráficos (Chart.js e velas), rótulos das linhas de preço e valores da planilha saíam em formato
+    americano ("$10000", "0.44800", "15.31 ciclos/dia") ao lado do resto em pt-BR."""
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert js.count("callback: v => '$' + fmt.num(v, 0) }") == 2 and "Number(v).toFixed(0) }" not in js
+    assert "localization: { locale: 'pt-BR', priceFormatter: (v) => fmt.num(v, g.dec) }" in js and "g.dec = dec;" in js
+    assert ".toFixed(4)} USDT" not in js and "fmt.num(Math.abs(l.unrealized_pnl_usd), 4)} USDT" in js
+    assert "flat(v) {" in js and "$${r.stop}" not in js and "$${pj.next_bank}" not in js and "$${nxt[1]}" not in js
+    assert "function mmdd(v) { const s = String(this.getLabelForValue(v));" in js   # eixo de datas em dia/mês
+    from trading_bot.web import simulation
+    assert simulation._num(15.31) == "15,31" and simulation._num(1680) == "1.680" and simulation._num(20.5) == "20,5"
+
+
+def test_no_text_below_12px_and_top_cards_never_clip():
+    """Texto de apoio vivia em 10–11,5px; o piso agora é 12px (só letras dentro de ícones ficam menores). Os 4 cards
+    do topo viram 2×2 antes de ficarem estreitos demais para o valor (cortava com e sem o menu lateral)."""
+    import re as _re
+    keep = (".cell-coin .coin", ".ai-avatar", ".pnl-cal .day b { font-size:9.5px")
+    for name in ("style.css", "shell.css"):
+        for line in open(f"trading_bot/web/static/css/{name}", encoding="utf-8").read().split("\n"):
+            for m in _re.finditer(r"font-size:(\d+(?:\.\d+)?)px", line):
+                rule = line[line.rfind("}", 0, m.start()) + 1:m.end()]
+                assert float(m.group(1)) >= 12 or any(k in rule for k in keep), (name, rule)
+    css = open("trading_bot/web/static/css/style.css", encoding="utf-8").read()
+    shell = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
+    assert "small { font-size:max(12px, .86em); }" in css
+    assert "@media (max-width: 980px), (min-width: 1101px) and (max-width: 1220px) { .kpis-top { grid-template-columns:repeat(2, minmax(0,1fr)); } }" in shell
+    assert "@media (max-width: 480px) { .kpis-top { grid-template-columns:1fr; } }" in shell
+    kpi_s = [l for l in shell.split("\n") if l.startswith(".kpi-s {")][0]
+    assert "white-space:normal" in kpi_s and "ellipsis" not in kpi_s   # subtítulo quebra, nunca "…"
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert "const tickFont = { family: 'IBM Plex Mono', size: 12 };" in js
+
+
+def test_panel_copy_is_portuguese_and_each_number_has_one_place():
+    """Termos em inglês fora de tabela (trades, win rate, open interest, fees, snapshot, watchlist…) e números repetidos
+    (saldo atual no gráfico, contagem de posições no tile, nº de operações em três lugares) saíram."""
+    html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    for term in ("Trades por semana", "Drawdown máximo", "funding pagos", "Open interest", "Watchlist da estratégia", "<h2>Trades</h2>",
+                 "Win rate", "Profit factor", ">Notional<", ">Fee<", "fees da corretora", "e fills direto"):
+        assert term not in html, term
+    for term in ("trade(s)", "win rate", "dia(s) com snapshot", "fees da corretora", "IC 95%", "(bootstrap)", "% notional", "equity bruto"):
+        assert term not in js, term
+    # um lugar por número
+    assert "`partindo de ${fmt.money(first.y)} em ${fmt.dateTime(first.x)}" in js and "a ${fmt.money(last.y)} (" not in js
+    assert "$('tile-pos').hidden = !max;" in js and 'id="tile-pos" hidden' in html
+    assert "'dividida por par'" in js and "operações fechadas · taxas" not in js and "financiamento acumulado ${" not in js
+    assert "$('hold-total-w').hidden = !pos.length;" in js and 'id="hold-total-w"' in html
+    assert "const multiStrat = new Set(rows.map(t => t.strategy_type)).size > 1;" in js   # sem "martingale_hedge" em toda linha
+    from trading_bot.web import forward_test
+    src = open(forward_test.__file__, encoding="utf-8").read()
+    assert "IC 95%" not in src and "com 95% de confiança, o resultado médio por operação é positivo" in src
 
 
 def test_collect_summary_includes_kpis(monkeypatch):
@@ -2143,6 +2269,56 @@ def test_max_drawdown_is_worst_floating_dd_since_reset(monkeypatch):
     assert "max_drawdown" in dashboard_data.collect_history(_make_bot())
     html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
     assert 'id="st-dd-w"' in html
+
+
+def test_chart_events_mark_restarts_and_closing_bursts(tmp_path, monkeypatch):
+    # Marcadores do gráfico do saldo: reinícios do robô (restart.log) e rajadas de fechamentos (4+ em sequência,
+    # cada um a até 3 min do anterior) explicam as quedas bruscas da curva.
+    from datetime import datetime, timedelta, timezone
+    t0 = datetime(2026, 12, 1, 14, 30, tzinfo=timezone.utc)
+
+    def closed(sec, net, why="Take Profit"):
+        return {"symbol": "BTCUSDT", "exit_time": (t0 + timedelta(seconds=sec)).isoformat(), "pnl_net": net, "close_reason": why}
+
+    trades = [closed(-7200, 3.0), closed(-7100, 2.0),                                   # 2 fechamentos: ciclo normal, não é rajada
+              closed(0, -30.0, "Stop de portfólio"), closed(20, -25.5, "Stop de portfólio"), closed(150, -10.0, "Stop de portfólio"),
+              closed(300, 4.0), closed(460, -1.0, "Manual"),                            # 5 encadeados (cada gap ≤ 180 s)
+              closed(900, 1.0), closed(905, 1.0), closed(910, 1.0),                     # 3 juntos: abaixo do mínimo
+              {"symbol": "ETHUSDT", "timestamp": t0.isoformat()}]                       # ainda aberto: sem exit_time
+    store = SimpleNamespace(recent_trades=lambda limit=500: list(reversed(trades)))     # a ordem de leitura não importa
+    d = tmp_path / "acc"
+    d.mkdir()
+    (d / "restart.log").write_text(
+        "[2026-12-01 14:36:00] Iniciando bot (backoff=5s)\n"
+        "[2026-12-01 14:36:09] Bot saiu code=1\n"                                       # saída não é início
+        "linha sem data\n"
+        "[2026-12-02 03:00:05] Iniciando bot (backoff=10s)\n", encoding="utf-8")
+    worker = SimpleNamespace(trade_store=store, runtime_dir=str(d), readonly=False)
+    ev = dashboard_data.collect_chart_events(worker)
+    local = lambda s: datetime.strptime(s, "%Y-%m-%d %H:%M:%S").astimezone(timezone.utc).isoformat()   # o log usa a hora local da VM
+    assert ev["restarts"] == [local("2026-12-01 14:36:00"), local("2026-12-02 03:00:05")]
+    assert ev["close_bursts"] == [{"t": t0.isoformat(), "t_end": (t0 + timedelta(seconds=460)).isoformat(), "count": 5,
+                                   "net": -62.5, "reason": "Stop de portfólio"}]
+    assert dashboard_data.CLOSE_BURST_MIN == 4 and dashboard_data.CLOSE_BURST_GAP_S == 180
+    # conta só-leitura não tem robô (nem pasta): nada a marcar; o robô deste processo lê o restart.log do RUNTIME_DIR
+    assert dashboard_data.collect_chart_events(SimpleNamespace(readonly=True, trade_store=None)) == {"restarts": [], "close_bursts": []}
+    monkeypatch.setattr(global_config, "RUNTIME_DIR", str(d), raising=False)
+    assert len(dashboard_data.collect_chart_events(_make_bot())["restarts"]) == 2
+    monkeypatch.setattr(global_config, "RUNTIME_DIR", str(tmp_path / "vazio"), raising=False)
+    assert dashboard_data.collect_history(_make_bot())["chart_events"] == {"restarts": [], "close_bursts": []}   # viaja no /api/history
+    # painel: marcador sobre a curva (triângulo/losango), linha vertical nos dois gráficos e legenda só quando há a marca
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    css = open("trading_bot/web/static/css/style.css", encoding="utf-8").read()
+    html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
+    assert "renderEquity(hs.portfolio_history || [], hs.recent_trades || [], hs.chart_events);" in js
+    assert "pointStyle: evs.map(e => e.ev.k === 'restart' ? 'triangle' : 'rectRot')" in js and js.count("plugins: [evLines]") == 2
+    assert "charts.eq.data.datasets = [dsEv, dsMarks, dsLine];" in js and "near = (t1 - t0) / 40" in js
+    assert "`robô reiniciou ${e.n}×${when}`" in js and "`${e.n} operações fechadas de uma vez${when}`" in js
+    legend = html.split('id="drawdown-chart"')[1].split("</p>")[0]
+    assert '<span id="lg-restart" hidden><i class="sw sw-tri"></i>robô reiniciou</span>' in legend
+    assert '<span id="lg-burst" hidden><i class="sw sw-dia"></i>muitos fechamentos de uma vez</span>' in legend
+    assert '<span id="lg-trade" hidden>' in legend and "$('lg-restart').hidden = !evs.some(e => e.ev.k === 'restart');" in js
+    assert ".sw-tri {" in css and ".sw-dia {" in css
 
 
 def test_pnl_details_and_income_tabs_paginate_client_side():
@@ -3235,8 +3411,10 @@ def test_overview_grid_cards_and_ids():
     html = client.get("/").data.decode()
     ov = html.split('<div class="page" data-page="overview"')[1].split('<div class="page"')[0]
     assert ov.index('id="ring-stats"') < ov.index('<div class="ov-grid">')   # linha de KPIs (drawdown/posições/desde o início/stop) acima da grade
-    grid = ov.split('<div class="ov-grid">')[1].split('id="legs-card"')[0]
-    order = ["eq-card", "ring-card", "mini-assets", "ov-chart-card", "ctl-card", "watch-card", "gauge-card", "pulse-card", "hold-card", "act-card", "tact-card"]
+    grid = ov.split('<div class="ov-grid">')[1].split('id="status"')[0]
+    # posições (tabela ou escadas) antes de atividade; resumo de ontem acima da grade; teste ao vivo e performance por último
+    order = ["eq-card", "ring-card", "mini-assets", "ov-chart-card", "ctl-card", "watch-card", "gauge-card", "pulse-card", "hold-card", "legs-card", "act-card", "tact-card"]
+    assert ov.index('id="ring-stats"') < ov.index('<div class="ov-grid">') < ov.index('id="status"') < ov.index('id="ft-card"') < ov.index('id="eqperf-row"')
     idx = [grid.index(f'id="{i}"') for i in order]
     assert idx == sorted(idx)
     for i in order + ["kpi-avail", "ov-sym", "ov-tf", "ov-expand", "ov-price", "ov-chart", "ctl-pause", "ctl-resume", "ctl-close", "ctl-pair", "ctl-first", "ctl-stop", "ctl-band", "ctl-cycles", "ctl-lev",
@@ -3247,7 +3425,9 @@ def test_overview_grid_cards_and_ids():
     assert "Buy" not in grid and "Comprar " not in grid and "Vender" not in grid   # controle rápido nunca manda ordem manual
     assert html.index('id="ring-stats"') < html.index('id="legs-card"') < html.index('id="eqperf-row"')
     kpis = html.split('class="kpis kpis-top"')[1].split("</section>")[0]
-    assert kpis.count("<article") == 6 and kpis.count("<article class=\"kpi\" hidden>") == 2   # não realizado e funding ficam ocultos
+    # 4 visíveis (saldo, hoje, desde o início, disponível); margem (agora no painel de risco), não realizado e funding ficam ocultos
+    assert kpis.count("<article") == 7 and kpis.count("<article class=\"kpi\" hidden") == 3
+    assert [m for m in re.findall(r'<span class="kpi-l">([^<]+)</span>', kpis.split('<article class="kpi" hidden')[0])] == ["Saldo total", "Resultado de hoje", "Desde o início"]
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     for fn in ("renderOverview(", "renderHold(", "renderCtl(", "renderGauge(", "renderPulse(", "renderActivity(", "renderTact(", "renderWatch(", "renderMini(", "ovFetchChart("):
         assert "function " + fn in js, fn
@@ -3261,8 +3441,9 @@ def test_overview_grid_cards_and_ids():
 
 
 def test_overview_positions_table_paginates_four_rows():
-    """Posições (visão geral): pager de 4 linhas (POS_PAGE_SIZE) com "a–b de n", botões com aria-label/disabled nas
-    pontas, filtro/busca/ordenação voltam à página 1 e trocar de página só re-renderiza (sem fetch)."""
+    """Posições (visão geral): uma linha por PAR (LONG + SHORT = hedge, pernas no clique), pager de 12 pares
+    (POS_PAGE_SIZE) com "a–b de n", botões com aria-label/disabled nas pontas, filtro/busca/ordenação voltam à
+    página 1 e trocar de página só re-renderiza (sem fetch)."""
     from trading_bot.web.app import create_app
     app, _ = create_app(_make_bot())
     client = app.test_client()
@@ -3271,9 +3452,12 @@ def test_overview_positions_table_paginates_four_rows():
     assert 'id="hold-pager"' in hold and 'id="hold-prev"' in hold and 'id="hold-next"' in hold and 'id="hold-page"' in hold
     assert hold.count('aria-label="Página anterior"') == 1 and hold.count('aria-label="Próxima página"') == 1
     js = client.get("/static/js/main.js").data.decode()
-    assert "const POS_PAGE_SIZE = 4;" in js
+    assert "const POS_PAGE_SIZE = 12;" in js
     hold_js = js.split("function renderHold(")[1].split("function renderActivity(")[0]
-    assert "rows.slice(start, start + POS_PAGE_SIZE)" in hold_js and "${start + i + 1}" in hold_js   # numeração # global
+    assert "rows.slice(start, start + POS_PAGE_SIZE)" in hold_js and 'data-hold="${esc(g.symbol)}"' in hold_js and "holdOpen.has(g.symbol)" in hold_js
+    # sem campos vazios repetidos: stop/TP só quando a posição tem; sem nenhum, um aviso único (#hold-note); sem a tag da estratégia
+    assert "p.custom_stop_loss > 0 ? `stop ${fmt.price(p.custom_stop_loss)}` : ''" in hold_js and "note.hidden = !pos.length || pos.some(hasLevels);" in hold_js
+    assert "esc(p.strategy_type)" not in js and "(preço ${fmt.pct(p.unrealized_pnl_percent)})" in hold_js   # variação do preço rotulada, ROE na coluna própria
     assert "`${start + 1}–${Math.min(start + POS_PAGE_SIZE, rows.length)} de ${rows.length}`" in hold_js
     assert "$('hold-prev').disabled = page <= 1; $('hold-next').disabled = page >= pages;" in hold_js
     assert "renderHold(((state.live || {}).positions) || [])" in hold_js.split("const holdPage = ")[1]   # sem fetch

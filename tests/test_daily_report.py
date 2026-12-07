@@ -60,8 +60,26 @@ def test_collect_counts_only_yesterday_with_best_worst_fees_credits_restarts(mon
     assert set(facts["account_day"]) == {"net", "realized", "fees", "funding"}   # mesmo extrato do card Hoje / Análise da conta
     # texto sem IA a partir dos mesmos fatos: três títulos + o líquido
     txt = dr.fallback_text(facts)
-    assert all(b in txt for b in dr.BLOCKS) and "1.30 USDT" in txt and "reiniciou 2 vez(es)" in txt and "pausado" in txt
-    assert f"extrato da corretora, o dia fechou em {facts['account_day']['net']:.2f} USDT" in txt
+    assert all(b in txt for b in dr.BLOCKS) and "1,30 USDT" in txt and "1.30 USDT" not in txt and "pausado" in txt
+    # reinícios e dia negativo saíram da prosa: viram selos de alerta calculados por código (alerts)
+    assert "reinici" not in txt and "O dia fechou com prejuízo" not in txt
+    assert dr.alerts(facts) == [{"key": "restarts", "level": "warn", "title": "Robô reiniciado 2 vezes",
+                                 "detail": "Em cada reinício o robô fica alguns instantes sem operar. Se repetir nos próximos dias, avise o operador."}]
+    many_restarts = dr.alerts({"restarts": 25, "account_day": {"net": -12.5}})
+    assert [(a["key"], a["level"], a["title"]) for a in many_restarts] == [
+        ("restarts", "bad", "Robô reiniciado 25 vezes"), ("negative_day", "warn", "Dia fechou no prejuízo: -12,50 USDT")]
+    assert "Avise o operador." in many_restarts[0]["detail"] and "extrato da corretora" in many_restarts[1]["detail"]
+    assert dr.alerts({"restarts": 1})[0]["title"] == "Robô reiniciado 1 vez" and dr.RESTARTS_CRITICAL == 5
+    # sem extrato, o dia negativo vem das rodadas fechadas; sem fatos, nenhum selo
+    assert [a["key"] for a in dr.alerts({"closed_trades": {"count": 2, "pnl_net": -0.4}})] == ["negative_day"]
+    assert dr.alerts({}) == [] and dr.alerts({"restarts": 0, "closed_trades": {"count": 0, "pnl_net": 0.0}}) == []
+    assert "NÃO entram no texto" in dr.SYSTEM_PROMPT   # o modelo não repete o que já é selo
+    assert f"extrato da corretora, o dia fechou em {dr._br(facts['account_day']['net'])} USDT" in txt
+    # muitas posições fundas: uma frase só (uma por posição enchia o card, que agora fica no topo da página)
+    many = {**facts, "open_legs": [{"symbol": f"C{i}USDT", "side": "LONG", "level": 3 + i} for i in range(5)]}
+    att = dr.fallback_text(many).split("ATENÇÃO\n")[1].split("\nHOJE")[0]
+    assert att.count("o robô já fez") == 1 and "Em 5 posições" in att and "C4USDT (aposta na alta, 7 entradas)" in att
+    assert dr._br(1234.5) == "1.234,50" and dr._br(-2.1) == "-2,10" and dr._br(None) == "0,00"
     # vocabulário leigo: "rodada", nunca "ciclo"/"nível"/"perna"/"PnL"
     assert "rodada" in txt and not any(w in txt.lower() for w in ("ciclo", "nível", "perna", "pnl"))
 
@@ -73,6 +91,7 @@ def test_get_generates_once_then_serves_stored_and_force_is_admin_only(monkeypat
     assert r.status_code == 200, r.get_json()
     body = r.get_json()
     assert body["content"] == REPLY and body["fallback"] is False and body["model"] == dr.MODEL and body["day"] == dr.yesterday()
+    assert [(a["key"], a["level"]) for a in body["alerts"]] == [("restarts", "warn")]   # 2 reinícios ontem no restart.log
     call = provider.calls[0]
     assert call["system"] == dr.SYSTEM_PROMPT and "tools" not in call and f'"account_id": {aid}' in call["messages"][0]["content"]
     # prompt leigo: glossário compartilhado com o assistente + proibição de sugerir parâmetro + títulos exatos
@@ -80,7 +99,8 @@ def test_get_generates_once_then_serves_stored_and_force_is_admin_only(monkeypat
     row = app.config["PLATFORM"].report(aid, dr.yesterday())
     assert (row["model"], row["input_tokens"], row["output_tokens"]) == (dr.MODEL, 900, 80) and '"closed_trades"' in row["facts_json"]
     # 2ª leitura vem do banco, sem chamar o modelo; force como usuária comum → 403, sem chamada
-    assert client.get(f"/api/report/daily?account={aid}").get_json()["content"] == REPLY
+    again = client.get(f"/api/report/daily?account={aid}").get_json()
+    assert again["content"] == REPLY and [a["key"] for a in again["alerts"]] == ["restarts"]   # selos saem dos fatos gravados
     assert client.get(f"/api/report/daily?account={aid}&force=1").status_code == 403
     assert len(provider.calls) == 1
     assert client.get(f"/api/report/daily?account={aid}&day=ontem").status_code == 400
@@ -88,7 +108,15 @@ def test_get_generates_once_then_serves_stored_and_force_is_admin_only(monkeypat
     admin = app.test_client()
     _login(admin)
     app.config["PLATFORM"].save_report(1, dr.yesterday(), "x", "velho", "{}")
-    assert admin.get("/api/report/daily").get_json()["content"] == "velho"
+    old = admin.get("/api/report/daily").get_json()
+    assert old["content"] == "velho" and old["alerts"] == []   # relatório antigo, sem fatos: sem selo
+    html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
+    js = open("trading_bot/web/static/js/assistant.js", encoding="utf-8").read()
+    css = open("trading_bot/web/static/css/style.css", encoding="utf-8").read()
+    card = html.split('id="report-card"')[1].split("</section>")[0]
+    assert card.index('id="report-alerts"') < card.index('id="report-blocks"') and 'id="report-alerts" role="status" aria-label="Alertas do dia" hidden' in card
+    assert "al.hidden = !list.length;" in js and "el.querySelector('.ra-t').textContent = a.title" in js   # textContent: nada de HTML vindo do servidor
+    assert ".report-alert.bad { border-color:var(--bad); background:var(--bad-soft); }" in css
     assert admin.get("/api/report/daily?force=1").get_json()["content"].startswith("ONTEM\nde novo")
     assert app.config["PLATFORM"].report(1, dr.yesterday())["content"].startswith("ONTEM\nde novo") and len(provider.calls) == 2
 
@@ -99,7 +127,7 @@ def test_provider_failure_returns_code_fallback_and_stores_nothing(monkeypatch, 
             raise RuntimeError("api down sk-ant-secret")
     app, client, aid, plain, d = _setup(monkeypatch, tmp_path, Boom())
     body = client.get(f"/api/report/daily?account={aid}").get_json()
-    assert body["fallback"] is True and body["model"] == "" and all(b in body["content"] for b in dr.BLOCKS) and "1.30 USDT" in body["content"]
+    assert body["fallback"] is True and body["model"] == "" and all(b in body["content"] for b in dr.BLOCKS) and "1,30 USDT" in body["content"]
     assert app.config["PLATFORM"].report(aid, dr.yesterday()) is None
     # resposta sem os três títulos também cai no fallback (e não grava)
     app.config["REPORT_PROVIDER"] = FakeProvider([_text("só prosa solta")])

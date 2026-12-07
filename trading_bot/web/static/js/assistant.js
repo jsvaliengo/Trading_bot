@@ -21,7 +21,9 @@
             const r = await fetch('/api/report/daily' + (force ? '?force=1' : ''), { credentials: 'include' });
             const d = await r.json(); if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
             const blocks = $('report-blocks'); blocks.innerHTML = '';
-            const lines = String(d.content || '').split('\n').map(s => s.trim()).filter(Boolean);
+            // resumos gravados antes do padrão brasileiro trazem "263.13 USDT": só o decimal colado em USDT vira vírgula
+            const br = (s) => s.replace(/(\d)\.(\d{2})(?=\s*USDT)/g, '$1,$2');
+            const lines = br(String(d.content || '')).split('\n').map(s => s.trim()).filter(Boolean);
             let cur = null;
             lines.forEach(line => {
                 const title = line.replace(/[:：]$/, '');
@@ -29,6 +31,16 @@
                 if (!cur) { cur = document.createElement('div'); cur.className = 'report-block'; cur.innerHTML = '<h3>RESUMO</h3><p></p>'; blocks.appendChild(cur); }
                 const p = cur.querySelector('p'); p.textContent += (p.textContent ? ' ' : '') + line;
             });
+            // alertas reais (reinícios, dia no prejuízo) vêm prontos do servidor: selo visível acima do texto, não frase no parágrafo
+            const al = $('report-alerts'), list = Array.isArray(d.alerts) ? d.alerts : [];
+            al.innerHTML = '';
+            list.forEach(a => {
+                const el = document.createElement('div'); el.className = 'report-alert ' + (a.level === 'bad' ? 'bad' : 'warn');
+                el.innerHTML = '<span class="ra-ic" aria-hidden="true">!</span><b class="ra-t"></b><span class="ra-d"></span>';
+                el.querySelector('.ra-t').textContent = a.title || ''; el.querySelector('.ra-d').textContent = a.detail || '';
+                al.appendChild(el);
+            });
+            al.hidden = !list.length; card.classList.toggle('has-alert', list.some(a => a.level === 'bad'));
             $('report-sub').textContent = 'dia ' + String(d.day).split('-').reverse().join('/');
             const at = d.generated_at ? new Date(d.generated_at) : null;
             $('report-foot').textContent = d.fallback ? 'resumo automático (sem IA)'
@@ -164,7 +176,7 @@
             const b = d.billing || {};
             if (typeof b.free_remaining !== 'number') quota.textContent = '';
             else if (b.free_remaining > 0) quota.textContent = b.free_remaining + ' grátis restantes hoje';
-            else quota.textContent = 'cobrando dos créditos' + (b.charged_usdt > 0 ? ' (≈ $' + b.charged_usdt.toFixed(2) + ' por mensagem · saldo ' + Number(b.balance).toFixed(2) + ')' : '');
+            else quota.textContent = 'cobrando dos créditos' + (b.charged_usdt > 0 ? ' (≈ $' + b.charged_usdt.toFixed(2).replace('.', ',') + ' por mensagem · saldo ' + Number(b.balance).toFixed(2).replace('.', ',') + ')' : '');
         } catch (e3) {
             pending.remove();
             fail('sem resposta do servidor');

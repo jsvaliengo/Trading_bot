@@ -160,6 +160,17 @@ def test_account_balance_and_info(conn):
                                        "margin_balance": 299.0, "total_initial_margin": 50.0}
 
 
+def test_account_info_carries_maintenance_margin_only_when_bitget_reports_risk_rate(conn):
+    """crossedRiskRate = margem de manutenção ÷ equity da conta em margem cruzada: vira `maintenance_margin` (base da
+    "distância até a liquidação" do painel). Sem o campo na resposta, a chave não existe (nada inventado)."""
+    assert "maintenance_margin" not in conn.get_account_info()
+    conn.http.routes[("GET", "/api/v2/mix/account/accounts")] = {"code": "00000", "data": [{**ACCOUNTS[0], "crossedRiskRate": "0.04"}]}
+    info = conn.get_account_info()
+    assert info["maintenance_margin"] == pytest.approx(299.0 * 0.04) and info["margin_balance"] == 299.0
+    conn.http.routes[("GET", "/api/v2/mix/account/accounts")] = {"code": "00000", "data": [{**ACCOUNTS[0], "crossedRiskRate": ""}]}
+    assert "maintenance_margin" not in conn.get_account_info()
+
+
 def test_open_positions_in_hedge_mode(conn):
     conn.http.routes[("GET", "/api/v2/mix/position/all-position")] = {"code": "00000", "data": [
         {"symbol": "ADAUSDT", "holdSide": "long", "total": "30", "openPriceAvg": "0.49", "markPrice": "0.5",
