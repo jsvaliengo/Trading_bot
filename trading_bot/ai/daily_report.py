@@ -204,7 +204,7 @@ def fallback_text(facts: Dict[str, Any]) -> str:
     t = facts.get("closed_trades")
     ontem = ["Sem dado de rodadas fechadas."] if t is None else (
         ["Nenhuma rodada fechada."] if not t["count"] else
-        [f"O robô fechou {t['count']} rodada(s): {t['wins']} com lucro e {t['losses']} com prejuízo, resultado líquido {_br(t['pnl_net'])} USDT, "
+        [f"O robô fechou {t['count']} {'rodada' if t['count'] == 1 else 'rodadas'}: {t['wins']} com lucro e {t['losses']} com prejuízo, resultado líquido {_br(t['pnl_net'])} USDT, "
          f"já descontadas as taxas da corretora ({_br(t['fees'])} USDT).",
          f"Melhor rodada: {lado.get(t['best']['side'], '')} em {t['best']['symbol']} {_br(t['best']['pnl_net'])} USDT; "
          f"pior: {lado.get(t['worst']['side'], '')} em {t['worst']['symbol']} {_br(t['worst']['pnl_net'])} USDT."])

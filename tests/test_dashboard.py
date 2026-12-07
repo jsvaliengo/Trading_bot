@@ -216,7 +216,7 @@ def test_index_shows_logged_user_and_platform_placeholders():
     client = app.test_client()
     _login(client)
     html = client.get("/").data.decode()
-    assert 'id="profile"' in html and ">admin<" in html and "1 conta(s)" in html
+    assert 'id="profile"' in html and ">admin<" in html and "admin · 1 conta</small>" in html
     nav = html.split('<nav class="nav" id="nav">')[1].split("</nav>")[0]
     assert 'href="#accounts"' in nav and 'href="#users"' in nav and nav.count('aria-disabled="true"') == 0
     assert 'data-page="users"' in html and 'id="profile-btn"' in html and 'data-role="admin"' in html
@@ -572,7 +572,7 @@ def test_market_page_and_menu_item_are_wired():
     client = app.test_client()
     _login(client)
     html = client.get("/").data.decode()
-    assert re.search(r'<a class="nav-item" href="#market" data-page="market" title="Par ativo">.*?<span>Par ativo</span></a>', html)
+    assert re.search(r'<a class="nav-item" href="#market" data-page="market" title="Mercado">.*?<span>Mercado</span></a>', html)
     for i in ("mk-pairs", "mk-chart", "mk-tf", "mk-funding-chart", "mk-ls-chart", "mk-last", "mk-mark", "mk-funding", "mk-oi", "mk-ls"):
         assert f'id="{i}"' in html, i
     assert html.count("lightweight-charts@") == 1   # a mesma lib do modal 1m, carregada uma vez
@@ -895,7 +895,7 @@ def test_shell_sidebar_kpis_and_pages():
     html = client.get("/").data.decode()
     assert 'id="sidebar"' in html and 'id="sidebar-toggle"' in html and 'id="sidebar-backdrop"' in html
     assert 'id="sidebar-collapse"' not in html and 'nav-toggle' not in html   # rail fixa (wallet-rail.tsx): sem recolher nem accordion
-    assert html.count('class="nav-item" href=') == 12 and html.count('title="') >= 13   # 12 itens (admin: + Clientes, Créditos); nome no tooltip (rail só com ícones)
+    assert html.count('class="nav-item" href=') == 11 and html.count('title="') >= 12   # 11 itens (admin: + Clientes, Créditos, Usuários); nome no tooltip (rail só com ícones)
     assert 'href="#system" data-page="system" title="Sistema"' in html and 'href="#system/eng-card"' not in html   # Motor Donchian fica oculto fora do Donchian: um tile só
     pages = re.findall(r'<div class="page" data-page="([^"]+)"', html)
     assert pages == ["overview", "pnl", "sheet", "market", "fills", "sim", "accounts", "users", "clients", "credits", "system"]
@@ -1345,7 +1345,7 @@ def test_risk_panel_sits_right_below_the_balance_cards():
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
     assert html.index('class="kpis kpis-top"') < html.index('id="risk-card"') < html.index('id="ring-stats"') < html.index('id="report-card"') < html.index('<div class="ov-grid">')
     risk = html.split('id="risk-card"')[1].split("</section>")[0]
-    assert [m for m in re.findall(r'<span class="tl">([^<]+)</span>', risk)] == ["Queda atual desde o pico", "Margem em uso", "Distância até a liquidação", "Stop de portfólio"]
+    assert [m for m in re.findall(r'<span class="tl">([^<{]+)\{\{ info\(', risk)] == ["Queda atual desde o pico", "Margem em uso", "Distância até a liquidação", "Stop de portfólio"]
     for i in ("st-dd", "st-dd-of", "st-dd-f", "st-dd-w", "rk-dd-m", "rk-margin", "rk-margin-f", "rk-margin-m", "st-liq", "st-liq-f", "rk-liq-m", "st-stop", "st-stop-f", "rk-stop-m"):
         assert f'id="{i}"' in risk and html.count(f'id="{i}"') == 1, i
     assert 'id="tile-liq" hidden' in risk and 'id="tile-stop" hidden' in risk and risk.count('role="progressbar"') == 4
@@ -1385,11 +1385,13 @@ def test_no_text_below_12px_and_top_cards_never_clip():
     shell = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
     assert "small { font-size:max(12px, .86em); }" in css
     assert "@media (max-width: 980px), (min-width: 1101px) and (max-width: 1220px) { .kpis-top { grid-template-columns:repeat(2, minmax(0,1fr)); } }" in shell
-    assert "@media (max-width: 480px) { .kpis-top { grid-template-columns:1fr; } }" in shell
+    # celular estreito: 2×2 compacto (sem ícone nem frase), para o resumo caber na primeira tela
+    assert ".kpis-top { grid-template-columns:1fr; }" not in shell
+    assert "    .kpis-top .kpi-ic, .kpis-top .kpi-s { display:none; }" in shell.split("@media (max-width: 480px) {")[-1]
     kpi_s = [l for l in shell.split("\n") if l.startswith(".kpi-s {")][0]
     assert "white-space:normal" in kpi_s and "ellipsis" not in kpi_s   # subtítulo quebra, nunca "…"
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
-    assert "const tickFont = { family: 'IBM Plex Mono', size: 12 };" in js
+    assert "const tickFont = { family: MONO, size: 12 };" in js
 
 
 def test_panel_copy_is_portuguese_and_each_number_has_one_place():
@@ -2271,6 +2273,239 @@ def test_max_drawdown_is_worst_floating_dd_since_reset(monkeypatch):
     assert 'id="st-dd-w"' in html
 
 
+def test_navigation_one_name_per_page_title_tabbar_and_compact_balance():
+    html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    shell = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
+    mobile = open("trading_bot/web/static/css/mobile.css", encoding="utf-8").read()
+    nav = html.split('<nav class="nav" id="nav">')[1].split("</nav>")[0]
+    tabbar = html.split('<nav class="tabbar"')[1].split("</nav>")[0]
+    # um nome só por página: a barra inferior do celular repete o rótulo do menu lateral
+    side = dict(re.findall(r'data-page="([^"]+)" title="[^"]*">.*?<span>([^<]+)</span></a>', nav))
+    bottom = re.findall(r'<a href="#([^"]+)" data-page="[^"]+">([^<]+)</a>', tabbar)
+    assert bottom == [("overview", "Início"), ("pnl", "P&amp;L"), ("sheet", "Estratégia"), ("market", "Mercado")]
+    assert all(side[page] == label for page, label in bottom)
+    assert "Dashboard</span>" not in html and "Par ativo" not in html and ">Geral<" not in html
+    # as páginas que não cabem na barra abrem pelo "Mais" (a mesma gaveta do ☰), que fica marcado quando a página atual é uma delas
+    assert '<button type="button" id="tab-more" aria-controls="sidebar" aria-expanded="false"' in tabbar and ">Mais</button>" in tabbar
+    assert "[$('sidebar-toggle'), $('tab-more')].forEach(b => b.addEventListener('click', () => setSidebar(!document.body.classList.contains('nav-open'))));" in js
+    assert "$('tab-more').classList.toggle('on', !$$('.tabbar a').some(a => a.dataset.page === name));" in js
+    assert ".tabbar a, .tabbar button { flex:1;" in mobile and ".tabbar a.on, .tabbar button.on {" in shell
+    # "Posições" não é página: saiu do menu; o link direto para o card continua valendo e marca o item da página
+    assert 'href="#overview/legs-card"' not in html and "data-target=" not in nav
+    assert "(a.dataset.target || '') === navTarget);" in js and "const inPage = !!rawTarget && !!$(rawTarget)" in js
+    # cada página com o seu nome: título da aba e cabeçalho (o Início mantém a manchete)
+    assert '<h2 class="headline-t" id="page-title">Sua banca, em foco.</h2>' in html
+    assert "document.title = `${label} · ${BASE_TITLE}`;" in js and "$('page-title').textContent = name === PAGES[0] ? HEADLINE : label;" in js
+    # cards de saldo completos só no Início; nas outras páginas, faixa de uma linha (e só saldo + hoje no celular)
+    sub = 'body[data-page-now]:not([data-page-now="overview"]) .kpis-top'
+    assert "document.body.dataset.pageNow = name;" in js
+    assert sub + " :is(.kpi-ic, .kpi-s, .kpi-d, .brl, .info) { display:none; }" in shell
+    assert "@media (max-width: 600px) { " + sub + " .kpi:nth-of-type(n+3) { display:none; } }" in shell
+    # as moedas saíram do Dashboard: são o seletor de par da página Mercado; o gráfico do par só fica no cockpit do martingale
+    market = html.split('<div class="page" data-page="market"')[1].split('<div class="page"')[0]
+    assert '<div class="asset-row mk-pairs" role="tablist"' in market and 'id="mini-assets"' not in html and "$('mini-assets')" not in js
+    mini = js.split("function renderMini(")[1].split("function renderWatch(")[0]
+    assert "const syms = mk.pairs," in mini and '<button type="button" class="asset${on ? \' on\' : \'\'}" role="tab" data-sym="${esc(sym)}"' in mini
+    assert "$('ov-chart-card').hidden = !syms.length || !(state.live && state.live.martingale);" in js
+    assert "if (!ov.sym || $('ov-chart-card').hidden) return;" in js
+    assert "ovFetchMini(); mk.miniTimer = setInterval(ovFetchMini, 60000);" in js and "...watchSyms(), ...mk.pairs]" in js
+
+
+def test_components_mobile_cards_empty_columns_legend_calendar_and_wording():
+    html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    asst = open("trading_bot/web/static/js/assistant.js", encoding="utf-8").read()
+    css = open("trading_bot/web/static/css/style.css", encoding="utf-8").read()
+    shell = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
+    # posições no celular: lista de cartões (sem rolagem lateral), cada número com o seu rótulo
+    hold_js = js.split("function renderHold(")[1].split("function renderActivity(")[0]
+    assert hold_js.count('data-l="Resultado"') == 2 and hold_js.count('data-l="Retorno"') == 2 and hold_js.count('data-l="Valor"') == 2
+    cards = shell.split("@media (max-width: 600px) {\n    .hold-table, .hold-table tbody, .hold-table tr, .hold-table td { display:block; }".replace("\n", "\r\n" if "\r\n" in shell else "\n"))[1]
+    assert ".hold-table thead { display:none; }" in cards and '.hold-table tr.hold-g { grid-template-areas:"coin coin side tgl" "pnl roe val val";' in cards
+    assert ".hold-table td[data-l]::before { content:attr(data-l);" in cards
+    # Operações: R, MFE e MAE somem quando nenhuma operação tem o dado (as posições das colunas batem com o CSS)
+    head = html.split('id="trades-table"')[1].split("</thead>")[0]
+    ths = re.findall(r"<th [^>]*>(?:<button>)?([^<]+)", head)
+    assert len(ths) == 13 and ths[6] == "R" and ths[10:12] == ["MFE", "MAE"]
+    assert "$('trades-table').classList.toggle('no-r', !hasR); $('trades-table').classList.toggle('no-exc', !hasExc);" in js
+    assert ("#trades-table.no-r :is(th, td):nth-child(7), #trades-table.no-exc :is(th, td):nth-child(11), "
+            "#trades-table.no-exc :is(th, td):nth-child(12) { display:none; }") in shell
+    # Resumo de ontem: a frase que enumera pares vira selos (sem innerHTML com texto do servidor)
+    report = asst.split("async function loadReport(")[1].split("// alertas reais")[0]
+    assert "function pairList(line)" in asst and "ul.className = 'report-pairs';" in report and "innerHTML = '<h3>" not in report
+    assert ".report-pairs li {" in css
+    # Simulações: cenários com cores de série (não as de status), legenda visível, referência neutra tracejada
+    sim = js.split("function renderSim(")[1].split("function simVisible(")[0]
+    assert "colors = [cssv('--ring-2'), cssv('--ring-1'), cssv('--ring-3')]" in sim and "p.warn" not in sim and "p.good" not in sim
+    assert "borderColor: p.dim, backgroundColor: p.dim, borderWidth: 1.5, borderDash: [6, 4]" in sim
+    assert '<p class="legend" id="sim-legend"></p>' in html and "$('sim-legend').innerHTML = " in sim and ".sw-dash {" in css
+    # prazos em anos e meses, nunca "~1892 dias"
+    assert "const dz = (n) => n === 0 ? 'já alcançado' : isNum(n) ? span(n) : 'não alcança';" in sim
+    assert "} dias`" not in sim and "kpi('4. Tempo reinvestindo até lá (sem depositar)', dz(req.days_to_target)," in sim and "${span(eta)} no ritmo atual" in sim
+    # progresso neutro não usa o amarelo de "atenção"
+    assert ".sim-goal:not(.ok) .kpi-bar i" not in shell and ".kpi-bar i { display:block; height:100%; width:0; border-radius:4px; background:var(--brand-gradient);" in shell
+    # Calendário: no mínimo 14 semanas, com os dias da semana, ao lado dos totais; subtítulo diz o que ele conta
+    cal = html.split('id="cal-card"')[1].split("</details>")[0]
+    assert cal.index('class="cal-body"') < cal.index('class="cal-side"') < cal.index('id="calendar"') < cal.index('class="cal-agg"') < cal.index('id="cal-table"')
+    assert "const CAL_MIN_WEEKS = 14;" in js and "minStart.setUTCDate(minStart.getUTCDate() - (CAL_MIN_WEEKS * 7 - 1));" in js
+    assert "grid-template-rows:repeat(7, 18px); grid-template-columns:30px; grid-auto-columns:18px;" in css and ".cal-body { display:flex; flex-wrap:wrap;" in css
+    assert "'operações fechadas pelo robô, um quadrado por dia (o extrato da conta fica em \"P&L diário\") · '" in js
+    # plural de verdade em vez de "palavra(s)"
+    py = open("trading_bot/web/simulation.py", encoding="utf-8").read() + open("trading_bot/ai/daily_report.py", encoding="utf-8").read()
+    for lazy in ("operação(ões)", "posição(ões)", "moeda(s)", "dia(s)", "ciclo(s)", "faixa(s)", "conta(s)", "rodada(s)", "lançamento(s)", "stop(s)", "fechada(s)", "aberta(s)"):
+        assert all(lazy not in src for src in (js, asst, html, py)), lazy
+    assert "const pl = (n, one, many) => `${n} ${Number(n) === 1 ? one : many}`;" in js
+    assert "{{ accounts|length }} {{ 'conta' if accounts|length == 1 else 'contas' }}" in html
+    # termos em português na tela (a sigla fica só na explicação); LONG/SHORT seguem como na corretora
+    assert "<button type=\"button\">Retorno <small>sobre a margem</small></button>" in html and ">ROE <" not in html
+    assert "ROI total" not in html and html.count("Retorno total") == 2 and "lineDs('Retorno', roi," in js and "`ROE ${" not in js
+    assert ".replace(/Take Profit/gi, 'Alvo de lucro').replace(/Stop Loss/gi, 'Stop de perda')" in js
+    assert "`TP ${" not in js and "alvo (TP)" not in js
+
+
+def test_visual_consistency_fonts_live_test_limit_calendar_and_mobile_header():
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    css = open("trading_bot/web/static/css/style.css", encoding="utf-8").read()
+    html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
+    app_src = open("trading_bot/web/app.py", encoding="utf-8").read()
+    # 1) o canvas só usa fontes que o site carrega: família inexistente cai na serifada do navegador
+    families = set(re.findall(r"@font-face \{ font-family:'([^']+)'", css))
+    assert {"Plus Jakarta Sans", "JetBrains Mono"} <= families and "IBM Plex" not in js
+    assert """const MONO = "'JetBrains Mono', ui-monospace, monospace", SANS = "'Plus Jakarta Sans', system-ui, sans-serif";""" in js
+    assert "titleFont: { family: SANS, size: 11 }, bodyFont: { family: MONO, size: 11 } });" in js
+    assert """document.fonts.load("12px 'JetBrains Mono'").then(() => Object.values(charts).forEach(""" in js   # redesenha quando a fonte chega
+    # 2) "Teste ao vivo" usa o limite de queda real da conta (o mesmo do painel de risco)
+    assert 'data["forward_test"] = forward_test.with_dd_limit(data.get("forward_test"), stop["limit_pct"], stop["floor_usd"])' in app_src
+    assert 'a maior queda ficar abaixo de <span id="ft-lim">20%</span>.' in html
+    assert "limTxt = fmt.flat(lim) + '%';" in js and "$('ft-lim').textContent = limTxt;" in js
+    # 4) o Calendário diz o fuso que de fato usa (0 = UTC, igual à análise do P&L); nada de "BRT" fixo
+    assert "em BRT" not in js and "em BRT" not in html
+    assert "(!tz ? 'dia UTC (como na corretora)' : tz === -3 ? 'dia no horário de Brasília (UTC−3)' :" in js
+    live_fn = js.split("const s = l.summary || {}, ft = l.forward_test || {}, h = l.health, e = l.engine, pos = l.positions || [];")[1]
+    assert live_fn.index("fmt.tzOffset = Number(l.tz_offset_hours) || 0;") < live_fn.index("renderEngine(e, pos);")   # fuso antes de quem o usa
+    # 5) ganho é verde também no Calendário (células e legenda)
+    assert ".cal i.pos { border-color:transparent; background:var(--good); }" in css
+    assert ".sw-pos { width:10px; height:10px; border-radius:2px; background:var(--good); }" in css
+    assert "verde para dia de ganho, vermelho para dia de perda" in html
+    # 3) celular: linha 1 = menu, título, estado e avatar; os selos descem inteiros para a linha 2 (nada cortado) e o
+    #    relógio divide essa linha com eles e com o seletor de conta, em vez de ficar sozinho numa terceira
+    mobile = css.split("@media (max-width: 760px) {")[1].split(".top-title { font-size:18px; }")[0]
+    assert ".top-id { display:contents; }" in mobile and "overflow-x:auto" not in mobile
+    assert 'header.top::after { content:""; order:4; flex-basis:100%; height:0; }' in mobile
+    assert ".profile { order:3; margin-left:auto; }" in mobile and ".top-id > .chip:not(#ctx-chip), .top-id > .tag { order:5; margin-top:8px; }" in mobile
+    assert ".acct { order:6; flex:1 1 150px; min-width:0; margin-top:8px; } .clock { order:7; margin-left:auto; margin-top:8px; }" in mobile
+    shell = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
+    assert "@media (max-width: 760px) { .acct .acct-sel { flex:1; min-width:0; max-width:none; min-height:40px; text-overflow:ellipsis; } }" in shell
+    assert "@media (max-width: 480px) { .top:has(.acct) .clock { display:none; } }" in shell
+
+
+def test_info_buttons_open_a_popover_instead_of_a_native_title():
+    # O "i" de informação é um botão de verdade (mouse, teclado e toque) que abre um balão; nada de title nativo, que
+    # só aparece parando o mouse e não existe no celular. Todo card tem o seu, inclusive os novos (Resumo, Risco...).
+    from trading_bot.web.app import create_app
+    tpl = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    css = open("trading_bot/web/static/css/style.css", encoding="utf-8").read()
+    shell = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
+    assert ('{% macro info(text) %}<button type="button" class="info" aria-label="Mais informações" aria-expanded="false"'
+            ' data-info="{{ text }}">i</button>{% endmacro %}') in tpl
+    # todo título de card leva o botão (ficam de fora só a manchete da página e um título só para leitor de tela)
+    bare = [h for h in re.findall(r"<h2[^>]*>.*?</h2>", tpl, flags=re.S) if "{{ info(" not in h]
+    assert bare == ['<h2 class="headline-t" id="page-title">Sua banca, em foco.</h2>', '<h2 id="ov-chart-h" class="sr-only">Gráfico do par</h2>']
+    for hid in ("sum-h", "risk-h", "report-h", "eq-h", "ft-h"):   # os componentes novos também
+        assert re.search(r'<h2 id="%s">[^<{]+\{\{ info\("' % hid, tpl), hid
+    texts = re.findall(r'\{\{ info\("([^"]*)"\) \}\}', tpl)
+    assert len(texts) == tpl.count("{{ info(") >= 47 and all(40 <= len(t) <= 320 and t.endswith(".") for t in texts)
+    # cards de saldo e itens do painel de risco: o texto saiu do title do bloco e foi para o botão ao lado do rótulo
+    assert not re.search(r'<(?:article class="kpi"|div class="risk-i")[^>]*\btitle=', tpl)
+    assert tpl.count('<span class="kpi-l">') == len(re.findall(r'<span class="kpi-l">[^<{]+\{\{ info\(', tpl)) >= 11
+    # página servida: cada botão sai com o texto escapado dentro de data-info
+    app, _ = create_app(_make_bot())
+    client = app.test_client()
+    _login(client)
+    html = client.get("/").data.decode()
+    served = re.findall(r'<button type="button" class="info" aria-label="Mais informações" aria-expanded="false" data-info="([^"]*)">i</button>', html)
+    assert len(served) == html.count('class="info"') >= 30 and all(t and "{{" not in t and "<" not in t for t in served)
+    assert "{{ info(" not in html and "macro info" not in html
+    # sem o "i" decorativo de antes (pseudo-elemento que não recebia foco nem toque)
+    assert "h2::after" not in css and ".kpi-l::after" not in shell
+    assert ".info::after { content:\"\"; position:absolute; inset:-9px; border-radius:50%; }" in css   # área de toque maior que a marca
+    assert ".info:hover, .info:focus-visible, .info[aria-expanded=\"true\"]" in css and ".info-pop { position:fixed; z-index:95;" in css
+    # um balão só, role=tooltip, ligado ao botão por aria-describedby
+    assert "infoPop.id = 'info-pop'; infoPop.className = 'info-pop'; infoPop.setAttribute('role', 'tooltip'); infoPop.hidden = true;" in js
+    assert "infoPop.textContent = btn.dataset.info || '';" in js   # textContent: o texto nunca vira HTML
+    assert "btn.setAttribute('aria-describedby', 'info-pop'); btn.setAttribute('aria-expanded', String(infoPinned));" in js
+    assert "if (name) b.setAttribute('aria-label', 'Mais informações: ' + name);" in js
+    block = js.split('// ───────── Botão "i" de informação ─────────')[1].split("// ───────── Resumo (linguagem simples)")[0]
+    # clique/toque fixa e não abre/fecha o card recolhível (<summary>); clique fora fecha
+    assert "if (b) { e.preventDefault(); e.stopPropagation(); if (infoBtn === b && infoPinned) infoHide(); else infoShow(b, true); }" in block
+    assert "else if (infoBtn && !e.target.closest('#info-pop')) infoHide();" in block
+    assert "if (e.pointerType !== 'mouse') return;" in block                      # hover só com mouse (no toque vale o clique)
+    assert "b.matches(':focus-visible')" in block and "if (e.key === 'Tab') infoHide();" in block
+    assert "infoMute = true; b.focus(); infoMute = false;" in block               # Esc fecha e devolve o foco sem reabrir
+    assert "if (!infoBtn.offsetParent || r.bottom < 0 || r.top > vh) { infoHide(); return; }" in block   # botão sumiu da tela
+    assert "up = r.bottom + 10 + h > vh - 8 && r.top - 10 - h > 8;" in block      # sem espaço embaixo: abre para cima
+    assert "window.addEventListener('scroll', () => { if (infoBtn) infoPlace(); }, { passive: true, capture: true });" in block
+    # o título do card Perpétuo troca só o texto: reescrever o <h2> inteiro apagaria o botão
+    assert "$('mk-h').firstChild.nodeValue = `${d.symbol} perpétuo`;" in js and "$('mk-h').textContent" not in js
+
+
+def test_summary_block_uses_the_real_stop_and_the_risk_panel_levels(tmp_path):
+    # Resumo em linguagem simples (Simples | Completo): o limite de queda é o stop de portfólio REAL da conta, e o
+    # semáforo é o pior nível das barras do painel de risco, sempre com número e limite ao lado.
+    import json
+    from trading_bot.web import accounts
+    from trading_bot.services.strategy_profiles import profile_row
+    # 1) runner do martingale neste processo: o piso vem dele
+    runner = accounts.portfolio_stop(None, SimpleNamespace(), {"summary": {"last_balance": 10462.0},
+                                                               "martingale": {"portfolio_stop_equity": 8488.0, "peak_equity": 10610.0}})
+    assert runner == {"floor_usd": 8488.0, "peak_usd": 10610.0, "limit_pct": 20.0, "room_usd": 1974.0}
+    # 2) conta com worker: pico gravado pelo worker + perfil da conta (mesma conta do runner / do preview de perfil)
+    d = tmp_path / "acc"
+    d.mkdir()
+    (d / "bot_state.demo.json").write_text(json.dumps({"martingale_peak_equity": 10000.0}), encoding="utf-8")
+    worker = accounts.WorkerAccount(MagicMock(), str(d), account_id=7)
+    live = {"summary": {"last_balance": 9000.0}, "martingale": None}
+    store = SimpleNamespace(account_profile=lambda aid: "moderate")
+    assert accounts.portfolio_stop(store, worker, live) == {"floor_usd": 7500.0, "peak_usd": 10000.0, "limit_pct": 25.0, "room_usd": 1500.0}
+    store.account_profile = lambda aid: "aggressive"   # stop em $ da planilha (linha do pico)
+    usd = profile_row("aggressive", 10000.0)["stop_usdt"]
+    assert usd > 0 and accounts.portfolio_stop(store, worker, live)["floor_usd"] == 10000.0 - usd
+    # 3) sem como afirmar o piso: nada (a frase "se o limite for atingido" some em vez de prometer um número errado)
+    assert accounts.portfolio_stop(store, SimpleNamespace(readonly=True), live) is None            # conta só-leitura
+    assert accounts.portfolio_stop(store, worker, {"summary": {"last_balance": 0.0}}) is None      # sem saldo
+    def broken(aid):
+        raise RuntimeError("platform.db fora")
+    assert accounts.portfolio_stop(SimpleNamespace(account_profile=broken), worker, live) is None  # perfil ilegível
+    (d / "bot_state.demo.json").write_text(json.dumps({"donchian_peak_equity": 10000.0}), encoding="utf-8")
+    assert accounts.portfolio_stop(store, accounts.WorkerAccount(MagicMock(), str(d), account_id=7), live) is None   # worker sem pico de martingale
+    app_src = open("trading_bot/web/app.py", encoding="utf-8").read()
+    assert 'data["stop"] = accounts.portfolio_stop(app.config["PLATFORM"], bot, data)' in app_src   # viaja no /api/live e no snapshot
+    html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
+    page = html.split('<div class="page" data-page="overview">')[1]
+    assert page.index('id="sum-card"') < page.index('id="risk-card"')   # o resumo abre o Dashboard, logo abaixo dos cards de saldo
+    card = page.split('id="sum-card"')[1].split("</section>")[0]
+    assert 'data-view-set="simple" aria-pressed="false"' in card and 'data-view-set="full" aria-pressed="false"' in card
+    for el in ("sum-robot-t", "sum-level-t", "sum-lines", "sum-worst", "sum-act", "sum-more"):
+        assert f'id="{el}"' in card
+    # painel de risco e resumo usam o mesmo limite (o stop real quando o servidor informa) e os mesmos níveis
+    assert "const dd = ft.drawdown_pct, lim = stop ? stop.limit_pct : (ft.dd_limit_pct || 20);" in js
+    assert "riskLv[id] = level || '';" in js and "const lv = (id) => ({ hot: 2, warn: 1 }[riskLv[id]] || 0), items = [];" in js
+    assert "items.sort((a, b) => b[0] - a[0]);" in js                    # vale o pior
+    assert "const level = stale ? ['off', 'sem atualização', '?'] : SUM_LEVELS[worst];" in js   # dado velho: cinza, nunca verde
+    assert "['ok', 'dentro do esperado', '✓']" in js and "seguro" not in js.split("function renderSummary()")[1].split("setInterval(")[0]
+    assert "o saldo fica em cerca de ${fmt.money(stop.floor_usd)}" in js and "w.hidden = stale || !floorTxt;" in js
+    assert "<p>Nada a fazer agora.</p>" in js and "Seus créditos acabaram e o robô não abre rodadas novas." in js
+    # seletor: preferência por usuário; cliente começa no Simples, admin no Completo; card pedido pelo menu abre no Completo
+    assert "const VIEW_KEY = 'tradingbot-view:' + (document.body.dataset.userId || '0');" in js
+    assert "let viewPref = document.body.dataset.role === 'admin' ? 'full' : 'simple';" in js
+    assert "if (name === 'overview') setView(target ? 'full' : viewPref, false);" in js
+    assert 'body[data-view="simple"] .page[data-page="overview"] > :not(#sum-card):not(#report-card) { display:none; }' in css
+
+
 def test_chart_events_mark_restarts_and_closing_bursts(tmp_path, monkeypatch):
     # Marcadores do gráfico do saldo: reinícios do robô (restart.log) e rajadas de fechamentos (4+ em sequência,
     # cada um a até 3 min do anterior) explicam as quedas bruscas da curva.
@@ -2781,11 +3016,11 @@ def test_simulation_route_requires_store_and_returns_scenarios(tmp_path, monkeyp
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "function fetchSim(" in js and "simVisible(name === 'sim')" in js
     # resposta em passos + bloco de progresso "Rumo ao capital necessário" (estado verde é só JS: capital ≥ necessário)
-    for txt in ("você precisa ganhar", "O bot ganha hoje por dia", "Capital necessário na corretora", "Dias reinvestindo até lá",
+    for txt in ("você precisa ganhar", "O bot ganha hoje por dia", "Capital necessário na corretora", "Tempo reinvestindo até lá",
                 "Ciclos por dia necessários", 'id="sim-goal"', "Rumo ao capital necessário", "Capital atingido",
-                'id="sim-sheet"', "Faixa da estratégia para a meta", "fora do plano da estratégia", "faixa(s) acima"):
+                'id="sim-sheet"', "Faixa da estratégia para a meta", "fora do plano da estratégia", "pl(sh.steps_up, 'faixa', 'faixas')} acima"):
         assert txt in js, txt
-    assert "Precisa ganhar por dia" in html and "Dias reinvestindo</th>" in html
+    assert "Precisa ganhar por dia" in html and "Tempo reinvestindo</th>" in html
     assert 'title="folga acima do capital necessário, protege a banca"' in html and "com reserva de segurança" in js and "reserve_pct: d.reserve_pct" in js
     assert d["reserve_pct"] == 20.0 and d["required"]["reserve_floor"] == pytest.approx(10000 * 1.2 + 1680, rel=1e-3)
     assert client.get("/api/simulation?target_brl=6000&fx=6&capital=320&reserve=0").get_json()["required"]["reserve_floor"] == pytest.approx(11680, rel=1e-3)
@@ -3413,7 +3648,7 @@ def test_overview_grid_cards_and_ids():
     assert ov.index('id="ring-stats"') < ov.index('<div class="ov-grid">')   # linha de KPIs (drawdown/posições/desde o início/stop) acima da grade
     grid = ov.split('<div class="ov-grid">')[1].split('id="status"')[0]
     # posições (tabela ou escadas) antes de atividade; resumo de ontem acima da grade; teste ao vivo e performance por último
-    order = ["eq-card", "ring-card", "mini-assets", "ov-chart-card", "ctl-card", "watch-card", "gauge-card", "pulse-card", "hold-card", "legs-card", "act-card", "tact-card"]
+    order = ["eq-card", "ring-card", "ov-chart-card", "ctl-card", "watch-card", "gauge-card", "pulse-card", "hold-card", "legs-card", "act-card", "tact-card"]
     assert ov.index('id="ring-stats"') < ov.index('<div class="ov-grid">') < ov.index('id="status"') < ov.index('id="ft-card"') < ov.index('id="eqperf-row"')
     idx = [grid.index(f'id="{i}"') for i in order]
     assert idx == sorted(idx)
@@ -3427,7 +3662,7 @@ def test_overview_grid_cards_and_ids():
     kpis = html.split('class="kpis kpis-top"')[1].split("</section>")[0]
     # 4 visíveis (saldo, hoje, desde o início, disponível); margem (agora no painel de risco), não realizado e funding ficam ocultos
     assert kpis.count("<article") == 7 and kpis.count("<article class=\"kpi\" hidden") == 3
-    assert [m for m in re.findall(r'<span class="kpi-l">([^<]+)</span>', kpis.split('<article class="kpi" hidden')[0])] == ["Saldo total", "Resultado de hoje", "Desde o início"]
+    assert [m for m in re.findall(r'<span class="kpi-l">([^<]+)<button ', kpis.split('<article class="kpi" hidden')[0])] == ["Saldo total", "Resultado de hoje", "Desde o início"]
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     for fn in ("renderOverview(", "renderHold(", "renderCtl(", "renderGauge(", "renderPulse(", "renderActivity(", "renderTact(", "renderWatch(", "renderMini(", "ovFetchChart("):
         assert "function " + fn in js, fn

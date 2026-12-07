@@ -51,6 +51,7 @@
 .kpi-v .brl { display:inline; margin-left:8px; }
 .kpis-top .kpi-v .brl { display:block; margin:3px 0 0; font-size:12.5px; color:var(--text-dim); }   /* ≈ R$ na linha de baixo: não some na borda do card */
 .kpi-l { font-size:12.5px; color:var(--text-dim); font-weight:500; }
+.mk-kpis .kpi-l .info { margin-left:6px; }   /* rótulo em linha (sem o gap do flex dos cards do topo) */
 /* tiles do topo: badge 36px à esquerda; rótulo muted com "i"; valor 22px; delta em pill à direita; sparkline/barra/pernas ocultas (ficam no DOM pro JS) */
 .kpis-top .kpi { min-height:96px; justify-content:center; }
 .kpis-top .kpi-h { padding:14px 16px; display:grid; grid-template-columns:36px minmax(0,1fr); grid-template-rows:auto auto; column-gap:12px; row-gap:2px; align-items:center; }
@@ -58,7 +59,7 @@
 .kpi-ic { width:36px; height:36px; border-radius:50%; display:grid; place-items:center; background:var(--accent-soft); color:var(--accent-text); grid-area:1 / 1 / 3 / 2; }
 .kpi-ic svg { width:17px; height:17px; }
 .kpis-top .kpi-l { grid-area:1 / 2; font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px; }
-.kpis-top .kpi-l::after { content:"i"; flex:none; width:14px; height:14px; border-radius:50%; border:1px solid var(--text-muted); color:var(--text-muted); font:600 9px/12px var(--font-sans); text-align:center; }
+.risk-i .tl { display:flex; align-items:center; gap:6px; }   /* rótulo + botão "i" */
 .kpis-top .kpi-v { font-size:21px; font-weight:700; overflow:visible; }
 .kpi-d { font-family:var(--font-mono); font-size:12px; font-weight:600; padding:3px 9px; border-radius:999px; background:var(--bg-elevated); color:var(--text-dim); white-space:nowrap; }
 .kpi-d.pos { background:var(--good-soft); color:var(--good); } .kpi-d.neg { background:var(--bad-soft); color:var(--bad); }
@@ -71,7 +72,7 @@
 .kpi-bar i { display:block; height:100%; width:0; border-radius:4px; background:var(--brand-gradient); transition:width .3s ease; }
 .kpi-bar.hot i { background:var(--bad); } .kpi-bar.ok i { background:var(--good); }
 .kpi-bar.warn i { background:var(--warn); } .tile .kpi-bar { margin:8px 0 0; height:4px; }   /* barra fina do card Créditos */
-.sim-goal .kpi-bar { margin-top:10px; } .sim-goal:not(.ok) .kpi-bar i { background:var(--warn); } .sim-goal.ok { border-color:var(--good); }
+.sim-goal .kpi-bar { margin-top:10px; } .sim-goal.ok { border-color:var(--good); }   /* em andamento: gradiente da marca (amarelo é só para atenção) */
 .kpi-legs { margin:auto 18px 14px; display:flex; flex-wrap:wrap; gap:4px 10px; font-size:12px; color:var(--text-dim); font-family:var(--font-mono); }
 .kpi-legs span.pos { color:var(--good); } .kpi-legs span.neg { color:var(--bad); }
 /* linha de perpétuo embaixo de cada posição: alavancagem, notional, margem, marca, liquidação, ROE */
@@ -88,15 +89,17 @@
 .ring-card:empty { display:none; }
 .status-row:not(:has(.tile:not([hidden]))) { display:none; }   /* conta sem tile extra (posições/barras do Donchian, créditos): a linha some */
 /* Painel de risco (topo da visão geral): um bloco por medida; valor grande, limite ao lado, barra e a frase que explica. */
-.risk-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:12px; }
-.risk-i { display:flex; flex-direction:column; gap:3px; min-width:0; padding:14px 16px; border:1px solid var(--border); border-radius:14px; background:var(--bg-elevated); }
-.risk-i .tl { white-space:normal; color:var(--text-dim); font-weight:500; } .risk-i .tf { color:var(--text-dim); }
+.risk > .card-head { margin-bottom:14px; }   /* mesmo respiro entre título e conteúdo dos outros cards */
+.risk-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:14px; }
+.risk-i { display:flex; flex-direction:column; min-width:0; padding:18px 20px; border:1px solid var(--border); border-radius:14px; background:var(--bg-elevated); }
+.risk-i .tl { white-space:normal; color:var(--text-dim); font-weight:500; margin-bottom:8px; }
+.risk-i .tf { color:var(--text-dim); line-height:1.5; } .risk-i .tf + .tf { margin-top:4px; }
 .risk-v { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 8px; }
 .risk-v .tv { font-family:var(--font-mono); font-size:26px; font-weight:700; overflow:visible; }
 .risk-of { font-size:13px; color:var(--text-dim); white-space:nowrap; }
-.risk .meter { height:8px; border-radius:4px; margin:8px 0 6px; background:color-mix(in srgb, var(--text-muted) 24%, transparent); }
+.risk .meter { height:8px; border-radius:4px; margin:14px 0 12px; background:color-mix(in srgb, var(--text-muted) 24%, transparent); }
 .risk .meter i { border-radius:4px; } .risk .meter.warn i { background:var(--warn); } .risk .meter.hot i { background:var(--bad); }
-@media (max-width: 600px) { .risk-i { padding:12px 14px; } .risk-v .tv { font-size:22px; } }
+@media (max-width: 600px) { .risk > .card-head { margin-bottom:12px; } .risk-grid { gap:12px; } .risk-i { padding:14px 16px; } .risk-v .tv { font-size:22px; } }
 .ring-card.status-row .status { grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); }   /* 4 a 6 tiles conforme a conta: todos na mesma linha quando cabem */
 .ring-kpi { padding:16px 18px 18px; min-height:0; }
 .ring-card .status { flex:none; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); grid-auto-rows:1fr; gap:14px; margin:0; overflow:visible; }   /* 2 linhas dividem a altura do anel */
@@ -245,7 +248,18 @@
 /* Mercado › BTC: gráfico de velas (lightweight-charts) + KPIs do perpétuo */
 .mk-chart { height:460px; width:100%; border-radius:12px; overflow:hidden; background:var(--bg-card); }
 .mk-kpis .kpi { min-height:118px; }
-.mk-pairs { margin-bottom:0; align-self:flex-start; } .mk-pairs .chip { font-weight:600; padding:6px 14px; }
+/* Mercado: os cartões de moeda são o seletor de par (botões); o escolhido ganha a borda da marca */
+.mk-pairs { margin:0; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); }
+.mk-pairs .asset { font:inherit; color:inherit; text-align:left; cursor:pointer; width:100%; transition:border-color .15s, background .15s; }
+.mk-pairs .asset .wspark { flex:0 0 52px; }   /* mini-gráfico de 24 h com largura fixa: não some quando o cartão aperta */
+.mk-pairs .asset:hover { border-color:var(--border-hover); }
+.mk-pairs .asset.on { border-color:var(--accent); background:var(--accent-soft); box-shadow:inset 0 0 0 1px var(--accent); }
+.mk-pairs .asset:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+@media (max-width: 600px) {   /* celular: uma linha que rola de lado, em vez de 6 linhas de cartões antes do gráfico */
+    .mk-pairs { display:flex; gap:8px; overflow-x:auto; scroll-snap-type:x proximity; scrollbar-width:none; margin:0 -12px; padding:2px 12px 4px; }
+    .mk-pairs::-webkit-scrollbar { display:none; }
+    .mk-pairs .asset { flex:0 0 auto; width:auto; min-width:150px; scroll-snap-align:start; }
+}
 .kpi-bar.ls-bar i { background:linear-gradient(90deg, var(--good), var(--good)); }
 .kpi-bar.ls-bar { background:var(--bad-soft); }
 .kpi-bar.fund-neg i { background:var(--bad); } .kpi-bar.fund-pos i { background:var(--good); }
@@ -296,7 +310,7 @@
 /* Chrome embrulha o conteúdo do <details> em ::details-content: é ele que vira a coluna flex */
 .two > details.card[open]::details-content { display:flex; flex-direction:column; flex:1; }
 .two > details.card[open] > .cv-eq { flex:1; min-height:220px; }
-.tabbar a.on { color:var(--accent-text); }
+.tabbar a.on, .tabbar button.on { color:var(--accent-text); box-shadow:inset 0 2px 0 var(--accent); }   /* página atual: cor + traço no topo (não só cor) */
 
 /* Tablet/celular: gaveta off-canvas no estilo do mobile-nav.tsx (256px, marca no topo, grupos com título,
    item de 42px com barra de acento quando ativo); abre pelo ☰ do topo */
@@ -406,7 +420,8 @@
 #acct-env { padding:3px 9px; }
 .table td.key { font-family:var(--font-mono); }
 /* o seletor rouba ~170px do topo: até 1500px a linha de meta (deploy/no ar há) sai pra não quebrar em 2 linhas */
-@media (max-width: 760px) { .acct .acct-sel { flex:1; max-width:none; min-height:40px; } }
+@media (max-width: 760px) { .acct .acct-sel { flex:1; min-width:0; max-width:none; min-height:40px; text-overflow:ellipsis; } }   /* min-width:0: o nome encolhe em vez de empurrar o selo para fora */
+@media (max-width: 480px) { .top:has(.acct) .clock { display:none; } }   /* celular com seletor de conta: o nome da conta vale mais que o relógio */
 body.readonly #pause-banner, body.readonly [data-action], body.readonly .pr-close, body.readonly #ft-card, body.readonly #eqperf-row,
 body.readonly #rdist-row, body.readonly #trades-card, body.readonly #eng-card { display:none !important; }
 /* observador (admin em conta de terceiros): some tudo que controla a conta ou mexe em crédito; o saldo (#credits-tag) fica */
@@ -483,7 +498,25 @@ body.observer [data-action], body.observer .pr-close, body.observer [data-drain]
 /* 4 cards só cabem com ≥ ~225px cada (valor em 21px + ícone); abaixo disso, 2×2. Duas faixas: sem menu lateral (≤ 1100px) e com ele. */
 @media (max-width: 980px), (min-width: 1101px) and (max-width: 1220px) { .kpis-top { grid-template-columns:repeat(2, minmax(0,1fr)); } }
 @media (max-width: 760px) { .ov-grid { gap:12px; } .ov-col { gap:12px; } .ov-deco { display:none; } .ctl-kv { grid-template-columns:1fr; } }
-@media (max-width: 480px) { .kpis-top { grid-template-columns:1fr; } }   /* celular estreito: um card por linha, valor e frase inteiros */
+/* celular estreito: 2×2 compacto (rótulo, valor e variação) para o "Resumo de agora" caber na primeira tela; a frase de cada card fica no "i" */
+@media (max-width: 480px) {
+    .kpis-top { gap:8px; }
+    .kpis-top .kpi-h { display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:10px 12px; }
+    .kpis-top .kpi-l { order:-1; }
+    .kpis-top .kpi-ic, .kpis-top .kpi-s { display:none; }
+    .kpis-top .kpi { justify-content:flex-start; }
+    .kpis-top .kpi-v { font-size:18px; }
+}
+/* Cards de saldo completos só no Início. Nas outras páginas viram uma faixa de uma linha (rótulo + valor), para o conteúdo
+   da página começar logo abaixo do título; body[data-page-now] é escrito pelo showPage. */
+body[data-page-now]:not([data-page-now="overview"]) .kpis-top { grid-template-columns:repeat(4, minmax(0,1fr)); gap:10px; }
+body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi { min-height:0; }
+body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi-h { display:flex; flex-direction:row; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:2px 12px; padding:10px 14px; }
+body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi-l { order:-1; }
+body[data-page-now]:not([data-page-now="overview"]) .kpis-top :is(.kpi-ic, .kpi-s, .kpi-d, .brl, .info) { display:none; }
+body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi-v { font-size:15px; }
+@media (max-width: 760px) { body[data-page-now]:not([data-page-now="overview"]) .kpis-top { grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; } }
+@media (max-width: 600px) { body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi:nth-of-type(n+3) { display:none; } }   /* celular: só saldo e resultado de hoje, numa linha */
 
 /* Filtros das tabelas da visão geral (Posições/Watchlist): chips + busca; cabeçalho ordenável usa th[data-sort] do .table */
 .tfilt { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 8px; } .tfilt .chips { margin:0; flex-wrap:wrap; }
@@ -520,6 +553,26 @@ body.observer [data-action], body.observer .pr-close, body.observer [data-drain]
 .demo-strip:not([hidden]) + .shell { min-height:calc(100vh - 27px); }
 
 /* ───────── Alocação: linha "outros" e divisão LONG × SHORT ───────── */
+/* Resumo em linguagem simples (topo do Dashboard) e a visão Simples, que esconde o resto da página */
+body[data-view="simple"] .page[data-page="overview"] > :not(#sum-card):not(#report-card) { display:none; }
+.sum { display:flex; flex-direction:column; gap:12px; }
+.sum .card-head { align-items:center; } .sum-view { margin:0 0 0 auto; }
+.sum-robot, .sum-robot.ok, .sum-robot.warn, .sum-robot.bad { display:flex; align-items:center; gap:9px; font-size:15px; font-weight:600; color:var(--text); }   /* a cor fica na bolinha; o texto usa a tinta de texto */
+.sum-dot { flex:none; width:10px; height:10px; border-radius:50%; background:var(--text-muted); }
+.sum-robot.ok .sum-dot { background:var(--good); box-shadow:0 0 0 4px var(--good-soft); } .sum-robot.warn .sum-dot { background:var(--warn); box-shadow:0 0 0 4px var(--warn-soft); } .sum-robot.bad .sum-dot { background:var(--bad); box-shadow:0 0 0 4px var(--bad-soft); }
+.sum-risk, .sum-risk.ok, .sum-risk.warn, .sum-risk.bad { padding:14px 16px; border:1px solid var(--border); border-left:4px solid var(--text-muted); border-radius:14px; background:var(--bg-elevated); color:var(--text); }
+.sum-risk.ok { border-left-color:var(--good); } .sum-risk.warn { border-left-color:var(--warn); } .sum-risk.bad { border-left-color:var(--bad); background:var(--bad-soft); }
+.sum-level { display:inline-flex; align-items:center; gap:7px; padding:4px 12px 4px 5px; border-radius:999px; font-size:13px; font-weight:700; color:var(--text-dim); background:var(--bg-card); border:1px solid var(--border); }
+.sum-ic { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; font-style:normal; font-size:12px; font-weight:800; line-height:1; background:var(--text-muted); color:var(--bg-solid); }
+.sum-risk.ok .sum-level { color:var(--good); } .sum-risk.ok .sum-ic { background:var(--good); }
+.sum-risk.warn .sum-level { color:var(--warn); } .sum-risk.warn .sum-ic { background:var(--warn); }
+.sum-risk.bad .sum-level { color:var(--bad); } .sum-risk.bad .sum-ic { background:var(--bad); }
+.sum-lines p { margin-top:9px; font-size:15px; line-height:1.5; }
+.sum-worst { margin-top:9px; padding-top:9px; border-top:1px dashed var(--border); font-size:13.5px; line-height:1.5; color:var(--text-dim); }
+.sum-act { font-size:14px; line-height:1.5; color:var(--text-dim); } .sum-act.todo { color:var(--text); font-weight:500; }
+.sum-act p + p { margin-top:6px; } .sum-act .btn { margin-left:6px; vertical-align:baseline; }
+.sum-more { align-self:flex-start; padding:0; border:0; background:none; color:var(--accent-text); font:inherit; font-size:13.5px; font-weight:600; cursor:pointer; }
+.sum-more:hover { text-decoration:underline; }
 .ring-list li.rest { color:var(--text-dim); } .ring-list li.rest i { background:var(--ring-rest); }
 .ring-split { margin-top:14px; padding-top:12px; border-top:1px solid var(--border); }
 .split-bar { height:8px; border-radius:4px; background:var(--bad); overflow:hidden; }
@@ -553,4 +606,32 @@ body.observer [data-action], body.observer .pr-close, body.observer [data-drain]
     .hold-table .sub-i, .hold-table thead th small { display:none; }
     .hold-table td.hold-det { min-width:170px; } .hold-det > span { white-space:normal; }
     .hold-leg-id { padding-left:0; }
+}
+
+/* Operações: colunas sem nenhum dado na lista (R, MFE, MAE fora do Donchian) saem em vez de mostrar "—" em toda linha */
+#trades-table.no-r :is(th, td):nth-child(7), #trades-table.no-exc :is(th, td):nth-child(11), #trades-table.no-exc :is(th, td):nth-child(12) { display:none; }
+
+/* Celular: a tabela de posições vira uma lista de cartões, um por par (nome e lado em cima; resultado, retorno e valor
+   embaixo, cada um com o seu rótulo). Nada rola de lado e nenhuma coluna fica cortada; tocar no cartão abre os dois lados. */
+@media (max-width: 600px) {
+    .hold-table, .hold-table tbody, .hold-table tr, .hold-table td { display:block; }
+    .hold-table thead { display:none; }
+    .hold-table td { border:0; padding:0; white-space:normal; text-align:left; }
+    .hold-table td.r { text-align:left; }
+    .hold-table td.empty { padding:10px 0; }
+    .hold-table tr.hold-g, .hold-table tr.hold-leg:not(.hold-ruler) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 30px; gap:10px 12px; align-items:center; padding:12px; border:1px solid var(--border); }
+    .hold-table tr.hold-g { grid-template-areas:"coin coin side tgl" "pnl roe val val"; border-radius:14px; margin-top:8px; }
+    .hold-table tr.hold-g.open { border-radius:14px 14px 0 0; }
+    .hold-table tr.hold-leg:not(.hold-ruler) { grid-template-areas:"side side close close" "det det det det" "pnl roe val val"; border-top:0; }
+    .hold-table tr.hold-ruler { border:1px solid var(--border); border-top:0; } .hold-table tr.hold-ruler td { padding:0 12px 12px; }
+    .hold-table tr.hold-leg:has(+ tr.hold-g), .hold-table tr.hold-leg:last-child { border-radius:0 0 14px 14px; }
+    .hold-table tr > td:nth-child(1) { grid-area:coin; } .hold-table tr.hold-leg > td:nth-child(1) { grid-area:side; }
+    .hold-table tr.hold-g > td:nth-child(2) { grid-area:side; justify-self:end; } .hold-table tr.hold-leg > td:nth-child(2) { grid-area:det; }
+    .hold-table tr > td:nth-child(3) { grid-area:pnl; } .hold-table tr > td:nth-child(4) { grid-area:roe; } .hold-table tr > td:nth-child(5) { grid-area:val; }
+    .hold-table tr.hold-g > td:nth-child(8) { grid-area:tgl; } .hold-table tr.hold-leg > td:nth-child(8) { grid-area:close; justify-self:end; }
+    .hold-table tr.hold-ruler > td { grid-area:auto; }
+    .hold-table td[data-l] { align-self:start; font-size:13.5px; }
+    .hold-table td[data-l]::before { content:attr(data-l); display:block; margin-bottom:2px; font-family:var(--font-sans); font-size:12px; font-weight:500; color:var(--text-muted); }
+    .hold-table td.hold-det { min-width:0; }
+    .hold-table tr.hold-leg td { padding:0; } .hold-table tr.hold-leg:not(.hold-ruler) { row-gap:8px; }
 }

@@ -88,6 +88,26 @@ def test_summarize_falha_por_drawdown():
     assert out["verdict"] == "failed"
 
 
+def test_with_dd_limit_troca_o_limite_padrao_pelo_stop_real_da_conta():
+    # conta martingale: o "Teste ao vivo" mede a queda contra o stop de portfólio da conta (o mesmo número do
+    # painel de risco), não contra o padrão de 20% do Donchian.
+    now = datetime(2026, 11, 20, tzinfo=timezone.utc)
+    trades = [_trade(2.0, exit_at=f"2026-11-{d:02d}T12:00:00+00:00") for d in range(1, 11)]
+    base = ft.summarize(trades, now=now, start_iso="2026-11-01T00:00:00+00:00", restart_iso=None, sim_balance=1000.0,
+                        equity_now=900.0, peak_equity=1050.0)
+    assert base["dd_limit_pct"] == 20 and base["verdict"] != "failed"          # 14,3% de queda: dentro dos 20%
+    real = ft.with_dd_limit(base, 15.3, 889.35)
+    assert real["dd_limit_pct"] == 15.3 and real["dd_floor_equity"] == 889.35 and real["dd_room_usd"] == pytest.approx(10.65)
+    assert real["verdict"] == base["verdict"] and real["verdict_label"] == base["verdict_label"]
+    assert base["dd_limit_pct"] == 20                                           # não mexe no resumo original
+    tight = ft.with_dd_limit(base, 10.0)                                        # limite mais apertado que a queda: reprova
+    assert tight["verdict"] == "failed" and "no limite de 10%" in tight["verdict_label"]
+    assert tight["dd_floor_equity"] == pytest.approx(945.0) and tight["dd_room_usd"] == pytest.approx(-45.0)   # piso pelo pico quando não vem pronto
+    # sem limite, sem resumo ou conta sem estratégia: devolve como veio
+    assert ft.with_dd_limit(base, None) is base and ft.with_dd_limit(base, 0) is base
+    assert ft.with_dd_limit({}, 15.0) == {} and ft.with_dd_limit(None, 15.0) is None
+
+
 def test_summarize_usa_equity_e_pico_do_bot():
     out = ft.summarize([_trade(-5.0)], sim_balance=300.0, base_equity=299.32, equity_now=290.0, peak_equity=305.0)
     assert out["peak_equity"] == 305.0

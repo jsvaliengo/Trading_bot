@@ -22,7 +22,7 @@ from flask import Flask, Response, abort, jsonify, redirect, render_template, re
 from flask_socketio import SocketIO
 
 from ..core.config import config, exchange_label
-from . import accounts, asaas, assistant_routes, auth, credits, klines, twofa, users, webpush, worker_supervisor
+from . import accounts, asaas, assistant_routes, auth, credits, forward_test, klines, twofa, users, webpush, worker_supervisor
 from .auth import login_required
 from .data import (_deploy_info, collect_forward_test, collect_history, collect_live, collect_martingale, collect_positions,
                    collect_snapshot, collect_summary, income_since, income_totals)
@@ -372,6 +372,10 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         """collect_live + créditos: worker consome ciclos (≤1×/min); bot deste processo só o resumo (isenta/demo).
         Usado pelo /api/live e pelo snapshot do socket, senão o card Créditos some na conta do processo."""
         data = collect_live(bot)
+        data["stop"] = accounts.portfolio_stop(app.config["PLATFORM"], bot, data)   # piso real do stop (Resumo e painel de risco)
+        stop = data["stop"]
+        if stop:   # "Teste ao vivo" mede a queda contra o mesmo limite (e não contra o padrão de 20% do Donchian)
+            data["forward_test"] = forward_test.with_dd_limit(data.get("forward_test"), stop["limit_pct"], stop["floor_usd"])
         if isinstance(bot, accounts.WorkerAccount):
             data["credits"] = credits.settle_throttled(app.config["PLATFORM"], bot.account_id, bot.runtime_dir)
         else:

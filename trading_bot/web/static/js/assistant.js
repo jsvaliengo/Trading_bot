@@ -15,6 +15,15 @@
 
     // Card "Resumo de ontem": GET /api/report/daily (gravado ou gerado agora); 3 blocos pelos títulos; sem IA = fallback do código.
     const card = $('report-card');
+    // "…esperando o preço voltar: ADAUSDT (aposta na alta, 4 entradas), BNBUSDT (…), …" com 3 pares ou mais vira lista:
+    // devolve a introdução e os itens (par sem o USDT + o que está entre parênteses); qualquer outra frase segue como texto.
+    const PAIR_ITEM = /([A-Z0-9]{2,15})\s*\(([^()]*)\)/g;
+    function pairList(line) {
+        const cut = line.indexOf(': '); if (cut < 0) return null;
+        const tail = line.slice(cut + 2), items = [...tail.matchAll(PAIR_ITEM)];
+        if (items.length < 3 || tail.replace(PAIR_ITEM, '').replace(/\s+e\s+|[,;.\s]/g, '') !== '') return null;
+        return { intro: line.slice(0, cut) + '.', items: items.map(m => ({ sym: m[1].replace(/USDT$/, ''), note: m[2].replace(/^aposta\s+/i, '').replace(/,\s*/g, ' · ').trim() })) };
+    }
     async function loadReport(force) {
         if (!card) return;
         try {
@@ -24,12 +33,21 @@
             // resumos gravados antes do padrão brasileiro trazem "263.13 USDT": só o decimal colado em USDT vira vírgula
             const br = (s) => s.replace(/(\d)\.(\d{2})(?=\s*USDT)/g, '$1,$2');
             const lines = br(String(d.content || '')).split('\n').map(s => s.trim()).filter(Boolean);
-            let cur = null;
+            let cur = null, p = null;
+            const block = (title) => { cur = document.createElement('div'); cur.className = 'report-block'; cur.appendChild(document.createElement('h3')).textContent = title; blocks.appendChild(cur); p = null; };
             lines.forEach(line => {
                 const title = line.replace(/[:：]$/, '');
-                if (['ONTEM', 'ATENÇÃO', 'HOJE'].includes(title)) { cur = document.createElement('div'); cur.className = 'report-block'; cur.innerHTML = '<h3></h3><p></p>'; cur.querySelector('h3').textContent = title; blocks.appendChild(cur); return; }
-                if (!cur) { cur = document.createElement('div'); cur.className = 'report-block'; cur.innerHTML = '<h3>RESUMO</h3><p></p>'; blocks.appendChild(cur); }
-                const p = cur.querySelector('p'); p.textContent += (p.textContent ? ' ' : '') + line;
+                if (['ONTEM', 'ATENÇÃO', 'HOJE'].includes(title)) { block(title); return; }
+                if (!cur) block('RESUMO');
+                const list = pairList(line);
+                if (list) {   // frase que enumera pares: introdução + um selo por par (textContent: nada de HTML vindo do servidor)
+                    cur.appendChild(document.createElement('p')).textContent = list.intro;
+                    const ul = cur.appendChild(document.createElement('ul')); ul.className = 'report-pairs';
+                    list.items.forEach(it => { const li = ul.appendChild(document.createElement('li')); li.appendChild(document.createElement('b')).textContent = it.sym; li.append(' ' + it.note); });
+                    p = null; return;
+                }
+                if (!p) p = cur.appendChild(document.createElement('p'));
+                p.textContent += (p.textContent ? ' ' : '') + line;
             });
             // alertas reais (reinícios, dia no prejuízo) vêm prontos do servidor: selo visível acima do texto, não frase no parágrafo
             const al = $('report-alerts'), list = Array.isArray(d.alerts) ? d.alerts : [];

@@ -109,6 +109,38 @@ def worker_runtime_dir(account_id: int) -> Optional[str]:
     return None
 
 
+def portfolio_stop(store, bot, live: Dict[str, Any]) -> Optional[Dict[str, float]]:
+    """Piso REAL do stop de portfólio da conta: o saldo total em que o robô fecha tudo (`floor_usd`), o pico de onde
+    ele é medido, o limite em % do pico e a folga em $ até ele. O painel usa isto como "limite de queda" no lugar do
+    limite fixo do forward test. Com o runner do martingale neste processo vem dele (`ladder`); numa conta com worker,
+    a mesma conta do runner com o pico gravado pelo worker e o perfil da conta (linha da planilha pela
+    max(pico, equity), como no preview da troca de perfil). None quando não dá para afirmar o piso: conta só-leitura,
+    worker sem pico de martingale, banca abaixo da 1ª faixa ou perfil ilegível."""
+    try:
+        equity = float((live.get("summary") or {}).get("last_balance") or 0.0)
+    except (TypeError, ValueError):
+        return None
+    m = live.get("martingale") or {}
+    floor, peak = m.get("portfolio_stop_equity"), m.get("peak_equity")
+    if floor is None and isinstance(bot, WorkerAccount):
+        try:
+            peak = float(bot._state.get("martingale_peak_equity") or 0.0)
+            row = profile_row(store.account_profile(bot.account_id), max(peak, equity)) if peak > 0 and equity > 0 else None
+        except Exception:
+            return None
+        if row is None:
+            return None
+        floor = portfolio_stop_floor(peak, row["stop_pct"] or config.MARTINGALE_PORTFOLIO_STOP_PERCENT, row["stop_usdt"])
+    try:
+        floor, peak = float(floor), float(peak)
+    except (TypeError, ValueError):
+        return None
+    if not (equity > 0 and 0 < floor < peak):
+        return None
+    return {"floor_usd": round(floor, 2), "peak_usd": round(peak, 2),
+            "limit_pct": round((peak - floor) / peak * 100.0, 1), "room_usd": round(equity - floor, 2)}
+
+
 def has_bot(account_id: int) -> bool:
     """Conta com bot neste processo ou worker próprio: o painel mostra os controles (data-has-bot)."""
     return account_id in current_app.config["BOTS"] or worker_runtime_dir(account_id) is not None

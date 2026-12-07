@@ -185,12 +185,36 @@ def _num(v: float) -> str:
     return s.rstrip("0").rstrip(",") if "," in s else s
 
 
+def _pl(n: Any, one: str, many: str) -> str:
+    """Número + palavra no plural certo ("1 dia", "2 dias"), em vez do plural entre parênteses."""
+    return f"{n} {one if n == 1 else many}"
+
+
+def _span(days: int) -> str:
+    """Prazo dito como gente fala (igual ao `span` do main.js): até 2 meses em dias, até 1 ano em meses,
+    depois em anos e meses ("cerca de 5 anos e 2 meses" no lugar de "~1892 dias")."""
+    days = int(round(days))
+    if days < 60:
+        return _pl(days, "dia", "dias")
+    months = int(math.floor(days / 30.44 + 0.5))
+    if months < 12:
+        return f"cerca de {months} meses"
+    years, rest = divmod(months, 12)
+    return f"cerca de {_pl(years, 'ano', 'anos')}" + (f" e {_pl(rest, 'mês', 'meses')}" if rest else "")
+
+
+def _days_txt(days: Optional[int]) -> str:
+    """Prazo de um cenário em palavras, igual aos cards da página: 0 = o capital atual já cobre o alvo
+    (não confundir com None, que é "não chega lá")."""
+    return "não alcança" if days is None else "já alcançado" if days == 0 else _span(days)
+
+
 def _recommendations(sim: Dict[str, Any], stats: Dict[str, Any]) -> List[str]:
     obs, req, risks, tgt = sim["scenarios"][1], sim["required"], sim["risks"], sim["target"]
     target = tgt["daily_usd"]
     rec: List[str] = []
     if risks["small_sample"]:
-        rec.append(f"Amostra curta: {stats['sample_days']} dia(s) de trades. Com menos de {MIN_SAMPLE_DAYS} dias a média diária "
+        rec.append(f"Amostra curta: {_pl(stats['sample_days'], 'dia', 'dias')} de trades. Com menos de {MIN_SAMPLE_DAYS} dias a média diária "
                    "muda muito a cada dia novo; trate os números como ordem de grandeza.")
     if obs["daily_pct"] <= 0:
         rec.append(f"O retorno observado é {_num(obs['daily_pct'])}%/dia (não positivo): nenhum capital alcança {_money(target)}/dia "
@@ -203,21 +227,21 @@ def _recommendations(sim: Dict[str, Any], stats: Dict[str, Any]) -> List[str]:
         if req["days_to_target"] == 0:
             rec.append("O capital atual já cobre o alvo no cenário observado.")
         elif req["days_to_target"] is not None:
-            rec.append(f"Para chegar em {_money(req['capital'])} reinvestindo todo o lucro: ~{req['days_to_target']} dias "
-                       f"(cenário observado; conservador: {sim['scenarios'][0]['days_to_target'] or 'não alcança'}, "
-                       f"otimista: {sim['scenarios'][2]['days_to_target'] or 'não alcança'}).")
+            rec.append(f"Para chegar em {_money(req['capital'])} reinvestindo todo o lucro: {_span(req['days_to_target'])} "
+                       f"(cenário observado; conservador: {_days_txt(sim['scenarios'][0]['days_to_target'])}, "
+                       f"otimista: {_days_txt(sim['scenarios'][2]['days_to_target'])}).")
         else:
-            rec.append(f"Reinvestindo ao ritmo observado o capital não chega a {_money(req['capital'])} em {MAX_DAYS} dias.")
+            rec.append(f"Reinvestindo ao ritmo observado o capital não chega a {_money(req['capital'])} em {_span(MAX_DAYS)}.")
         if req["cycles_needed_per_day"] is not None:
             rec.append(f"Alternativa no capital atual: {_num(req['cycles_needed_per_day'])} ciclos/dia a {_money(req['pnl_per_cycle'])}/ciclo, "
                        f"vs. {_num(req['cycles_observed_per_day'])} ciclos/dia observados.")
         if req["sheet"]:
             sh = req["sheet"]
             rec.append(f"Faixa da estratégia para ~{_money(req['capital'])}: banca {sh['label']} → 1ª ordem ${_num(sh['first_order'])}, "
-                       f"stop ${_num(sh['stop'])}, {sh['coins']} moeda(s).")
+                       f"stop ${_num(sh['stop'])}, {_pl(sh['coins'], 'moeda', 'moedas')}.")
     if risks["stop_pct_of_capital"] is not None:
         rec.append(f"Risco: o stop de portfólio (${_num(risks['stop_usd'])}) vale {risks['stop_pct_of_capital']:.0f}% do capital atual"
                    + (f" e {risks['stop_pct_of_required']:.0f}% do capital necessário" if risks["stop_pct_of_required"] is not None else "")
-                   + "; um stop apaga " + (f"~{risks['stop_usd'] / obs['daily_usd']:.0f} dia(s) de lucro observado." if obs["daily_usd"] > 0 else "o lucro."))
+                   + "; um stop apaga " + (f"~{_pl(round(risks['stop_usd'] / obs['daily_usd']), 'dia', 'dias')} de lucro observado." if obs["daily_usd"] > 0 else "o lucro."))
     rec.append("Valores líquidos das taxas da corretora; impostos não incluídos. Simulação, não recomendação de investimento.")
     return rec

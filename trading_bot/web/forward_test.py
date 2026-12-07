@@ -164,6 +164,36 @@ def enrich_trade(trade: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _verdict(max_dd: float, dd_limit_pct: float, n: int, ci: Optional[Sequence[float]]) -> Tuple[str, str]:
+    """Veredito do teste (chave, frase): a queda no limite reprova antes de qualquer estatística."""
+    if max_dd >= dd_limit_pct:
+        return "failed", f"Falhou: queda de {max_dd:.1f}% desde o pico, no limite de {dd_limit_pct:g}%".replace(".", ",")
+    if n < 5:
+        return "inconclusive", f"Inconclusivo: só {n} operações fechadas"
+    if ci and ci[0] > 0:
+        return "ahead", "No rumo: com 95% de confiança, o resultado médio por operação é positivo"
+    if ci and ci[1] < 0:
+        return "behind", "Atrás: com 95% de confiança, o resultado médio por operação é negativo"
+    return "inconclusive", f"Inconclusivo: com {n} operações, o resultado médio ainda pode ser positivo ou negativo"
+
+
+def with_dd_limit(summary: Dict[str, Any], limit_pct: Optional[float], floor_usd: Optional[float] = None) -> Dict[str, Any]:
+    """O mesmo resumo com o limite de queda REAL da conta (stop de portfólio do martingale) no lugar do
+    padrão do Donchian: limite, piso, folga e veredito passam a falar do mesmo número que o painel de
+    risco mostra. Sem limite informado (ou sem resumo) devolve o resumo como veio."""
+    if not summary or not summary.get("strategy") or not limit_pct or limit_pct <= 0:
+        return summary
+    out = dict(summary)
+    peak, eq = _f(out.get("peak_equity"), 0.0) or 0.0, _f(out.get("equity_now"))
+    floor = floor_usd if floor_usd is not None else (peak * (1 - limit_pct / 100.0) if peak > 0 else None)
+    out["dd_limit_pct"] = float(limit_pct)
+    out["dd_floor_equity"] = floor
+    out["dd_room_usd"] = (eq - floor) if floor is not None and eq is not None else None
+    out["verdict"], out["verdict_label"] = _verdict(_f(out.get("max_drawdown_pct"), 0.0) or 0.0, float(limit_pct),
+                                                   int(out.get("trades") or 0), out.get("expectancy_ci95"))
+    return out
+
+
 def summarize(
     trades: Sequence[Dict[str, Any]],
     *,
@@ -219,16 +249,7 @@ def summarize(
     max_dd = max(max_dd, dd_now)
     dd_floor = peak * (1 - dd_limit_pct / 100.0) if peak > 0 else None
 
-    if max_dd >= dd_limit_pct:
-        verdict, label = "failed", f"Falhou: queda de {max_dd:.1f}% desde o pico, no limite de {dd_limit_pct:g}%".replace(".", ",")
-    elif n < 5:
-        verdict, label = "inconclusive", f"Inconclusivo: só {n} operações fechadas"
-    elif ci and ci[0] > 0:
-        verdict, label = "ahead", "No rumo: com 95% de confiança, o resultado médio por operação é positivo"
-    elif ci and ci[1] < 0:
-        verdict, label = "behind", "Atrás: com 95% de confiança, o resultado médio por operação é negativo"
-    else:
-        verdict, label = "inconclusive", f"Inconclusivo: com {n} operações, o resultado médio ainda pode ser positivo ou negativo"
+    verdict, label = _verdict(max_dd, dd_limit_pct, n, ci)
 
     done = n >= target_trades and elapsed_days >= target_days
     cal = daily_calendar(rows)

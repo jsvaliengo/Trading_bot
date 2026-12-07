@@ -61,6 +61,9 @@ def test_collect_counts_only_yesterday_with_best_worst_fees_credits_restarts(mon
     # texto sem IA a partir dos mesmos fatos: três títulos + o líquido
     txt = dr.fallback_text(facts)
     assert all(b in txt for b in dr.BLOCKS) and "1,30 USDT" in txt and "1.30 USDT" not in txt and "pausado" in txt
+    assert "fechou 3 rodadas:" in txt and "rodada(s)" not in txt   # plural de verdade
+    one = {**facts, "closed_trades": {**t, "count": 1, "wins": 1, "losses": 0}}
+    assert "fechou 1 rodada:" in dr.fallback_text(one)
     # reinícios e dia negativo saíram da prosa: viram selos de alerta calculados por código (alerts)
     assert "reinici" not in txt and "O dia fechou com prejuízo" not in txt
     assert dr.alerts(facts) == [{"key": "restarts", "level": "warn", "title": "Robô reiniciado 2 vezes",
