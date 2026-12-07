@@ -159,13 +159,13 @@
         el.style.cursor = observer ? '' : 'pointer'; el.title = observer ? 'Saldo de créditos do cliente' : 'Comprar créditos: chave PIX, QR code e copia-e-cola';
     }
     // Card "Créditos" na linha de KPIs: saldo, rodadas restantes (saldo ÷ média das últimas rodadas cobradas) e semáforo
-    // pela fração da última recarga (level do backend: ok | warn ≤15% | bad ≤10% ou saldo ≤ 0 | exempt = pct 0 / demo)
+    // pela fração da última recarga (level do backend: ok | warn ≤15% | bad ≤10% ou saldo ≤ 0; exempt = pct 0 / demo → oculto)
     function renderCreditsTile(c) {
         const t = $('tile-credits'); if (!t) return;
-        t.hidden = !c; if (!c) return;
-        const bar = $('st-credits-bar'), r = $('st-credits-r'), exempt = c.level === 'exempt';
-        bar.hidden = exempt; t.style.cursor = exempt || observer ? '' : 'pointer';
-        if (exempt) { setTile('st-credits', 'sem consumo', c.demo ? 'DEMO · sem consumo de créditos' : 'conta isenta de créditos'); r.textContent = ''; r.title = ''; return; }
+        // Conta isenta (demo/admin pct 0) não vê o card: o acompanhamento fica na página admin Créditos
+        t.hidden = !c || c.level === 'exempt'; if (t.hidden) return;
+        const bar = $('st-credits-bar'), r = $('st-credits-r');
+        bar.hidden = false; t.style.cursor = observer ? '' : 'pointer';
         const k = c.level === 'bad' ? 'neg' : c.level === 'warn' ? 'warn' : '';
         setTile('st-credits', fmt.money(c.balance), isNum(c.avg_cycle_cost) ? `consumo médio ${fmt.money(c.avg_cycle_cost)}/rodada`
             : (isNum(c.last_topup_usd) ? `última recarga ${fmt.money(c.last_topup_usd)}` : '—'), k, c.balance);

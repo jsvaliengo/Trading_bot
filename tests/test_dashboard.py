@@ -3022,7 +3022,7 @@ def test_kpi_row_and_credits_tile_in_worker_account_without_martingale(monkeypat
     assert "$('tile-stop').hidden = !m" in mg
     ap = js.split("const activePairs = ")[1].split("\n")[0]
     assert "l.martingale && l.martingale.pairs" in ap and "(l.positions || []).map(p => p.symbol)" in ap
-    assert "t.hidden = !c; if (!c) return;" in js   # tile Créditos aparece sempre que o live traz credits (worker inclusive)
+    assert "t.hidden = !c || c.level === 'exempt'; if (t.hidden) return;" in js   # tile Créditos só p/ conta que consome crédito (worker inclusive); isenta oculta
 
 
 def test_admin_clients_endpoint_one_row_per_account_and_user_403(monkeypatch, tmp_path):
