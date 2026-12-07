@@ -11,7 +11,8 @@ pnl_reconciler do worker ainda reescreve pnl_net/fees nos primeiros minutos.
 Trava: saldo ≤ 0 → `new_cycles=false` no control.json da conta (o martingale não abre ciclo novo;
 os abertos terminam); saldo > 0 → `true`. Só escreve quando o valor desejado difere do arquivo.
 Conta 1, conta com credit_pct 0 e conta demo (dinheiro fictício → lucro fictício) nunca consomem nem são
-travadas. Tudo fail-open: exceção vira warning.
+travadas. Exceção: `TRADING_BOT_CREDITS_CHARGE_DEMO=true` cobra a demo pelo credit_pct cadastrado, mas só ciclos fechados
+depois de ligar (marco `credits_since` no control.json da conta, gravado na 1ª passada). Tudo fail-open: exceção vira warning.
 """
 from __future__ import annotations
 
@@ -44,9 +45,9 @@ _last_level: Dict[int, str] = {}      # alerta ao admin: só quando a conta ENTR
 admin_cache: Dict[str, Any] = {"at": float("-inf"), "data": None}   # /api/admin/credits (10 s); recarga zera
 
 
-def _positive_cycles(runtime_dir: str, now: datetime) -> List[Tuple[str, float]]:
-    """[(ref, pnl_net)] dos ciclos martingale fechados há > GRACE_S com lucro líquido > 0, lidos só-leitura
-    do trades.*.db mais novo da conta (sem abrir TradeStore: nada de migração/log no DB do worker)."""
+def _positive_cycles(runtime_dir: str, now: datetime, since: str = "") -> List[Tuple[str, float]]:
+    """[(ref, pnl_net)] dos ciclos martingale fechados há > GRACE_S (e depois de `since`, ISO UTC) com lucro líquido > 0,
+    lidos só-leitura do trades.*.db mais novo da conta (sem abrir TradeStore: nada de migração/log no DB do worker)."""
     paths = glob.glob(os.path.join(runtime_dir, "trades.*.db"))
     if not paths:
         return []
@@ -55,7 +56,7 @@ def _positive_cycles(runtime_dir: str, now: datetime) -> List[Tuple[str, float]]
     con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
         rows = con.execute("SELECT id, opened_at, pnl_net FROM trades WHERE status = 'closed' AND strategy_type = ?"
-                           " AND pnl_net > 0 AND exit_at IS NOT NULL AND exit_at <= ? ORDER BY id", (MARTINGALE, cutoff)).fetchall()
+                           " AND pnl_net > 0 AND exit_at IS NOT NULL AND exit_at <= ? AND exit_at > ? ORDER BY id", (MARTINGALE, cutoff, since)).fetchall()
     finally:
         con.close()
     return [(f"{r[0]}@{r[1]}", float(r[2])) for r in rows]
@@ -65,9 +66,26 @@ def _is_demo(acc: Optional[Dict[str, Any]]) -> bool:
     return (acc or {}).get("environment") == "demo"
 
 
+def _charge_demo() -> bool:
+    return bool(getattr(config, "CREDITS_CHARGE_DEMO", False))
+
+
 def _pct(acc: Optional[Dict[str, Any]]) -> float:
-    """credit_pct efetivo: conta demo vale 0 (lucro fictício não paga crédito)."""
-    return 0.0 if _is_demo(acc) else float((acc or {}).get("credit_pct") or 0.0)
+    """credit_pct efetivo: conta demo vale 0 (lucro fictício não paga crédito), salvo com TRADING_BOT_CREDITS_CHARGE_DEMO."""
+    return 0.0 if _is_demo(acc) and not _charge_demo() else float((acc or {}).get("credit_pct") or 0.0)
+
+
+def _demo_since(acc: Dict[str, Any], runtime_dir: str, now: datetime) -> str:
+    """Conta demo cobrada: ciclos fechados antes de ligar a flag não são cobrados. O marco é gravado 1× no control.json
+    (`credits_since`, chave ignorada pelo worker) na 1ª passada com a flag ligada; prod devolve "" (sem corte)."""
+    if not _is_demo(acc):
+        return ""
+    since = control_file._raw_control(runtime_dir).get("credits_since")
+    if not isinstance(since, str) or not since:
+        since = now.astimezone(timezone.utc).isoformat()
+        control_file.write_control(runtime_dir, credits_since=since)
+        logger.info(f"🪙 Conta {acc['id']} (demo): cobrança de crédito começa em {since}; ciclos anteriores não são cobrados")
+    return since
 
 
 def gauge(ledger: List[Dict[str, Any]], balance: float, pct: float, topup: Optional[float]) -> Dict[str, Any]:
@@ -180,7 +198,7 @@ def settle_credits(platform, account_id: int, runtime_dir: Optional[str], now: O
     if acc is None or account_id == 1 or not runtime_dir:
         return summary(platform, account_id)
     pct = _pct(acc)
-    for ref, net in _positive_cycles(runtime_dir, now) if pct > 0 else []:
+    for ref, net in _positive_cycles(runtime_dir, now, _demo_since(acc, runtime_dir, now)) if pct > 0 else []:
         if platform.add_credit(account_id, "consume", round(net * pct / 100.0, 4), ref, f"ciclo {ref}: líquido {net:.4f}"):
             logger.info(f"🪙 Conta {account_id}: ciclo {ref} líquido {net:.4f} → consumo {net * pct / 100.0:.4f} ({pct:g}%)")
     out = summary(platform, account_id)
