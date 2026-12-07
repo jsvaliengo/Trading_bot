@@ -150,7 +150,7 @@
     function renderCredits(c) {
         renderCreditsTile(c);
         const el = $('credits-tag'); if (!el) return;
-        if (c && c.demo) { el.hidden = false; el.textContent = 'DEMO · sem consumo de créditos'; el.className = 'tag env-demo'; el.style.cursor = ''; el.title = 'Conta demo: lucro fictício, créditos não são consumidos'; return; }
+        if (c && c.demo && !(c.credit_pct > 0)) { el.hidden = false; el.textContent = 'DEMO · sem consumo de créditos'; el.className = 'tag env-demo'; el.style.cursor = ''; el.title = 'Conta demo: lucro fictício, créditos não são consumidos'; return; }
         if (!c || !(c.credit_pct > 0)) { el.hidden = true; return; }
         el.hidden = false;
         const bal = fmt._usd(c.balance) + (inBrl() ? ` (≈ ${fmt._brl(c.balance)})` : '');   // saldo em USDT; com o toggle em R$, o equivalente
@@ -2271,7 +2271,7 @@
         const usd = (v) => isNum(v) ? fmt._usd(v) : '—';
         const lvl = (c) => { const [k, t] = LEVELS[c.level] || ['', c.level]; return `<span class="tag ${k}">${esc(c.level === 'bad' && !(c.balance <= 0) ? `≤ 10% (${fmt.num(c.pct_of_topup, 0)}%)` : t)}</span>`; };
         tb.innerHTML = rows.map(c => `<tr class="lvl-${esc(c.level)}${c.active ? '' : ' off'}" data-id="${c.id}">
-            <td class="who" data-ledger="${c.id}" title="Ver extrato de ${esc(c.label)}"><b>${esc(c.label)}</b><small class="dim">${esc(c.owner)} · #${c.id} · ${c.demo ? 'demo' : c.credit_pct + '%'}</small></td>
+            <td class="who" data-ledger="${c.id}" title="Ver extrato de ${esc(c.label)}"><b>${esc(c.label)}</b><small class="dim">${esc(c.owner)} · #${c.id} · ${[c.demo && 'demo', c.credit_pct > 0 && c.credit_pct + '%'].filter(Boolean).join(' · ')}</small></td>
             <td class="sans">${lvl(c)}</td><td class="r">${usd(c.balance)}</td>
             <td class="sans">${c.last_topup ? `${esc(usd(c.last_topup.amount))} <small class="dim">${esc(fmt.date(c.last_topup.ts))}</small>` : '—'}</td>
             <td class="r">${usd(c.consumed_today)}</td><td class="r">${usd(c.consumed_7d)}</td><td class="r">${usd(c.consumed_30d)}</td>
@@ -2279,7 +2279,7 @@
             <td class="r">${isNum(c.days_left) ? fmt.num(c.days_left, 1) : '—'}</td>
             <td class="sans">${(c.pending_charges || []).length ? c.pending_charges.map(p => `<span class="tag warn">${esc(fmtBrl(p.amount_brl))}</span>`).join(' ') : '—'}</td>
             <td class="sans"><small class="dim">${esc(fmt.dateTime(c.last_consume_ts))}</small></td>
-            <td class="sans">${c.demo ? '' : `<button class="btn" type="button" data-topup="${c.id}" data-pct="${c.credit_pct}" data-name="${esc(c.label)}">Recarregar</button>`}</td></tr>`).join('')
+            <td class="sans">${!(c.credit_pct > 0) ? '' : `<button class="btn" type="button" data-topup="${c.id}" data-pct="${c.credit_pct}" data-name="${esc(c.label)}">Recarregar</button>`}</td></tr>`).join('')
             || `<tr><td colspan="14" class="empty">${attn ? 'Nenhuma conta em atenção.' : 'Nenhuma conta de cliente com crédito.'}</td></tr>`;
     }
     async function loadCredits() {

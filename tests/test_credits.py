@@ -154,6 +154,27 @@ def test_demo_account_never_consumes_and_reopens_gate(monkeypatch, tmp_path):
     assert cf.read_control(str(d))["new_cycles"] is False
 
 
+def test_charge_demo_flag_consumes_only_cycles_closed_after_enabling(monkeypatch, tmp_path):
+    """TRADING_BOT_CREDITS_CHARGE_DEMO: demo passa a usar o credit_pct cadastrado, mas a 1ª passada só grava o marco
+    `credits_since` no control.json (nada retroativo); ciclo fechado depois do marco e fora da carência é cobrado."""
+    app, client, aid, plain, d = _setup(monkeypatch, tmp_path)
+    store = app.config["PLATFORM"]
+    store.set_account_environment(aid, "demo")
+    monkeypatch.setattr(credits.config, "CREDITS_CHARGE_DEMO", True, raising=False)
+    now = datetime.now(timezone.utc)
+    out = credits.settle_credits(store, aid, str(d), now=now - timedelta(hours=4))   # "ligou" há 4 h: os ciclos de 5 h e 3 h atrás...
+    assert out["ledger"] == [] and out["credit_pct"] == 20.0 and out["demo"] is True and out["level"] == "bad"
+    assert cf._raw_control(str(d))["credits_since"] == (now - timedelta(hours=4)).isoformat()
+    assert cf.read_control(str(d))["new_cycles"] is False   # saldo 0 com pct 20 trava como conta prod
+    out = credits.settle_credits(store, aid, str(d), now=now)   # ...só o de 3 h (depois do marco, fora da carência) é cobrado
+    consumed = [(e["ref"].split("@")[0], e["amount"]) for e in out["ledger"] if e["kind"] == "consume"]
+    assert consumed == [("2", pytest.approx(0.25))]
+    assert client.get(f"/api/live?account={aid}").get_json()["credits"]["demo"] is True   # badge DEMO fica
+    monkeypatch.setattr(credits.config, "CREDITS_CHARGE_DEMO", False, raising=False)
+    out = credits.settle_credits(store, aid, str(d))   # flag off: isenta de novo (sem consumo novo, trava reabre)
+    assert out["credit_pct"] == 0.0 and out["level"] == "exempt" and cf.read_control(str(d))["new_cycles"] is True
+
+
 def test_live_includes_credits_and_settles_once_per_minute(monkeypatch, tmp_path):
     app, client, aid, plain, d = _setup(monkeypatch, tmp_path)
     clock = [1000.0]
