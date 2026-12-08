@@ -26,6 +26,8 @@ from ..core import control_file
 from ..core.bot_state_serde import BotStatePersistence
 from ..core.config import config
 from ..core.martingale import portfolio_stop_floor
+from ..services.martingale_pair_score import COINTECH2U_RED, rank_pairs, rank_score, sheet_coins
+from ..services.pair_blocklist import MAX_BLOCKED, UNIVERSE
 from ..services.strategy_profiles import PROFILES, default_profile_for, profile_row
 from . import auth, credits, fx, worker_supervisor
 from .data import collect_summary
@@ -284,6 +286,33 @@ def _check_and_auto_profile(store, account_id: int, result: Dict[str, Any]) -> N
         logger.info(f"🧰 Conta {account_id}: worker.enabled criado (chaves ok) — o supervisor sobe o worker pausado")
 
 
+def _process_scores() -> Dict[str, Any]:
+    """Score das moedas calculado pelo runner de um bot DESTE processo (dado público de mercado, igual pra toda
+    conta). Sem runner com seleção automática devolve vazio: a página Moedas lista sem a avaliação, em vez de
+    subir uma thread de score só pra ela."""
+    for bot in current_app.config["BOTS"].values():
+        cache = getattr(getattr(bot, "martingale", None), "score_cache", None)
+        if cache is not None:
+            return cache.get()
+    return {"scores": {}, "updated_at": None}
+
+
+def blocklist_payload(store, acc: Dict[str, Any]) -> Dict[str, Any]:
+    """Página Moedas: as moedas que o robô pode escolher (com a avaliação e a posição no ranking, quando há score),
+    quais o dono bloqueou e o teto de bloqueio. `avoided` = moedas que a estratégia já não opera (informativo): as
+    vermelhas fixas e as da PAIR_BLACKLIST da plataforma, que por isso também não aparecem como opção."""
+    sc = _process_scores()
+    coins = sheet_coins(UNIVERSE)
+    scores = {c: sc["scores"].get(c + "USDT") or {"color": "unknown"} for c in coins}
+    order = [s[:-4] for s in rank_pairs({c + "USDT": scores[c] for c in coins})]
+    rank = {c: i + 1 for i, c in enumerate(c for c in order if rank_score(scores[c]) is not None)}
+    return {"ok": True, "blocked": store.account_blocked(acc["id"]), "max_blocked": MAX_BLOCKED,
+            "coins": [{"coin": c, "color": scores[c].get("color", "unknown"), "reasons": list(scores[c].get("reasons") or []),
+                       "rank": rank.get(c)} for c in coins],
+            "avoided": [c for c in UNIVERSE if c not in coins] + list(COINTECH2U_RED), "scores_updated_at": sc["updated_at"],
+            "has_bot": has_bot(acc["id"]), "can_edit": acc["user_id"] == auth.current_user()["id"]}
+
+
 def _keys(body: Dict[str, Any]) -> Optional[Dict[str, str]]:
     keys = {k: str(body.get(k) or "").strip() for k in ("api_key", "api_secret", "passphrase")}
     return keys if all(keys.values()) else None
@@ -416,6 +445,26 @@ def register(app: Flask) -> None:
             floor = portfolio_stop_floor(peak, row["stop_pct"] or config.MARTINGALE_PORTFOLIO_STOP_PERCENT, row["stop_usdt"])
             out.update(stop_floor_usd=floor, room_usd=equity - floor, would_stop=equity <= floor)
         return jsonify(out)
+
+    @app.route("/api/accounts/<int:account_id>/blocklist", methods=["GET", "POST"])
+    @login_required
+    def account_blocklist(account_id: int):
+        """Moedas que o dono tirou do robô nesta conta (pair_blocklist). Lê quem vê a conta; grava só o dono (admin
+        observando conta de terceiro → 403, como no perfil). O robô relê em ≤30 s: moeda bloqueada não abre nem
+        aumenta posição, a que estiver aberta fecha no alvo. POST {blocked: ["ADA", ...]} substitui a lista inteira."""
+        store = current_app.config["PLATFORM"]
+        acc = _owned(store, account_id)
+        if acc is None:
+            return _bad("conta não existe", 404)
+        if request.method == "POST":
+            if acc["user_id"] != auth.current_user()["id"]:
+                return _bad("só o dono da conta escolhe as moedas", 403)
+            try:
+                clean = store.set_account_blocked(account_id, (request.get_json(silent=True) or {}).get("blocked"))
+            except ValueError as exc:
+                return _bad(str(exc))
+            logger.info(f"🚫 Conta {account_id}: moedas bloqueadas {clean or 'nenhuma'} por {auth.current_user()['username']!r}")
+        return jsonify(blocklist_payload(store, acc))
 
     @app.route("/api/accounts/<int:account_id>/keys", methods=["POST"])
     @login_required

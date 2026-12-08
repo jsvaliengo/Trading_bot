@@ -24,6 +24,7 @@ from ..services.market_breaker import SYMBOL as BREAKER_SYMBOL
 from ..services.market_breaker import BreakerConfig, MarketBreaker
 from ..services.martingale_pair_score import (COINTECH2U_GREEN, COINTECH2U_RED, COINTECH2U_SHEET, PairScoreCache,
                                               rank_pairs, sheet_coins, sheet_row_index)
+from ..services.pair_blocklist import AccountBlocklist
 from ..services.strategy_profiles import AccountProfile, profile_row
 from .config import config
 
@@ -189,7 +190,10 @@ class MartingaleRunner:
         self.stop_usdt: float = config.MARTINGALE_STOP_LOSS_USDT
         self.stop_pct: float = config.MARTINGALE_PORTFOLIO_STOP_PERCENT   # perfis em % trocam este e zeram stop_usdt
         # perfil de estratégia da conta (platform.db; conta 1 no processo principal, worker injeta o id)
-        self.profile = AccountProfile(_platform_store, int(os.getenv("TRADING_BOT_ACCOUNT_ID", "1") or 1))
+        account_id = int(os.getenv("TRADING_BOT_ACCOUNT_ID", "1") or 1)
+        self.profile = AccountProfile(_platform_store, account_id)
+        # moedas que o DONO da conta tirou do robô (página Moedas; platform.db, relido a cada 30 s)
+        self.blocklist = AccountBlocklist(_platform_store, account_id)
         self._profile: Optional[str] = None     # perfil em uso (None = ainda não aplicado)
         self._sheet_row: Optional[int] = None
         self._stop_row: Optional[int] = None    # faixa do pico (stop)
@@ -213,12 +217,18 @@ class MartingaleRunner:
         self._no_credit_logged: set = set()   # pares já avisados de "sem crédito" (1 log por par até liberar)
         self._base_rejects: Dict[str, int] = {}   # rejeições seguidas da ordem base por par (zera ao abrir)
 
+    @property
+    def excluded(self) -> set:
+        """Pares fora de operação: drenagem do operador ∪ bloqueio do dono da conta. A regra é a mesma pros dois
+        (sem base, sem adição, nunca candidato, sai da vaga com as pernas zeradas); muda só quem decide e desfaz."""
+        return self.drain | self.blocklist.get()
+
     def snapshot(self) -> Dict[str, Any]:
         c = config
         return {
             "enabled": self.enabled, "base_notional": self.base, "capital": self.capital,
             "peak_equity": self.peak, "portfolio_stops": self.stops,
-            "draining": sorted(self.drain & set(self.pairs)),
+            "draining": sorted(self.excluded & set(self.pairs)),   # inclui as bloqueadas pelo dono (o painel as rotula pelo blocked_coins do /api/live)
             "pairs": {s: {side: {k: getattr(leg, k) for k in LEG_STATE} for side, leg in p.legs.items()}
                       for s, p in list(self.pairs.items())},   # list(): o dashboard lê noutra thread
             "params": {
@@ -419,10 +429,11 @@ class MartingaleRunner:
             return
         by_key = {f"{p['symbol']}_{p['side']}": p for p in positions}
         busy = {k.rsplit("_", 1)[0] for k in by_key}
-        for sym in [s for s, p in self.pairs.items() if s in self.drain and s not in busy
+        for sym in [s for s, p in self.pairs.items() if s in self.excluded and s not in busy
                     and all(leg.level == 0 for leg in p.legs.values())]:
             del self.pairs[sym]
-            self._announce(f"{sym} drenado: ambas as pernas zeradas, par removido")
+            why = "drenado" if sym in self.drain else "bloqueado pelo dono da conta"
+            self._announce(f"{sym} {why}: ambas as pernas zeradas, par removido")
         if c.MARTINGALE_AUTO_PAIRS and not bot.paused and not self.breaker.active:   # defensivo: sem par novo
             self._rebalance(by_key, equity)   # antes do loop: a base do par novo abre neste tick
         for sym, plan in list(self.pairs.items()):
@@ -453,7 +464,7 @@ class MartingaleRunner:
                 if plan.symbol not in self._breaker_logged:
                     self._breaker_logged.add(plan.symbol)
                     logger.info(f"🛑 Martingale: {plan.symbol} modo defensivo — ciclo novo ({leg.side}) não abre")
-            elif not self.bot.paused and plan.symbol not in self.drain:
+            elif not self.bot.paused and plan.symbol not in self.excluded:
                 self._no_credit_logged.discard(plan.symbol)
                 self._breaker_logged.discard(plan.symbol)
                 self._open(plan, leg, price, k=0)
@@ -471,7 +482,7 @@ class MartingaleRunner:
             if self.bot.close_position(pos, f"Martingale TP nível {leg.level}"):
                 leg.reset()
             return
-        if (not self.bot.paused and plan.symbol not in self.drain and leg.level < c.MARTINGALE_MAX_LEVELS
+        if (not self.bot.paused and plan.symbol not in self.excluded and leg.level < c.MARTINGALE_MAX_LEVELS
                 and time.time() - leg.last_add_ts >= c.MARTINGALE_MIN_ADD_INTERVAL_SECONDS
                 and time.monotonic() >= leg.add_retry_at
                 and add_triggered(price, leg.side, next_trigger(leg.last_fill, leg.side, c.MARTINGALE_STEP_PERCENT))):
@@ -486,7 +497,8 @@ class MartingaleRunner:
         scores = self.score_cache.get()["scores"] if self.score_cache else {}
         if not scores:
             return
-        active = lambda: sum(s not in self.drain for s in self.pairs)      # noqa: E731  drenando não ocupa vaga
+        out = self.excluded                                                # drenando ou bloqueado pelo dono: uma leitura por passada
+        active = lambda: sum(s not in out for s in self.pairs)             # noqa: E731  fora de operação não ocupa vaga
         row = sheet_row_index(equity)
         slots = COINTECH2U_SHEET[row][8] if row is not None else active()
         busy = {k.rsplit("_", 1)[0] for k in by_key}                      # símbolo com posição na exchange
@@ -494,12 +506,12 @@ class MartingaleRunner:
         pos = {s: i for i, s in enumerate(order)}
         color = lambda s: scores.get(s, {}).get("color", "unknown")  # noqa: E731
         missing = getattr(self.bot.exchange, "missing_symbols", ())   # contrato inexistente neste ambiente (40034)
-        free = [s for s in order if s not in self.pairs and s not in busy and s not in self.drain and s not in missing]
+        free = [s for s in order if s not in self.pairs and s not in busy and s not in out and s not in missing]
         candidates = [s for s in free if color(s) in ("green", "yellow")]
         reds = [s for s in free if color(s) == "red"]      # só pra vaga livre: 1º do ranking mesmo vermelho
         now = time.time()
         # zerada = exchange sem posição E perna local já resetada (leitura vazia transitória não troca par)
-        flat = sorted((s for s, p in self.pairs.items() if s not in busy and s not in self.drain
+        flat = sorted((s for s, p in self.pairs.items() if s not in busy and s not in out
                        and all(leg.level == 0 for leg in p.legs.values())),
                       key=lambda s: -pos.get(s, len(order)))  # pior 1º
         for sym in flat:
@@ -540,7 +552,7 @@ class MartingaleRunner:
                     self.pairs[sym].legs[p["side"]].reset()
                 else:
                     del self.pairs[sym]
-                    if sym in self.drain:        # a vaga já foi reocupada quando entrou na drenagem
+                    if sym in out:               # a vaga já foi reocupada quando saiu de operação
                         continue
                     self._take(candidates, now)
                     self._announce(f"trocando slot {sym} → {new} ({new[:-4]} {pos[new] + 1}º no ranking)")

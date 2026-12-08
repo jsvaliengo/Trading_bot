@@ -60,13 +60,16 @@ def _no_add_interval(monkeypatch):
 
 
 PROFILE = {"key": "aggressive"}   # perfil da conta "no platform.db" (os testes trocam em runtime)
+BLOCKED = {"coins": []}           # moedas que o dono bloqueou "no platform.db" (idem)
 
 
 @pytest.fixture(autouse=True)
 def _fake_platform_store(monkeypatch):
-    # o runner lê o perfil do platform.db; aqui um stub (nunca abre runtime/platform.db do repo)
+    # o runner lê o perfil e as moedas bloqueadas do platform.db; aqui um stub (nunca abre runtime/platform.db do repo)
     PROFILE["key"] = "aggressive"
-    monkeypatch.setattr(mg, "_platform_store", lambda: SimpleNamespace(account_profile=lambda _id: PROFILE["key"]))
+    BLOCKED["coins"] = []
+    monkeypatch.setattr(mg, "_platform_store", lambda: SimpleNamespace(account_profile=lambda _id: PROFILE["key"],
+                                                                        account_blocked=lambda _id: list(BLOCKED["coins"])))
 
 
 class _Ex:
@@ -1137,6 +1140,70 @@ def test_blacklisted_pair_with_open_leg_drains_to_tp_and_never_returns(_one_slot
     _scored(r, BCH="green", ADA="red")                         # BCH 1º no ranking: mesmo assim não volta
     r.tick()
     assert "BCHUSDT" not in r.pairs and all(o["symbol"] != "BCHUSDT" for o in ex.orders)
+
+
+# ───────────── moedas bloqueadas pelo dono da conta (página Moedas → platform.db) ─────────────
+def test_blocked_coin_neither_adds_nor_reopens_but_still_takes_profit(monkeypatch):
+    ex = _Ex(min_notional=1.0)
+    bot, r = _runner(ex)
+    monkeypatch.setattr(config, "MARTINGALE_AUTO_PAIRS", False)
+    r.tick()
+    ex.price = 98.5
+    r.tick()
+    ex.price = 97.0
+    r.tick()                                                   # LONG nível 3
+    BLOCKED["coins"] = ["ADA"]                                 # o dono bloqueia ADA com a escada aberta
+    r.blocklist._read_at = -1e9                                # expira o cache de 30 s
+    n = len(ex.orders)
+    ex.price = 95.5
+    r.tick()                                                   # cruzou a próxima adição: nada
+    assert r.pairs["ADAUSDT"].legs["LONG"].level == 3 and len(ex.orders) == n
+    ex.price = 96.0                                            # SHORT (reaberta a 97 após TP) → TP em 96.03
+    r.tick()
+    assert ("ADAUSDT", "SHORT", "Martingale TP nível 1") in bot.closed
+    r.tick()                                                   # SHORT fechada não reabre
+    assert len(ex.orders) == n and r.pairs["ADAUSDT"].legs["SHORT"].level == 0
+    assert r.snapshot()["draining"] == ["ADAUSDT"] and "ADAUSDT" not in r.drain   # fora de operação sem entrar na drenagem do operador
+    BLOCKED["coins"] = []                                      # liberou de novo: a SHORT reabre na base
+    r.blocklist._read_at = -1e9
+    r.tick()
+    assert len(ex.orders) == n + 1 and r.snapshot()["draining"] == []
+
+
+def test_blocked_coin_leaves_its_slot_and_is_never_picked_even_as_red_fallback(_one_slot_auto, caplog):
+    ex = _Ex(balance=100.0, min_notional=0.5)                  # 1 vaga
+    BLOCKED["coins"] = ["ADA", "BNB"]
+    bot, r = _runner(ex, pairs=("ADAUSDT",))
+    _scored(r, BNB="green", ADA="green", TRX="yellow")         # BNB é o 1º do ranking, mas está bloqueada
+    caplog.set_level("INFO")
+    r.tick()
+    assert list(r.pairs) == ["TRXUSDT"] and "ADAUSDT bloqueado pelo dono da conta" in caplog.text
+    assert all(o["symbol"] == "TRXUSDT" for o in ex.orders)
+    _tp_closed_all(ex, r)
+    del r.pairs["TRXUSDT"]                                     # vaga livre e só sobram vermelhas: a bloqueada continua fora
+    BLOCKED["coins"] = ["ADA", "BNB", "TRX"]
+    r.blocklist._read_at = -1e9
+    _scored(r, BNB="red", ADA="red", TRX="red", XRP="red")
+    r.tick()
+    assert list(r.pairs) == ["XRPUSDT"]                        # 1º vermelho NÃO bloqueado
+
+
+def test_blocked_coins_survive_restart_via_state_until_the_db_is_readable(monkeypatch):
+    from trading_bot.core.bot_state_serde import BotStatePersistence
+
+    ex = _Ex(min_notional=1.0)
+    BLOCKED["coins"] = ["TRX"]
+    bot, r = _runner(ex)
+    r.tick()
+    bot.kill_switch = None
+    assert BotStatePersistence(bot).build_payload()["martingale_blocked_pairs"] == ["TRXUSDT"]
+
+    def broken():
+        raise RuntimeError("database is locked")
+    monkeypatch.setattr(mg, "_platform_store", broken)         # restart com o banco ilegível
+    r2 = mg.MartingaleRunner(_bot(ex))
+    r2.blocklist.seed(["TRXUSDT"])                             # bot.load_state() faz isso com state['martingale_blocked_pairs']
+    assert r2.excluded - r2.drain == {"TRXUSDT"}               # drain já traz a PAIR_BLACKLIST da plataforma (BCH)
 
 
 def test_pair_outside_drain_list_behaves_as_before(_drain_ada):

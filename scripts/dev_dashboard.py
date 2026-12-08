@@ -290,6 +290,18 @@ def main() -> None:
             plan.legs[side] = Leg(sym, side, level=leg["level"], last_fill=leg["entry"], avg=leg["entry"], qty=leg["qty"]) if leg else Leg(sym, side)
         runner.pairs[sym] = plan
     bot.martingale = runner
+    # score fictício das moedas da planilha (sem rede): avaliação e preferência na página Moedas e na Estratégia
+    from trading_bot.services.martingale_pair_score import COINTECH2U_GREEN, COINTECH2U_RED
+    srng, shape = random.Random(21), {"green": (2.6, 16.0, 7.0, []), "yellow": (5.4, 27.0, 13.0, ["vol 5,4% (>5,0%)"]),
+                                      "red": (8.7, 39.0, 24.0, ["adx 39 (>35)", "movimento 30d 24,0% (>20,0%)"])}
+    fake_scores = {}
+    for coin in COINTECH2U_GREEN + COINTECH2U_RED:
+        color = "red" if coin in COINTECH2U_RED else srng.choice(["green"] * 3 + ["yellow"] * 2 + ["red"])
+        vol, adx, move, reasons = shape[color]
+        fake_scores[coin + "USDT"] = {"color": color, "vol_pct": vol + srng.uniform(-0.6, 0.6), "adx": adx + srng.uniform(-3, 3),
+                                      "max_move_pct": move + srng.uniform(-2, 2), "volume_usd": srng.uniform(4e7, 9e8), "reasons": reasons}
+    scored_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    runner.score_cache = SimpleNamespace(get=lambda: {"scores": dict(fake_scores), "updated_at": scored_at})
 
     from trading_bot.web.app import create_app
     app, socketio = create_app(bot)

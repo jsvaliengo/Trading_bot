@@ -158,6 +158,28 @@ Posições, badge do anel esmaecido. O admin drena/mantém pelo botão **Drenar/
 (`POST /api/control/drain {symbol, on}`, com confirmação; grava o `bot_state` na hora e é o único jeito de
 desfazer uma drenagem que já persistiu, já que tirar da env não limpa o state).
 
+### Moedas bloqueadas pelo dono da conta (página Moedas)
+
+Cada conta tem a própria lista de moedas que o **dono** tirou do robô (`accounts.blocked_coins` no `platform.db`,
+bases da planilha: `ADA,BNB`). É só de **exclusão**: o ranking continua escolhendo, mas pula as bloqueadas. Código:
+`services/pair_blocklist.py` (validação + leitor com cache de 30 s), `MartingaleRunner.excluded` (`core/martingale.py`).
+
+- **Mesma regra da drenagem**, decidida e desfeita pelo cliente: `excluded = drain ∪ bloqueadas` é o que o tick e o
+  `_rebalance` consultam. Moeda bloqueada não abre base, não adiciona nível, nunca é candidata (nem como "1º vermelho"
+  da vaga livre) e sai de `self.pairs` com ambas as pernas zeradas (`🎰 Martingale: ADAUSDT bloqueado pelo dono da
+  conta: ambas as pernas zeradas, par removido`). Perna aberta segue até o TP (ou a saída no zero-a-zero da regra 8).
+  Bloquear **não fecha** posição: sair antes é o botão Fechar posição.
+- **Universo e teto**: só as 28 moedas de `COINTECH2U_GREEN` são bloqueáveis (as vermelhas fixas já não operam; as da
+  `PAIR_BLACKLIST` da plataforma, hoje BCH, nem aparecem na página porque já estão fora para todas as contas) e no
+  máximo `MAX_BLOCKED = 10` por conta, para sempre sobrar moeda para as 12 vagas da maior faixa. Sem teto a lista
+  viraria uma lista de escolha e empurraria a vaga livre para o 1º vermelho.
+- **Aplicação**: o runner relê o banco a cada 30 s (conta 1 no processo principal, workers pelo
+  `TRADING_BOT_ACCOUNT_ID`); desbloquear devolve a moeda ao ranking na leitura seguinte. Falha de leitura mantém a
+  última lista; ela também é gravada em `martingale_blocked_pairs` no `bot_state`, então um restart com o banco
+  ilegível não libera moeda. `snapshot()["draining"]` inclui as bloqueadas (o painel as rotula "bloqueada").
+- Com `MARTINGALE_AUTO_PAIRS=false` a moeda bloqueada sai da lista fixa e **ninguém entra no lugar**.
+- Rotas e painel: `docs/PLATAFORMA.md` §9.
+
 ## Freio de mercado (modo defensivo)
 
 Incidente 04/12/2026 19:44–19:49 BRT: alts −10% em 5 min, conta liquidada. O freio (`services/market_breaker.py`,

@@ -187,7 +187,8 @@ class PlatformStore:
                              ("environment", "TEXT NOT NULL DEFAULT 'demo'"),
                              ("credit_pct", "REAL NOT NULL DEFAULT 20.0"), ("cpf", "TEXT"), ("asaas_customer_id", "TEXT"),
                              ("strategy_profile", "TEXT NOT NULL DEFAULT 'aggressive'"),
-                             ("strategy_profile_auto", "INTEGER NOT NULL DEFAULT 1")):
+                             ("strategy_profile_auto", "INTEGER NOT NULL DEFAULT 1"),
+                             ("blocked_coins", "TEXT NOT NULL DEFAULT ''")):
                 if col not in acols:
                     self._conn.execute(f"ALTER TABLE accounts ADD COLUMN {col} {ddl}")
             if "strategy_profile_auto" not in acols:   # contas de antes já escolheram: a banca não mexe mais nelas
@@ -397,6 +398,21 @@ class PlatformStore:
         with self._lock, self._conn:
             self._conn.execute("UPDATE accounts SET strategy_profile = ?, strategy_profile_auto = ? WHERE id = ?",
                                (profile, 1 if auto else 0, account_id))
+
+    def account_blocked(self, account_id: int) -> List[str]:
+        """Moedas (bases, ex. "ADA") que o dono tirou do robô nesta conta; KeyError se a conta não existe."""
+        rows = self._select("SELECT blocked_coins FROM accounts WHERE id = ?", (account_id,))
+        if not rows:
+            raise KeyError(f"conta {account_id} não existe")
+        return [c for c in str(rows[0]["blocked_coins"] or "").split(",") if c]
+
+    def set_account_blocked(self, account_id: int, coins) -> List[str]:
+        """Grava a lista já validada (pair_blocklist.normalize: só moedas da estratégia, até MAX_BLOCKED) e a devolve."""
+        from ..services.pair_blocklist import normalize
+        clean = normalize(coins)
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE accounts SET blocked_coins = ? WHERE id = ?", (",".join(clean), account_id))
+        return clean
 
     def set_account_cpf(self, account_id: int, cpf: str) -> None:
         """CPF só dígitos (já validado pela rota); vazio apaga. Nunca sai inteiro em `account()` (só mascarado)."""
