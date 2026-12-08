@@ -108,5 +108,5 @@ def test_termos_page_and_api(monkeypatch):
     html = client.get("/termos").get_data(as_text=True)
     assert "Termos de uso" in html and "assistant-md.js" in html and "/api/docs/termos" in html
     r = client.get("/api/docs/termos")
-    assert r.status_code == 200 and "Versão 1.2" in r.get_data(as_text=True) and "20% do lucro líquido" in r.get_data(as_text=True)
+    assert r.status_code == 200 and "Versão 1.3" in r.get_data(as_text=True) and "20% do lucro líquido" in r.get_data(as_text=True)
     assert 'href="/termos"' in client.get("/").get_data(as_text=True)
