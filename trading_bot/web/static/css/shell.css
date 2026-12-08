@@ -635,3 +635,43 @@ body[data-view="simple"] .page[data-page="overview"] > :not(#sum-card):not(#repo
     .hold-table td.hold-det { min-width:0; }
     .hold-table tr.hold-leg td { padding:0; } .hold-table tr.hold-leg:not(.hold-ruler) { row-gap:8px; }
 }
+
+/* Moedas (#coins): o dono da conta escolhe em quais moedas o robô opera. Marcada = liberada (padrão); bloqueada fica
+   esmaecida, tracejada e com o selo. A barra de alterações pendentes gruda no rodapé enquanto houver algo por salvar. */
+.coins-info { margin:0 0 12px; max-width:none; font-size:13.5px; color:var(--warn); }
+.coins-tools { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:12px; }
+.coins-tools .chips { margin:0; }
+.coins-q { flex:1 1 220px; max-width:340px; min-height:38px; font:inherit; font-size:14px; color:var(--text); background:var(--bg-elevated); border:1px solid var(--border-strong); border-radius:999px; padding:8px 14px; color-scheme:inherit; }
+.coins-q:focus { outline:none; border-color:var(--accent-text); box-shadow:0 0 0 3px var(--accent-soft); }
+.coin-list { list-style:none; display:grid; grid-template-columns:repeat(auto-fill, minmax(310px, 1fr)); gap:8px; }
+.coin-list > .empty { grid-column:1 / -1; }
+.coin-row label { display:flex; align-items:center; gap:10px; min-height:56px; padding:10px 12px; border:1px solid var(--border); border-radius:14px; background:var(--bg-elevated); cursor:pointer; transition:border-color .12s ease, box-shadow .12s ease; }
+.coin-row label:hover { border-color:var(--border-hover); }
+.coin-row label:has(input:focus-visible) { border-color:var(--accent-text); box-shadow:0 0 0 3px var(--accent-soft); }
+.coin-row label:has(input:disabled) { cursor:default; }
+.coin-row input { flex:none; width:18px; height:18px; accent-color:var(--accent); cursor:inherit; }
+.coin-row .coin { width:28px; height:28px; font-size:12px; }
+.coin-row-id { display:flex; flex-direction:column; min-width:0; margin-right:auto; line-height:1.25; }
+.coin-row-id b { font-weight:700; }
+.coin-row-id small { font-size:12px; color:var(--text-muted); overflow-wrap:anywhere; }
+.coin-use { font-style:normal; font-weight:600; color:var(--warn); }
+.coin-row-tags { display:flex; flex:none; flex-direction:column; align-items:flex-end; gap:4px; }
+.coin-row-tags .side, .coin-row-tags .tag { white-space:nowrap; }
+.coin-off-tag { display:none; }
+.coin-row.off .coin-off-tag { display:inline; }
+.coin-row.off label { background:transparent; border-style:dashed; }
+.coin-row.off .coin, .coin-row.off .coin-row-id, .coin-row.off .side { opacity:.45; }
+.coin-row.off .coin-row-id b { text-decoration:line-through; }
+.coins-avoided { max-width:none; margin-top:12px; }
+.coins-save { position:sticky; bottom:12px; z-index:2; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-top:14px; padding:10px 14px; border:1px solid var(--accent); border-radius:14px; background:var(--bg-solid); box-shadow:var(--shadow-card); font-size:13.5px; font-weight:600; }
+.coins-save-acts { display:flex; gap:8px; margin-left:auto; }
+#coins-note { margin-top:12px; }
+#coins-note.ok { background:var(--good-soft); color:var(--good); border-color:color-mix(in srgb, var(--good) 25%, transparent); }
+.blk { color:var(--warn); font-weight:600; }   /* "bloqueada" ao lado da moeda nas posições */
+.sheet-coins .side.blk-pill { text-decoration:line-through; opacity:.6; }
+@media (max-width: 600px) {
+    .coin-list { grid-template-columns:1fr; }
+    .coins-q { flex-basis:100%; max-width:none; min-height:44px; font-size:16px; }
+    .coins-save { bottom:calc(62px + env(safe-area-inset-bottom, 0px)); }   /* acima da barra de abas */
+    .coins-save-acts { width:100%; } .coins-save-acts .btn { flex:1; min-height:44px; }
+}

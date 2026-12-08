@@ -146,6 +146,10 @@ class BotStatePersistence:
                 sorted(bot.martingale.drain - set(config.PAIR_BLACKLIST or []))
                 if getattr(bot, 'martingale', None) is not None else None
             ),
+            # moedas bloqueadas pelo dono (fonte = platform.db): cópia pro restart não liberar moeda com o banco ilegível
+            'martingale_blocked_pairs': (
+                sorted(bot.martingale.blocklist.symbols) if getattr(bot, 'martingale', None) is not None else None
+            ),
             # freio de mercado (lido pelo painel/Web Push da conta com worker)
             'breaker': bot.martingale.breaker.payload() if getattr(bot, 'martingale', None) is not None else None,
         }

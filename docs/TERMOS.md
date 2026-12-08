@@ -1,6 +1,6 @@
 # Termos de uso da plataforma — rascunho
 
-**Versão 1.2 — 28/11/2026**
+**Versão 1.3 — 08/12/2026**
 
 > **Rascunho para revisão do operador e de um advogado; não é aconselhamento jurídico.**
 > Os números vêm de `docs/PLATAFORMA.md`,
@@ -66,6 +66,7 @@ O assistente de IA do painel **só lê dados** (estado, trades, P&L, créditos, 
 ## 6. Controle do cliente
 
 - **Pausar, retomar e fechar posições** a qualquer momento pelo painel (também "fechar tudo"). Pausado, o robô não abre nem adiciona; posições abertas ainda fecham no alvo.
+- **Escolher em quais moedas o robô opera**, na página Moedas do painel. Por padrão todas as moedas da estratégia estão liberadas; o cliente pode bloquear até 10 delas, e a mudança vale em até 30 segundos. Moeda bloqueada não recebe ordem nova nem reforço, mas **bloquear não fecha posição**: a que já estiver aberta segue até o alvo (para sair antes, use Fechar posição). **A escolha é do cliente, e o resultado dela também:** bloquear ou liberar moedas muda o resultado da conta, para melhor ou para pior, e o operador não responde por essa diferença nem a compensa.
 - Pedir o **desligamento** do robô ao operador.
 - **Retirar o dinheiro é na Bitget**, fora da plataforma. A plataforma não tem acesso a saques.
 - **Revogar a chave de API na Bitget encerra o serviço na hora.** Posições abertas nesse momento ficam sob responsabilidade do cliente, que as fecha na própria Bitget.
@@ -92,10 +93,11 @@ Li e entendi os termos acima, inclusive a seção de riscos, e aceito usar o ser
 
 Data: ____/____/______  Nome: ______________________________  Conta (id/rótulo): ______________
 
-Versão dos termos: **1.2 — 28/11/2026**
+Versão dos termos: **1.3 — 08/12/2026**
 
 ## Histórico de versões
 
+- 1.3 (08/12/2026): o cliente escolhe em quais moedas o robô opera (página Moedas); o resultado dessa escolha é responsabilidade do cliente.
 - 1.2 (28/11/2026): recarga automática via Asaas (PIX dinâmico): CPF necessário, cobrança válida 30 min, R$ 50 a R$ 5.000, crédito pelo líquido após a tarifa do Asaas (R$ 1,99).
 - 1.1 (28/11/2026): recarga em reais via PIX (mínimo R$ 50,00), convertida para USDT pela cotação do dia.
 - 1.0 (28/11/2026): primeira versão.

@@ -119,6 +119,8 @@
     const coinAvatar = (sym) => `<span class="coin" style="--c:${coinColor(sym)}" aria-hidden="true">${esc(coinBase(sym).slice(0, 1))}</span>`;
     const coinCell = (sym, sub) => `<span class="cell-coin">${coinAvatar(sym)}<span><b>${esc(coinBase(sym))}</b><small>${esc(sub || sym || '')}</small></span></span>`;
     const sum = (a) => a.reduce((s, v) => s + v, 0);
+    // moedas que o dono tirou do robô nesta conta (página Moedas; vem no /api/live): bases, ex. "ADA"
+    const blockedCoins = () => new Set(((state.live || {}).blocked_coins) || []);
 
     const state = { live: null, fx: null, hist: null, pnl: null, chartRange: 'all', page: 1, sortKey: 'exit_time', sortDir: -1, agg: 'week',
         filter: { strategy: document.body.dataset.strategy === 'donchian_4h' ? 'donchian_4h' : 'all', side: 'all', reason: 'all' } };
@@ -710,11 +712,13 @@
         };
         const unreal = (positions || []).map(p => p.unrealized_pnl_usd).filter(isNum);
         $('legs-sum').textContent = unreal.length ? `não realizado ${fmt.money(sum(unreal), { signed: true })}` : '';
-        const draining = new Set(m.draining || []);
-        // Drenar/Manter (admin): um botão por par, na primeira perna renderizada dele
+        const draining = new Set(m.draining || []), blk = blockedCoins();
+        // par fora de operação: "bloqueada" = o dono tirou na página Moedas; "drenando" = o operador tirou (Drenar)
+        const outBadge = (sym) => blk.has(coinBase(sym)) ? '<span class="badge warn">bloqueada</span>' : draining.has(sym) ? '<span class="badge warn">drenando</span>' : '';
+        // Drenar/Manter (admin): um botão por par, na primeira perna renderizada dele (moeda bloqueada pelo dono não tem: quem desfaz é ele)
         const canDrain = document.body.dataset.role === 'admin', drainSeen = new Set();
         const drainBtn = (l) => {
-            if (!canDrain || !(l.symbol in (m.pairs || {})) || drainSeen.has(l.symbol)) return '';
+            if (!canDrain || blk.has(coinBase(l.symbol)) || !(l.symbol in (m.pairs || {})) || drainSeen.has(l.symbol)) return '';
             drainSeen.add(l.symbol); const dr = draining.has(l.symbol);
             return `<button type="button" class="btn btn-quiet btn-xs leg-drain" data-drain="${esc(l.symbol)}" data-on="${dr ? 0 : 1}" title="${dr ? 'Voltar a operar este par' : 'Não abrir entradas novas neste par; as pernas abertas seguem até o alvo'}">${dr ? 'Manter' : 'Drenar'}</button>`;
         };
@@ -734,7 +738,7 @@
             const long = l.side === 'LONG', lev = pos && isNum(pos.leverage) ? `<span class="leg-lev">${pos.leverage}×</span>` : '';
             const flagBadge = flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}: ${l.level}ª entrada, ${fmt.money(l.unrealized_pnl_usd, { signed: true })}</span>` : '';
             return `<header class="leg-h${toggle ? ' leg-row' : ''}"${toggle ? ` role="button" tabindex="0" aria-expanded="true" data-leg="${esc(legKey(l))}" title="Toque para recolher"` : ''}>
-                <div class="leg-id"><button type="button" class="sym-btn leg-sym" data-chart="${esc(l.symbol)}">${esc(coinBase(l.symbol))}<small>USDT perp</small></button><span class="side ${long ? 'l' : 's'}">${esc(l.side)}</span>${lev}${draining.has(l.symbol) ? '<span class="badge warn">drenando</span>' : ''}${flagBadge}${drainBtn(l)}</div>
+                <div class="leg-id"><button type="button" class="sym-btn leg-sym" data-chart="${esc(l.symbol)}">${esc(coinBase(l.symbol))}<small>USDT perp</small></button><span class="side ${long ? 'l' : 's'}">${esc(l.side)}</span>${lev}${outBadge(l.symbol)}${flagBadge}${drainBtn(l)}</div>
                 ${pos ? `<div class="leg-pnl ${cls(l.unrealized_pnl_usd)}"><b>${fmt.money(l.unrealized_pnl_usd, { signed: true })}</b><small>${isNum(pos.roe_percent) ? `retorno ${fmt.pct(pos.roe_percent, 1)}` : fmt.pct(pos.unrealized_pnl_percent)}</small></div>` : ''}
                 ${pos ? closeCell(pos) : ''}
             </header>`;
@@ -758,7 +762,7 @@
         };
         const mini = (l) => {
             const pos = posOf(l), long = l.side === 'LONG', flag = pos ? legFlag(l, s.last_balance) : '';
-            const id = `<div class="leg-id"><b class="leg-sym">${esc(coinBase(l.symbol))}</b><span class="side ${long ? 'l' : 's'}">${esc(l.side)}</span>${draining.has(l.symbol) ? '<span class="badge warn">drenando</span>' : ''}${flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}</span>` : ''}${drainBtn(l)}</div>`;
+            const id = `<div class="leg-id"><b class="leg-sym">${esc(coinBase(l.symbol))}</b><span class="side ${long ? 'l' : 's'}">${esc(l.side)}</span>${outBadge(l.symbol)}${flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}</span>` : ''}${drainBtn(l)}</div>`;
             if (!pos) return `<article class="leg mini wait"><div class="leg-row">${id}<p class="leg-wait">Aguardando entrada <small>· ${next(l)} · alvo ${away(l.tp_price, l.tp_pct)}</small></p></div></article>`;
             return `<article class="leg mini ${long ? 'long' : 'short'}${flag ? ` flag-${flag}` : ''}">
                 <div class="leg-row" role="button" tabindex="0" aria-expanded="false" data-leg="${esc(legKey(l))}" title="Toque para ver régua e detalhes">
@@ -803,7 +807,7 @@
             const n = isNum(l.mark_price) ? l.quantity * l.mark_price : (l.notional || 0);
             p.notional += n; p.upnl += l.unrealized_pnl_usd || 0; p.legs.push(l); if (l.side in side) side[l.side] += n;
         }
-        const list = Object.values(pairs).sort((a, b) => b.notional - a.notional), total = sum(list.map(p => p.notional)) || 1, draining = new Set((m && m.draining) || []);
+        const list = Object.values(pairs).sort((a, b) => b.notional - a.notional), total = sum(list.map(p => p.notional)) || 1, draining = new Set((m && m.draining) || []), blk = blockedCoins();
         $('ring-card').hidden = !m && !list.length;   // sem posição não há o que alocar: o gráfico ao lado ocupa a linha (CSS)
         if (ringSel && !pairs[ringSel]) ringSel = null;
         if (ringHover && !pairs[ringHover]) ringHover = null;
@@ -823,7 +827,7 @@
         // legenda clicável: os 5 maiores pares com a cor da fatia; o resto fica neutro ("outros N pares"; se for 1 só, o próprio par)
         const top = Math.min(list.length, RING_COLORS), rest = list.slice(top);
         const legTxt = (l) => isNum(l.level) ? `${l.side[0]}${l.level}` : l.side;
-        const row = (p) => `<li><button type="button" class="ring-row" data-symbol="${esc(p.symbol)}" aria-pressed="false"><i style="--c:${ringColor(p.i)}"></i>${esc(coinBase(p.symbol))} <small>${p.legs.map(legTxt).join(' · ')}</small>${draining.has(p.symbol) ? '<small class="ring-drain">drenando</small>' : ''}<b>${fmt.pct(p.share, 0, false)}</b></button></li>`;
+        const row = (p) => `<li><button type="button" class="ring-row" data-symbol="${esc(p.symbol)}" aria-pressed="false"><i style="--c:${ringColor(p.i)}"></i>${esc(coinBase(p.symbol))} <small>${p.legs.map(legTxt).join(' · ')}</small>${blk.has(coinBase(p.symbol)) ? '<small class="ring-drain">bloqueada</small>' : draining.has(p.symbol) ? '<small class="ring-drain">drenando</small>' : ''}<b>${fmt.pct(p.share, 0, false)}</b></button></li>`;
         $('ring-list').innerHTML = (list.slice(0, top).map(row).join('')
             + (rest.length === 1 ? row(rest[0]) : rest.length ? `<li class="rest"><i></i>outros ${rest.length} pares<b>${fmt.pct(sum(rest.map(p => p.share)), 0, false)}</b></li>` : '')) || '<li><small>Sem posições</small></li>';
         // comprado × vendido (pelo valor das posições): num hedge as duas pontas ficam perto de 50/50
@@ -928,11 +932,13 @@
         const tip = (c, sc) => sc && sc.color !== 'unknown'
             ? `${c}: vol ${num(sc.vol_pct)}% · adx ${num(sc.adx, 0)} · mov. 30d ${num(sc.max_move_pct)}% · vol. ${num((sc.volume_usd || 0) / 1e6, 0)}M` + ((sc.reasons || []).length ? ` — ${sc.reasons.join('; ')}` : ' — tudo verde')
             : `${c}: sem dado ainda`;
-        const pill = (c) => { const sc = scores[c + 'USDT']; return `<span class="side ${cls[(sc || {}).color] || 'u'}${bases.has(c) ? ' on' : ''}" title="${esc(tip(c, sc))}">${esc(c)}</span>`; };
+        const blk = blockedCoins();
+        const pill = (c) => { const sc = scores[c + 'USDT']; return `<span class="side ${cls[(sc || {}).color] || 'u'}${bases.has(c) ? ' on' : ''}${blk.has(c) ? ' blk-pill' : ''}" title="${esc(tip(c, sc) + (blk.has(c) ? ' · bloqueada por você' : ''))}">${esc(c)}</span>`; };
         const at = sh.scores_updated_at ? Date.parse(sh.scores_updated_at) : NaN;
         $('sheet-coins').innerHTML = 'Moedas da estratégia: ' + (sh.green || []).map(pill).join('') + ' <span>estratégia: evitar (voláteis/memecoins):</span> ' + (sh.red || []).map(pill).join('')
             + ` <small>· score ${isNum(at) ? 'atualizado há ' + fmt.ago((Date.now() - at) / 1000) : 'ainda sem dado'}</small>`
-            + ((sh.unavailable || []).length ? `<br><small>não negociáveis nesta conta/ambiente: ${esc(sh.unavailable.join(', '))}</small>` : '');
+            + ((sh.unavailable || []).length ? `<br><small>não negociáveis nesta conta/ambiente: ${esc(sh.unavailable.join(', '))}</small>` : '')
+            + ' <a href="#coins">Escolher em quais moedas o robô opera</a>';
         // Ranking pelo score: top N (N = moedas da faixa atual) + onde ficaram os pares ativos fora do top.
         const ord = (i) => `${i}º`, slots = (rows[cur == null ? 0 : cur] || [])[8] || 0;
         const ranking = (sh.ranking || []).filter(r => !r.sheet_red), ranked = ranking.filter(r => isNum(r.score));
@@ -1388,6 +1394,7 @@
         if (!hadFx && isNum(state.fx && state.fx.usd_brl) && state.pnl) try { renderPnl(state.pnl); } catch (err) { console.error('render do P&L falhou', err); }
         try { renderLive(l); } catch (err) { console.error('render falhou', err); }
         try { renderCredits(l.credits); } catch (err) { console.error('render dos créditos falhou', err); }
+        try { coinsLive(); } catch (err) { console.error('render das moedas falhou', err); }
         liveAt = Date.now();
         try { renderSummary(); } catch (err) { console.error('render do resumo falhou', err); }
         try { chartSync(); } catch (err) { console.error('linhas do gráfico falharam', err); }
@@ -1992,10 +1999,11 @@
                 <td class="r" data-l="Valor">${fmt.money(p.notional)}<small class="sub">margem ${fmt.money(p.margin_usd)}</small></td>
                 <td>${alloc(p.notional)}</td><td class="r">${fmt.dur(ageH(p))}</td><td class="r">${closeCell(p)}</td></tr>${extra}`;
         };
+        const blk = blockedCoins();
         tb.innerHTML = rows.slice(start, start + POS_PAGE_SIZE).map(g => {
             const open = holdOpen.has(g.symbol), hedge = g.legs.length > 1, lev = [...new Set(g.legs.map(l => l.leverage).filter(isNum))];
             return `<tr class="hold-g${open ? ' open' : ''}" data-hold="${esc(g.symbol)}">
-                <td class="sans"><span class="cell-coin">${coinAvatar(g.symbol)}<span><button type="button" class="sym-btn" data-chart="${esc(g.symbol)}" title="Abrir o gráfico de ${esc(coinBase(g.symbol))}">${esc(coinBase(g.symbol))}</button><small>USDT perp${lev.length === 1 ? ` · ${lev[0]}×` : ''}</small></span></span></td>
+                <td class="sans"><span class="cell-coin">${coinAvatar(g.symbol)}<span><button type="button" class="sym-btn" data-chart="${esc(g.symbol)}" title="Abrir o gráfico de ${esc(coinBase(g.symbol))}">${esc(coinBase(g.symbol))}</button><small>USDT perp${lev.length === 1 ? ` · ${lev[0]}×` : ''}${blk.has(coinBase(g.symbol)) ? ' · <span class="blk" title="Você bloqueou esta moeda: o robô não aumenta esta posição e ela fecha no alvo">bloqueada</span>' : ''}</small></span></span></td>
                 <td class="sans">${hedge ? '<span class="side u">hedge</span> <small class="sub-i">LONG + SHORT</small>' : sideTag(g.legs[0].side)}</td>
                 <td class="r ${cls(g.pnl)}" data-l="Resultado">${fmt.money(g.pnl, { signed: true })}${hedge ? '<small class="sub">líquido</small>' : ''}</td>
                 <td class="r ${cls(g.roe)}" data-l="Retorno">${fmt.pct(g.roe, 1)}</td>
@@ -2687,6 +2695,111 @@
     }
     function creditsVisible(on) { if (on) loadCredits(); }
 
+    // ───────── Moedas (página #coins): o dono da conta tira moedas do robô ─────────
+    // GET/POST /api/accounts/N/blocklist. Marcada = liberada (padrão: todas). `saved` = o que o servidor tem; `draft` = o
+    // que está na tela. Nada vale até Salvar; a confirmação diz o que acontece com moeda que tem posição aberta.
+    // Helpers puros (tests/js/test_coins.js): a busca ignora caixa, espaços e o sufixo USDT; pendências = o que muda ao salvar.
+    const coinMatch = (coin, q) => { const t = String(q || '').toUpperCase().replace(/\s+/g, '').replace(/USDT$/, ''); return !t || String(coin).toUpperCase().includes(t); };
+    const coinsPending = (saved, draft) => ({ block: [...draft].filter(c => !saved.has(c)).sort(), allow: [...saved].filter(c => !draft.has(c)).sort() });
+    const listPt = (a) => a.length < 2 ? (a[0] || '') : `${a.slice(0, -1).join(', ')} e ${a[a.length - 1]}`;
+    const coinsSt = { data: null, saved: new Set(), draft: new Set(), q: '', filter: 'all', sig: '' };
+    const COIN_EVAL = { green: ['l', 'favorável', 'oscila pouco e sem tendência forte'], yellow: ['w', 'atenção', 'perto do limite'], red: ['s', 'arriscada agora', 'oscilando demais ou em tendência forte'] };
+    const coinsAcct = () => accountId() || document.body.dataset.accountId;
+    const coinsEditable = () => !!(coinsSt.data && coinsSt.data.can_edit) && !observer;
+    // do /api/live: moedas com posição aberta, moedas que o robô está usando, moedas sem contrato nesta conta e vagas da faixa de banca
+    function coinsCtx() {
+        const l = state.live || {}, sh = l.sheet || {}, row = sh.current == null ? null : (sh.rows || [])[sh.current];
+        return { open: new Set((l.positions || []).map(p => coinBase(p.symbol))), used: new Set(activePairs().map(coinBase)), unav: new Set(sh.unavailable || []), slots: row ? row[8] : null };
+    }
+    const coinsSig = (cx) => [[...cx.open].sort(), [...cx.used].sort(), [...cx.unav].sort(), cx.slots].join('|');
+    function coinsNote(msg, kind) { const n = $('coins-note'); n.hidden = !msg; n.textContent = msg || ''; n.className = 'banner' + (kind ? ' ' + kind : ''); }
+    function renderCoins() {
+        const d = coinsSt.data; if (!d) return;
+        const cx = coinsCtx(), editable = coinsEditable(), off = coinsSt.draft, f = coinsSt.filter;
+        coinsSt.sig = coinsSig(cx);
+        // em uso primeiro, depois a preferência do robô hoje (ranking), depois alfabética; a ordem não depende do que está marcado
+        const order = (a, b) => (cx.used.has(b.coin) - cx.used.has(a.coin)) || ((a.rank ?? 1e9) - (b.rank ?? 1e9)) || a.coin.localeCompare(b.coin);
+        const rows = d.coins.filter(c => coinMatch(c.coin, coinsSt.q) && (f === 'all' || (f === 'on' && !off.has(c.coin)) || (f === 'off' && off.has(c.coin)) || (f === 'used' && cx.used.has(c.coin)))).sort(order);
+        $('coins-list').innerHTML = rows.map(c => {
+            const ev = COIN_EVAL[c.color], sub = cx.unav.has(c.coin) ? 'sem contrato nesta conta' : isNum(c.rank) ? `${c.rank}ª opção do robô` : 'ainda sem avaliação';
+            const tip = ev ? `Avaliação do robô agora: ${ev[1]} (${ev[2]})` + ((c.reasons || []).length ? ` · ${c.reasons.join('; ')}` : '') : '';
+            const use = cx.open.has(c.coin) ? '<em class="coin-use" title="O robô tem posição aberta nesta moeda agora">posição aberta</em> · ' : cx.used.has(c.coin) ? '<em class="coin-use">em uso</em> · ' : '';
+            return `<li class="coin-row${off.has(c.coin) ? ' off' : ''}"><label>
+                <input type="checkbox" data-coin="${esc(c.coin)}"${off.has(c.coin) ? '' : ' checked'}${editable ? '' : ' disabled'} aria-label="${esc(c.coin)}: o robô pode operar">
+                ${coinAvatar(c.coin)}<span class="coin-row-id"><b>${esc(c.coin)}</b><small>${use}${esc(sub)}</small></span>
+                <span class="coin-row-tags">${ev ? `<span class="side ${ev[0]}" title="${esc(tip)}">${ev[1]}</span>` : ''}<span class="tag off coin-off-tag">bloqueada</span></span>
+            </label></li>`;
+        }).join('');
+        const q = coinsSt.q.trim(), gone = (d.avoided || []).filter(c => q && coinMatch(c, q)), empty = $('coins-empty');
+        empty.hidden = rows.length > 0;
+        empty.textContent = rows.length ? '' : gone.length ? `${listPt(gone)}: a estratégia já não opera ${gone.length === 1 ? 'essa moeda' : 'essas moedas'}, não é preciso bloquear.`
+            : q ? `Nenhuma moeda da estratégia com "${q}".` : f === 'off' ? 'Nenhuma moeda bloqueada: o robô pode operar todas.' : f === 'used' ? 'O robô não está operando nenhuma moeda agora.' : 'Nenhuma moeda nesta lista.';
+        const scored = d.coins.some(c => COIN_EVAL[c.color]);
+        $('coins-avoided').textContent = (scored ? 'Avaliação do robô: favorável = oscila pouco e sem tendência forte · atenção = perto do limite · arriscada agora = oscilando demais ou em tendência forte (o robô evita sozinho). A ordem de opção muda com o mercado. ' : '')
+            + ((d.avoided || []).length ? `A estratégia já não opera ${listPt(d.avoided)} (voláteis demais): não é preciso bloquear.` : '');
+        renderCoinsMeta();
+    }
+    // contadores, avisos e barra de salvar: muda a cada clique, sem redesenhar a lista (a linha não some sob o filtro nem perde o foco)
+    function renderCoinsMeta() {
+        const d = coinsSt.data; if (!d) return;
+        const cx = coinsCtx(), n = coinsSt.draft.size, total = d.coins.length, p = coinsPending(coinsSt.saved, coinsSt.draft), dirty = p.block.length + p.allow.length > 0;
+        const tag = $('coins-count'); tag.textContent = `${total - n} de ${total} liberadas`; tag.className = 'tag ' + (n ? 'warn' : 'on');
+        $('coins-sub').textContent = 'marcada = o robô pode operar · desmarcada = o robô não opera · a escolha vale só para esta conta'
+            + (isNum(cx.slots) ? ` · com a sua banca o robô usa até ${pl(cx.slots, 'moeda', 'moedas')} ao mesmo tempo` : '')
+            + ` · dá para bloquear até ${d.max_blocked}` + (n ? ` (${n} ${n === 1 ? 'bloqueada' : 'bloqueadas'})` : '');
+        $('coins-all').hidden = !coinsEditable() || !n;
+        $('coins-save').hidden = !dirty;
+        $('coins-pending').textContent = [p.block.length ? `Bloquear ${listPt(p.block)}` : '', p.allow.length ? `Liberar ${listPt(p.allow)}` : ''].filter(Boolean).join(' · ') + ' · ainda não salvo';
+        // aviso fixo: quem não pode mexer, conta sem robô e moeda já bloqueada que ainda tem posição aberta
+        const stuck = [...coinsSt.saved].filter(c => cx.open.has(c)).sort();
+        const info = !coinsEditable() ? 'Somente visualização: só o dono da conta escolhe as moedas.'
+            : !d.has_bot ? 'Esta conta ainda não tem robô ligado. A escolha fica salva e passa a valer quando ele for ligado.'
+            : stuck.length ? `${listPt(stuck)} ${stuck.length === 1 ? 'está bloqueada e ainda tem posição aberta' : 'estão bloqueadas e ainda têm posição aberta'}: o robô não aumenta, e ela fecha sozinha quando chegar no alvo. Para sair antes, feche a posição no Início.` : '';
+        $('coins-info').hidden = !info; $('coins-info').textContent = info;
+    }
+    async function loadCoins() {
+        const on = document.body.dataset.strategy === 'martingale_hedge' && !!coinsAcct();
+        $('coins-card').hidden = !on; pageEmpties();
+        if (!on) return;
+        try {
+            const r = await fetch(`/api/accounts/${encodeURIComponent(coinsAcct())}/blocklist`, { credentials: 'include' }), d = await r.json().catch(() => ({}));
+            if (!r.ok || !d.ok) throw new Error(d.error || ('HTTP ' + r.status));
+            const p = coinsPending(coinsSt.saved, coinsSt.draft), dirty = p.block.length + p.allow.length > 0;   // voltou à página com alteração por salvar: mantém
+            coinsSt.data = d; coinsSt.saved = new Set(d.blocked); if (!dirty) coinsSt.draft = new Set(d.blocked);
+            renderCoins();
+        } catch (e) { coinsNote('Não deu para carregar as moedas: ' + e.message, 'bad'); }
+    }
+    function coinsVisible(on) { if (on) loadCoins(); }
+    // /api/live novo: só redesenha se mudou o que a lista mostra (posição aberta, em uso, sem contrato, vagas)
+    function coinsLive() { if (document.body.dataset.pageNow === 'coins' && coinsSt.data && coinsSig(coinsCtx()) !== coinsSt.sig) renderCoins(); }
+    async function saveCoins() {
+        try {
+            const d = await apiPost(`/api/accounts/${encodeURIComponent(coinsAcct())}/blocklist`, { blocked: [...coinsSt.draft] });
+            coinsSt.data = d; coinsSt.saved = new Set(d.blocked); coinsSt.draft = new Set(d.blocked);
+            renderCoins(); coinsNote('Escolha salva. O robô passa a seguir em até 30 segundos.', 'ok'); reqRefresh();
+        } catch (e) { coinsNote('Não deu para salvar: ' + e.message, 'bad'); }
+    }
+    $('coins-q').addEventListener('input', (e) => { coinsSt.q = e.target.value; renderCoins(); });
+    $('coins-filter').addEventListener('click', (e) => { const b = e.target.closest('[data-cf]'); if (!b) return; coinsSt.filter = b.dataset.cf; renderCoins(); });
+    $('coins-list').addEventListener('change', (e) => {
+        const cb = e.target.closest('input[data-coin]'), d = coinsSt.data; if (!cb || !d) return;
+        if (cb.checked) coinsSt.draft.delete(cb.dataset.coin);
+        else if (coinsSt.draft.size >= d.max_blocked) { cb.checked = true; coinsNote(`Dá para bloquear até ${d.max_blocked} moedas. Libere uma para bloquear outra.`, 'bad'); return; }
+        else coinsSt.draft.add(cb.dataset.coin);
+        cb.closest('.coin-row').classList.toggle('off', !cb.checked);
+        coinsNote(''); renderCoinsMeta();
+    });
+    $('coins-all').addEventListener('click', () => { coinsSt.draft = new Set(); coinsNote(''); renderCoins(); });
+    $('coins-undo').addEventListener('click', () => { coinsSt.draft = new Set(coinsSt.saved); coinsNote(''); renderCoins(); });
+    $('coins-apply').addEventListener('click', () => {
+        const p = coinsPending(coinsSt.saved, coinsSt.draft), open = coinsCtx().open, hot = p.block.filter(c => open.has(c));
+        const msg = [p.block.length ? `O robô deixa de abrir operações em ${listPt(p.block)} e usa outra moeda no lugar.` : '',
+            hot.length ? `${listPt(hot)} ${hot.length === 1 ? 'tem posição aberta' : 'têm posição aberta'}: o robô para de aumentar e ela fecha sozinha quando chegar no alvo, o que pode demorar. Para sair antes, feche a posição no Início.` : '',
+            p.allow.length ? `${listPt(p.allow)} ${p.allow.length === 1 ? 'volta' : 'voltam'} a poder ser ${p.allow.length === 1 ? 'escolhida' : 'escolhidas'} pelo robô.` : '',
+            'Vale só para esta conta, em até 30 segundos.'].filter(Boolean).join(' ');
+        ask('Salvar a escolha de moedas?', msg, saveCoins, hot.length > 0);
+    });
+
     const PAGES = $$('.page').map(p => p.dataset.page);
     // nome de cada página = rótulo do item do menu (um nome só em todo o site); vai para o título da aba e o cabeçalho
     const BASE_TITLE = document.title, HEADLINE = $('page-title').textContent;
@@ -2725,6 +2838,7 @@
         usersVisible(name === 'users');
         clientsVisible(name === 'clients');
         creditsVisible(name === 'credits');
+        coinsVisible(name === 'coins');
         accountsVisible(name === 'accounts');
         if (el && !el.hidden) el.scrollIntoView({ block: 'start' });
     }

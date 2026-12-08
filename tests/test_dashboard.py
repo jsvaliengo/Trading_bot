@@ -895,10 +895,10 @@ def test_shell_sidebar_kpis_and_pages():
     html = client.get("/").data.decode()
     assert 'id="sidebar"' in html and 'id="sidebar-toggle"' in html and 'id="sidebar-backdrop"' in html
     assert 'id="sidebar-collapse"' not in html and 'nav-toggle' not in html   # rail fixa (wallet-rail.tsx): sem recolher nem accordion
-    assert html.count('class="nav-item" href=') == 11 and html.count('title="') >= 12   # 11 itens (admin: + Clientes, Créditos, Usuários); nome no tooltip (rail só com ícones)
+    assert html.count('class="nav-item" href=') == 12 and html.count('title="') >= 13   # 12 itens (admin: + Clientes, Créditos, Usuários); nome no tooltip (rail só com ícones)
     assert 'href="#system" data-page="system" title="Sistema"' in html and 'href="#system/eng-card"' not in html   # Motor Donchian fica oculto fora do Donchian: um tile só
     pages = re.findall(r'<div class="page" data-page="([^"]+)"', html)
-    assert pages == ["overview", "pnl", "sheet", "market", "fills", "sim", "accounts", "users", "clients", "credits", "system"]
+    assert pages == ["overview", "pnl", "sheet", "coins", "market", "fills", "sim", "accounts", "users", "clients", "credits", "system"]
     nav = html.split('<nav class="nav" id="nav">')[1].split("</nav>")[0]
     assert set(re.findall(r'data-page="([^"]+)"', nav)) == set(pages)
     # um cartão por grupo (sempre visível), itens apontando para página/card existentes
@@ -936,7 +936,7 @@ def test_live_always_carries_sheet_and_js_renders_it_without_runner():
     assert sheet["rows"] and sheet["current"] == 1 and sheet["rows"][1][1] == 300   # $320 → faixa 300
     assert sheet["scores"] == {} and sheet["green"] and sheet["red"]
     html = client.get("/").data.decode()
-    assert html.count('class="empty page-empty"') == 6
+    assert html.count('class="empty page-empty"') == 7
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "$('sheet-card').hidden = !sheet; renderSheet(sheet" in js and "function pageEmpties(" in js
 
@@ -3211,6 +3211,86 @@ def test_profile_route_owner_ok_observer_403_invalid_400(monkeypatch, tmp_path):
     assert [p["key"] for p in live["sheet"]["profiles"]] == ["conservative", "moderate", "aggressive"]
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "/profile`" in js and "Vale para as próximas entradas; o stop muda agora." in js and 'disabled title="somente visualização"' in js and "Usar este perfil" in js and "Em uso nesta conta" in js
+
+
+def test_blocked_coins_column_migrates_old_db_validates_and_persists(tmp_path):
+    import sqlite3
+    from trading_bot.web.platform import PlatformStore
+    db = tmp_path / "p.db"
+    first = PlatformStore(str(db), secret="s")
+    uid = first.create_user("admin", "secret")
+    aid = first.create_account(uid, "bitget", "principal", **_FAKE_KEYS)
+    con = sqlite3.connect(db)   # banco de antes da página Moedas: accounts sem a coluna
+    con.execute("ALTER TABLE accounts DROP COLUMN blocked_coins")
+    con.commit()
+    con.close()
+    store = PlatformStore(str(db), secret="s")
+    assert store.account_blocked(aid) == []                                   # padrão: tudo liberado
+    assert store.set_account_blocked(aid, ["trx", "ADAUSDT"]) == ["ADA", "TRX"]
+    assert PlatformStore(str(db), secret="s").account_blocked(aid) == ["ADA", "TRX"]
+    for bad in (["DOGE"], ["BTC"], "ADA", None, ["ADA", "TRX", "ARB", "XRP", "APT", "FIL", "SUSHI", "ATOM", "CFX", "1INCH", "MASK"]):
+        with pytest.raises(ValueError):
+            store.set_account_blocked(aid, bad)
+    assert store.account_blocked(aid) == ["ADA", "TRX"]                       # recusa não apaga a lista
+    assert store.set_account_blocked(aid, []) == [] and store.account_blocked(aid) == []
+    assert "blocked_coins" not in store.account(aid)                          # sai só pela rota própria
+    with pytest.raises(KeyError):
+        store.account_blocked(99)
+
+
+def test_blocklist_route_owner_saves_observer_403_invalid_400_and_live_carries_it(monkeypatch, tmp_path):
+    """Página Moedas: o dono bloqueia moedas da conta dele; admin observa e não grava; moeda fora da estratégia ou
+    lista acima do teto → 400; /api/live devolve `blocked_coins` para o painel marcar as posições."""
+    app, maria, aid, plain, _, _ = _worker_account(monkeypatch, tmp_path)
+    store = app.config["PLATFORM"]
+    r = maria.get(f"/api/accounts/{aid}/blocklist")
+    d = r.get_json()
+    assert r.status_code == 200 and d["blocked"] == [] and d["max_blocked"] == 10 and len(d["coins"]) == 27   # 28 da planilha − BCH (PAIR_BLACKLIST)
+    assert d["can_edit"] is True and d["has_bot"] is True and {"DOGE", "BCH"} <= set(d["avoided"]) and d["scores_updated_at"] is None
+    assert "BCH" not in [c["coin"] for c in d["coins"]]
+    assert d["coins"][0] == {"coin": "ADA", "color": "unknown", "reasons": [], "rank": None}   # sem runner: lista sem avaliação
+    assert _post(maria, f"/api/accounts/{aid}/blocklist", {"blocked": ["DOGE"]}).status_code == 400        # a estratégia já não opera
+    assert _post(maria, f"/api/accounts/{aid}/blocklist", {"blocked": "ADA"}).status_code == 400
+    assert _post(maria, f"/api/accounts/{aid}/blocklist", {}).status_code == 400
+    eleven = [c["coin"] for c in d["coins"][:11]]
+    r = _post(maria, f"/api/accounts/{aid}/blocklist", {"blocked": eleven})
+    assert r.status_code == 400 and "no máximo 10" in r.get_json()["error"]
+    assert maria.post(f"/api/accounts/{aid}/blocklist", json={"blocked": ["ADA"]}).status_code == 400      # sem CSRF
+    assert store.account_blocked(aid) == []
+    r = _post(maria, f"/api/accounts/{aid}/blocklist", {"blocked": ["trx", "ADAUSDT"]})
+    assert r.status_code == 200 and r.get_json()["blocked"] == ["ADA", "TRX"] and store.account_blocked(aid) == ["ADA", "TRX"]
+    assert maria.get(f"/api/live?account={aid}").get_json()["blocked_coins"] == ["ADA", "TRX"]
+    assert store.account_blocked(plain) == []                                                              # por conta: a outra não muda
+    d = _post(maria, f"/api/accounts/{plain}/blocklist", {"blocked": ["BNB"]}).get_json()
+    assert d["blocked"] == ["BNB"] and d["has_bot"] is False                                               # sem robô: fica salvo
+    assert "blocked_coins" not in maria.get(f"/api/live?account={plain}").get_json()                       # só-leitura: nada a marcar
+    admin = app.test_client()
+    _login(admin)
+    d = admin.get(f"/api/accounts/{aid}/blocklist").get_json()
+    assert d["blocked"] == ["ADA", "TRX"] and d["can_edit"] is False                                       # observador lê
+    assert _post(admin, f"/api/accounts/{aid}/blocklist", {"blocked": []}).status_code == 403              # mas não grava
+    assert _post(admin, "/api/accounts/1/blocklist", {"blocked": ["XRP"]}).get_json()["blocked"] == ["XRP"]   # a própria conta sim
+    assert admin.get("/api/live").get_json()["blocked_coins"] == ["XRP"]
+    joao = app.test_client()
+    store.create_user("joao", "senha-forte")
+    _login(joao, "joao", "senha-forte")
+    assert joao.get(f"/api/accounts/{aid}/blocklist").status_code == 404                                   # conta invisível
+    assert _post(joao, f"/api/accounts/{aid}/blocklist", {"blocked": []}).status_code == 404
+    # com o runner de um bot deste processo, a lista ganha a avaliação e a preferência (ranking) do robô
+    sc = {"ADAUSDT": {"color": "red", "vol_pct": 9.0, "adx": 40.0, "max_move_pct": 30.0, "volume_usd": 2e8, "reasons": ["adx 40 (>35)"]},
+          "TRXUSDT": {"color": "green", "vol_pct": 2.0, "adx": 15.0, "max_move_pct": 5.0, "volume_usd": 2e8, "reasons": []}}
+    app.config["BOTS"][1].martingale = SimpleNamespace(score_cache=SimpleNamespace(get=lambda: {"scores": sc, "updated_at": "2026-12-08T10:00:00+00:00"}))
+    d = maria.get(f"/api/accounts/{aid}/blocklist").get_json()
+    by = {c["coin"]: c for c in d["coins"]}
+    assert by["TRX"] == {"coin": "TRX", "color": "green", "reasons": [], "rank": 1}
+    assert by["ADA"] == {"coin": "ADA", "color": "red", "reasons": ["adx 40 (>35)"], "rank": 2} and by["BNB"]["rank"] is None
+    assert d["scores_updated_at"] == "2026-12-08T10:00:00+00:00"
+    html = maria.get("/").data.decode()
+    assert 'href="#coins" data-page="coins" title="Moedas"' in html and 'id="coins-list"' in html and 'id="coins-q"' in html and 'data-cf="off">Bloqueadas' in html
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert "/blocklist`" in js and "Salvar a escolha de moedas?" in js and "Dá para bloquear até ${d.max_blocked} moedas." in js
+    assert "Somente visualização: só o dono da conta escolhe as moedas." in js and "coinsVisible(name === 'coins');" in js
+    assert '<span class="badge warn">bloqueada</span>' in js and "blocked_coins" in js
 
 
 def test_profile_preview_flags_switch_whose_stop_floor_is_above_equity(monkeypatch, tmp_path):

@@ -1,0 +1,79 @@
+"""
+Moedas que o dono da conta tirou do robô (página Moedas do painel; docs/MARTINGALE_HEDGE.md,
+"Moedas bloqueadas pelo dono da conta").
+
+A lista é POR CONTA e só de exclusão: o ranking continua escolhendo, mas pula as bloqueadas. Vive em
+`accounts.blocked_coins` no platform.db (bases da planilha, ex. "ADA,BNB") e o runner do martingale a
+relê a cada 30 s. Moeda bloqueada = par em drenagem (não abre base, não adiciona nível, nunca é
+candidata, sai da vaga quando as pernas zeram), só que decidida pelo cliente e desfeita por ele.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import time
+from typing import Any, Callable, FrozenSet, Iterable, List
+
+from .martingale_pair_score import COINTECH2U_GREEN, COINTECH2U_SHEET
+
+logger = logging.getLogger(__name__)
+
+UNIVERSE = tuple(COINTECH2U_GREEN)   # só as moedas que o robô pode escolher; as vermelhas fixas já ficam de fora
+# Teto de bloqueio: sempre sobram moedas para todas as vagas da maior faixa da planilha, com folga.
+# Sem teto, quem bloqueia quase tudo empurra a vaga livre pro "1º vermelho do ranking" (pior risco) e
+# transforma a lista de exclusão numa lista de escolha, que anula o ranking.
+MAX_BLOCKED = 10
+assert len(UNIVERSE) - MAX_BLOCKED >= max(row[8] for row in COINTECH2U_SHEET) + 4, "bloqueio não pode faltar moeda pra faixa"
+
+
+def normalize(coins: Iterable[Any]) -> List[str]:
+    """Bases válidas, sem repetição, na ordem da planilha. Aceita "ada", "ADAUSDT". ValueError se a moeda
+    não é da estratégia ou se passa de MAX_BLOCKED."""
+    if isinstance(coins, (str, bytes)) or not isinstance(coins, Iterable):
+        raise ValueError("lista de moedas inválida")
+    wanted = set()
+    for raw in coins:
+        base = str(raw or "").strip().upper()
+        base = base[:-4] if base.endswith("USDT") else base
+        if base not in UNIVERSE:
+            raise ValueError(f"moeda fora da estratégia: {str(raw)[:20]!r}")
+        wanted.add(base)
+    if len(wanted) > MAX_BLOCKED:
+        raise ValueError(f"no máximo {MAX_BLOCKED} moedas bloqueadas")
+    return [c for c in UNIVERSE if c in wanted]
+
+
+class AccountBlocklist:
+    """Símbolos bloqueados da conta ("ADAUSDT"), lidos do platform.db (cache de 30 s). Falha de leitura
+    mantém a última lista conhecida (a do bot_state no restart, via seed) e avisa 1 vez até voltar a ler."""
+
+    def __init__(self, store_factory: Callable[[], Any], account_id: int, ttl: float = 30.0):
+        self._factory, self._store, self.account_id, self.ttl = store_factory, None, account_id, ttl
+        self.symbols: FrozenSet[str] = frozenset()
+        self._read_at = -math.inf
+        self._warned = False
+
+    def seed(self, symbols: Iterable[Any]) -> None:
+        """Lista gravada no bot_state: vale até a 1ª leitura do banco (restart com o banco ilegível não libera moeda)."""
+        self.symbols = frozenset(str(s) for s in symbols or ())
+
+    def get(self) -> FrozenSet[str]:
+        now = time.monotonic()
+        if now - self._read_at < self.ttl:
+            return self.symbols
+        self._read_at = now
+        try:
+            if self._store is None:
+                self._store = self._factory()
+            symbols = frozenset(c + "USDT" for c in normalize(self._store.account_blocked(self.account_id)))
+            if symbols != self.symbols:
+                logger.info(f"🚫 Conta {self.account_id}: moedas bloqueadas pelo dono agora: "
+                            f"{', '.join(sorted(symbols)) or 'nenhuma'}")
+            self.symbols, self._warned = symbols, False
+        except Exception as exc:
+            if not self._warned:
+                logger.warning(f"⚠️ Moedas bloqueadas da conta {self.account_id} ilegíveis ({exc}); "
+                               f"mantendo {sorted(self.symbols) or 'nenhuma'}")
+                self._warned = True
+        return self.symbols

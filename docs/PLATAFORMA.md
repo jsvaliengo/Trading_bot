@@ -520,3 +520,23 @@ TOTP (RFC 6238, `pyotp`) compatível com Google Authenticator/Authy. `web/twofa.
   **Desativar** (`POST /api/2fa/disable`) pede senha atual + código.
 - **Perdeu o celular e os códigos**: na VM, `.venv/bin/python scripts/reset_2fa.py <usuário>` desliga o 2FA direto no
   `platform.db` (sem restart); o admin volta a ver o aviso e cadastra o app de novo.
+
+## 9. Moedas — o dono da conta escolhe em quais moedas o robô opera
+
+Página **Moedas** (`#coins`, grupo Trading): as moedas que o robô pode escolher (as 28 da planilha menos a
+`PAIR_BLACKLIST` da plataforma, hoje 27), todas marcadas por padrão. Desmarcar =
+bloquear **nesta conta** (regra do robô em `docs/MARTINGALE_HEDGE.md`, "Moedas bloqueadas pelo dono da conta").
+
+- **Rotas** (`web/accounts.py`): `GET /api/accounts/<id>/blocklist` → `{blocked, max_blocked, coins: [{coin, color, reasons,
+  rank}], avoided, scores_updated_at, has_bot, can_edit}` (quem vê a conta lê); `POST {blocked: ["ADA", ...]}` substitui a
+  lista inteira e só o **dono** grava (admin observando → 403, como no perfil; CSRF pelo `X-CSRF-Token`). Moeda fora da
+  estratégia ou mais de 10 → 400. `/api/live` devolve `blocked_coins` da conta com bot/worker.
+- **Avaliação e ordem** (`color`, `rank`) vêm do score do runner de um bot **deste processo** (dado público de mercado,
+  igual para toda conta). Sem runner com seleção automática a lista aparece sem avaliação; a página não sobe thread de score.
+- **Painel** (`main.js`, bloco "Moedas"): busca por nome (ignora caixa e o sufixo USDT), filtros Todas / Liberadas /
+  Bloqueadas / Em uso agora, contador "N de 27 liberadas" e, por moeda, a avaliação do robô, a ordem de opção e se há
+  posição aberta. Nada vale até **Salvar**: a barra de pendências mostra o que muda e a confirmação avisa quando a moeda
+  bloqueada tem posição aberta (o robô não aumenta, ela fecha no alvo). Observador vê tudo desabilitado. Conta sem robô
+  salva a escolha para quando ele for ligado.
+- **Onde mais aparece**: selo "bloqueada" nas posições do Início (tabela, pernas e anel) e moeda riscada na lista da
+  página Estratégia. O botão Drenar/Manter do admin some na moeda bloqueada pelo dono (quem desfaz é ele).

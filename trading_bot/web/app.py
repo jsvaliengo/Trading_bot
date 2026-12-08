@@ -377,11 +377,17 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         if stop:   # "Teste ao vivo" mede a queda contra o mesmo limite (e não contra o padrão de 20% do Donchian)
             data["forward_test"] = forward_test.with_dd_limit(data.get("forward_test"), stop["limit_pct"], stop["floor_usd"])
         if isinstance(bot, accounts.WorkerAccount):
+            own = bot.account_id
             data["credits"] = credits.settle_throttled(app.config["PLATFORM"], bot.account_id, bot.runtime_dir)
         else:
             own = next((i for i, b in app.config["BOTS"].items() if b is bot), None)
             if own is not None:
                 data["credits"] = credits.summary(app.config["PLATFORM"], own)
+        if own:   # moedas que o dono tirou do robô (página Moedas): o painel marca "bloqueada" nas posições dessas moedas
+            try:
+                data["blocked_coins"] = app.config["PLATFORM"].account_blocked(own)
+            except Exception as exc:
+                logger.warning(f"Moedas bloqueadas da conta {own} indisponíveis: {exc}")
         return data
     app.config["LIVE_PAYLOAD"] = live_payload
 
