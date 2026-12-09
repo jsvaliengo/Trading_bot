@@ -12,7 +12,9 @@ Atribuição exata, sem janela de tempo que roube taxa de outro trade:
   - Cada trade do DB casa com o round trip cujo 1º fill está a ≤ MATCH_SLACK_S
     do opened_at (mesmo símbolo/lado), cada round trip uma vez só.
   - gross = realizedPnl dos fills de saída; fees = comissão da entrada + saída;
-    funding = FUNDING_FEE do símbolo com o round trip aberto.
+    funding = FUNDING_FEE do símbolo com o round trip aberto. A corretora lança
+    UM funding por símbolo; com LONG e SHORT abertos juntos (hedge) o lançamento
+    é rateado pela qty de cada perna, nunca atribuído inteiro duas vezes.
 
 Definição única de net (DB, dashboard, kill switch, P&L de hoje):
   pnl_net = pnl_gross − fees + funding
@@ -69,8 +71,9 @@ def round_trips(fills: Iterable[dict]) -> List[Dict[str, Any]]:
                     trip = {"symbol": symbol, "side": pside, "start_ms": int(f["time"]),
                             "end_ms": None, "entry_fee": 0.0, "exit_fee": 0.0,
                             "entry_ok": True, "exit_ok": True, "gross": 0.0,
-                            "exit_qty": 0.0, "exit_notional": 0.0, "funding": 0.0}
+                            "exit_qty": 0.0, "exit_notional": 0.0, "funding": 0.0, "qty": 0.0}
                 pos += qty
+                trip["qty"] += qty
                 trip["entry_fee"] += comm
                 trip["entry_ok"] &= usdt
                 continue
@@ -100,19 +103,21 @@ def attribute(
     alguma perna é desconhecida (não sobrescrever com match parcial); `funding`
     é None quando o income não pôde ser buscado (funding=None na entrada).
     """
-    trips = [t for t in round_trips(fills) if t["end_ms"] is not None]
+    all_trips = round_trips(fills)
     if funding is not None:
         for inc in funding:
             if inc.get("incomeType") != "FUNDING_FEE":
                 continue
             t_ms = int(inc["time"])
-            open_ = [t for t in trips if t["symbol"] == inc.get("symbol")
-                     and t["start_ms"] <= t_ms <= t["end_ms"]]
-            if len(open_) == 1:
-                open_[0]["funding"] += float(inc["income"])
-            elif open_:
-                # shortcut: LONG e SHORT abertos juntos no símbolo → funding ambíguo, não atribui.
-                logger.info(f"🔁 funding {inc.get('symbol')} @ {t_ms} ambíguo (LONG+SHORT), ignorado")
+            # Pernas abertas no horário, inclusive a que ainda não fechou (hedge LONG+SHORT).
+            open_ = [t for t in all_trips if t["symbol"] == inc.get("symbol")
+                     and t["start_ms"] <= t_ms <= (t["end_ms"] or t_ms)]
+            total_qty = sum(t["qty"] for t in open_)
+            for t in open_:
+                # shortcut: rateio por qty (mesmo preço no símbolo); no hedge a perna que
+                # recebe funding também sai negativa. Upgrade: sinal por lado via taxa.
+                t["funding"] += float(inc["income"]) * t["qty"] / total_qty
+    trips = [t for t in all_trips if t["end_ms"] is not None]
 
     out: Dict[int, Dict[str, Any]] = {}
     claimed: set = set()
@@ -207,7 +212,10 @@ def reconcile_recent_pnl(bot, lookback_hours: float = 48.0) -> Dict[str, Any]:
         return _empty()
 
     try:
-        start_ms = min(_to_ms(t["opened_at"] or t["exit_at"]) for t in trades) - MATCH_SLACK_S * 1000
+        symbols = {t["symbol"] for t in trades}
+        # Perna ainda aberta no mesmo símbolo (hedge) entra na janela pra ratear o funding.
+        open_legs = [t for t in store.open_trades() if t["symbol"] in symbols and t.get("opened_at")]
+        start_ms = min(_to_ms(t["opened_at"] or t["exit_at"]) for t in trades + open_legs) - MATCH_SLACK_S * 1000
         end_ms = max(_to_ms(t["exit_at"]) for t in trades) + MATCH_SLACK_S * 1000
     except Exception:
         logger.exception("🔁 reconcile: exit_at/opened_at inválido")

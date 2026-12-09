@@ -13,7 +13,7 @@ import sqlite3
 from types import SimpleNamespace
 
 from trading_bot.core.trade_store import TradeStore
-from trading_bot.services.pnl_reconciler import reconcile_recent_pnl
+from trading_bot.services.pnl_reconciler import attribute, reconcile_recent_pnl
 
 _ids = itertools.count(1)
 
@@ -29,6 +29,9 @@ class _FakeStore:
 
     def closed_trades_since(self, lookback_hours=48.0):
         return [dict(t) for t in self._trades]
+
+    def open_trades(self):
+        return []
 
     def update_trade_pnl(self, trade_id, *, pnl_gross, fees, pnl_net, funding=None, exit_price=None):
         self.updates.append({
@@ -175,6 +178,48 @@ def test_funding_vai_para_o_trade_aberto_naquele_horario():
     by_id = {u["id"]: u for u in store.updates}
     assert (by_id[1]["funding"], by_id[1]["pnl_net"]) == (0.003, -0.037)
     assert (by_id[2]["funding"], by_id[2]["pnl_net"]) == (0.005, -0.035)
+
+
+# NEAR 09/12/26 (conta 2): SHORT 19 NEAR fechado em 6h enquanto o LONG (300 NEAR, 4 níveis)
+# seguia aberto; o funding da Bitget é UM lançamento por símbolo (−2.0195 às 08:00).
+_NEAR_LONG_OPEN = [
+    _fill("NEARUSDT", "LONG", "BUY", 100, 2.84, 0.17, "01:00:00"),
+    _fill("NEARUSDT", "LONG", "BUY", 100, 2.80, 0.17, "03:00:00"),
+    _fill("NEARUSDT", "LONG", "BUY", 100, 2.76, 0.17, "05:00:00"),
+]
+_NEAR_SHORT = [
+    _fill("NEARUSDT", "SHORT", "SELL", 19, 2.84, 0.032, "02:42:22"),
+    _fill("NEARUSDT", "SHORT", "BUY", 19, 2.844, 0.032, "08:22:11", realized=-0.076),
+]
+_NEAR_FUNDING = [_funding("NEARUSDT", -2.0195, "08:00:00")]
+_NEAR_SHORT_TRADE = _trade(496, "NEARUSDT", "SHORT", "02:42:22", "08:22:11", gross=-0.076, fees=0.064, qty=19)
+
+
+def test_funding_do_simbolo_e_rateado_por_qty_com_a_outra_perna_aberta():
+    real = attribute([_NEAR_SHORT_TRADE], _NEAR_LONG_OPEN + _NEAR_SHORT, _NEAR_FUNDING)
+    assert real[496]["funding"] == round(-2.0195 * 19 / 319, 6)   # −0.120283, não −2.0195
+
+
+def test_funding_nao_e_contado_duas_vezes_quando_a_outra_perna_fecha_depois():
+    long_close = [_fill("NEARUSDT", "LONG", "SELL", 300, 2.90, 0.52, "20:00:00", realized=9.0)]
+    long_trade = _trade(500, "NEARUSDT", "LONG", "01:00:00", "20:00:00", gross=9.0, fees=1.03, qty=300)
+    real = attribute([_NEAR_SHORT_TRADE, long_trade], _NEAR_LONG_OPEN + _NEAR_SHORT + long_close, _NEAR_FUNDING)
+    assert real[496]["funding"] == round(-2.0195 * 19 / 319, 6)
+    assert real[500]["funding"] == round(-2.0195 * 300 / 319, 6)
+    assert round(real[496]["funding"] + real[500]["funding"], 6) == -2.0195
+
+
+def test_perna_aberta_antes_da_janela_entra_pelos_trades_abertos_do_store():
+    """Só o SHORT fechou; a janela de fills começaria no opened_at dele (02:42) e não veria a
+    entrada do LONG (01:00). Os trades abertos do store puxam a janela pra trás."""
+    bot, store = _bot([_NEAR_SHORT_TRADE], _NEAR_LONG_OPEN + _NEAR_SHORT, _NEAR_FUNDING)
+    fills = _NEAR_LONG_OPEN + _NEAR_SHORT
+    bot.exchange.get_account_trades = lambda symbol, start_time, end_time, **kw: [
+        f for f in fills if f["symbol"] == symbol and start_time <= f["time"] <= end_time]
+    store.open_trades = lambda: [{"id": 500, "symbol": "NEARUSDT", "side": "LONG",
+                                 "opened_at": "2026-10-20T01:00:00+00:00", "exit_at": None, "qty": 300}]
+    reconcile_recent_pnl(bot)
+    assert store.updates[0]["funding"] == round(-2.0195 * 19 / 319, 6)
 
 
 def test_falha_ao_buscar_funding_nao_zera_funding_salvo():

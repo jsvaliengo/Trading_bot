@@ -482,7 +482,7 @@ def test_reconciler_preenche_fees_do_trade_bitget_a_partir_dos_fills(conn):
     trade = {"id": 1, "symbol": "ADAUSDT", "side": "LONG", "opened_at": iso(t0 + 2000), "exit_at": iso(t0 + 61_000),
              "pnl_gross": 0.0975, "fees": 0.0, "funding": None, "pnl_net": 0.0975}
     updates = []
-    store = SimpleNamespace(closed_trades_since=lambda lookback_hours=48.0: [dict(trade)],
+    store = SimpleNamespace(closed_trades_since=lambda lookback_hours=48.0: [dict(trade)], open_trades=lambda: [],
                             update_trade_pnl=lambda tid, **kw: updates.append(kw) or True)
     res = reconcile_recent_pnl(SimpleNamespace(trade_store=store, exchange=conn))
     assert res["corrected"] == 1
