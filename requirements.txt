@@ -25,6 +25,16 @@ Flask-SocketIO>=5.3.0
 # Backend WebSocket do SocketIO — escolhido por compatibilidade com threading
 # nativo. Evita eventlet/gevent (monkey-patch stdlib, conflita com python-binance).
 simple-websocket>=1.0.0
+# Plataforma: chaves de exchange cifradas (Fernet) em runtime/platform.db
+cryptography>=42.0.0
+# Assistente da conta (chat no dashboard): SDK oficial da Anthropic
+anthropic>=2.14,<3
+# QR code do PIX de compra de créditos (Python puro, sem dependências)
+segno>=1.6,<2
+# Web Push (notificação do navegador a cada trade fechado): cripto RFC 8291 + VAPID
+pywebpush==2.5.0
+# 2FA por app autenticador (TOTP); o QR reaproveita o segno acima
+pyotp==2.12.4
 
 # Para testes (opcional)
 pytest>=7.0.0

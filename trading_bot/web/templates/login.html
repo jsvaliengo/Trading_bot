@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="dark">
+    <meta name="theme-color" content="#070912">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Orbe">
+    <link rel="icon" href="{{ static_url('favicon.svg') }}" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="{{ static_url('icon-180.png') }}">
+    <link rel="manifest" href="{{ static_url('manifest.webmanifest') }}">
+    <title>Entrar · Orbe</title>
+    <link rel="stylesheet" href="{{ static_url('css/style.css') }}">
+    <link rel="stylesheet" href="{{ static_url('css/login.css') }}">
+</head>
+<body class="login-body">
+<main class="login-card" aria-labelledby="login-title">
+    <div class="login-brand">
+        <span class="login-logo" aria-hidden="true"><svg viewBox="0 0 72 72"><defs><linearGradient id="orbe-g" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs><circle cx="36" cy="36" r="24" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="9"/><circle cx="36" cy="36" r="24" fill="none" stroke="url(#orbe-g)" stroke-width="9" stroke-linecap="round" stroke-dasharray="113 151" transform="rotate(-90 36 36)"/><circle cx="36" cy="36" r="6" fill="#a78bfa"/></svg></span>
+        <div>
+            <h1 class="login-title" id="login-title">Orbe</h1>
+            <span class="env env-{{ environment }}">{{ environment }}</span>
+        </div>
+    </div>
+
+    {% if error %}
+    <p class="login-error" role="alert">{{ error }}</p>
+    {% endif %}
+
+    {% if pending %}
+    <form method="post" action="/login/2fa" class="login-form" novalidate>
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <label class="login-field">
+            <span>Código do app autenticador</span>
+            <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required autofocus placeholder="6 dígitos">
+        </label>
+        <p class="login-hint">Abra o Google Authenticator (ou Authy) e digite o código de 6 dígitos. Sem o celular? Use um dos códigos de recuperação que você guardou.</p>
+        <button type="submit" class="btn login-submit">Confirmar</button>
+    </form>
+    <form method="post" action="/logout" class="login-back"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button type="submit" class="btn btn-quiet">Voltar</button></form>
+    {% else %}
+    <form method="post" action="/login" class="login-form" novalidate>
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="next" value="{{ next }}">
+        <label class="login-field">
+            <span>Usuário</span>
+            <input type="text" name="username" value="{{ username }}" autocomplete="username" autocapitalize="none" spellcheck="false" required {% if not username %}autofocus{% endif %}>
+        </label>
+        <label class="login-field">
+            <span>Senha</span>
+            <input type="password" name="password" autocomplete="current-password" required {% if username %}autofocus{% endif %}>
+        </label>
+        <label class="login-remember">
+            <input type="checkbox" name="remember" value="1">
+            <span>Manter conectado neste aparelho</span>
+        </label>
+        <button type="submit" class="btn login-submit">Entrar</button>
+    </form>
+    {% endif %}
+</main>
+</body>
+</html>

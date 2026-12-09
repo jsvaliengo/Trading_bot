@@ -160,10 +160,10 @@ def test_testnet_simulated_drawdown_trips_gate_and_kill_switch(sim_bot):
     assert "DRAWDOWN DO PICO" in tg.messages[0]
 
 
-def test_mainnet_drawdown_equity_is_wallet_and_peak_not_rebuilt(sim_bot, monkeypatch):
+def test_mainnet_drawdown_equity_includes_unrealized_and_peak_not_rebuilt(sim_bot, monkeypatch):
     monkeypatch.setattr(config, "ENVIRONMENT", "mainnet", raising=False)
-    assert sim_bot.drawdown_equity(250.0) == 250.0
-    assert sim_bot.exchange.calls == 0
+    assert sim_bot.drawdown_equity(250.0) == pytest.approx(248.0)   # wallet 250 + não realizado −2
+    assert sim_bot.exchange.calls == 1
     sim_bot._rebuild_peak_equity_from_store(sim_bot.trade_store)
     assert sim_bot.peak_equity == 0.0
 

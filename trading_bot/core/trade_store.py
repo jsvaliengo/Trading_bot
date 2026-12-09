@@ -110,6 +110,18 @@ def trading_day_start(now: Optional[datetime] = None) -> datetime:
     return local.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+def pnl_since_ms() -> Optional[int]:
+    """Piso do P&L exibido (ms) = PNL_SINCE_UTC (reset de banca); None sem env."""
+    if not config.PNL_SINCE_UTC:
+        return None
+    return int(datetime.fromisoformat(config.PNL_SINCE_UTC.replace("Z", "+00:00")).timestamp() * 1000)
+
+
+def daily_pnl_start_ms(now: Optional[datetime] = None) -> int:
+    """Início da janela do P&L de hoje (ms): 00:00 do dia ou PNL_SINCE_UTC, o que vier depois."""
+    return max(int(trading_day_start(now).timestamp() * 1000), pnl_since_ms() or 0)
+
+
 def trading_day(now: Optional[datetime] = None) -> str:
     return trading_day_start(now).strftime("%Y-%m-%d")
 
@@ -139,6 +151,7 @@ class TradeStore:
             self._conn.execute("PRAGMA synchronous=NORMAL")
             self._conn.executescript(_SCHEMA)
             self._ensure_column("trades", "mfe_pct", "REAL")
+            self._ensure_column("trades", "mae_pct", "REAL")
             # FUNDING_FEE atribuído pelo reconciliador; já incluso em pnl_net.
             self._ensure_column("trades", "funding", "REAL")
             self._conn.commit()
@@ -230,6 +243,7 @@ class TradeStore:
         close_reason: str,
         strategy_name: str,
         mfe_pct: Optional[float] = None,
+        mae_pct: Optional[float] = None,
     ) -> bool:
         """Fecha o trade aberto mais recente (symbol+side) — lookup indexado.
 
@@ -258,11 +272,11 @@ class TradeStore:
                         """
                         UPDATE trades
                            SET exit_at=?, exit_price=?, pnl_gross=?, pnl_net=?,
-                               fees=?, close_reason=?, mfe_pct=?, status='closed'
+                               fees=?, close_reason=?, mfe_pct=?, mae_pct=?, status='closed'
                          WHERE id=?
                         """,
                         (exit_at, exit_price, pnl_gross, pnl_net, fees,
-                         close_reason, mfe_pct, row["id"]),
+                         close_reason, mfe_pct, mae_pct, row["id"]),
                     )
                 else:
                     # Close-only: não havia open correspondente.
@@ -271,12 +285,12 @@ class TradeStore:
                         INSERT INTO trades (
                             opened_at, symbol, side, entry_price, strategy_name,
                             exit_at, exit_price, pnl_gross, pnl_net, fees,
-                            close_reason, mfe_pct, status
-                        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'closed')
+                            close_reason, mfe_pct, mae_pct, status
+                        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'closed')
                         """,
                         (exit_at, symbol, side or "", entry_price,
                          str(strategy_name or "primary"), exit_at, exit_price,
-                         pnl_gross, pnl_net, fees, close_reason, mfe_pct),
+                         pnl_gross, pnl_net, fees, close_reason, mfe_pct, mae_pct),
                     )
                 self._conn.commit()
                 return True
@@ -505,6 +519,45 @@ class TradeStore:
         if limit and limit > 0:
             return curve[-limit:]
         return curve
+
+    def first_opened_at(self, strategy_type: str) -> Optional[str]:
+        """opened_at (ISO) do 1º trade de uma estratégia, ou None."""
+        try:
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT MIN(opened_at) FROM trades WHERE strategy_type=?", (strategy_type,)
+                ).fetchone()
+            return str(row[0]) if row and row[0] else None
+        except Exception:
+            logger.exception("🗃️ Falha ao obter 1º trade da estratégia")
+            return None
+
+    def last_opened_at(self, symbol: str, strategy_type: str) -> Optional[str]:
+        """opened_at (ISO UTC) do trade mais recente de symbol nessa estratégia, ou None."""
+        try:
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT MAX(opened_at) FROM trades WHERE symbol=? AND strategy_type=?",
+                    (symbol, strategy_type),
+                ).fetchone()
+            return str(row[0]) if row and row[0] else None
+        except Exception:
+            logger.exception("🗃️ Falha ao ler último trade do símbolo")
+            return None
+
+    def open_strategy_type(self, symbol: str, side: str) -> Optional[str]:
+        """strategy_type do trade aberto mais recente de symbol+side, ou None."""
+        try:
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT strategy_type FROM trades WHERE symbol=? AND side=? AND status='open' "
+                    "ORDER BY id DESC LIMIT 1",
+                    (symbol, side),
+                ).fetchone()
+            return str(row[0]) if row and row[0] else None
+        except Exception:
+            logger.exception("🗃️ Falha ao ler strategy_type do trade aberto")
+            return None
 
     def first_trade_time_ms(self) -> Optional[int]:
         """Epoch ms do trade mais antigo (MIN opened_at), ou None se vazio.
@@ -801,6 +854,36 @@ class TradeStore:
             logger.exception("🗃️ Falha ao contar trades fechados no TradeStore")
             return 0
 
+    def closed_trades(self, strategy_type: Optional[str] = None, limit: int = 2000) -> List[Dict[str, Any]]:
+        """Trades FECHADOS com todas as colunas (stop_loss, qty, value, funding...),
+        em ordem de saída. Base do painel do forward test (R-múltiplos, calendário).
+        strategy_type=None traz todas as estratégias."""
+        where = "status='closed' AND exit_at IS NOT NULL"
+        params: list = []
+        if strategy_type:
+            where += " AND strategy_type = ?"
+            params.append(strategy_type)
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    f"SELECT * FROM trades WHERE {where} ORDER BY exit_at ASC, id ASC LIMIT ?",
+                    [*params, int(limit)],
+                ).fetchall()
+            return [dict(r) for r in rows]
+        except Exception:
+            logger.exception("🗃️ Falha ao ler trades fechados")
+            return []
+
+    def open_trades(self) -> List[Dict[str, Any]]:
+        """Trades ainda ABERTOS (status='open'), todas as colunas, em ordem de abertura."""
+        try:
+            with self._lock:
+                rows = self._conn.execute("SELECT * FROM trades WHERE status='open' ORDER BY opened_at ASC, id ASC").fetchall()
+            return [dict(r) for r in rows]
+        except Exception:
+            logger.exception("🗃️ Falha ao ler trades abertos")
+            return []
+
     def count_closed_since(self, start: Any) -> int:
         """Fechados com exit_at >= start (datetime ou ISO; normalizado p/ UTC)."""
         try:
@@ -1019,6 +1102,7 @@ class TradeStore:
                     "fees": r["fees"],
                     "close_reason": r["close_reason"],
                     "mfe_pct": (r["mfe_pct"] if "mfe_pct" in r.keys() else None),
+                    "mae_pct": (r["mae_pct"] if "mae_pct" in r.keys() else None),
                 }
             )
         return rec

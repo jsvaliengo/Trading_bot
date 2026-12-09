@@ -1,0 +1,9 @@
+{
+  "name": "Orbe",
+  "short_name": "Orbe",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1f1c19",
+  "theme_color": "#1f1c19",
+  "icons": [{ "src": "/static/icon-180.png", "sizes": "180x180", "type": "image/png" }]
+}

@@ -10,12 +10,27 @@ retornamos campos vazios em vez de bloquear.
 
 from __future__ import annotations
 
-from datetime import datetime
+import json
+import logging
+import os
+import re
+import time
+import math
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from ..core.config import config
-from ..core.equity import effective_equity
-from ..core.trade_store import trading_day_start
+from ..core.config import config, exchange_label
+from ..core.donchian import r_multiple_now
+from ..core.equity import effective_equity, simulated_balance
+from ..core.martingale import STRATEGY_TYPE as MARTINGALE_STRATEGY
+from ..core.trade_store import pnl_since_ms, trading_day_start
+from ..services.martingale_pair_score import (COINTECH2U_GREEN, COINTECH2U_RED, COINTECH2U_SHEET, PairScoreCache,
+                                              rank_pairs, rank_score, sheet_coins, sheet_row_index)
+from ..services.strategy_profiles import profile_tables
+from . import forward_test as ft
+from .fx import usd_brl
+
+logger = logging.getLogger(__name__)
 
 
 def _safe_float(value: Any, default: float = 0.0) -> float:
@@ -34,18 +49,351 @@ def _iso(dt: Any) -> Optional[str]:
 
 
 def collect_snapshot(bot) -> Dict[str, Any]:
-    """Snapshot completo para a primeira carga e fallback de polling."""
+    """Snapshot completo (/api/snapshot): o que muda a cada poll + o histórico."""
+    return {**collect_live(bot), **collect_history(bot)}
+
+
+def collect_live(bot) -> Dict[str, Any]:
+    """O que o dashboard pede a cada poll (pequeno): KPIs, posições, motor, saúde,
+    progresso do forward test."""
+    summary = collect_summary(bot)
+    positions = collect_positions(bot)
+    engine = collect_engine(bot)
+    if engine:
+        engine["gross_notional"] = sum(
+            _safe_float(p.get("quantity")) * _safe_float(p.get("mark_price") or p.get("entry_price"))
+            for p in positions
+        )
+    martingale = collect_martingale(bot, positions, summary)
     return {
-        "summary": collect_summary(bot),
-        "positions": collect_positions(bot),
-        "recent_trades": collect_recent_trades(bot, limit=50),
+        "summary": summary,
+        "positions": positions,
+        "forward_test": collect_forward_test(bot, summary),
+        "martingale": martingale,
+        # planilha sempre presente (a página Planilha não depende do runner)
+        "sheet": martingale["sheet"] if martingale else collect_sheet(
+            bot, _safe_float(summary.get("last_balance")) or None, set(), with_scores=False),
+        "engine": engine,
+        "breaker": getattr(bot, "breaker", None),   # freio de mercado (None sem martingale / conta só-leitura)
+        "health": collect_health(bot, summary),
+        "server_time": datetime.utcnow().isoformat() + "Z",
+        # fuso em que o dashboard mostra horários (o mesmo do dia de trading)
+        "tz_offset_hours": float(getattr(config, "DAILY_PNL_TZ_OFFSET_HOURS", 0.0) or 0.0),
+        "fx": usd_brl(),
+    }
+
+
+def collect_history(bot) -> Dict[str, Any]:
+    """O que muda só quando um trade fecha (pedido a cada minuto): trades,
+    curva de equity e agregados do TradeStore."""
+    curve = _equity_curve(bot, limit=3000)   # 1 leitura: gráfico + pior drawdown
+    return {
+        "recent_trades": collect_recent_trades(bot, limit=300),
         "regime": collect_regime(bot),
-        "portfolio_history": collect_portfolio_history(bot, limit=200),
+        "portfolio_history": downsample(curve, 600),
+        "max_drawdown": max_drawdown(curve),
         "daily_history": collect_daily_history(bot),
         "pnl_analysis": collect_pnl_analysis(bot),
         "pnl_by_symbol": collect_pnl_by_symbol(bot),
         "mfe_distribution": collect_mfe_distribution(bot),
-        "server_time": datetime.utcnow().isoformat() + "Z",
+        "chart_events": collect_chart_events(bot),
+    }
+
+
+# Marcadores do gráfico "Desempenho da carteira": o que explica uma queda brusca da curva.
+RESTART_LINE = re.compile(r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\] Iniciando bot")
+RESTART_LOG_TAIL_BYTES = 256 * 1024   # o log cresce a vida toda; a cauda cobre meses de reinícios
+RESTART_EVENTS_CAP = 500
+CLOSE_BURST_GAP_S = 180               # fechamentos a até 3 min um do outro são a mesma rajada
+CLOSE_BURST_MIN = 4                   # um ciclo normal fecha 1–2 pernas; 4+ juntas é stop/fechar tudo
+CLOSE_BURSTS_CAP = 200
+
+
+def _restart_times(bot) -> List[str]:
+    """Horários (ISO UTC) em que o robô da conta foi iniciado, lidos do restart.log que o
+    run_bot_loop.sh escreve na hora local da VM. Conta só-leitura não tem robô: lista vazia."""
+    runtime_dir = getattr(bot, "runtime_dir", None)
+    if not runtime_dir and getattr(bot, "readonly", None) is None:
+        runtime_dir = str(getattr(config, "RUNTIME_DIR", "") or "")   # robô deste processo (conta 1)
+    if not runtime_dir:
+        return []
+    path = os.path.join(str(runtime_dir), "restart.log")
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, fh.tell() - RESTART_LOG_TAIL_BYTES))
+            text = fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    out: List[str] = []
+    for line in text.splitlines():
+        m = RESTART_LINE.match(line)
+        if not m:
+            continue
+        try:
+            local = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")
+            out.append(local.astimezone(timezone.utc).isoformat())   # naive = hora local da VM
+        except (ValueError, OSError, OverflowError):
+            continue
+    return out[-RESTART_EVENTS_CAP:]
+
+
+def _close_bursts(bot) -> List[Dict[str, Any]]:
+    """Rajadas de fechamentos: CLOSE_BURST_MIN+ operações fechadas em sequência, cada uma a até
+    CLOSE_BURST_GAP_S da anterior (stop de portfólio, "fechar tudo", meta do dia). `reason` = o
+    motivo mais comum da rajada; `net` = soma do resultado líquido."""
+    store = getattr(bot, "trade_store", None)
+    if store is None or not hasattr(store, "recent_trades"):
+        return []
+    closed: List[Any] = []
+    try:
+        for t in store.recent_trades(1000):
+            ts = _parse_ts(t.get("exit_time"))
+            if ts is not None:
+                closed.append((ts, _safe_float(t.get("pnl_net")), str(t.get("close_reason") or "").strip()))
+    except Exception:
+        return []
+    closed.sort(key=lambda c: c[0])
+    out: List[Dict[str, Any]] = []
+    group: List[Any] = []
+
+    def flush() -> None:
+        if len(group) >= CLOSE_BURST_MIN:
+            reasons: Dict[str, int] = {}
+            for _ts, _net, why in group:
+                if why:
+                    reasons[why] = reasons.get(why, 0) + 1
+            out.append({"t": group[0][0].isoformat(), "t_end": group[-1][0].isoformat(), "count": len(group),
+                        "net": round(sum(c[1] for c in group), 2),
+                        "reason": max(reasons, key=reasons.get) if reasons else ""})
+
+    for c in closed:
+        if group and (c[0] - group[-1][0]).total_seconds() > CLOSE_BURST_GAP_S:
+            flush()
+            group = []
+        group.append(c)
+    flush()
+    return out[-CLOSE_BURSTS_CAP:]
+
+
+def collect_chart_events(bot) -> Dict[str, Any]:
+    """Eventos marcados sobre a curva do saldo: reinícios do robô e rajadas de fechamentos."""
+    return {"restarts": _restart_times(bot), "close_bursts": _close_bursts(bot)}
+
+
+def collect_forward_test(bot, summary: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Progresso do forward test (trades Donchian fechados desde o início) com a
+    MESMA equity/pico do drawdown do bot. Fora do Donchian, os mesmos números sobre
+    TODOS os trades fechados do TradeStore, sem a janela do forward test (card
+    "Desde o início" e Performance e risco). Vazio sem TradeStore."""
+    store = getattr(bot, "trade_store", None)
+    if store is None or not hasattr(store, "closed_trades"):
+        return {}
+    donchian = str(getattr(config, "STRATEGY", "") or "").lower() == ft.STRATEGY
+    try:
+        rows = store.closed_trades(ft.STRATEGY if donchian else None)
+    except Exception:
+        return {}
+    restart = _forward_test_restart() if donchian else None
+    start_iso = ft.START_ISO if donchian or not rows else str(rows[0].get("exit_at"))
+    summary = summary or {}
+    peak = _safe_float(getattr(bot, "peak_equity", 0.0) or 0.0)
+    equity = summary.get("last_balance")
+    base = None
+    if equity is not None:
+        # equity no início do teste = equity agora − não-realizado − realizado Donchian
+        start = ft.parse_utc(restart or start_iso)
+        net = sum(_safe_float(r.get("pnl_net")) for r in rows
+                  if start is None or (ft.parse_utc(r.get("exit_at")) or start) >= start)
+        base = _safe_float(equity) - _safe_float(summary.get("unrealized_pnl")) - net
+    return ft.summarize(
+        rows,
+        sim_balance=simulated_balance(config) or _safe_float(summary.get("initial_capital")),
+        base_equity=base,
+        equity_now=_safe_float(equity) if equity is not None else None,
+        peak_equity=peak or None,
+        start_iso=start_iso,
+        restart_iso=restart,
+        dd_limit_pct=_safe_float(getattr(config, "DONCHIAN_MAX_DRAWDOWN_PERCENT", ft.DD_LIMIT_PCT), ft.DD_LIMIT_PCT),
+    )
+
+
+def _forward_test_restart() -> Optional[str]:
+    return str(getattr(config, "FORWARD_TEST_RESTART_AT", "") or "").strip() or ft.RESTART_ISO
+
+
+def collect_martingale(bot, positions: List[Dict[str, Any]], summary: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Escada do martingale hedge (params, pico, stop de portfólio, pernas) + planilha
+    CoinTech2u com a linha da equity atual. None fora da estratégia; a matemática fica
+    em MartingaleRunner.ladder()."""
+    runner = getattr(bot, "martingale", None)
+    if runner is None or not hasattr(runner, "ladder"):
+        return None
+    equity = _safe_float(summary.get("last_balance")) or None
+    try:
+        out = runner.ladder(positions, equity)
+    except Exception:
+        return None
+    out["sheet"] = collect_sheet(bot, equity, set(out.get("pairs") or {}), with_scores=True)
+    return out
+
+
+def collect_sheet(bot, equity: Optional[float], active: set, with_scores: bool) -> Dict[str, Any]:
+    """Planilha CoinTech2u (estática) com a faixa da equity atual, moedas verdes/vermelhas, score e
+    ranking. Renderiza sempre, com ou sem runner do martingale; o score só é consultado com runner
+    (sem ele não vale subir a thread de score)."""
+    scores = _pair_scores(bot) if with_scores else {"scores": {}, "updated_at": None}
+    unavailable = _untradable_coins(getattr(bot, "exchange", None), COINTECH2U_GREEN + COINTECH2U_RED)
+    green = [c for c in sheet_coins(COINTECH2U_GREEN) if c not in unavailable]   # blacklist (BCH) não é listada
+    red = [c for c in sheet_coins(COINTECH2U_RED) if c not in unavailable]
+    full = {c + "USDT": scores["scores"].get(c + "USDT", {"color": "unknown"}) for c in green + red}
+    ranking = [{"symbol": sym, "rank": i + 1, "color": full[sym]["color"], "score": rank_score(full[sym]),
+                "active": sym in active, "sheet_red": sym.replace("USDT", "") in COINTECH2U_RED}
+               for i, sym in enumerate(rank_pairs(full))]
+    cur = sheet_row_index(equity)
+    nxt = COINTECH2U_SHEET[0 if cur is None else cur + 1] if cur is None or cur + 1 < len(COINTECH2U_SHEET) else None
+    return {"rows": COINTECH2U_SHEET, "current": cur, "profiles": profile_tables(),
+            "green": green, "red": red, "unavailable": sorted(unavailable),
+            "scores": scores["scores"], "scores_updated_at": scores["updated_at"], "ranking": ranking,
+            "projection": _martingale_projection(bot, equity, nxt[1] if nxt else None)}
+
+
+def _untradable_coins(exchange, coins) -> set:
+    """Moedas da planilha que esta conta não negocia: contrato inexistente já respondido pela conta
+    (missing_symbols, 40034) ou fora da lista pública de contratos da exchange (quando ela expõe
+    available_symbols; lista vazia/erro não filtra, pra uma falha de rede não esvaziar a planilha)."""
+    missing = set(getattr(exchange, "missing_symbols", ()))
+    try:
+        listed = exchange.available_symbols() if hasattr(exchange, "available_symbols") else set()
+    except Exception:
+        listed = set()
+    return {c for c in coins if c + "USDT" in missing or (listed and c + "USDT" not in listed)}
+
+
+def _martingale_projection(bot, balance: Optional[float], next_bank: Optional[float]) -> Optional[Dict[str, Any]]:
+    """Ritmo de P&L realizado (SQLite) desde o 1º trade do martingale, no máximo 14 dias;
+    o dia de hoje só conta se já fechou trade. None sem trades."""
+    store = getattr(bot, "trade_store", None)
+    try:
+        rows = store.closed_trades(MARTINGALE_STRATEGY) if store is not None else []
+    except Exception:
+        rows = []
+    stamped = [(ft.parse_utc(r.get("exit_at")), _safe_float(r.get("pnl_net"))) for r in rows]
+    stamped = [(t, pnl) for t, pnl in stamped if t is not None]
+    if not stamped or balance is None:
+        return None
+    now = datetime.now(timezone.utc)
+    today0 = trading_day_start(now)
+    start = max(trading_day_start(min(t for t, _ in stamped)), today0 - timedelta(days=13))
+    end = now if any(t >= today0 for t, _ in stamped) else today0
+    days = max(1, math.ceil((end - start) / timedelta(days=1)))
+    window = [pnl for t, pnl in stamped if t >= start]
+    avg = sum(window) / days
+    return {"avg_daily": avg, "days_elapsed": days, "trades": len(window),
+            **project_next_bank(balance, next_bank, avg, today0.date())}
+
+
+def project_next_bank(balance: float, next_bank: Optional[float], avg_daily: float, today: date) -> Dict[str, Any]:
+    """Quanto falta pra próxima faixa da planilha e em quantos dias chega nesse ritmo (None se ritmo <= 0)."""
+    gap = None if next_bank is None else max(0.0, float(next_bank) - float(balance))
+    eta_days = None if gap is None or avg_daily <= 0 else math.ceil(gap / avg_daily)
+    return {"next_bank": next_bank, "gap": gap, "eta_days": eta_days,
+            "eta_date": (today + timedelta(days=eta_days)).isoformat() if eta_days is not None else None}
+
+
+_score_cache: Optional[PairScoreCache] = None
+
+
+def _pair_scores(bot) -> Dict[str, Any]:
+    """Score verde/amarelo/vermelho das 36 moedas da planilha (thread de fundo, 12h). O runner
+    do martingale é o dono do cache quando a seleção automática está ligada; senão, um local."""
+    global _score_cache
+    runner_cache = getattr(getattr(bot, "martingale", None), "score_cache", None)
+    if runner_cache is not None:
+        return runner_cache.get()
+    if _score_cache is None:
+        _score_cache = PairScoreCache(getattr(bot, "exchange", None),
+                                      [c + "USDT" for c in sheet_coins(COINTECH2U_GREEN + COINTECH2U_RED)],
+                                      config.MARTINGALE_SCORE_REFRESH_MINUTES)
+    return _score_cache.get()
+
+
+def collect_engine(bot) -> Dict[str, Any]:
+    """Estado do motor Donchian (barra, universo, pulos). {} sem runner."""
+    runner = getattr(bot, "donchian", None)
+    if runner is None or not hasattr(runner, "snapshot"):
+        return {}
+    try:
+        return runner.snapshot()
+    except Exception:
+        return {}
+
+
+_deploy_cache: Dict[str, Any] = {"mtime": None, "data": {}}
+
+
+def _deploy_info() -> Dict[str, Any]:
+    """runtime/deploy_info.json (escrito pelo deploy), relido só quando muda."""
+    path = os.path.join(str(getattr(config, "PROJECT_ROOT", "") or "."), "runtime", "deploy_info.json")
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        return {}
+    if _deploy_cache["mtime"] != mtime:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                _deploy_cache["data"] = json.load(fh)
+        except (OSError, ValueError):
+            _deploy_cache["data"] = {}
+        _deploy_cache["mtime"] = mtime
+    return dict(_deploy_cache["data"])
+
+
+def collect_health(bot, summary: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Saúde operacional: user stream, erros do loop, deploy, uptime e o motivo provável
+    da pausa (o bot não guarda o motivo; inferido do estado)."""
+    summary = summary or {}
+    exchange = getattr(bot, "exchange", None)
+    user = None
+    try:
+        value = exchange.get_user_stream_stats() if exchange is not None and hasattr(exchange, "get_user_stream_stats") else None
+    except Exception:
+        value = None
+    if value:
+        user = {k: value.get(k) for k in ("started", "error_count", "restart_attempts", "last_message_age_seconds")}
+    runtime: Dict[str, Any] = {}
+    try:
+        if hasattr(bot, "get_runtime_stats_report"):
+            r = bot.get_runtime_stats_report(reset=False)
+            runtime = {"loop_errors": r.get("loop_errors", 0), "last_error": r.get("last_error", ""),
+                       "monitor_cycles": r.get("monitor_cycles", 0)}
+    except Exception:
+        runtime = {}
+    started = getattr(bot, "start_time", None)
+    uptime = None
+    if isinstance(started, datetime):
+        now = datetime.now(started.tzinfo) if started.tzinfo else datetime.now()
+        uptime = max(0.0, (now - started).total_seconds())
+    paused = bool(summary.get("paused", getattr(bot, "paused", False)))
+    reason = None
+    if paused:
+        peak = _safe_float(getattr(bot, "peak_equity", 0.0))
+        eq = getattr(bot, "last_drawdown_equity", None)
+        limit = _safe_float(getattr(config, "DONCHIAN_MAX_DRAWDOWN_PERCENT", 20.0), 20.0)
+        if eq is not None and peak > 0 and (peak - _safe_float(eq)) / peak * 100.0 >= limit:
+            reason = f"drawdown ≥ {limit:g}% do pico (regra do forward test)"
+        elif bool(getattr(config, "START_PAUSED", False)):
+            reason = "START_PAUSED no .env"
+        else:
+            reason = "pausa manual (dashboard ou Telegram)"
+    deploy = _deploy_info()
+    return {
+        "user_stream": user,
+        "runtime": runtime,
+        "uptime_seconds": uptime,
+        "paused_reason": reason,
+        "deploy_sha": str(deploy.get("deploy_sha") or deploy.get("sha") or deploy.get("commit") or deploy.get("git_sha") or "")[:12] or None,
+        "deploy_at": deploy.get("deployed_at_utc") or deploy.get("deployed_at") or deploy.get("timestamp") or deploy.get("date"),
     }
 
 
@@ -104,6 +452,105 @@ def collect_daily_history(bot, limit: int = 90) -> List[Dict[str, Any]]:
         return []
 
 
+_BINANCE_TTL = 15.0
+_BINANCE_MIN_GAP = 5.0
+# por objeto exchange (= por conta: o bot e cada handle só-leitura têm o seu): {id(exchange): {exchange, at, data}}
+_binance_cache: Dict[int, Dict[str, Any]] = {}
+
+
+def _binance_summary(exchange, store) -> Dict[str, float]:
+    """As 3 chamadas REST da exchange do card de KPIs, uma vez a cada 15s POR CONTA: com o
+    poll de 5s eram ~0,6s de latência em TODA resposta. Guarda a referência da exchange
+    (não só o id) para o cache não vazar entre objetos diferentes. Rate limit por conta:
+    mesmo com falha, no mínimo 5s entre rajadas de chamadas privadas da mesma conta."""
+    now = time.monotonic()
+    for key in [k for k, v in _binance_cache.items() if now - v["at"] > _BINANCE_TTL]:
+        del _binance_cache[key]
+    c = _binance_cache.get(id(exchange))
+    if c is not None and c["exchange"] is exchange and now - c["at"] < (_BINANCE_TTL if c["ok"] else _BINANCE_MIN_GAP):
+        return c["data"]
+    out: Dict[str, float] = {}
+    ok = True
+    try:
+        daily = exchange.get_daily_pnl_from_binance()
+        # `total` já é o income de HOJE desde 00:00 do dia de trading (realized+funding+
+        # commission) = exatamente o P&L do dia da Binance. NÃO subtrair o
+        # daily_pnl_binance_baseline: ele re-ancora a cada restart e zerava o
+        # card no meio do dia (#136). O dia reseta naturalmente à meia-noite.
+        out["daily_realized"] = _safe_float(daily.get("total"))
+        # funding_fee é negativo quando paga, positivo quando recebe; commission sempre negativo.
+        out["funding_fee"] = _safe_float(daily.get("funding_fee"))
+        out["commission"] = _safe_float(daily.get("commission"))
+        out["realized_pnl"] = _safe_float(daily.get("realized_pnl"))
+    except Exception:
+        ok = False
+    try:
+        # Funding/comissão ACUMULADOS do PERÍODO ATUAL — alinhados ao P&L realizado
+        # (que recomeça no reset do DB). Âncora = 1º trade do trade_store.
+        start_ms = store.first_trade_time_ms() if store is not None else None
+        if start_ms is not None:
+            cum = exchange.get_cumulative_income_from_binance(start_ms=max(start_ms, pnl_since_ms() or 0))
+            out["funding_total"] = _safe_float(cum.get("funding_fee"))
+            out["commission_total"] = _safe_float(cum.get("commission"))
+    except Exception:
+        ok = False
+    try:
+        info = exchange.get_account_info()
+        if "wallet_balance" in info:
+            out["wallet_balance"] = _safe_float(info.get("wallet_balance"))
+        out["unrealized"] = _safe_float(info.get("unrealized_pnl"))
+        out["available"] = _safe_float(info.get("available_balance"))
+        out["margin_used"] = _safe_float(info.get("total_initial_margin"))
+        if info.get("maintenance_margin") is not None:   # só quando a corretora informa (ver get_account_info dos clients)
+            out["maintenance_margin"] = _safe_float(info.get("maintenance_margin"))
+    except Exception:
+        ok = False
+    # falha transitória não fica presa 15s no cache: só o gap mínimo, depois o poll tenta de novo
+    _binance_cache[id(exchange)] = {"exchange": exchange, "at": time.monotonic(), "data": out, "ok": ok}
+    return out
+
+
+_INCOME_TTL = 300.0
+# extrato P&L por objeto exchange (= por conta): {id(exchange): {exchange, at, since, rows}}; rows=None = falha (reavalia em 60 s)
+_income_cache: Dict[int, Dict[str, Any]] = {}
+
+
+def income_since(exchange, since_ms: Optional[int]) -> Optional[List[Dict[str, Any]]]:
+    """Extrato P&L da corretora desde `since_ms` (REALIZED_PNL/FUNDING_FEE/COMMISSION; TRANSFER fora), piso
+    PNL_SINCE_UTC, cache de 5 min por conta. None (caller cai no DB/bot_state) sem `since`, cliente sem o método
+    ou erro — 1 WARNING por falha, reavaliada só após 60 s.
+    shortcut: bills da Bitget/OKX cobrem 90 dias (conta mais antiga fica truncada) e a Binance não pagina (limit 1000 → erro
+    → fallback); revisar se alguma conta real passar de 90 dias."""
+    if since_ms is None or not hasattr(exchange, "get_income_history"):
+        return None
+    since = max(int(since_ms), pnl_since_ms() or 0)
+    now = time.monotonic()
+    c = _income_cache.get(id(exchange))
+    if c is not None and c["exchange"] is exchange and c["since"] == since and now - c["at"] < (_INCOME_TTL if c["rows"] is not None else 60.0):
+        return c["rows"]
+    rows: Optional[List[Dict[str, Any]]]
+    try:
+        raw = exchange.get_income_history(limit=5000, start_time=since, raise_errors=True)
+        rows = [{"time": int(r["time"]), "type": r["incomeType"], "value": float(r["income"])} for r in raw
+                if r.get("incomeType") in ("REALIZED_PNL", "FUNDING_FEE", "COMMISSION")]
+    except Exception as exc:
+        logger.warning(f"extrato da corretora indisponível (P&L desde o início cai no banco de trades): {exc}")
+        rows = None
+    _income_cache[id(exchange)] = {"exchange": exchange, "at": now, "since": since, "rows": rows}
+    return rows
+
+
+def income_totals(rows: List[Dict[str, Any]], from_ms: int = 0) -> Dict[str, float]:
+    """Soma do extrato por tipo a partir de `from_ms`: {trades, funding, commission, net}."""
+    s = {"REALIZED_PNL": 0.0, "FUNDING_FEE": 0.0, "COMMISSION": 0.0}
+    for r in rows:
+        if r["time"] >= from_ms:
+            s[r["type"]] += r["value"]
+    out = {"trades": s["REALIZED_PNL"], "funding": s["FUNDING_FEE"], "commission": s["COMMISSION"]}
+    out["net"] = sum(out.values())
+    return out
+
+
 def collect_summary(bot) -> Dict[str, Any]:
     """KPIs do topo da página.
 
@@ -142,54 +589,49 @@ def collect_summary(bot) -> Dict[str, Any]:
     binance_unrealized = 0.0
     binance_funding_fee = 0.0
     binance_commission = 0.0
+    binance_realized = 0.0
     binance_funding_total = 0.0
     binance_commission_total = 0.0
     wallet_balance = _safe_float(getattr(bot, "last_known_balance", 0.0) or 0.0)
+    available_balance: Optional[float] = None
+    margin_used: Optional[float] = None
+    maintenance_margin: Optional[float] = None
     exchange = getattr(bot, "exchange", None)
     if exchange is not None:
-        try:
-            daily = exchange.get_daily_pnl_from_binance()
-            # `total` já é o income de HOJE desde 00:00 do dia de trading (realized+funding+
-            # commission) = exatamente o P&L do dia da Binance. NÃO subtrair o
-            # daily_pnl_binance_baseline: ele re-ancora a cada restart e zerava o
-            # card no meio do dia (#136). Como reiniciamos o bot a cada deploy, o
-            # baseline ficava ≈ o total do dia e o card mostrava ~$0 numa perda
-            # real. O dia já reseta naturalmente à meia-noite do dia de trading.
-            binance_daily_realized = _safe_float(daily.get("total"))
-            # funding_fee é negativo quando paga, positivo quando recebe.
-            # commission é sempre negativo (custo).
-            binance_funding_fee = _safe_float(daily.get("funding_fee"))
-            binance_commission = _safe_float(daily.get("commission"))
-        except Exception:
-            pass
-        try:
-            # Funding/comissão ACUMULADOS do PERÍODO ATUAL — alinhados ao P&L
-            # realizado (que recomeça no reset do DB). Âncora = 1º trade do
-            # trade_store; sem trades, fica em 0 (período recém-começado).
-            _store = getattr(bot, "trade_store", None)
-            _start_ms = _store.first_trade_time_ms() if _store is not None else None
-            if _start_ms is not None:
-                cum = exchange.get_cumulative_income_from_binance(start_ms=_start_ms)
-                binance_funding_total = _safe_float(cum.get("funding_fee"))
-                binance_commission_total = _safe_float(cum.get("commission"))
-        except Exception:
-            pass
-        try:
-            info = exchange.get_account_info()
-            wallet_balance = _safe_float(info.get("wallet_balance", wallet_balance))
-            binance_unrealized = _safe_float(info.get("unrealized_pnl"))
-        except Exception:
-            pass
+        b = _binance_summary(exchange, getattr(bot, "trade_store", None))
+        available_balance = b.get("available")
+        margin_used = b.get("margin_used")
+        maintenance_margin = b.get("maintenance_margin")
+        binance_daily_realized = b.get("daily_realized", 0.0)
+        binance_funding_fee = b.get("funding_fee", 0.0)
+        binance_commission = b.get("commission", 0.0)
+        binance_realized = b.get("realized_pnl", 0.0)
+        binance_funding_total = b.get("funding_total", 0.0)
+        binance_commission_total = b.get("commission_total", 0.0)
+        wallet_balance = b.get("wallet_balance", wallet_balance)
+        binance_unrealized = b.get("unrealized", 0.0)
 
     # Realizado ACUMULADO do TradeStore — usado só no effective_balance do testnet
     # simulado (cap fixo). Em mainnet o wallet real já reflete o realizado.
     cumulative_realized = bot_total_pnl
     store = getattr(bot, "trade_store", None)
+    since_ms = getattr(bot, "account_created_ms", None)   # conta da plataforma; o bot deste processo ancora no 1º trade
     if store is not None:
         try:
             cumulative_realized = _safe_float(store.cumulative_realized_pnl())
+            since_ms = since_ms or store.first_trade_time_ms()
         except Exception:
             pass
+
+    # P&L desde o início pelo EXTRATO da corretora (o TradeStore nasce no reset e o initial_capital do bot_state no
+    # 1º boot do state novo: conta 2 mostrava −$118 com extrato +$437). Capital inicial exibido = wallet − extrato
+    # (inclui aportes posteriores). Sem extrato, segue DB/bot_state.
+    since_start: Optional[Dict[str, Any]] = None
+    rows = income_since(exchange, since_ms) if exchange is not None else None
+    if rows is not None:
+        since_start = {**income_totals(rows), "from": datetime.fromtimestamp(max(since_ms, pnl_since_ms() or 0) / 1000, tz=timezone.utc).isoformat()}
+        initial_capital = wallet_balance - since_start["net"]
+        binance_funding_total, binance_commission_total = since_start["funding"], since_start["commission"]
 
     # Equity efetivo (card SALDO). No mainnet vem do wallet real + não-realizado;
     # no testnet simulado, cap fixo + realizado acumulado + não-realizado.
@@ -211,14 +653,33 @@ def collect_summary(bot) -> Dict[str, Any]:
         total_pnl = cumulative_realized + binance_unrealized
         roi_percent = 0.0
 
+    # Distância até a liquidação da CONTA (margem cruzada): a corretora liquida quando a equity encosta na margem de
+    # manutenção, então a folga é equity − manutenção. O preço de liquidação por posição não serve com hedge (cada perna
+    # é calculada isolada e sai negativa ou a milhares de % do preço). None quando a corretora não informa a manutenção.
+    liquidation: Optional[Dict[str, float]] = None
+    if maintenance_margin is not None and effective_balance > 0:
+        cushion = max(0.0, effective_balance - maintenance_margin)
+        liquidation = {"maintenance_margin": maintenance_margin, "cushion_usd": cushion,
+                       "cushion_pct": cushion / effective_balance * 100.0}
+
     return {
         "initial_capital": initial_capital,
         "last_balance": effective_balance,
         "total_pnl": total_pnl,
+        # extrato da corretora desde o início da conta ({trades, funding, commission, net, from}); None = fonte DB/bot_state
+        "since_start": since_start,
         "daily_pnl": daily_realized,
         "unrealized_pnl": binance_unrealized,
+        # Perpétuos: margem presa nas posições e saldo livre pra novas ordens (None sem exchange).
+        "margin_used": margin_used,
+        "available_balance": available_balance,
+        # {maintenance_margin, cushion_usd, cushion_pct}: quanto a equity pode cair até a liquidação da conta (None = sem dado).
+        "liquidation": liquidation,
         "funding_fee_today": binance_funding_fee,
         "commission_today": binance_commission,
+        # Parcelas que compõem daily_pnl (= soma das três) p/ o subtítulo do card.
+        "daily_pnl_breakdown": {"trades": binance_realized, "funding": binance_funding_fee,
+                                "commission": binance_commission},
         # Acumulado (todos os dias) — usado nos cards que não devem zerar diário.
         "funding_fee_total": binance_funding_total,
         "commission_total": binance_commission_total,
@@ -231,8 +692,10 @@ def collect_summary(bot) -> Dict[str, Any]:
         "paused": paused,
         "running": running,
         "environment": "testnet" if getattr(config, "USE_TESTNET", False) else "mainnet",
+        "exchange": exchange_label(config),
         "signal_data_source": "mainnet" if config.SIGNALS_FROM_MAINNET else config.ENVIRONMENT,
         "ai_mode": str(getattr(config, "AI_CONSULTIVE_MODE", "off") or "off"),
+        "strategy": str(getattr(config, "STRATEGY", "pullback") or "pullback"),
     }
 
 
@@ -329,6 +792,14 @@ def collect_positions(bot) -> List[Dict[str, Any]]:
         unrealized_pnl = _safe_float(live.get("unrealized_pnl")) if live else None
         entry_price = _safe_float(payload.get("entry_price"))
         side = payload.get("side", "")
+        quantity = _safe_float(payload.get("quantity"))
+        # Perpétuo: notional, alavancagem, margem e liquidação vêm da exchange; ROE = P&L / margem.
+        leverage = int(_safe_float(live.get("leverage"))) or None if live else None
+        notional = quantity * (mark_price or entry_price) if quantity else None
+        margin_usd = _safe_float(live.get("margin")) or None if live else None
+        if margin_usd is None and notional and leverage:
+            margin_usd = notional / leverage
+        roe_percent = unrealized_pnl / margin_usd * 100.0 if unrealized_pnl is not None and margin_usd else None
 
         pnl_percent: Optional[float] = None
         if mark_price and entry_price > 0:
@@ -342,21 +813,56 @@ def collect_positions(bot) -> List[Dict[str, Any]]:
                 "side": side,
                 "entry_price": entry_price,
                 "mark_price": mark_price,
-                "quantity": _safe_float(payload.get("quantity")),
+                "quantity": quantity,
                 "unrealized_pnl_usd": unrealized_pnl,
                 "unrealized_pnl_percent": pnl_percent,
+                "notional": notional,
+                "leverage": leverage,
+                "margin_usd": margin_usd,
+                "roe_percent": roe_percent,
+                "liquidation_price": (_safe_float(live.get("liquidation_price")) or None) if live else None,
                 "strategy_name": payload.get("strategy_name", "primary"),
                 "strategy_type": payload.get("strategy_type", "trend_signal"),
                 "custom_stop_loss": payload.get("custom_stop_loss"),
                 "custom_take_profit": payload.get("custom_take_profit"),
                 "last_seen": _iso(payload.get("last_seen")),
                 "entry_time": _iso(payload.get("entry_time")),
-                **_trailing_live_state(bot, position_key, side, entry_price, payload),
+                # Donchian não tem trailing: stop na exchange + saída no canal de 20.
+                **(_donchian_position_risk(bot, payload, mark_price, unrealized_pnl)
+                   if payload.get("strategy_type") == "donchian_4h"
+                   else _trailing_live_state(bot, position_key, side, entry_price, payload)),
             }
         )
 
     positions.sort(key=lambda p: (p["symbol"], p["side"]))
     return positions
+
+
+def _donchian_position_risk(bot, payload: Dict[str, Any], mark: Optional[float],
+                            unrealized: Optional[float]) -> Dict[str, Any]:
+    """Risco da posição Donchian: $ até o stop, % até o stop, R atual e o nível do
+    canal de saída da última barra (do runner, sem chamada à exchange)."""
+    trade = {"entry_price": payload.get("entry_price"), "stop_loss": payload.get("custom_stop_loss"),
+             "qty": payload.get("quantity")}
+    risk = ft.initial_risk_usd(trade)
+    entry, stop = _safe_float(payload.get("entry_price")), _safe_float(payload.get("custom_stop_loss"))
+    side = payload.get("side", "")
+    ref = mark if mark else entry
+    stop_dist = ((ref - stop) / ref * 100.0 if side == "LONG" else (stop - ref) / ref * 100.0) if stop and ref else None
+    levels = (getattr(getattr(bot, "donchian", None), "exit_levels", None) or {}).get(payload.get("symbol"), {})
+    exit_level = levels.get("exit_long" if side == "LONG" else "exit_short")
+    floor_r = (getattr(bot, "trail_floors", None) or {}).get(f"{payload.get('symbol')}_{side}")
+    # preço onde R == piso: entrada ± piso × |entrada − stop| (só se o piso armou)
+    floor_px = (entry + (1 if side == "LONG" else -1) * floor_r * abs(entry - stop)) if (floor_r and entry and stop) else None
+    return {
+        "risk_usd": risk,
+        "stop_distance_pct": stop_dist,
+        "r_now": r_multiple_now(unrealized, payload.get("entry_price"), payload.get("custom_stop_loss"),
+                                payload.get("quantity")),
+        "exit_level": exit_level,
+        "trail_floor_r": floor_r,
+        "trail_floor_price": floor_px,
+    }
 
 
 def collect_recent_trades(bot, limit: int = 20) -> List[Dict[str, Any]]:
@@ -366,24 +872,32 @@ def collect_recent_trades(bot, limit: int = 20) -> List[Dict[str, Any]]:
     if store is not None:
         try:
             rows = store.recent_trades(limit)  # cronológico
-            out = [
-                {
+            out = []
+            for e in rows:
+                if not isinstance(e, dict):
+                    continue
+                row = {"opened_at": e.get("timestamp"), "exit_at": e.get("exit_time"), **e}
+                out.append({
                     "timestamp": _iso(e.get("timestamp")) or e.get("timestamp"),
+                    "exit_time": _iso(e.get("exit_time")),
                     "symbol": e.get("symbol", ""),
                     "side": e.get("side", ""),
                     "signal": e.get("signal", ""),
                     "entry_price": _safe_float(e.get("entry_price")),
                     "exit_price": _safe_float(e.get("exit_price")),
+                    "qty": e.get("qty"),
+                    "stop_loss": e.get("stop_loss"),
                     "pnl_net": _safe_float(e.get("pnl_net")),
                     "pnl_gross": _safe_float(e.get("pnl_gross")),
                     "fees": _safe_float(e.get("fees")),
+                    "funding": e.get("funding"),
                     "strategy_name": e.get("strategy_name", "primary"),
+                    "strategy_type": e.get("strategy_type"),
                     "close_reason": e.get("close_reason", ""),
                     "mfe_pct": e.get("mfe_pct"),
-                }
-                for e in rows
-                if isinstance(e, dict)
-            ]
+                    "mae_pct": e.get("mae_pct"),
+                    **ft.enrich_trade(row),
+                })
             out.reverse()  # mais recentes primeiro
             return out
         except Exception:
@@ -465,7 +979,31 @@ def _parse_ts(value: Any) -> Optional[datetime]:
 
 
 def collect_portfolio_history(bot, limit: int = 200) -> List[Dict[str, Any]]:
-    """Série de equity para o gráfico.
+    """Série de equity para o gráfico (≤ 600 pontos)."""
+    return downsample(_equity_curve(bot, limit), 600)
+
+
+def max_drawdown(points: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Pior drawdown flutuante da série de equity ({timestamp, equity}): maior
+    (pico acumulado − equity), `pct` sobre o pico, `at` = hora do fundo. Só pontos
+    após PNL_SINCE_UTC (reset de banca). None sem drawdown."""
+    since = pnl_since_ms()
+    peak = None
+    worst: Optional[Dict[str, Any]] = None
+    for p in points:
+        ts = _parse_ts(p.get("timestamp"))
+        if since and ts is not None and ts.timestamp() * 1000 < since:
+            continue
+        eq = _safe_float(p.get("equity"))
+        peak = eq if peak is None else max(peak, eq)
+        dd = peak - eq
+        if dd > 0 and (worst is None or dd > worst["usd"]):
+            worst = {"usd": round(dd, 2), "pct": round(dd / peak * 100, 2) if peak else 0.0, "at": p.get("timestamp")}
+    return worst
+
+
+def _equity_curve(bot, limit: int) -> List[Dict[str, Any]]:
+    """Série completa de equity ({timestamp, equity}), sem downsample.
 
     Equity de cada ponto = capital + realizado ACUMULADO até aquele instante +
     não-realizado do snapshot — derivado do MESMO realizado do SQLite que o card
@@ -473,8 +1011,17 @@ def collect_portfolio_history(bot, limit: int = 200) -> List[Dict[str, Any]]:
     do snapshot, que carrega o realizado do DIA (reseta à meia-noite UTC), então
     o gráfico divergia do card (302 no card, 299 na curva). Agora batem.
     """
-    history = getattr(bot, "portfolio_history", []) or []
     store = getattr(bot, "trade_store", None)
+    # A lista em memória guarda 144 snapshots; a tabela portfolio_history do SQLite
+    # guarda a vida toda, e o forward test precisa da curva desde o início.
+    history: List = []
+    if store is not None and hasattr(store, "recent_equity"):
+        try:
+            history = store.recent_equity(limit) or []
+        except Exception:
+            history = []
+    if not history:
+        history = getattr(bot, "portfolio_history", []) or []
 
     # Trades fechados (exit_at, pnl_net) ordenados — base do realizado acumulado.
     closed: List = []
@@ -505,15 +1052,16 @@ def collect_portfolio_history(bot, limit: int = 200) -> List[Dict[str, Any]]:
         # Mesma fórmula do card: testnet simulado soma o realizado acumulado ao
         # cap fixo; em mainnet o wallet já reflete o realizado.
         equity = effective_equity(config, wallet=balance, cumulative_realized=cum_realized, unrealized=unrealized)
-        out.append(
-            {
-                "timestamp": _iso(snap.get("timestamp")) or snap.get("timestamp"),
-                "balance": balance,
-                "equity": equity,
-                "pnl_realized": cum_realized,
-                "pnl_unrealized": unrealized,
-                "pnl_total": cum_realized + unrealized,
-                "closed_trades": int(snap.get("closed_trades", 0) or 0),
-            }
-        )
+        # só o que o gráfico usa: 600 pontos × 7 campos eram 127 KB por poll
+        out.append({"timestamp": _iso(snap.get("timestamp")) or snap.get("timestamp"), "equity": round(equity, 4)})
     return out
+
+
+def downsample(points: List[Any], max_points: int) -> List[Any]:
+    """Mantém no máximo max_points, sempre com o primeiro e o último; o Chart.js
+    não precisa de mais que isso em 1000px e o JSON fica pequeno."""
+    n = len(points)
+    if n <= max_points or max_points < 2:
+        return points
+    step = (n - 1) / (max_points - 1)
+    return [points[round(i * step)] for i in range(max_points)]

@@ -85,6 +85,7 @@ class BotStatePersistence:
             'saved_at': datetime.now().isoformat(),
             'start_time': bot.start_time.isoformat() if isinstance(bot.start_time, datetime) else bot.start_time,
             'initial_capital': bot.initial_capital,
+            'paused': bool(getattr(bot, 'paused', False)),   # lido pelo painel da conta (WorkerAccount)
             'closed_trades_count': bot.closed_trades_count,
             'total_pnl': bot.total_pnl,
             'daily_realized_pnl': bot.daily_realized_pnl,
@@ -98,6 +99,8 @@ class BotStatePersistence:
             'daily_pnl_binance_baseline': float(getattr(bot, 'daily_pnl_binance_baseline', 0.0)),
             'daily_baseline_date': getattr(bot, '_daily_baseline_date', None),
             'peak_prices': bot.peak_prices,
+            'adverse_prices': dict(getattr(bot, 'adverse_prices', {}) or {}),
+            'trail_floors': dict(getattr(bot, 'trail_floors', {}) or {}),
             'trailing_activated': bot.trailing_activated,
             # Cooldowns de reentrada (symbol -> epoch do último loss). Persiste
             # para um deploy não zerar o anti-churn no meio de uma maré de losses.
@@ -121,4 +124,32 @@ class BotStatePersistence:
             'disabled_pairs': list(getattr(config, 'DISABLED_PAIRS', []) or []),
             'binance_coin_list': list(getattr(config, 'BINANCE_COIN_LIST', []) or []),
             'strategy_profiles': list(getattr(config, 'STRATEGY_PROFILES', []) or []),
+            # Forward test Donchian: o pico inclui não-realizado e o rebuild pelo SQLite
+            # só vê realizado; sem isto um restart zerava um drawdown aberto.
+            'donchian_peak_equity': (
+                float(bot.peak_equity or 0.0) if getattr(bot, 'donchian', None) is not None else None
+            ),
+            'martingale_peak_equity': (
+                float(bot.martingale.peak or 0.0) if getattr(bot, 'martingale', None) is not None else None
+            ),
+            # nível/último fill/média por perna: sem isto o restart inferia o nível e usava o preço
+            # atual como último fill (deslocava o degrau a cada deploy).
+            'martingale_legs': (
+                bot.martingale.snapshot()["pairs"] if getattr(bot, 'martingale', None) is not None else None
+            ),
+            # conjunto atual de pares (seleção automática pelo ranking): prevalece sobre a env no boot
+            'martingale_pairs': (
+                list(bot.martingale.pairs) if getattr(bot, 'martingale', None) is not None else None
+            ),
+            # só o /drain de runtime: a PAIR_BLACKLIST vem do config e é unida no boot (não fica presa no state)
+            'martingale_drain_pairs': (
+                sorted(bot.martingale.drain - set(config.PAIR_BLACKLIST or []))
+                if getattr(bot, 'martingale', None) is not None else None
+            ),
+            # moedas bloqueadas pelo dono (fonte = platform.db): cópia pro restart não liberar moeda com o banco ilegível
+            'martingale_blocked_pairs': (
+                sorted(bot.martingale.blocklist.symbols) if getattr(bot, 'martingale', None) is not None else None
+            ),
+            # freio de mercado (lido pelo painel/Web Push da conta com worker)
+            'breaker': bot.martingale.breaker.payload() if getattr(bot, 'martingale', None) is not None else None,
         }

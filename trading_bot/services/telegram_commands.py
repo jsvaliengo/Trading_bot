@@ -19,6 +19,7 @@ from typing import Any, List, Optional
 import requests
 from requests.exceptions import RequestException
 
+from ..core.config import exchange_badge, exchange_label
 from ..core.equity import effective_equity
 
 logger = logging.getLogger(__name__)
@@ -77,6 +78,8 @@ class TelegramCommandHandler:
             '/strategy': self.cmd_strategy,
             '/rescore': self.cmd_rescore,
             '/invert': self.cmd_invert,
+            '/drain': self.cmd_drain,
+            '/undrain': lambda args: self.cmd_drain(args, undrain=True),
         }
         
         logger.info("📱 Telegram Command Handler inicializado")
@@ -86,15 +89,11 @@ class TelegramCommandHandler:
         self.config = config
     
     def _apply_env_prefix(self, text: str) -> str:
-        """Prefixa mensagem com badge indicando a rede ativa (TESTNET ou MAINNET)."""
+        """Prefixa mensagem com badge da exchange/rede ativa (ex.: "🧪 [Bitget demo]")."""
         try:
             if self.config is None:
                 return text
-            env = str(getattr(self.config, 'ENVIRONMENT', 'mainnet')).lower()
-            if env == 'testnet':
-                return f"🧪 <b>[TESTNET]</b>\n{text}"
-            if env == 'mainnet':
-                return f"🌐 <b>[MAINNET]</b>\n{text}"
+            return f"{exchange_badge(self.config)}\n{text}"
         except Exception:
             pass
         return text
@@ -844,6 +843,9 @@ class TelegramCommandHandler:
             # do Saldo acima e do /portfolio). Agora o rótulo "Total" é fiel.
             pnl_display = cumulative_realized
             pnl_emoji = "🟢" if pnl_display >= 0 else "🔴"
+            runner = getattr(self.bot, "martingale", None)
+            leverage = self.config.MARTINGALE_LEVERAGE if runner else self.config.LEVERAGE
+            n_pairs = len(runner.pairs) if runner else len(self.config.TRADING_PAIRS)
             
             message = f"""
 📊 <b>STATUS DO BOT</b>
@@ -863,8 +865,8 @@ class TelegramCommandHandler:
 📍 <b>POSIÇÕES:</b> {len(positions)} abertas
 
 ⚙️ <b>CONFIG:</b>
-   • Alavancagem: <code>{self.config.LEVERAGE}x</code>
-   • Moedas: <code>{len(self.config.TRADING_PAIRS)}</code>
+   • Alavancagem: <code>{leverage}x</code>
+   • Moedas: <code>{n_pairs}</code>
    • Sentimento: <code>{"ON" if getattr(self.bot, "sentiment_mode_enabled", False) else "OFF"}</code>
    • Inversão: <code>{"ON" if getattr(self.bot, "invert_signals", False) else "OFF"}</code>
 ━━━━━━━━━━━━━━━━━━━━━
@@ -1175,15 +1177,11 @@ class TelegramCommandHandler:
                 side = pos['side']
                 entry = pos['entry_price']
                 current = self.bot.exchange.get_symbol_price(pos['symbol'])
-                qty = pos['quantity']
 
-                if side == 'LONG':
-                    pnl = (current - entry) * qty
-                    emoji = "📈"
-                else:
-                    pnl = (entry - current) * qty
-                    emoji = "📉"
-                
+                emoji = "📈" if side == 'LONG' else "📉"
+                # Não realizado da exchange (mark price), não ticker×qty.
+                pnl = float(pos.get('unrealized_pnl', 0.0) or 0.0)
+
                 total_unrealized += pnl
                 pnl_emoji = "🟢" if pnl >= 0 else "🔴"
                 
@@ -1191,6 +1189,11 @@ class TelegramCommandHandler:
                 message += f"   Entry: <code>{self._format_usd_brl(entry, 4, False)}</code>\n"
                 message += f"   Atual: <code>{self._format_usd_brl(current, 4, False)}</code>\n"
                 message += f"   P&L: {pnl_emoji} <code>{self._format_usd_brl(pnl, 2, True)}</code>\n"
+                meta = (getattr(self.bot, "known_positions", None) or {}).get(f"{pos['symbol']}_{side}") or {}
+                if meta.get('strategy_type') == 'donchian_4h':
+                    stop = meta.get('custom_stop_loss')
+                    stop_txt = self._format_usd_brl(float(stop), 4, False) if stop else "—"
+                    message += f"   Stop: <code>{stop_txt}</code> · saída no canal de 20\n"
             
             total_emoji = "🟢" if total_unrealized >= 0 else "🔴"
             message += "\n━━━━━━━━━━━━━━━━━━━━━\n"
@@ -1418,7 +1421,7 @@ class TelegramCommandHandler:
 📈 <b>P&L NÃO REALIZADO:</b>
    <code>{self._format_usd_brl(unrealized, 2, True)}</code>
 
-📊 <b>P&L DO DIA (Binance):</b>
+📊 <b>P&L DO DIA ({exchange_label(self.config)}):</b>
    • Trades: <code>{self._format_usd_brl(daily_pnl['realized_pnl'], 2, True)}</code>
    • Funding: <code>{self._format_usd_brl(daily_pnl['funding_fee'], 2, True)}</code>
    • Comissões: <code>{self._format_usd_brl(daily_pnl['commission'], 2, True)}</code>
@@ -1966,14 +1969,23 @@ class TelegramCommandHandler:
                 open_count = sum(1 for p in self.bot.positions.values() if p)
 
             state_file = getattr(self.config, "STATE_FILE_NAME", "?")
+            exchange = str(getattr(self.config, "EXCHANGE", "binance") or "binance").lower()
+            if exchange == "binance":
+                creds = (
+                    f"• Mainnet: {'✅' if has_mainnet else '❌'}\n"
+                    f"• Testnet: {'✅' if has_testnet else '❌'}\n\n"
+                )
+            else:
+                has_key = bool(getattr(self.config, f"{exchange.upper()}_API_KEY", ""))
+                creds = f"• {exchange_label(self.config)}: {'✅' if has_key else '❌'}\n\n"
             self.send_message(
-                f"🌐 <b>REDE BINANCE</b>\n\n"
-                f"• Ativa: <b>{current_label}</b>{' 💰' if current == 'mainnet' else ' 🧪'}\n"
+                f"🌐 <b>REDE {exchange_label(self.config).upper()}</b>\n\n"
+                f"• Ativa: <b>{exchange_label(self.config, with_network=True)}</b>"
+                f"{' 💰' if current == 'mainnet' else ' 🧪'}\n"
                 f"• State: <code>{state_file}</code>\n"
                 f"• Posições abertas: <code>{open_count}</code>\n\n"
                 f"<b>Credenciais configuradas:</b>\n"
-                f"• Mainnet: {'✅' if has_mainnet else '❌'}\n"
-                f"• Testnet: {'✅' if has_testnet else '❌'}\n\n"
+                f"{creds}"
                 f"<b>Uso:</b>\n"
                 f"<code>/env testnet</code>\n"
                 f"<code>/env mainnet confirmar</code>\n\n"
@@ -2005,6 +2017,22 @@ class TelegramCommandHandler:
         success, message = self.bot.switch_environment(target)
         prefix = "" if success else ""
         self.send_message(f"{prefix}{message}")
+
+    def cmd_drain(self, args: list, undrain: bool = False):
+        """/drain [PAR] lista/entra na drenagem do martingale (sem base nem adição; zerado sai da vaga);
+        /undrain PAR tira. Persistido no bot_state (a env MARTINGALE_DRAIN_PAIRS volta no restart)."""
+        runner = getattr(self.bot, "martingale", None) if self.bot is not None else None
+        if runner is None:
+            self.send_message("❌ Estratégia martingale não ativa")
+            return
+        sym = self.config.normalize_pair_symbol(args[0]) if args and self.config is not None else ""
+        if sym and undrain and sym in (getattr(self.config, "PAIR_BLACKLIST", None) or []):
+            self.send_message(f"⛔ {sym} está na blacklist da plataforma (TRADING_BOT_PAIR_BLACKLIST): não volta")
+            return
+        if sym:
+            (runner.drain.discard if undrain else runner.drain.add)(sym)
+            self._persist_runtime_state()
+        self.send_message(f"🚰 <b>Drenando</b>: {', '.join(sorted(runner.drain)) or 'nenhum par'}")
 
     def cmd_close_all(self, args: list):
         """Fecha todas as posições."""
@@ -2207,7 +2235,7 @@ class TelegramCommandHandler:
 
     def cmd_help(self, args: list):
         """Mostra lista de comandos."""
-        message = """
+        message = f"""
 📚 <b>COMANDOS DISPONÍVEIS</b>
 ━━━━━━━━━━━━━━━━━━━━━
 
@@ -2247,12 +2275,13 @@ class TelegramCommandHandler:
 /strategy disable &lt;nome&gt; - Desativar
 
 <b>⚡ AÇÕES:</b>
+/drain [PAR] - Martingale: lista/drena par (sem novas ordens; sai da vaga ao zerar); /undrain PAR
 /closeall - Fechar todas posições
 /closeall confirm - Confirmar (bloqueado em drawdown profundo)
 /closeall eu_sei_o_risco - Forçar fechamento em drawdown
 /rescore - Forçar rescore de pares agora
 
-<b>🌐 REDE BINANCE:</b>
+<b>🌐 REDE {exchange_label(self.config).upper()}:</b>
 /env - Ver rede ativa e credenciais
 /env testnet - Trocar para testnet
 /env mainnet confirmar - Trocar para mainnet

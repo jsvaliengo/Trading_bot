@@ -1,4 +1,6 @@
 import json
+import logging
+import sqlite3
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -321,6 +323,20 @@ def test_load_state_disabled_pairs_is_union_config_and_state(tmp_path, monkeypat
     disabled = set(config.get_disabled_pairs_set())
     # BNB do config sobrevive; RIVER do state é somado; BTC em ambos.
     assert {"BTCUSDT", "BNBUSDT", "RIVERUSDT"}.issubset(disabled)
+
+
+def test_load_state_martingale_nao_loga_pares_desabilitados(tmp_path, monkeypatch, caplog):
+    """Martingale não consulta DISABLED_PAIRS; a linha de startup confundia (BNB operando)."""
+    monkeypatch.setattr(config, "DISABLED_PAIRS", ["BNBUSDT"])
+    monkeypatch.setattr(config, "STRATEGY", "martingale_hedge")
+    bot = _make_light_bot()
+    state_file = tmp_path / "bot_state.json"
+    bot._state_file_path = str(state_file)
+    state_file.write_text(json.dumps({"daily_date": datetime.now(timezone.utc).strftime("%Y-%m-%d")}), encoding="utf-8")
+
+    with caplog.at_level(logging.INFO):
+        assert bot.load_state() is True
+    assert "Pares desabilitados" not in caplog.text
 
 
 def test_load_state_tolerates_missing_known_positions(tmp_path):
@@ -2187,6 +2203,7 @@ def test_check_for_deposit_updates_capital_and_refreshes_snapshot(monkeypatch):
     telegram_messages = []
 
     bot.initial_capital = 200.0
+    bot.start_time = datetime.fromtimestamp(1)
     bot.last_transfer_check_ts_ms = 1_000
     bot.processed_transfer_ids = []
     bot.telegram = SimpleNamespace(
@@ -2220,6 +2237,61 @@ def test_check_for_deposit_updates_capital_and_refreshes_snapshot(monkeypatch):
     assert len(bot.portfolio_history) == 1
     assert bot.portfolio_history[0]["balance"] == 300.0
     assert telegram_messages
+
+
+def test_check_for_deposit_catches_late_bill_and_ignores_pre_start_transfer(monkeypatch):
+    # Bitget: bill do depósito aparece horas depois do cTime; sem ids processados o bot
+    # relê desde o start_time. O depósito de antes do start já está no initial_capital.
+    bot = _make_light_bot()
+    bot.initial_capital = 91.0
+    bot.start_time = datetime.fromtimestamp(100)
+    bot.last_transfer_check_ts_ms = 500_000   # último check já passou do cTime do depósito
+    bot.processed_transfer_ids = []
+    bot.telegram = SimpleNamespace(send_message=lambda message: True)
+    bot.save_state = lambda: True
+    bot.take_portfolio_snapshot = lambda: None
+    calls = []
+
+    def income(**kwargs):
+        calls.append(kwargs)
+        return [
+            {"time": 50_000, "asset": "USDT", "income": "91.0", "tranId": "initial"},
+            {"time": 300_000, "asset": "USDT", "income": "59.0", "tranId": "late"},
+        ]
+
+    bot.exchange = SimpleNamespace(get_income_history=income)
+    monkeypatch.setattr(config, "CAPITAL_TRANSFER_DETECTION_ENABLED", True)
+    monkeypatch.setattr(config, "CAPITAL_TRANSFER_MIN_ABS_USDT", 1.0)
+    monkeypatch.setattr(config, "USE_BINANCE_STRATEGY", False)
+    # Relógio fixo: o 2º check lê a janela do last_check anterior e depois o sobrescreve
+    # com "agora"; sem congelar, 1 ms de diferença quebra a asserção da janela.
+    monkeypatch.setattr("trading_bot.core.bot.time.time", lambda: 1_795_000_000.0)
+
+    assert bot.check_for_deposit() is True
+    assert bot.initial_capital == 150.0
+    assert bot.processed_transfer_ids == ["tranId:late"]
+    assert calls[0]["start_time"] == 100_000
+    # Segundo check: dedupe por tranId, janela de 24h.
+    assert bot.check_for_deposit() is False
+    assert bot.initial_capital == 150.0
+    assert calls[1]["start_time"] == bot.last_transfer_check_ts_ms - 24 * 3_600_000
+
+
+def test_daily_loss_limit_does_not_close_under_martingale(monkeypatch):
+    from trading_bot.core.trade_store import trading_day_start
+
+    bot = _make_light_bot()
+    bot.martingale = SimpleNamespace(pairs={})
+    monkeypatch.setattr(config, "USE_DAILY_TARGETS", True)
+    monkeypatch.setattr(config, "DAILY_LOSS_LIMIT", 100.0)
+    bot.last_daily_reset = trading_day_start().date()
+    bot.daily_realized_pnl = -500.0
+    bot._close_all_positions_daily_target = MagicMock()
+    bot.telegram = SimpleNamespace(send_message=MagicMock())
+
+    assert bot.check_daily_targets() is False
+    bot._close_all_positions_daily_target.assert_not_called()
+    bot.telegram.send_message.assert_not_called()
 
 
 def test_sort_binance_coins_by_score_uses_dynamic_binance_universe(monkeypatch):
@@ -3147,6 +3219,29 @@ def test_market_close_sem_avgprice_cai_no_ticker_com_aviso(caplog):
     assert "avgPrice" in caplog.text
 
 
+def test_market_close_telegram_desligado_nao_loga_erro(caplog):
+    """Telegram desligado (PR #307): send_* retorna False sem tentar; não é falha (VM 21/11, trades #34-#39)."""
+    bot = _bot_for_market_close({"orderId": 7, "status": "FILLED", "avgPrice": "2407.64", "executedQty": "0.05"})
+    bot.telegram = SimpleNamespace(enabled=False, send_position_closed=MagicMock(return_value=False))
+    pos = {"symbol": "ETHUSDT", "side": "SHORT", "entry_price": 2411.20, "quantity": 0.05, "leverage": 20}
+
+    with caplog.at_level("ERROR"):
+        assert bot._close_position_with_notification(pos, "Trailing Stop") is True
+
+    assert "FALHA ao enviar" not in caplog.text
+
+
+def test_market_close_telegram_ligado_e_falhou_loga_erro(caplog):
+    bot = _bot_for_market_close({"orderId": 7, "status": "FILLED", "avgPrice": "2407.64", "executedQty": "0.05"})
+    bot.telegram = SimpleNamespace(enabled=True, send_position_closed=MagicMock(return_value=False))
+    pos = {"symbol": "ETHUSDT", "side": "SHORT", "entry_price": 2411.20, "quantity": 0.05, "leverage": 20}
+
+    with caplog.at_level("ERROR"):
+        bot._close_position_with_notification(pos, "Trailing Stop")
+
+    assert "FALHA ao enviar" in caplog.text
+
+
 @pytest.mark.parametrize("open_kwargs,side,setup_kw", [
     ({"open_long": True}, "LONG", dict(signal=Signal.STRONG_BUY, stop_loss=4.94, take_profit=5.15)),
     ({"open_short": True}, "SHORT", dict(signal=Signal.STRONG_SELL, stop_loss=5.05, take_profit=4.85)),
@@ -3177,3 +3272,110 @@ def test_open_records_fill_avg_price_as_entry(monkeypatch, open_kwargs, side, se
     assert bot.execute_signal_trade(setup, strategy_name="trend_strong", **open_kwargs) is True
     assert bot.known_positions[f"NEARUSDT_{side}"]["entry_price"] == pytest.approx(4.9945)
     assert bot.trade_history[-1]["entry_price"] == pytest.approx(4.9945)
+
+
+def test_manual_close_nao_duplica_registro_quando_monitor_ve_posicao_sumir():
+    """30/10: fechamento manual (thread do Flask) e monitor_positions (loop)
+    correram: a ordem a mercado tirou a posição da exchange, o monitor viu o
+    sumiço antes de positions.close e registrou um 2º fechamento "(Binance)"
+    (BATUSDT ids 121 e 126). Só UM registro, com o motivo manual."""
+    bot = _bot_for_market_close({"orderId": 7, "status": "FILLED", "avgPrice": "99.0"})
+    pos = {"symbol": "BATUSDT", "side": "SHORT", "entry_price": 100.0, "quantity": 1.0}
+    bot.known_positions = {"BATUSDT_SHORT": dict(pos, strategy_type="donchian_4h")}
+    bot._process_binance_closed_position = MagicMock()
+    live = [dict(pos, mark_price=99.0, unrealized_pnl=1.0)]
+
+    def close_and_race(_symbol, _side):
+        live.clear()                # a exchange já não tem a posição...
+        bot.monitor_positions()     # ...e o monitor passa antes do registro manual
+        return {"orderId": 7, "status": "FILLED", "avgPrice": "99.0"}
+
+    bot.exchange.close_position = close_and_race
+    bot.exchange.get_open_positions = lambda *a, **kw: list(live)
+    bot.exchange.cancel_open_orders = MagicMock(return_value=True)
+
+    assert bot.close_position_manual("BATUSDT") is True
+
+    bot._process_binance_closed_position.assert_not_called()
+    bot.ledger.record_trade_closed.assert_called_once()
+    assert bot.ledger.record_trade_closed.call_args.kwargs["close_reason"] == "Manual (dashboard)"
+    assert "BATUSDT_SHORT" not in bot.known_positions
+
+
+def test_manual_close_com_side_fecha_so_a_perna_pedida_no_hedge():
+    """Martingale hedge: ADA LONG e ADA SHORT abertos ao mesmo tempo. Fechar com side=SHORT
+    manda a ordem só pra perna SHORT (positionSide da perna); sem side, comportamento legado (1ª perna)."""
+    bot = _bot_for_market_close({"orderId": 7, "status": "FILLED", "avgPrice": "0.50"})
+    sent = []
+    bot.exchange.close_position = lambda symbol, side: sent.append((symbol, side)) or {"orderId": 7, "status": "FILLED", "avgPrice": "0.50"}
+    bot.exchange.cancel_open_orders = MagicMock(return_value=True)
+    live = [{"symbol": "ADAUSDT", "side": "LONG", "entry_price": 0.51, "quantity": 58.0, "mark_price": 0.50, "unrealized_pnl": -0.5},
+            {"symbol": "ADAUSDT", "side": "SHORT", "entry_price": 0.51, "quantity": 12.0, "mark_price": 0.50, "unrealized_pnl": 0.1}]
+    bot.exchange.get_open_positions = lambda *a, **kw: list(live)
+    bot.known_positions = {f"ADAUSDT_{p['side']}": dict(p, strategy_type="martingale_hedge") for p in live}
+
+    assert bot.close_position_manual("ADAUSDT", side="SHORT") is True
+    assert sent == [("ADAUSDT", "SHORT")]
+    assert bot.close_position_manual("ADAUSDT") is True       # legado: sem side fecha a 1ª perna viva
+    assert sent[-1] == ("ADAUSDT", "LONG")
+    with pytest.raises(LookupError):
+        bot.close_position_manual("TRXUSDT", side="LONG")
+
+
+def test_dedupe_manual_close_script_apaga_so_a_linha_binance_do_mesmo_minuto(tmp_path, capsys):
+    from trading_bot.core.trade_store import TradeStore
+    from scripts.dedupe_manual_close import main
+
+    db = str(tmp_path / "t.db")
+    store = TradeStore(db)
+    base = {"symbol": "BATUSDT", "side": "SHORT", "entry_price": 0.1, "exit_price": 0.09,
+            "pnl_gross": 0.4, "pnl_net": 0.36, "fees": 0.04, "strategy_name": "donchian_4h"}
+    store.record_open({"opened_at": "2026-10-29T10:00:00+00:00", "symbol": "BATUSDT", "side": "SHORT",
+                       "entry_price": 0.1, "qty": 10.0, "strategy_name": "donchian_4h"})
+    store.record_close(exit_at="2026-10-30T21:26:05+00:00", close_reason="Manual (dashboard)", **base)
+    store.record_close(exit_at="2026-10-30T21:26:07+00:00", close_reason="Take Profit (Binance)", **base)  # a duplicata
+    # Fechamento legítimo pela Binance horas depois: fica
+    store.record_close(exit_at="2026-10-31T03:00:00+00:00", close_reason="Stop Loss (Binance)", **base)
+    store.close()
+
+    assert main(["--db", db]) == 0
+    assert "duplicatas: 1" in capsys.readouterr().out
+    con = sqlite3.connect(db)
+    assert con.execute("SELECT count(*) FROM trades").fetchone()[0] == 3   # dry-run não apaga
+
+    assert main(["--db", db, "--apply"]) == 0
+    rows = con.execute("SELECT close_reason FROM trades WHERE status='closed' ORDER BY id").fetchall()
+    assert [r[0] for r in rows] == ["Manual (dashboard)", "Stop Loss (Binance)"]
+    assert list(tmp_path.glob("t.db.bak.dedupe.*"))
+
+
+def test_telegram_disabled_skips_command_polling(monkeypatch):
+    """TRADING_BOT_TELEGRAM_ENABLED=false: sem polling de comandos e sem request HTTP."""
+    from unittest.mock import MagicMock
+
+    from trading_bot.services.notifications import TelegramNotifier
+
+    bot = _make_light_bot()
+    bot.command_handler = MagicMock()
+    monkeypatch.setattr(config, "TELEGRAM_ENABLED", False)
+    monkeypatch.setattr(config, "TELEGRAM_TOKEN", "token")
+
+    bot._start_telegram_commands()
+    bot.command_handler.start_polling.assert_not_called()
+
+    monkeypatch.setattr("trading_bot.services.notifications.requests.post", MagicMock(side_effect=AssertionError("HTTP")))
+    notifier = TelegramNotifier(token="token", chat_id="123", enabled=False)
+    assert notifier.send_message("oi") is False
+
+
+def test_telegram_without_token_skips_command_polling(monkeypatch):
+    """Token vazio (paliativo em prod) também não sobe o polling."""
+    from unittest.mock import MagicMock
+
+    bot = _make_light_bot()
+    bot.command_handler = MagicMock()
+    monkeypatch.setattr(config, "TELEGRAM_ENABLED", True)
+    monkeypatch.setattr(config, "TELEGRAM_TOKEN", "")
+
+    bot._start_telegram_commands()
+    bot.command_handler.start_polling.assert_not_called()

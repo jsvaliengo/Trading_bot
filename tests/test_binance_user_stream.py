@@ -127,6 +127,7 @@ def test_terminal_error_log_throttled(monkeypatch, caplog):
     with caplog.at_level(_logging.WARNING, logger="trading_bot.infra.binance_user_stream"):
         for _ in range(2500):
             m._on_message({"e": "error", "type": "ReadLoopClosed", "m": "x"})
+    m._shutdown = True   # encerra a thread de restart que o 1º erro disparou; sem isto ela vaza p/ os testes seguintes (WARNING a cada backoff)
     # Esperado: log na 1ª, 1000ª e 2000ª (3 mensagens "UserStream ReadLoopClosed").
     msgs = [r.getMessage() for r in caplog.records if "ReadLoopClosed" in r.getMessage()]
     assert len(msgs) == 3

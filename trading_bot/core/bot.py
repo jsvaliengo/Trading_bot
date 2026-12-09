@@ -27,7 +27,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from .config import config
+from .config import config, exchange_label
 from .equity import effective_equity, simulated_balance
 from .bot_state_serde import BotStatePersistence
 from .scheduler import LoopScheduler, get_loop_timing_profile, timing_profile_changed
@@ -38,12 +38,14 @@ from .trade_block_reporter import TradeBlockReporter
 from .trade_ledger import TradeLedger
 from .trade_store import trading_day, trading_day_start
 from .trade_store import TradeStore
+from .donchian import STRATEGY_TYPE as DONCHIAN, DonchianRunner
+from .martingale import STRATEGY_TYPE as MARTINGALE, MartingaleRunner
 from ..ai.consultive_engine import ConsultiveEngine
 from ..observability.log_redaction import install_on_root_handlers
 from ..execution import ExecutionEngine
 from ..execution.engine import _below_min_trade_volume, _throttled_warning
 from ..infra.binance_streams import stale_kline_age_seconds
-from ..infra.binance_client import BinanceConnection
+from ..infra.exchange import create_exchange
 from ..observability import metrics
 from .strategy import HedgeStrategy, RangeScalpingStrategy, RiskManager, TechnicalAnalysis
 from ..services.kill_switch import KillSwitchMonitor
@@ -193,7 +195,7 @@ class TradingBot:
         logger.info("🤖 INICIANDO BOT DE TRADING")
         logger.info("=" * 50)
         logger.info(
-            f"🌍 Ambiente: {config.APP_ENV} | Rede: {config.ENVIRONMENT.upper()} | Runtime: {config.RUNTIME_DIR}"
+            f"🌍 Ambiente: {config.APP_ENV} | Rede: {exchange_label(config, with_network=True)} | Runtime: {config.RUNTIME_DIR}"
         )
         
         # Valida configurações
@@ -205,8 +207,8 @@ class TradingBot:
             )
         
         # Inicializa componentes
-        logger.info("🔌 Conectando à Binance...")
-        self.exchange = BinanceConnection()
+        logger.info(f"🔌 Conectando à exchange ({config.EXCHANGE})...")
+        self.exchange = create_exchange()
         
         logger.info("📊 Inicializando estratégia...")
         self.strategy = HedgeStrategy()
@@ -291,8 +293,19 @@ class TradingBot:
         # Usado p/ congelar o trading enquanto a estratégia é repensada (expectativa
         # negativa confirmada em 97 trades, 24/06).
         self.paused = bool(getattr(config, "START_PAUSED", False))
+        # control.json new_cycles (plataforma pré-paga): False = martingale não abre ciclo novo;
+        # ciclos abertos terminam. Só muda via _apply_control_file (CONTROL_FILE_ENABLED).
+        self.allow_new_cycles = True
         self.invert_signals = False
         self._stale_klines_logged: Dict[str, float] = {}
+        # TRADING_BOT_STRATEGY=donchian_4h: runner do forward test; None = pullback.
+        self.donchian: Optional[DonchianRunner] = (
+            DonchianRunner(self) if config.STRATEGY == DONCHIAN else None
+        )
+        # TRADING_BOT_STRATEGY=martingale_hedge: martingale/DCA hedge (docs/MARTINGALE_HEDGE.md).
+        self.martingale: Optional[MartingaleRunner] = (
+            MartingaleRunner(self) if config.STRATEGY == MARTINGALE else None
+        )
         self.positions = {}
         self.trade_history = []
         self.closed_trades_count = 0
@@ -328,6 +341,10 @@ class TradingBot:
         self.last_transfer_check_ts_ms = 0
         self.processed_transfer_ids = []
         self.peak_prices = {}
+        # Pior preço visto por posição (MAE); o peak_prices é o melhor (MFE).
+        self.adverse_prices = {}
+        # Piso do trailing por R das posições Donchian (position_key -> R).
+        self.trail_floors = {}
         self.trailing_activated = {}
         # symbol -> epoch do último fechamento negativo; barra reentrada
         # imediata no mesmo símbolo (anti-churn). Ver
@@ -338,6 +355,9 @@ class TradingBot:
         self.last_known_balance: float | None = None
         self.last_drawdown_equity: float | None = None
         self.known_positions = {}
+        # Chaves com ordem de fechamento em voo (engine). O monitor não as trata
+        # como "fechadas pela Binance": a posição some da exchange antes do registro.
+        self.closing_keys: set = set()
         self.double_first_used = {}
         self.commission_rates = None
         self.pair_selector = None
@@ -757,6 +777,8 @@ class TradingBot:
             # None) — slice em dict lançaria "unhashable type: 'slice'".
             self.trade_history = (state.get('trade_history') or [])[-500:]  # Mantém apenas os últimos 500
             self.peak_prices = state.get('peak_prices', {})
+            self.adverse_prices = state.get('adverse_prices', {})
+            self.trail_floors = state.get('trail_floors', {})
             self.trailing_activated = state.get('trailing_activated', {})
             raw_cooldowns = state.get('symbol_reentry_cooldowns', {})
             self.symbol_reentry_cooldowns = {
@@ -772,6 +794,19 @@ class TradingBot:
             )
             if getattr(self, 'kill_switch', None) is not None:
                 self.kill_switch.load_from_state(state.get('kill_switch', {}))
+            # Só o pico salvo SOB Donchian (o do pullback não entra no forward test).
+            if getattr(self, 'donchian', None) is not None and state.get('donchian_peak_equity'):
+                self.peak_equity = float(state['donchian_peak_equity'])
+            if getattr(self, 'martingale', None) is not None and state.get('martingale_peak_equity'):
+                self.martingale.peak = float(state['martingale_peak_equity'])
+            if getattr(self, 'martingale', None) is not None and state.get('martingale_legs'):
+                self.martingale.saved_legs = dict(state['martingale_legs'])
+            if getattr(self, 'martingale', None) is not None and state.get('martingale_pairs'):
+                self.martingale.saved_pairs = list(state['martingale_pairs'])
+            if getattr(self, 'martingale', None) is not None and state.get('martingale_drain_pairs'):
+                self.martingale.drain |= set(state['martingale_drain_pairs'])
+            if getattr(self, 'martingale', None) is not None and state.get('martingale_blocked_pairs'):
+                self.martingale.blocklist.seed(state['martingale_blocked_pairs'])
             saved_max_drawdown = state.get('max_drawdown_from_peak_percent')
             if saved_max_drawdown is not None:
                 try:
@@ -911,7 +946,9 @@ class TradingBot:
             logger.info(f"   • Trades fechados: {self.closed_trades_count}")
             logger.info(f"   • P&L Total: ${self.total_pnl:.2f}")
             logger.info(f"   • Snapshots no histórico: {len(self.portfolio_history)}")
-            logger.info(f"   • Pares desabilitados: {', '.join(config.DISABLED_PAIRS) if config.DISABLED_PAIRS else 'nenhum'}")
+            # Martingale não consulta DISABLED_PAIRS — logar a lista só confunde.
+            if config.STRATEGY != MARTINGALE:
+                logger.info(f"   • Pares desabilitados: {', '.join(config.DISABLED_PAIRS) if config.DISABLED_PAIRS else 'nenhum'}")
             if self.double_first_used:
                 logger.info(f"   • Double First usados: {len(self.double_first_used)}")
             
@@ -1124,7 +1161,7 @@ class TradingBot:
             # 5) Reset runtime state + reconecta exchange
             self._init_runtime_state()
             self.paused = True  # preserva pausa após reset
-            self.exchange = BinanceConnection()
+            self.exchange = create_exchange()
             self.risk_manager._real_daily_pnl_fn = (
                 lambda: self.exchange.get_daily_pnl_from_binance().get('total', 0.0)
             )
@@ -2136,11 +2173,13 @@ class TradingBot:
         logger.info(f"   • Por trade: {config.MAX_POSITION_PERCENT * 100:.0f}% = ${trade_value:.2f} (ou mínimo da moeda)")
         logger.info(f"   • Alavancagem: {config.LEVERAGE}x")
 
-        if config.USE_BINANCE_STRATEGY or config.AUTO_SELECT_PAIRS:
+        # Donchian/martingale têm universo próprio: sem scoring.
+        selects_pairs = self.strategy_runner is None
+        if selects_pairs and (config.USE_BINANCE_STRATEGY or config.AUTO_SELECT_PAIRS):
             self._refresh_binance_coin_universe(trigger_reason="setup")
         
         # ESTRATÉGIA BINANCE PADRÃO (por faixa de capital)
-        if config.USE_BINANCE_STRATEGY:
+        if selects_pairs and config.USE_BINANCE_STRATEGY:
             logger.info("📊 Usando ESTRATÉGIA BINANCE PADRÃO...")
             strategy = config.get_binance_strategy_for_capital(current_balance)
 
@@ -2203,7 +2242,7 @@ class TradingBot:
             )
         
         # SELEÇÃO INTELIGENTE DE PARES (só se não usar estratégia Binance)
-        elif config.AUTO_SELECT_PAIRS:
+        elif selects_pairs and config.AUTO_SELECT_PAIRS:
             logger.info("🤖 Iniciando seleção inteligente de pares...")
             self.pair_selector = PairSelector(self.exchange, config)
             
@@ -2320,6 +2359,8 @@ class TradingBot:
         for key in orphan_trailing:
             self.trailing_activated.pop(key, None)
             self.peak_prices.pop(key, None)
+            self.adverse_prices.pop(key, None)
+            self.trail_floors.pop(key, None)
             logger.info(f"🧹 Removido trailing/peak órfão: {key}")
 
         # Notifica Telegram se houve divergência significativa
@@ -2402,18 +2443,20 @@ class TradingBot:
             self.daily_realized_pnl = 0.0
             self.last_daily_reset = today
             
-            # Notifica reset
-            self.telegram.send_message(
-                "🌅 <b>NOVO DIA DE TRADING</b>\n\n"
-                f"📈 Meta de Lucro: <code>+${config.DAILY_PROFIT_TARGET:.2f}</code>\n"
-                f"📉 Limite de Perda: <code>-${config.DAILY_LOSS_LIMIT:.2f}</code>\n\n"
-                "<i>Bot pronto para operar!</i>"
-            )
+            # Notifica reset (meta/limite são do pullback)
+            if self.strategy_runner is None:
+                self.telegram.send_message(
+                    "🌅 <b>NOVO DIA DE TRADING</b>\n\n"
+                    f"📈 Meta de Lucro: <code>+${config.DAILY_PROFIT_TARGET:.2f}</code>\n"
+                    f"📉 Limite de Perda: <code>-${config.DAILY_LOSS_LIMIT:.2f}</code>\n\n"
+                    "<i>Bot pronto para operar!</i>"
+                )
         
         if self.daily_target_reached:
             return True
         
-        if self.daily_realized_pnl >= config.DAILY_PROFIT_TARGET:
+        # Donchian: fechar tudo no lucro cortaria a cauda direita (fora do pré-registro).
+        if getattr(self, "strategy_runner", None) is None and self.daily_realized_pnl >= config.DAILY_PROFIT_TARGET:
             self.daily_target_reached = True
             logger.info(f"🎯 META DE LUCRO ATINGIDA! P&L: ${self.daily_realized_pnl:.2f}")
             
@@ -2429,7 +2472,8 @@ class TradingBot:
             )
             return True
         
-        if self.daily_realized_pnl <= -config.DAILY_LOSS_LIMIT:
+        # Martingale: fechar todas as pernas a mercado seria o pior momento (docs/MARTINGALE_HEDGE.md).
+        if self.strategy_runner is None and self.daily_realized_pnl <= -config.DAILY_LOSS_LIMIT:
             self.daily_target_reached = True
             logger.info(f"🛑 LIMITE DE PERDA ATINGIDO! P&L: ${self.daily_realized_pnl:.2f}")
             
@@ -2499,8 +2543,13 @@ class TradingBot:
             return False
 
         try:
-            # Sobrepõe 60s entre janelas para não perder evento no limite.
-            start_time = max(0, self.last_transfer_check_ts_ms - 60_000)
+            # A bill da Bitget pode aparecer horas depois do cTime: relê 24h (dedupe por
+            # tranId) e, sem histórico processado, tudo desde o início do bot. Nunca antes
+            # do start_time: o saldo daquele momento já virou initial_capital.
+            bot_start_ms = int(self.start_time.timestamp() * 1000)
+            start_time = max(bot_start_ms, self.last_transfer_check_ts_ms - 24 * 3_600_000)
+            if not self.processed_transfer_ids:
+                start_time = bot_start_ms
             transfer_events = self.exchange.get_income_history(
                 income_type='TRANSFER',
                 limit=1000,
@@ -2527,10 +2576,13 @@ class TradingBot:
                 if event_id in known_ids:
                     continue
 
+                event_ts = int(event.get('time', 0) or 0)
+                if event_ts < bot_start_ms:
+                    continue
+
                 known_ids.add(event_id)
                 self._mark_transfer_event_processed(event_id)
 
-                event_ts = int(event.get('time', 0) or 0)
                 if event_ts > latest_event_ts:
                     latest_event_ts = event_ts
 
@@ -2596,8 +2648,8 @@ class TradingBot:
                     f"<b>Últimos eventos:</b>\n{events_text}"
                 )
 
-            # Recalcula imediatamente a faixa/estratégia baseada no saldo novo.
-            if config.USE_BINANCE_STRATEGY:
+            # Recalcula imediatamente a faixa/estratégia baseada no saldo novo (só pullback).
+            if config.USE_BINANCE_STRATEGY and self.strategy_runner is None:
                 try:
                     self.check_and_update_binance_strategy()
                 except Exception as exc:
@@ -3114,7 +3166,7 @@ class TradingBot:
                     f"🔁 <b>P&L reconciliado</b>\n"
                     f"{len(fabricated)} trade(s) corrigido(s) "
                     f"(Δ ${delta:+.2f}) — o bot havia gravado P&L "
-                    f"que divergia da Binance e ajustou sozinho.\n{lines}"
+                    f"que divergia da {exchange_label(config)} e ajustou sozinho.\n{lines}"
                 )
             except Exception:
                 pass
@@ -4035,7 +4087,7 @@ class TradingBot:
             # limpeza de trailing (positions.close) ainda roda após processar.
             closed_by_binance = []
             for pk in list(self.known_positions.keys()):
-                if pk not in current_position_keys:
+                if pk not in current_position_keys and pk not in self.closing_keys:
                     closed_by_binance.append((pk, dict(self.known_positions[pk])))
                     self.known_positions.pop(pk, None)
 
@@ -4099,6 +4151,13 @@ class TradingBot:
             logger.info(f"   {side} {symbol}: P&L ${pnl:.2f} ({profit_pct:+.2f}%) | Preço: ${current_price:.4f}")
 
             known_meta = self._get_known_position(position_key)
+            self._track_excursion(position_key, side, current_price)
+            # Donchian: stop na exchange + saída no canal (DonchianRunner) + trailing
+            # por R a cada tick. Sem TP, trailing % nem SL local aqui.
+            if known_meta.get('strategy_type') in (DONCHIAN, MARTINGALE):
+                if known_meta.get('strategy_type') == DONCHIAN and self.donchian is not None:
+                    self.donchian.trail_tick(pos, known_meta)
+                continue
             custom_take_profit = known_meta.get('custom_take_profit')
             custom_stop_loss = known_meta.get('custom_stop_loss')
             strategy_type = self._normalize_strategy_type(known_meta.get('strategy_type', 'trend_signal'))
@@ -4414,11 +4473,11 @@ class TradingBot:
         logger.info(f"💰 {result}: ${pnl_net:.4f} | Motivo: {reason}")
         
         prov_tag = (
-            "⏳ <i>P&L provisório — Binance ainda não confirmou; "
+            f"⏳ <i>P&L provisório — {exchange_label(config)} ainda não confirmou; "
             "será reconciliado em instantes.</i>\n\n" if provisional else ""
         )
         self.telegram.send_message(
-            f"⚠️ <b>POSIÇÃO FECHADA PELA BINANCE</b>\n\n"
+            f"⚠️ <b>POSIÇÃO FECHADA PELA {exchange_label(config).upper()}</b>\n\n"
             f"{prov_tag}"
             f"📍 <b>Par:</b> {symbol.replace('USDT', '')}/USDT\n"
             f"📊 <b>Lado:</b> {side}\n"
@@ -4525,6 +4584,14 @@ class TradingBot:
             breakeven_ceiling = entry_price * (1 - fee_floor)
             return min(raw, breakeven_ceiling)
 
+    def _track_excursion(self, position_key: str, side: str, current_price: float) -> None:
+        """MFE/MAE: melhor (peak_prices) e pior (adverse_prices) preço desde a abertura,
+        para toda posição — o trailing só rastreia o pico das que ele cuida."""
+        better, worse = (max, min) if side == "LONG" else (min, max)
+        self.peak_prices[position_key] = better(self.peak_prices.get(position_key, current_price), current_price)
+        self.adverse_prices[position_key] = worse(self.adverse_prices.get(position_key, current_price), current_price)
+        self.trailing_activated.setdefault(position_key, False)
+
     def _check_trailing_stop(
         self,
         position_key: str,
@@ -4619,6 +4686,94 @@ class TradingBot:
         """Delegador — lógica real em ExecutionEngine (preserva API interna)."""
         return self.execution_engine.close_position_with_notification(pos, reason)
 
+    @property
+    def strategy_runner(self):
+        """Runner que substitui o pullback (Donchian ou martingale); None = pullback."""
+        return self.donchian or self.martingale
+
+    def close_position(self, pos: dict, reason: str) -> bool:
+        """Fecha a mercado, registra no TradeStore/Telegram, tira do rastreamento e
+        cancela o STOP_MARKET closePosition que ficaria órfão. Caminho do exit Donchian."""
+        if not self._close_position_with_notification(pos, reason):
+            return False
+        self.positions.close(f"{pos['symbol']}_{pos['side']}")
+        self.exchange.cancel_open_orders(pos["symbol"])
+        return True
+
+    def close_position_manual(self, symbol: str, reason: str = "Manual (dashboard)", side: str | None = None) -> bool:
+        """Fechamento manual (dashboard). LookupError se o símbolo (e o lado, quando dado) não tem posição aberta.
+        No hedge há LONG e SHORT do mesmo símbolo: `side` escolhe a perna; sem `side` fecha a 1ª (caminho legado)."""
+        live = [p for p in self.exchange.get_open_positions(force_refresh=True)
+                if p["symbol"] == symbol and (side is None or p["side"] == side)]
+        if not live:
+            raise LookupError(f"{symbol}{' ' + side if side else ''} não tem posição aberta")
+        logger.warning(f"🖐️ Fechamento manual de {live[0]['side']} {symbol}: {reason}")
+        return self.close_position(live[0], reason)
+
+    def _apply_control_file(self) -> None:
+        """Aplica RUNTIME_DIR/control.json (escrito pelo dashboard pro worker da conta): pausa,
+        crédito (new_cycles) e comandos close_all/close_position, com ack em control_ack.json.
+        `paused` e os comandos são consumidos do arquivo (stop de portfólio/kill switch pausam
+        sem o arquivo religar no ciclo seguinte); new_cycles fica. Nunca levanta pro loop."""
+        from .control_file import consume_commands, read_control, write_ack
+        try:
+            ctl = read_control(config.RUNTIME_DIR)
+            drop = ()
+            if ctl["paused"] is not None:
+                drop = ("paused",)
+                if ctl["paused"] != self.paused:
+                    self.paused = ctl["paused"]
+                    logger.warning("⏸️ Pausado via control.json" if self.paused else "▶️ Retomado via control.json")
+                    try:
+                        self.save_state()   # o painel lê `paused` do bot_state.json; sem isto ficaria defasado até o save periódico
+                    except Exception as exc:
+                        logger.warning(f"⚠️ control.json: estado não salvo após pausa/retomada: {exc}")
+            if ctl["defensive"] is not None:   # freio de mercado manual: consumido como `paused`
+                drop += ("defensive",)
+                if self.martingale is not None and self.martingale.breaker.set_manual(ctl["defensive"]) is not None:
+                    logger.warning("🛑 Modo defensivo ligado via control.json" if ctl["defensive"]
+                                   else "✅ Modo defensivo desligado via control.json")
+                    self.save_state()
+            if ctl["new_cycles"] is not None and ctl["new_cycles"] != self.allow_new_cycles:
+                self.allow_new_cycles = ctl["new_cycles"]
+                logger.warning("🔋 Ciclos novos liberados via control.json" if self.allow_new_cycles
+                               else "🪫 Créditos esgotados: sem ciclos novos via control.json")
+            acks = []
+            for cmd in ctl["commands"]:
+                error = ""
+                try:
+                    if cmd["cmd"] == "close_all":
+                        self._close_all_positions_daily_target(cmd["reason"])
+                    else:
+                        self.close_position_manual(cmd["symbol"], cmd["reason"], cmd["side"])
+                except Exception as exc:
+                    error = str(exc) or type(exc).__name__
+                    logger.warning(f"⚠️ control.json: comando {cmd['cmd']} ({cmd['id']}) falhou: {error}")
+                acks.append({"id": cmd["id"], "ok": not error, "error": error,
+                             "at": datetime.now(timezone.utc).isoformat()})
+            if acks:
+                write_ack(config.RUNTIME_DIR, acks)
+            if acks or drop:
+                consume_commands(config.RUNTIME_DIR, [a["id"] for a in acks], drop=drop)
+        except Exception:
+            logger.exception("⚠️ control.json: falha ao aplicar")
+
+    # freio de mercado (services/market_breaker.py): o painel lê `breaker` e liga/desliga `defensive`, como `paused`
+    @property
+    def breaker(self) -> Optional[Dict[str, Any]]:
+        return self.martingale.breaker.payload() if getattr(self, "martingale", None) is not None else None
+
+    @property
+    def defensive(self) -> bool:
+        return bool(self.martingale is not None and self.martingale.breaker.manual)
+
+    @defensive.setter
+    def defensive(self, on: bool) -> None:
+        if self.martingale is None:
+            raise LookupError("freio de mercado só existe no martingale")
+        if self.martingale.breaker.set_manual(on) is not None:
+            logger.warning("🛑 Modo defensivo ligado via dashboard" if on else "✅ Modo defensivo desligado via dashboard")
+
     def check_global_stop_loss(self) -> bool:
         """Delegador — lógica real em ExecutionEngine."""
         return self.execution_engine.check_global_stop_loss()
@@ -4628,13 +4783,14 @@ class TradingBot:
     # ------------------------------------------------------------------
 
     def drawdown_equity(self, wallet: float) -> float:
-        """Equity das proteções de drawdown. Mainnet: o wallet (como sempre foi).
+        """Equity das proteções de drawdown e do stop de portfólio: wallet + não-realizado.
+        Só o wallet liquidou a conta em 04/12/26 (não realizado −$882 e o stop nunca cruzou o piso).
         Testnet simulado: o wallet é o cap constante e o pico nunca se afastaria
         dele, então usa a mesma equity do dashboard (cap + realizado SQLite + não-realizado)."""
-        if not simulated_balance(config):
-            return wallet
         store = getattr(self, "trade_store", None)
-        cumulative = float(store.cumulative_realized_pnl()) if store is not None else float(self.total_pnl)
+        cumulative = 0.0
+        if simulated_balance(config):
+            cumulative = float(store.cumulative_realized_pnl()) if store is not None else float(self.total_pnl)
         unrealized = float(self.exchange.get_account_info().get("unrealized_pnl") or 0.0)
         return effective_equity(config, wallet=wallet, cumulative_realized=cumulative, unrealized=unrealized)
 
@@ -4644,7 +4800,17 @@ class TradingBot:
         sim = simulated_balance(config)
         if not sim:
             return
-        best = max([0.0] + [float(p["cum_pnl"]) for p in store.realized_curve(limit=0)])
+        curve = store.realized_curve(limit=0)
+        if getattr(self, "donchian", None) is not None:
+            # Forward test: o pico conta a partir do 1º trade Donchian (o histórico do
+            # pullback não consome a margem dos 20%); antes dele, a equity atual.
+            start = store.first_opened_at(DONCHIAN)
+            before = [p for p in curve if start is None or str(p["exit_at"]) < start]
+            best = max([float(before[-1]["cum_pnl"]) if before else 0.0] + [
+                float(p["cum_pnl"]) for p in curve[len(before):]
+            ])
+        else:
+            best = max([0.0] + [float(p["cum_pnl"]) for p in curve])
         self.peak_equity = max(float(self.peak_equity or 0.0), sim + best)
 
     def _update_peak_equity(self, current_balance: float) -> None:
@@ -4814,13 +4980,13 @@ class TradingBot:
             sign = "+"
         return f"{sign}${value:.{decimals}f}"
 
-    def _build_daily_performance_snapshot(self, lookback_hours: int) -> Dict[str, Any]:
+    def _build_daily_performance_snapshot(self) -> Dict[str, Any]:
         """
-        Consolida métricas de performance em uma janela móvel (últimas N horas).
+        Consolida métricas de performance do dia de trading em curso (mesmo limite
+        de dia do dashboard/app da exchange, não janela móvel de 24h).
         """
-        lookback_hours = max(1, int(lookback_hours))
         now_utc = datetime.now(timezone.utc)
-        window_start_utc = now_utc - timedelta(hours=lookback_hours)
+        window_start_utc = trading_day_start(now_utc).astimezone(timezone.utc)
         window_start_ms = int(window_start_utc.timestamp() * 1000)
 
         income_list = self.exchange.get_income_history(limit=1000, start_time=window_start_ms)
@@ -4894,7 +5060,6 @@ class TradingBot:
         net_with_open = net_after_costs + open_pnl
 
         return {
-            'lookback_hours': lookback_hours,
             'window_start_utc': window_start_utc,
             'window_end_utc': now_utc,
             'trade_count': trade_count,
@@ -4926,8 +5091,7 @@ class TradingBot:
         """
         Envia relatório diário consolidado para tomada de decisão de risco/SL.
         """
-        lookback_hours = max(1, int(getattr(config, "DAILY_PERFORMANCE_REPORT_LOOKBACK_HOURS", 24)))
-        snapshot = self._build_daily_performance_snapshot(lookback_hours=lookback_hours)
+        snapshot = self._build_daily_performance_snapshot()
 
         if snapshot['trade_count'] == 0 and not force:
             return False
@@ -4936,7 +5100,14 @@ class TradingBot:
         status_text = "POSITIVO" if snapshot['net_after_costs'] >= 0 else "NEGATIVO"
         profit_factor = snapshot['profit_factor']
         profit_factor_text = "∞" if profit_factor is None else f"{profit_factor:.2f}"
-        sl_status = "ON" if config.USE_INDIVIDUAL_STOP_LOSS else "OFF"
+        if self.martingale is not None:
+            floor = self.martingale.stop_floor()
+            risk_line = (f"TP {config.MARTINGALE_TP_PERCENT:.2f}% | Stop de portfólio: equity ≤ "
+                         f"${floor:.2f} (pico ${self.martingale.peak:.2f})")
+        else:
+            sl_status = "ON" if config.USE_INDIVIDUAL_STOP_LOSS else "OFF"
+            risk_line = (f"SL {sl_status} ({config.STOP_LOSS_PERCENT:.2f}%) | "
+                         f"Trailing {config.TRAILING_ACTIVATION_PERCENT:.2f}/{config.TRAILING_DISTANCE_PERCENT:.2f}%")
 
         start_utc = snapshot['window_start_utc'].strftime("%d/%m %H:%M")
         end_utc = snapshot['window_end_utc'].strftime("%d/%m %H:%M")
@@ -4944,7 +5115,7 @@ class TradingBot:
         top_loser = snapshot['top_loser_symbol'].replace('USDT', '') if snapshot['top_loser_symbol'] else "N/A"
 
         message = (
-            f"📅 <b>RELATÓRIO DIÁRIO ({snapshot['lookback_hours']}h)</b>\n"
+            f"📅 <b>RELATÓRIO DIÁRIO ({snapshot['window_start_utc'].strftime('%d/%m')} UTC)</b>\n"
             f"━━━━━━━━━━━━━━━━━━━━━\n\n"
             f"🕒 <b>Janela UTC:</b> {start_utc} → {end_utc}\n"
             f"🧾 <b>Registros income:</b> <code>{snapshot['income_count']}</code>\n\n"
@@ -4967,8 +5138,7 @@ class TradingBot:
             f"• Líquido + Aberto: <code>{self._format_usd_brl(snapshot['net_with_open'], 4, True)}</code>\n\n"
             f"🏆 <b>Top Winner:</b> <code>{top_winner} {self._format_usd_brl(snapshot['top_winner_pnl'], 4, True)}</code>\n"
             f"📉 <b>Top Loser:</b> <code>{top_loser} {self._format_usd_brl(snapshot['top_loser_pnl'], 4, True)}</code>\n\n"
-            f"🛡️ <b>Risco atual:</b> SL {sl_status} ({config.STOP_LOSS_PERCENT:.2f}%) | "
-            f"Trailing {config.TRAILING_ACTIVATION_PERCENT:.2f}/{config.TRAILING_DISTANCE_PERCENT:.2f}%\n"
+            f"🛡️ <b>Risco atual:</b> {risk_line}\n"
             f"━━━━━━━━━━━━━━━━━━━━━"
         )
 
@@ -5496,6 +5666,18 @@ class TradingBot:
             logger.warning(f"⚠️ Erro ao enviar health report para Telegram: {e}")
             return False
 
+    def _start_telegram_commands(self) -> None:
+        """Sobe o polling de comandos só com Telegram ligado e token configurado."""
+        if not (config.TELEGRAM_ENABLED and config.TELEGRAM_TOKEN):
+            logger.info(
+                "📴 Telegram desligado (TRADING_BOT_TELEGRAM_ENABLED=false ou sem token): "
+                "sem notificações nem comandos"
+            )
+            return
+        logger.info("🎮 Iniciando polling de comandos Telegram...")
+        self.command_handler.start_polling()
+        logger.info("📱 Use /help no Telegram para ver comandos disponíveis.")
+
     def run(self):
         """
         Loop principal com dois ciclos independentes:
@@ -5516,6 +5698,12 @@ class TradingBot:
         
         self.running = True
         analysis_cycle = 0  # contador exibido no log ao iniciar cada ciclo de análise
+        if self.donchian is not None:
+            self.donchian.start()
+        elif self.martingale is not None:
+            self.martingale.start()
+        else:
+            logger.info("🧭 Estratégia: pullback (3m/5m + IA + trailing)")
 
         # Sobe o dashboard web (no-op se DASHBOARD_ENABLED=False ou credenciais
         # ausentes). Falha aqui não bloqueia o bot — apenas loga e segue.
@@ -5577,20 +5765,27 @@ class TradingBot:
         analysis_tasks = []
         analysis_index = 0
         
-        # Inicia polling de comandos do Telegram
-        logger.info("🎮 Iniciando polling de comandos Telegram...")
-        self.command_handler.start_polling()
+        self._start_telegram_commands()
         
         logger.info("🏁 Bot iniciado! Pressione CTRL+C para parar.")
-        logger.info("📱 Use /help no Telegram para ver comandos disponíveis.")
         
         self.telegram.send_startup_message(
-            pairs=config.TRADING_PAIRS,
+            pairs=list(self.martingale.pairs) if self.martingale else config.TRADING_PAIRS,
             capital=self.initial_capital,
-            leverage=config.LEVERAGE
+            leverage=config.MARTINGALE_LEVERAGE if self.martingale else config.LEVERAGE
         )
         
         self.telegram.send_message(
+            "🎮 <b>COMANDOS TELEGRAM ATIVOS</b>\n\n"
+            "Use /help para ver todos os comandos.\n"
+            "Use /status para ver status a qualquer momento.\n"
+            "Use /positions para as posições abertas.\n"
+            "Use /balance para o saldo.\n"
+            "Use /dailyreport para relatório diário e controle on/off.\n"
+            "Use /drain e /undrain para tirar/devolver um par do martingale.\n"
+            "Use /pause para pausar o bot.\n"
+            "Use /stop para parar o bot."
+            if self.martingale else
             "🎮 <b>COMANDOS TELEGRAM ATIVOS</b>\n\n"
             "Use /help para ver todos os comandos.\n"
             "Use /status para ver status a qualquer momento.\n"
@@ -5667,6 +5862,20 @@ class TradingBot:
                         except Exception as _exc:
                             logger.warning(f"⚠️ KillSwitch check falhou: {_exc}")
 
+                    if config.CONTROL_FILE_ENABLED:
+                        self._apply_control_file()   # antes dos runners: pausa/crédito valem já neste tick
+
+                    if self.donchian is not None:
+                        try:
+                            self.donchian.tick()
+                        except Exception:
+                            logger.exception("⚠️ Donchian tick falhou")
+                    if self.martingale is not None:
+                        try:
+                            self.martingale.tick()
+                        except Exception:
+                            logger.exception("⚠️ Martingale tick falhou")
+
                     # Snapshot de métricas Prometheus (gauges read-only)
                     metrics.update_bot_state(self)
                     try:
@@ -5684,7 +5893,8 @@ class TradingBot:
                     except Exception:
                         pass
 
-                    if self.check_global_stop_loss():
+                    # Donchian: a parada pré-registrada é o drawdown de 20% (kill switch).
+                    if self.strategy_runner is None and self.check_global_stop_loss():
                         self.execute_global_stop_loss()
                         break
 
@@ -5707,7 +5917,7 @@ class TradingBot:
                         self.update_commission_rates()
                         self._loop_scheduler.mark_ran("commission_update", now)
 
-                    if now >= self.next_pair_update_time:
+                    if self.strategy_runner is None and now >= self.next_pair_update_time:
                         if config.USE_BINANCE_STRATEGY:
                             self.update_binance_strategy_coins()
                         else:
@@ -5718,7 +5928,11 @@ class TradingBot:
                         self.check_for_deposit()
                         self._loop_scheduler.mark_ran("deposit_check", now)
 
-                    if config.USE_BINANCE_STRATEGY and self._loop_scheduler.due("strategy_check", now):
+                    if (
+                        self.strategy_runner is None
+                        and config.USE_BINANCE_STRATEGY
+                        and self._loop_scheduler.due("strategy_check", now)
+                    ):
                         self.check_and_update_binance_strategy()
                         self._loop_scheduler.mark_ran("strategy_check", now)
 
@@ -5734,8 +5948,8 @@ class TradingBot:
                         target_interval_seconds=monitor_interval
                     )
 
-                # CICLO LENTO: ANÁLISE DE ENTRADAS
-                if self.paused:
+                # CICLO LENTO: ANÁLISE DE ENTRADAS (pullback; Donchian roda no monitor)
+                if self.paused or self.strategy_runner is not None:
                     # Cancela ciclo em andamento quando pausa
                     if analysis_cycle_active:
                         analysis_cycle_active = False
@@ -5957,7 +6171,7 @@ def main():
     print(f"   • Runtime: {config.RUNTIME_DIR}")
     print("   • Capital: DINÂMICO (saldo da carteira de futuros)")
     print(f"   • Alavancagem: {config.LEVERAGE}x")
-    print(f"   • Rede Binance: {config.ENVIRONMENT.upper()}{' (DINHEIRO REAL!)' if not config.USE_TESTNET else ' (dinheiro de teste)'}")
+    print(f"   • Rede: {exchange_label(config, with_network=True)} · {config.ENVIRONMENT.upper()}{' (DINHEIRO REAL!)' if not config.USE_TESTNET else ' (dinheiro de teste)'}")
     print(f"   • Pares: {', '.join(config.TRADING_PAIRS)}")
     print(f"   • Stop Loss: {config.STOP_LOSS_PERCENT}%")
     print(f"   • Take Profit: {config.TAKE_PROFIT_PERCENT}%")

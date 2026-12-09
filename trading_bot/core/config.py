@@ -114,6 +114,20 @@ class TradingConfig:
     TESTNET_API_KEY: str = os.getenv("BINANCE_TESTNET_API_KEY", "")
     TESTNET_API_SECRET: str = os.getenv("BINANCE_TESTNET_API_SECRET", "")
 
+    # Exchange de execução: "binance" (default), "okx" ou "bitget" (docs/EXCHANGE_PORT.md).
+    # *_DEMO=true (default) usa o demo trading da exchange (OKX: header x-simulated-trading;
+    # Bitget: header paptrading) e exige chaves criadas em Demo trading;
+    # produção = *_DEMO=false.
+    EXCHANGE: str = _env_str("TRADING_BOT_EXCHANGE", "binance").lower()
+    OKX_API_KEY: str = os.getenv("OKX_API_KEY", "").strip()
+    OKX_API_SECRET: str = os.getenv("OKX_API_SECRET", "").strip()
+    OKX_PASSPHRASE: str = os.getenv("OKX_PASSPHRASE", "").strip()
+    OKX_DEMO: bool = _env_bool("OKX_DEMO", True)
+    BITGET_API_KEY: str = os.getenv("BITGET_API_KEY", "").strip()
+    BITGET_API_SECRET: str = os.getenv("BITGET_API_SECRET", "").strip()
+    BITGET_PASSPHRASE: str = os.getenv("BITGET_PASSPHRASE", "").strip()
+    BITGET_DEMO: bool = _env_bool("BITGET_DEMO", True)
+
     # Rede ativa: "testnet" ou "mainnet". Resolvida em __post_init__ com prioridade:
     # 1) env var TRADING_BOT_ENVIRONMENT
     # 2) runtime/active_environment.txt (persistência do comando /env no Telegram)
@@ -165,7 +179,7 @@ class TradingConfig:
     # 5. Acesse: https://api.telegram.org/bot<TOKEN>/getUpdates
     # 6. Procure pelo "chat":{"id": XXXXXXXX} - esse é seu CHAT_ID
     
-    TELEGRAM_ENABLED: bool = True  # Ative/desative notificações
+    TELEGRAM_ENABLED: bool = _env_bool("TRADING_BOT_TELEGRAM_ENABLED", True)  # false = sem notificações nem comandos
     TELEGRAM_TOKEN: str = os.getenv("TELEGRAM_TOKEN", "")
     TELEGRAM_CHAT_ID: str = os.getenv("TELEGRAM_CHAT_ID", "")
     
@@ -254,6 +268,10 @@ class TradingConfig:
 
     # Pares desabilitados manualmente (não entram na seleção de moedas)
     DISABLED_PAIRS: List[str] = None  # Será definido no __post_init__
+    # Blacklist da plataforma (todas as contas/workers): o par nunca é escolhido por score, auto-pairs, vaga
+    # livre nem planilha; perna aberta entra em drenagem (termina no TP, sem ciclo novo). /undrain recusa.
+    # Default BCH (decisão 07/12/26). Env TRADING_BOT_PAIR_BLACKLIST, lista separada por vírgula.
+    PAIR_BLACKLIST: List[str] = None  # Será definido no __post_init__
     
     # Número total de pares a operar (fixos + dinâmicos)
     MAX_TRADING_PAIRS: int = 20
@@ -313,6 +331,100 @@ class TradingConfig:
     # Klines de testnet divergem da mainnet (replay 37/40 vs 9/40, 16/10/26).
     # No-op em mainnet. Ver SIGNALS_FROM_MAINNET.
     SIGNAL_DATA_SOURCE: str = _env_str("TRADING_BOT_SIGNAL_DATA_SOURCE", "exchange").lower()
+
+    # Estratégia de entrada: "pullback" (padrão, 3m/5m + IA + trailing) ou
+    # "donchian_4h" (forward test pré-registrado em docs/FORWARD_TEST_DONCHIAN_4H.md).
+    STRATEGY: str = _env_str("TRADING_BOT_STRATEGY", "pullback").lower()
+    # Donchian 4h: configuração FIXA do pré-registro. NÃO alterar durante o forward
+    # test (mudar invalida o teste). Só o limite de drawdown e o tamanho do universo
+    # leem env (universo: 0 = sem teto, todos os pares elegíveis; alteração registrada
+    # em docs/FORWARD_TEST_DONCHIAN_4H.md).
+    DONCHIAN_ENTRY_BARS: int = 40
+    DONCHIAN_EXIT_BARS: int = 20
+    DONCHIAN_ATR_BARS: int = 20
+    DONCHIAN_STOP_ATR_MULT: float = 2.0
+    DONCHIAN_RISK_PERCENT: float = 0.25
+    DONCHIAN_MAX_POSITIONS: int = 10
+    DONCHIAN_MAX_GROSS_MULT: float = 3.0
+    DONCHIAN_MAX_POSITION_MULT: float = 1.0
+    DONCHIAN_UNIVERSE_TOP_N: int = _env_int("TRADING_BOT_DONCHIAN_UNIVERSE_TOP_N", 30)
+    # Núcleo fixo do universo Donchian: entram primeiro (se negociáveis no testnet),
+    # ignorando ranking e DISABLED_PAIRS; o resto completa TOP_N por volume.
+    DONCHIAN_UNIVERSE_CORE: List[str] = None  # Será definido no __post_init__
+    DONCHIAN_UNIVERSE_MIN_DAYS: int = 60
+    DONCHIAN_UNIVERSE_VOLUME_DAYS: int = 30
+    DONCHIAN_MAX_DRAWDOWN_PERCENT: float = _env_float("TRADING_BOT_DONCHIAN_MAX_DRAWDOWN_PERCENT", 20.0)
+    # Trailing por múltiplo de risco (R = P&L não realizado / risco inicial em $), a cada
+    # tick do monitor: a partir de ARM R arma um piso = maior múltiplo de STEP R abaixo do
+    # pico de R; o piso nunca desce; R abaixo do piso fecha a mercado. O stop 2×ATR na
+    # exchange segue valendo. Desvio do pré-registro: docs/FORWARD_TEST_DONCHIAN_4H.md.
+    # Desligado em 2026-11-07: cortava vencedores em ~0,55R contra stops de ~1R.
+    DONCHIAN_TRAIL_R_ENABLED: bool = _env_bool("TRADING_BOT_DONCHIAN_TRAIL_R_ENABLED", False)
+    DONCHIAN_TRAIL_R_ARM: float = _env_float("TRADING_BOT_DONCHIAN_TRAIL_R_ARM", 0.60)
+    DONCHIAN_TRAIL_R_STEP: float = _env_float("TRADING_BOT_DONCHIAN_TRAIL_R_STEP", 0.05)
+    # Reinício do forward test (ISO 8601 UTC, ex. "2026-10-31T12:00:00+00:00"): trades
+    # fechados antes ficam como histórico e não contam no critério. Vazio = sem reinício.
+    FORWARD_TEST_RESTART_AT: str = _env_str("TRADING_BOT_FORWARD_TEST_RESTART_AT", "")
+    # Piso do P&L do dia (ISO 8601 UTC): income da exchange anterior a este instante é
+    # ignorado — reset de banca no meio do dia deixava o "Realizado hoje" com a fase antiga.
+    PNL_SINCE_UTC: str = _env_str("TRADING_BOT_PNL_SINCE_UTC", "")
+    # Martingale/DCA com hedge estilo CoinTech2u (TRADING_BOT_STRATEGY=martingale_hedge).
+    # Pesquisa: FAIL em 0/360 células (scripts/backtest_v2/MARTINGALE_RELATORIO.md). Só
+    # testnet; ver docs/MARTINGALE_HEDGE.md. O stop de portfólio é obrigatório: a env
+    # é limitada a [5%, 25%] no __post_init__.
+    MARTINGALE_PAIRS: List[str] = None  # env TRADING_BOT_MARTINGALE_PAIRS, default ADAUSDT
+    MARTINGALE_MAX_PAIRS: int = 3
+    MARTINGALE_STEP_PERCENT: float = _env_float("TRADING_BOT_MARTINGALE_STEP_PERCENT", 1.5)
+    MARTINGALE_MULTIPLIER: float = _env_float("TRADING_BOT_MARTINGALE_MULTIPLIER", 2.0)
+    MARTINGALE_TP_PERCENT: float = _env_float("TRADING_BOT_MARTINGALE_TP_PERCENT", 1.0)
+    MARTINGALE_MAX_LEVELS: int = _env_int("TRADING_BOT_MARTINGALE_MAX_LEVELS", 7)
+    MARTINGALE_PORTFOLIO_STOP_PERCENT: float = _env_float("TRADING_BOT_MARTINGALE_PORTFOLIO_STOP_PERCENT", 20.0)
+    MARTINGALE_LEVERAGE: int = _env_int("TRADING_BOT_MARTINGALE_LEVERAGE", 10)
+    # Freio independente contra cascata de adições (08/11/26: nível 3→9 em 18 s na mesma perna).
+    MARTINGALE_MIN_ADD_INTERVAL_SECONDS: int = _env_int("TRADING_BOT_MARTINGALE_MIN_ADD_INTERVAL_SECONDS", 60)
+    # Perfil planilha CoinTech2u (docs/MARTINGALE_HEDGE.md, "Perfil planilha"). FIRST_ORDER_USDT > 0
+    # troca a fórmula por capital por sizing fixo: 1ª ordem = margem × LEVERAGE (ou o próprio valor
+    # como notional se FIRST_ORDER_IS_NOTIONAL). DOUBLE_FIRST dobra só a 1ª ordem (2B, 2B, 4B, …).
+    # STOP_LOSS_USDT > 0 prevalece sobre o %: perda em $ desde o pico de equity, SEM clamp
+    # (start() avisa quando passa de 25% da banca).
+    MARTINGALE_FIRST_ORDER_USDT: float = _env_float("TRADING_BOT_MARTINGALE_FIRST_ORDER_USDT", 0.0)
+    MARTINGALE_FIRST_ORDER_IS_NOTIONAL: bool = _env_bool("TRADING_BOT_MARTINGALE_FIRST_ORDER_IS_NOTIONAL", False)
+    MARTINGALE_DOUBLE_FIRST: bool = _env_bool("TRADING_BOT_MARTINGALE_DOUBLE_FIRST", False)
+    MARTINGALE_STOP_LOSS_USDT: float = _env_float("TRADING_BOT_MARTINGALE_STOP_LOSS_USDT", 0.0)
+    # FOLLOW_SHEET: com sizing fixo, 1ª ordem/stop/double first vêm da linha da COINTECH2U_SHEET pela equity
+    # (reavaliada a cada tick, como as vagas); abaixo de $90 valem os envs acima. Base nova só em ciclo novo.
+    MARTINGALE_FOLLOW_SHEET: bool = _env_bool("TRADING_BOT_MARTINGALE_FOLLOW_SHEET", False)
+    # Score por regras das moedas da planilha CoinTech2u (dashboard, só leitura; não troca par).
+    # Verde abaixo do *_GREEN, vermelho acima do *_RED, amarelo no meio; ver docs/MARTINGALE_HEDGE.md.
+    # MOVE_GREEN=0 usa o alcance da escada (STEP_PERCENT × MAX_LEVELS).
+    MARTINGALE_SCORE_VOL_GREEN: float = _env_float("TRADING_BOT_MARTINGALE_SCORE_VOL_GREEN", 5.0)
+    MARTINGALE_SCORE_VOL_RED: float = _env_float("TRADING_BOT_MARTINGALE_SCORE_VOL_RED", 8.0)
+    MARTINGALE_SCORE_ADX_GREEN: float = _env_float("TRADING_BOT_MARTINGALE_SCORE_ADX_GREEN", 25.0)
+    MARTINGALE_SCORE_ADX_RED: float = _env_float("TRADING_BOT_MARTINGALE_SCORE_ADX_RED", 35.0)
+    MARTINGALE_SCORE_MOVE_GREEN: float = _env_float("TRADING_BOT_MARTINGALE_SCORE_MOVE_GREEN", 0.0)
+    MARTINGALE_SCORE_MOVE_RED: float = _env_float("TRADING_BOT_MARTINGALE_SCORE_MOVE_RED", 20.0)
+    # 5M calibrado no volume dos candles da Bitget (8-30× menor que o quoteVolume da Binance, onde o 40M antigo foi medido).
+    MARTINGALE_SCORE_MIN_VOLUME_USD: float = _env_float("TRADING_BOT_MARTINGALE_SCORE_MIN_VOLUME_USD", 5_000_000)
+    MARTINGALE_SCORE_REFRESH_MINUTES: int = _env_int("TRADING_BOT_MARTINGALE_SCORE_REFRESH_MINUTES", 720)
+    # Seleção automática de pares pelo ranking do score (docs/MARTINGALE_HEDGE.md, "Seleção automática").
+    # Só troca par com AMBAS as pernas zeradas; AUTO_PAIRS=false prende MARTINGALE_PAIRS.
+    MARTINGALE_AUTO_PAIRS: bool = _env_bool("TRADING_BOT_MARTINGALE_AUTO_PAIRS", True)
+    MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES: int = _env_int("TRADING_BOT_MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES", 360)
+    # Drenagem: par listado não abre base nem adiciona; pernas abertas seguem até o TP (ou zero-a-zero) e não
+    # reabrem; zerado sai da vaga. Não conta pra vaga da planilha (o substituto entra na hora). Runtime: /drain.
+    MARTINGALE_DRAIN_PAIRS: List[str] = None  # env TRADING_BOT_MARTINGALE_DRAIN_PAIRS, default vazio
+    # Saída no zero-a-zero: par vermelho (cooldown vencido, candidato verde/amarelo disponível) com a soma do
+    # P&L não realizado das pernas abertas ≥ RED_EXIT_MIN_PNL_USDT fecha as duas a mercado e cede a vaga no
+    # mesmo tick. O unRealizedProfit da Binance é BRUTO (mark − média × qty): não desconta as taxas de abertura
+    # nem a de fechamento; o 0.0 é zero-a-zero bruto, suba o piso pra cobrir fees.
+    MARTINGALE_RED_EXIT_AT_BREAKEVEN: bool = _env_bool("TRADING_BOT_MARTINGALE_RED_EXIT_AT_BREAKEVEN", True)
+    MARTINGALE_RED_EXIT_MIN_PNL_USDT: float = _env_float("TRADING_BOT_MARTINGALE_RED_EXIT_MIN_PNL_USDT", 0.0)
+    # Freio de mercado (docs/MARTINGALE_HEDGE.md, "Freio de mercado"): BTC caindo ≥ DROP_15M em 15 min ou ≥ DROP_1H em
+    # 1 h → sem ciclo novo/par novo por HOLD_MINUTES; escadas abertas seguem. Incidente 04/12: alts −10% em 5 min.
+    MARKET_BREAKER_ENABLED: bool = _env_bool("TRADING_BOT_MARKET_BREAKER_ENABLED", True)
+    MARKET_BREAKER_DROP_15M_PCT: float = _env_float("TRADING_BOT_MARKET_BREAKER_DROP_15M_PCT", 4.0)
+    MARKET_BREAKER_DROP_1H_PCT: float = _env_float("TRADING_BOT_MARKET_BREAKER_DROP_1H_PCT", 8.0)
+    MARKET_BREAKER_HOLD_MINUTES: float = _env_float("TRADING_BOT_MARKET_BREAKER_HOLD_MINUTES", 120.0)
     MIN_VOLATILITY_PERCENT: float = 1.5       # Volatilidade mínima 1.5%
     MAX_MIN_NOTIONAL: float = 10.0            # Mínimo notional máximo $10 (exclui BTC $100, ETH $20)
     # RVOL = volume da última hora fechada ÷ média horária recente. Piso baixo
@@ -377,6 +489,17 @@ class TradingConfig:
     # via env (sobrevive a restart). Usado p/ congelar o trading sem parar o
     # processo — ex.: enquanto a estratégia é repensada.
     START_PAUSED: bool = _env_bool("TRADING_BOT_START_PAUSED", False)
+
+    # Canal de controle por arquivo (RUNTIME_DIR/control.json: pausa, crédito new_cycles e
+    # fechamentos escritos pelo dashboard pro worker da conta). worker.py liga; conta 1 fica False.
+    CONTROL_FILE_ENABLED: bool = _env_bool("TRADING_BOT_CONTROL_FILE_ENABLED", False)
+
+    # Supervisor em runtime (thread do dashboard): liga/desliga o screen bot-accN conforme
+    # runtime/accounts/N/worker.enabled, até MAX_WORKERS por servidor (worker ≈ 90 MB RSS).
+    WORKER_SUPERVISOR_ENABLED: bool = _env_bool("TRADING_BOT_WORKER_SUPERVISOR", True)
+    # Cobra crédito também em conta demo (medir o uso real da cobrança). Só ciclos fechados depois de ligar (web/credits.py).
+    CREDITS_CHARGE_DEMO: bool = _env_bool("TRADING_BOT_CREDITS_CHARGE_DEMO", False)
+    MAX_WORKERS: int = int(os.getenv("TRADING_BOT_MAX_WORKERS", "15"))
 
     # Percentual da posição para hedge (usado apenas se USE_SIGNAL_STRATEGY = False)
     HEDGE_RATIO: float = 0.5
@@ -747,6 +870,17 @@ class TradingConfig:
     # Chave secreta para sessões/SocketIO. Auto-gerada na inicialização se vazia
     # (cada restart invalida sessões — para sessões persistentes, defina via env).
     DASHBOARD_SECRET_KEY: str = _env_str("TRADING_BOT_DASHBOARD_SECRET_KEY", "")
+    # Plataforma (users/accounts): banco separado do TradeStore e segredo da cifra das chaves de
+    # exchange. Vazio = runtime/platform.db e o segredo cai em DASHBOARD_SECRET_KEY.
+    PLATFORM_DB_PATH: str = _env_str("TRADING_BOT_PLATFORM_DB_PATH", "")
+    PLATFORM_SECRET: str = _env_str("TRADING_BOT_PLATFORM_SECRET", "")
+    # Login por sessão (cookie assinado). HTTPS=true marca o cookie Secure (só atrás
+    # de TLS, ex.: Caddy); TRUST_PROXY=true usa X-Forwarded-For no rate limit do login.
+    DASHBOARD_HTTPS: bool = _env_bool("TRADING_BOT_DASHBOARD_HTTPS", False)
+    DASHBOARD_TRUST_PROXY: bool = _env_bool("TRADING_BOT_DASHBOARD_TRUST_PROXY", False)
+    DASHBOARD_SESSION_DAYS: int = _env_int("TRADING_BOT_DASHBOARD_SESSION_DAYS", 30)
+    # Admin sem 2FA (app autenticador) só consegue ativar o 2FA e sair; false = 2FA opcional pra todos (emergência/testes).
+    DASHBOARD_2FA_REQUIRE_ADMIN: bool = _env_bool("TRADING_BOT_DASHBOARD_2FA_REQUIRE_ADMIN", True)
     # Intervalo (segundos) do polling fallback no client quando WebSocket cai.
     DASHBOARD_POLL_INTERVAL_SECONDS: int = _env_int("TRADING_BOT_DASHBOARD_POLL_INTERVAL_SECONDS", 5)
 
@@ -858,6 +992,26 @@ class TradingConfig:
     AI_CONSULTIVE_TELEGRAM_ENABLED: bool = _env_bool("TRADING_BOT_AI_TELEGRAM_ENABLED", True)
 
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "").strip()
+
+    # Assistente da conta (chat só-leitura no dashboard, docs/PLATAFORMA.md §6). Modelo pinado em ai/assistant.py.
+    ASSISTANT_ENABLED: bool = _env_bool("TRADING_BOT_ASSISTANT_ENABLED", False)
+    ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "").strip()
+
+    # Web Push a cada trade fechado (docs/PLATAFORMA.md §7). Sem flag ou sem as 2 chaves VAPID: botão some e nada roda.
+    WEBPUSH_ENABLED: bool = _env_bool("TRADING_BOT_WEBPUSH_ENABLED", False)
+    WEBPUSH_VAPID_PUBLIC: str = os.getenv("TRADING_BOT_WEBPUSH_VAPID_PUBLIC", "").strip()
+    WEBPUSH_VAPID_PRIVATE: str = os.getenv("TRADING_BOT_WEBPUSH_VAPID_PRIVATE", "").strip()
+    WEBPUSH_CONTACT: str = os.getenv("TRADING_BOT_WEBPUSH_CONTACT", "").strip()   # mailto: exigido pelos push services
+
+    # Recebedor do PIX de compra de créditos (docs/PLATAFORMA.md §4). Chave vazia = o painel não mostra como pagar.
+    PIX_KEY: str = os.getenv("TRADING_BOT_PIX_KEY", "").strip()
+    PIX_NAME: str = os.getenv("TRADING_BOT_PIX_NAME", "").strip()   # nome do recebedor, ASCII, ≤ 25 chars
+    PIX_CITY: str = os.getenv("TRADING_BOT_PIX_CITY", "").strip()   # ≤ 15 chars
+
+    # PIX automático via Asaas (docs/PLATAFORMA.md §4b). Chave vazia = recurso desligado (fica o PIX estático acima).
+    ASAAS_API_KEY: str = os.getenv("TRADING_BOT_ASAAS_API_KEY", "").strip()
+    ASAAS_SANDBOX: bool = _env_bool("TRADING_BOT_ASAAS_SANDBOX", False)
+    ASAAS_WEBHOOK_TOKEN: str = os.getenv("TRADING_BOT_ASAAS_WEBHOOK_TOKEN", "").strip()   # authToken do webhook; vazio = webhook recusa
 
     # ============================================
     # RESILIÊNCIA DE API (retry/backoff)
@@ -1047,18 +1201,37 @@ class TradingConfig:
                 [p.strip() for p in _raw_uni.split(",") if p.strip()]
             ) if _raw_uni else []
 
-        # Pares desabilitados por padrão (safety). BNBUSDT add 2026-06-18:
-        # na mainnet (06-17/18) foi -$2,18 de -$2,27 do prejuízo — 4× LONG
-        # stop-out num downtrend, com slippage de 0,65-0,92% além do stop em
-        # STOP_MARKET. Ver bot.py: disabled_pairs é UNIÃO config ∪ state, então
-        # este default não é desfeito por state antigo.
+        if self.DONCHIAN_UNIVERSE_CORE is None:
+            _raw_core = os.getenv("TRADING_BOT_DONCHIAN_UNIVERSE_CORE", "BTCUSDT,ETHUSDT,BNBUSDT").strip()
+            self.DONCHIAN_UNIVERSE_CORE = self.normalize_pair_list(
+                [p.strip() for p in _raw_core.split(",") if p.strip()]
+            ) if _raw_core else []
+
+        if self.MARTINGALE_PAIRS is None:
+            _raw_mg = os.getenv("TRADING_BOT_MARTINGALE_PAIRS", "ADAUSDT").strip()
+            self.MARTINGALE_PAIRS = self.normalize_pair_list(
+                [p.strip() for p in _raw_mg.split(",") if p.strip()]
+            )[: self.MARTINGALE_MAX_PAIRS] if _raw_mg else []
+        if self.MARTINGALE_DRAIN_PAIRS is None:
+            _raw_dr = os.getenv("TRADING_BOT_MARTINGALE_DRAIN_PAIRS", "").strip()
+            self.MARTINGALE_DRAIN_PAIRS = self.normalize_pair_list([p.strip() for p in _raw_dr.split(",")]) if _raw_dr else []
+        self.MARTINGALE_PORTFOLIO_STOP_PERCENT = min(25.0, max(5.0, float(self.MARTINGALE_PORTFOLIO_STOP_PERCENT)))
+
+        # Pares desabilitados por padrão (safety). Ver bot.py: disabled_pairs é
+        # UNIÃO config ∪ state, então este default não é desfeito por state antigo.
         if self.DISABLED_PAIRS is None:
             # BTCUSDT religado em 23/06 (user): par mais líquido, bom p/ trend-pullback.
             # O erro -4164 (min-notional, conta pequena) é tratado pelo
-            # _round_qty_for_min_notional (#133) — BTC sai no mínimo (~$100). BNB
-            # segue off (sangrou); RIVER/SIGN delistados.
-            self.DISABLED_PAIRS = ["RIVERUSDT", "SIGNUSDT", "BNBUSDT"]
-        self.DISABLED_PAIRS = self.normalize_pair_list(self.DISABLED_PAIRS)
+            # _round_qty_for_min_notional (#133) — BTC sai no mínimo (~$100).
+            # BNBUSDT esteve off de 2026-06-18 (4× LONG stop-out c/ slippage no
+            # pullback mainnet) até 2026-10-31, religado pelo user p/ o Donchian.
+            # RIVER/SIGN delistados.
+            self.DISABLED_PAIRS = ["RIVERUSDT", "SIGNUSDT"]
+        if self.PAIR_BLACKLIST is None:
+            _raw_bl = os.getenv("TRADING_BOT_PAIR_BLACKLIST", "BCHUSDT").strip()
+            self.PAIR_BLACKLIST = self.normalize_pair_list([p.strip() for p in _raw_bl.split(",")]) if _raw_bl else []
+        # blacklist também vale pras estratégias antigas (pullback/Donchian), que filtram por DISABLED_PAIRS
+        self.DISABLED_PAIRS = self.normalize_pair_list(list(self.DISABLED_PAIRS) + list(self.PAIR_BLACKLIST))
 
         # Buckets do alerta de drawdown intraday — % do capital, ordem crescente.
         if self.DRAWDOWN_ALERT_BUCKETS_PERCENT is None:
@@ -1527,7 +1700,27 @@ class TradingConfig:
                 "Use 'exchange' ou 'mainnet'."
             )
 
-        if not self.API_KEY or not self.API_SECRET:
+        if self.STRATEGY not in {"pullback", "donchian_4h", "martingale_hedge"}:
+            errors.append(
+                f"⚠️  ALERTA: STRATEGY inválida ({self.STRATEGY!r}). "
+                "Use 'pullback', 'donchian_4h' ou 'martingale_hedge'."
+            )
+
+        if self.EXCHANGE not in {"binance", "okx", "bitget"}:
+            errors.append(f"⚠️  ALERTA: EXCHANGE inválida ({self.EXCHANGE!r}). Use 'binance', 'okx' ou 'bitget'.")
+        elif self.EXCHANGE == "bitget":
+            if not (self.BITGET_API_KEY and self.BITGET_API_SECRET and self.BITGET_PASSPHRASE):
+                errors.append(
+                    "⚠️  ALERTA: Credenciais da Bitget não configuradas. "
+                    "Defina BITGET_API_KEY, BITGET_API_SECRET e BITGET_PASSPHRASE no .env."
+                )
+        elif self.EXCHANGE == "okx":
+            if not (self.OKX_API_KEY and self.OKX_API_SECRET and self.OKX_PASSPHRASE):
+                errors.append(
+                    "⚠️  ALERTA: Credenciais da OKX não configuradas. "
+                    "Defina OKX_API_KEY, OKX_API_SECRET e OKX_PASSPHRASE no .env."
+                )
+        elif not self.API_KEY or not self.API_SECRET:
             prefix = (self.ENVIRONMENT or "testnet").upper()
             errors.append(
                 f"⚠️  ALERTA: Credenciais da Binance não configuradas para {prefix}. "
@@ -1702,6 +1895,32 @@ class TradingConfig:
             logger.warning(error)
 
         return len(errors) == 0
+
+
+_EXCHANGE_NAMES = {"okx": "OKX"}
+
+
+def exchange_label(cfg, with_network: bool = False) -> str:
+    """Nome da exchange para textos de UI ("Bitget"); with_network acrescenta a rede
+    ("Bitget demo", "Binance testnet"). Aceita qualquer objeto com EXCHANGE (ex.: mocks)."""
+    ex = getattr(cfg, "EXCHANGE", "binance")
+    ex = ex.lower() if isinstance(ex, str) and ex else "binance"
+    name = _EXCHANGE_NAMES.get(ex, ex.capitalize())
+    if not with_network:
+        return name
+    if ex == "binance":
+        return f"{name} {getattr(cfg, 'ENVIRONMENT', '') or 'testnet'}"
+    return f"{name} demo" if getattr(cfg, f"{ex.upper()}_DEMO", False) is True else name
+
+
+def exchange_badge(cfg) -> str:
+    """Prefixo das mensagens do Telegram: 🧪 em testnet/demo, 🌐 com dinheiro real."""
+    label = exchange_label(cfg, with_network=True)
+    if label.startswith("Binance"):
+        real = str(getattr(cfg, "ENVIRONMENT", "")).lower() == "mainnet"
+    else:
+        real = not label.endswith(" demo")
+    return f"{'🌐' if real else '🧪'} <b>[{label}]</b>"
 
 
 # Instância global de configuração

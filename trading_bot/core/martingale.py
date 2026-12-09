@@ -1,0 +1,701 @@
+"""Martingale/DCA com hedge estilo CoinTech2u (docs/MARTINGALE_HEDGE.md).
+
+Regras da pesquisa pré-registrada (scripts/backtest_v2/MARTINGALE_PREREG.md, variante V3,
+a única que não liquidou a conta): por par, duas pernas independentes (LONG e SHORT) em
+hedge mode. Cada perna abre a ordem base B a mercado; quando o preço anda X% contra o
+ÚLTIMO fill, adiciona B×m^k a mercado; fecha a perna inteira em média×(1±TP) e reabre na
+base. A partir do nível N−1 não adiciona mais. Stop de portfólio OBRIGATÓRIO: equity ≤
+pico×(1−STOP) fecha tudo e PAUSA o bot (humano retoma; a simulação reiniciava sozinha e
+mesmo assim foi a zero em 44–73 stops).
+
+`MartingaleRunner` liga isso ao bot no tick do monitor e substitui todo o caminho do
+pullback (análise, IA, TP/SL/trailing por ordem, kill switches, rotação de pares).
+"""
+from __future__ import annotations
+
+import logging
+import os
+import time
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+
+from ..execution.engine import _fill_price, _round_qty_for_min_notional
+from ..services.market_breaker import SYMBOL as BREAKER_SYMBOL
+from ..services.market_breaker import BreakerConfig, MarketBreaker
+from ..services.martingale_pair_score import (COINTECH2U_GREEN, COINTECH2U_RED, COINTECH2U_SHEET, PairScoreCache,
+                                              rank_pairs, sheet_coins, sheet_row_index)
+from ..services.pair_blocklist import AccountBlocklist
+from ..services.strategy_profiles import AccountProfile, profile_row
+from .config import config
+
+if TYPE_CHECKING:
+    from .bot import TradingBot
+
+logger = logging.getLogger(__name__)
+
+STRATEGY_TYPE = "martingale_hedge"
+SIDES = ("LONG", "SHORT")
+STALE_READ_GRACE_SECONDS = 30.0   # até aqui após um fill, leitura da exchange com qty menor é stale
+BASE_REJECT_LIMIT = 3             # bases rejeitadas seguidas (qualquer código) até tratar o par como indisponível
+ADD_RETRY_BACKOFF_S = 300.0       # adição de nível recusada pela exchange: espera antes de tentar de novo
+
+
+# ───────────────────────── matemática da escada (puras, testadas) ─────────────────────────
+def ladder_sum(m: float, n: int, double_first: bool = False) -> float:
+    """S = Σ_{k=0}^{n−1} m^k: notional da escada completa em múltiplos de B.
+    `double_first` (CoinTech2u "Double First Order"): a 1ª ordem vale 2B, as demais seguem."""
+    n = max(int(n), 0)
+    return float(sum(m ** k for k in range(n))) + (1.0 if double_first and n > 0 else 0.0)
+
+
+def base_notional(*, capital: float, leverage: float, n_pairs: int, m: float, n: int,
+                  double_first: bool = False) -> float:
+    """B = capital × alavancagem × 0,5 / (n_pares × 2 × S): todas as escadas cheias ao
+    mesmo tempo usam 50% do capital como margem (sizing do pré-registro)."""
+    if capital <= 0 or n_pairs <= 0 or n <= 0:
+        return 0.0
+    return capital * leverage * 0.5 / (n_pairs * 2 * ladder_sum(m, n, double_first))
+
+
+def fixed_base_notional(first_order_usdt: float, leverage: float, is_notional: bool) -> float:
+    """Perfil planilha: B fixo a partir da "1ª ordem" em USDT (margem × alavancagem, ou o
+    próprio valor quando a planilha é lida como notional)."""
+    return float(first_order_usdt) * (1.0 if is_notional else float(leverage))
+
+
+def level_notional(base: float, m: float, k: int, double_first: bool = False) -> float:
+    return base * (2.0 if double_first and k == 0 else m ** k)
+
+
+def add_fill(avg: float, qty: float, price: float, add_qty: float) -> Tuple[float, float]:
+    """Novo (preço médio, quantidade) depois de um fill a `price` de `add_qty`."""
+    total = qty + add_qty
+    if total <= 0:
+        return avg, qty
+    return (avg * qty + price * add_qty) / total, total
+
+
+def next_trigger(last_fill: float, side: str, step_pct: float) -> float:
+    """Preço que dispara a próxima adição: X% contra o último fill."""
+    x = step_pct / 100.0
+    return last_fill * (1 - x) if side == "LONG" else last_fill * (1 + x)
+
+
+def add_triggered(price: float, side: str, trigger: float) -> bool:
+    return price <= trigger if side == "LONG" else price >= trigger
+
+
+def tp_price(avg: float, side: str, tp_pct: float) -> float:
+    t = tp_pct / 100.0
+    return avg * (1 + t) if side == "LONG" else avg * (1 - t)
+
+
+def tp_hit(price: float, side: str, target: float) -> bool:
+    return price >= target if side == "LONG" else price <= target
+
+
+def breakeven_price(avg: float, side: str, fee_rate: float) -> float:
+    """Preço em que a perna sai no zero-a-zero líquido: média ± taker de ida e volta."""
+    f = 2.0 * fee_rate
+    return avg * (1 + f) if side == "LONG" else avg * (1 - f)
+
+
+def leg_stop_price(mark: Optional[float], side: str, room_usdt: Optional[float],
+                   qty_long: float, qty_short: float) -> Optional[float]:
+    """Preço em que o stop de portfólio dispara se SÓ este par andar (outros pares parados):
+    folga até o piso ÷ exposição líquida do par na direção que perde pra esta perna.
+    shortcut: aproximação — ignora fees e o P&L dos outros pares; None quando o hedge
+    cobre (a outra perna é maior), sem folga, ou se o preço cairia abaixo de zero."""
+    net = qty_long - qty_short if side == "LONG" else qty_short - qty_long
+    if not mark or net <= 0 or not room_usdt or room_usdt <= 0:
+        return None
+    px = mark - room_usdt / net if side == "LONG" else mark + room_usdt / net
+    return px if px > 0 else None
+
+
+def infer_level(notional: float, base: float, m: float, n: int, double_first: bool = False) -> int:
+    """Fills já feitos numa perna encontrada na exchange sem estado (restart): menor
+    k com B×S_k ≥ 90% do notional (tolera arredondamento de step/minNotional)."""
+    if base <= 0:
+        return 1
+    for k in range(1, max(int(n), 1) + 1):
+        if base * ladder_sum(m, k, double_first) >= 0.9 * notional:
+            return k
+    return int(n)
+
+
+def portfolio_stop_floor(peak: float, stop_pct: float, stop_usdt: float = 0.0) -> float:
+    """Equity que dispara o stop: pico − STOP_LOSS_USDT quando setado (planilha), senão pico × (1 − %)."""
+    return peak - stop_usdt if stop_usdt > 0 else peak * (1 - stop_pct / 100.0)
+
+
+def portfolio_stop_hit(equity: float, peak: float, stop_pct: float, stop_usdt: float = 0.0) -> bool:
+    return peak > 0 and equity <= portfolio_stop_floor(peak, stop_pct, stop_usdt)
+
+
+def _platform_store():
+    """platform.db do processo (mesma resolução do dashboard/worker); import tardio: web.platform não depende do config."""
+    from ..web.platform import PlatformStore
+    path = config.PLATFORM_DB_PATH or os.path.join(config.RUNTIME_DIR, "platform.db")
+    return PlatformStore(path, config.PLATFORM_SECRET or config.DASHBOARD_SECRET_KEY)
+
+
+def _pct_away(px: Optional[float], mark: Optional[float]) -> Optional[float]:
+    """Distância % do mark até `px` (negativa = abaixo do preço atual)."""
+    return (px - mark) / mark * 100.0 if (px and mark) else None
+
+
+LEG_STATE = ("level", "last_fill", "avg", "qty", "last_add_ts", "base")   # persistido no bot_state
+
+
+@dataclass
+class Leg:
+    symbol: str
+    side: str
+    level: int = 0            # fills já feitos (0 = sem posição)
+    last_fill: float = 0.0
+    # Média/qty locais (incidente 08/11/26): a leitura da exchange no tick seguinte ao fill
+    # ainda pode estar stale; só a substitui quando já reflete a qty local.
+    avg: float = 0.0
+    qty: float = 0.0
+    last_add_ts: float = 0.0  # epoch do último fill: intervalo mínimo entre adições
+    base: float = 0.0         # B com que o ciclo abriu (FOLLOW_SHEET troca a base só pra ciclo novo); 0 = runner.base
+    add_retry_at: float = 0.0  # monotonic até o qual uma adição recusada não é retentada (não persiste)
+
+    def reset(self) -> None:
+        self.level, self.last_fill, self.avg, self.qty, self.base, self.add_retry_at = 0, 0.0, 0.0, 0.0, 0.0, 0.0
+
+
+@dataclass
+class PairPlan:
+    symbol: str
+    info: Dict[str, Any]
+    legs: Dict[str, Leg] = field(default_factory=dict)
+    since: float = 0.0        # epoch em que ocupou a vaga (cooldown de troca); 0 = par inicial
+
+
+# ───────────────────────── runner ao vivo ─────────────────────────
+class MartingaleRunner:
+    """Uma passada por tick do monitor: stop de portfólio primeiro, depois por par e
+    perna: TP → adição → abertura da base. Idempotente: posição existente na exchange
+    não abre de novo; estado de perna perdido (restart) é inferido do notional."""
+
+    def __init__(self, bot: "TradingBot"):
+        self.bot = bot
+        self.enabled = False
+        self.base: float = 0.0
+        # em uso (env, ou linha da planilha com FOLLOW_SHEET); start() recarrega da config
+        self.first_order: float = config.MARTINGALE_FIRST_ORDER_USDT
+        self.double_first: bool = config.MARTINGALE_DOUBLE_FIRST
+        self.stop_usdt: float = config.MARTINGALE_STOP_LOSS_USDT
+        self.stop_pct: float = config.MARTINGALE_PORTFOLIO_STOP_PERCENT   # perfis em % trocam este e zeram stop_usdt
+        # perfil de estratégia da conta (platform.db; conta 1 no processo principal, worker injeta o id)
+        account_id = int(os.getenv("TRADING_BOT_ACCOUNT_ID", "1") or 1)
+        self.profile = AccountProfile(_platform_store, account_id)
+        # moedas que o DONO da conta tirou do robô (página Moedas; platform.db, relido a cada 30 s)
+        self.blocklist = AccountBlocklist(_platform_store, account_id)
+        self._profile: Optional[str] = None     # perfil em uso (None = ainda não aplicado)
+        self._sheet_row: Optional[int] = None
+        self._stop_row: Optional[int] = None    # faixa do pico (stop)
+        self.capital: float = 0.0
+        self.peak: float = 0.0
+        self.pairs: Dict[str, PairPlan] = {}
+        self.saved_legs: Dict[str, Dict[str, Dict[str, Any]]] = {}   # do bot_state, aplicado em start()
+        self.saved_pairs: List[str] = []                              # idem: conjunto atual de pares
+        # env ∪ state (/drain) ∪ PAIR_BLACKLIST; não abre nem adiciona. Blacklist drena a perna aberta herdada
+        # do state/exchange em vez de fechá-la à força; zerada, o par sai e nunca volta (não é candidato).
+        self.drain: set = set(config.MARTINGALE_DRAIN_PAIRS or []) | set(config.PAIR_BLACKLIST or [])
+        self.score_cache: Optional[PairScoreCache] = None             # dono do score (dashboard lê daqui)
+        # freio de mercado (services/market_breaker.py): cada processo mede o BTC sozinho; ativo = sem base/par novo
+        self.breaker = MarketBreaker(
+            BreakerConfig(config.MARKET_BREAKER_ENABLED, config.MARKET_BREAKER_DROP_15M_PCT,
+                          config.MARKET_BREAKER_DROP_1H_PCT, config.MARKET_BREAKER_HOLD_MINUTES),
+            lambda: float(self.bot.exchange.get_symbol_ticker(BREAKER_SYMBOL).get("price") or 0))
+        self._breaker_logged: set = set()
+        self.stops = 0
+        self._no_candidate_logged_at = 0.0
+        self._no_credit_logged: set = set()   # pares já avisados de "sem crédito" (1 log por par até liberar)
+        self._base_rejects: Dict[str, int] = {}   # rejeições seguidas da ordem base por par (zera ao abrir)
+
+    @property
+    def excluded(self) -> set:
+        """Pares fora de operação: drenagem do operador ∪ bloqueio do dono da conta. A regra é a mesma pros dois
+        (sem base, sem adição, nunca candidato, sai da vaga com as pernas zeradas); muda só quem decide e desfaz."""
+        return self.drain | self.blocklist.get()
+
+    def snapshot(self) -> Dict[str, Any]:
+        c = config
+        return {
+            "enabled": self.enabled, "base_notional": self.base, "capital": self.capital,
+            "peak_equity": self.peak, "portfolio_stops": self.stops,
+            "draining": sorted(self.excluded & set(self.pairs)),   # inclui as bloqueadas pelo dono (o painel as rotula pelo blocked_coins do /api/live)
+            "pairs": {s: {side: {k: getattr(leg, k) for k in LEG_STATE} for side, leg in p.legs.items()}
+                      for s, p in list(self.pairs.items())},   # list(): o dashboard lê noutra thread
+            "params": {
+                "step_percent": c.MARTINGALE_STEP_PERCENT, "multiplier": c.MARTINGALE_MULTIPLIER,
+                "tp_percent": c.MARTINGALE_TP_PERCENT, "max_levels": c.MARTINGALE_MAX_LEVELS,
+                "portfolio_stop_percent": self.stop_pct, "leverage": c.MARTINGALE_LEVERAGE,
+                "first_order_usdt": self.first_order, "double_first": self.double_first,
+                "stop_loss_usdt": self.stop_usdt, "follow_sheet": c.MARTINGALE_FOLLOW_SHEET,
+                "profile": self._profile,
+            },
+        }
+
+    def stop_floor(self) -> float:
+        """Equity que dispara o stop de portfólio no modo em uso ($ da planilha ou % do pico)."""
+        return portfolio_stop_floor(self.peak, self.stop_pct, self.stop_usdt)
+
+    def ladder(self, positions: List[Dict[str, Any]], equity: Optional[float] = None) -> Dict[str, Any]:
+        """snapshot() + escada por perna pro dashboard: nível, média, próxima adição e TP
+        (com % até o mark), stop de portfólio em $ e folga em %. `positions` no formato do
+        dashboard (symbol, side, entry_price, quantity, mark_price, unrealized_pnl_usd)."""
+        c = config
+        out = self.snapshot()
+        stop_eq = self.stop_floor()
+        out["portfolio_stop_equity"] = stop_eq
+        out["portfolio_stop_room_pct"] = (equity - stop_eq) / equity * 100.0 if equity else None
+        room = equity - stop_eq if equity else None
+        # cache do bot, não get_taker_fee_rate(): este método roda na thread do dashboard e o getter pode bater na API
+        fee = float((getattr(self.bot, "commission_rates", None) or {}).get("taker_rate", 0.0005))
+        by_key = {f"{p.get('symbol')}_{p.get('side')}": p for p in positions}
+        legs = []
+        for sym, plan in list(self.pairs.items()):
+            for side in SIDES:
+                leg, pos = plan.legs[side], by_key.get(f"{sym}_{side}")
+                row: Dict[str, Any] = {"symbol": sym, "side": side, "level": leg.level, "max_levels": c.MARTINGALE_MAX_LEVELS,
+                                       "avg_price": None, "quantity": None, "notional": None, "mark_price": None,
+                                       "unrealized_pnl_usd": None, "next_add_price": None, "next_add_pct": None,
+                                       "tp_price": None, "tp_pct": None, "breakeven_price": None, "stop_price": None}
+                if pos is not None:
+                    avg, qty = float(pos.get("entry_price") or 0), float(pos.get("quantity") or 0)
+                    mark = float(pos.get("mark_price") or 0) or None
+                    other = by_key.get(f"{sym}_{'SHORT' if side == 'LONG' else 'LONG'}") or {}
+                    oqty = float(other.get("quantity") or 0)
+                    level = leg.level or infer_level(avg * qty, self.base, c.MARTINGALE_MULTIPLIER, c.MARTINGALE_MAX_LEVELS,
+                                                     self.double_first)
+                    tp = tp_price(avg, side, c.MARTINGALE_TP_PERCENT) if avg else None
+                    nxt = (next_trigger(leg.last_fill or avg, side, c.MARTINGALE_STEP_PERCENT)
+                           if avg and level < c.MARTINGALE_MAX_LEVELS else None)
+                    row.update(level=level, avg_price=avg or None, quantity=qty or None,
+                               notional=qty * (mark or avg) if qty else None, mark_price=mark,
+                               unrealized_pnl_usd=pos.get("unrealized_pnl_usd"),
+                               next_add_price=nxt, next_add_pct=_pct_away(nxt, mark), tp_price=tp, tp_pct=_pct_away(tp, mark),
+                               breakeven_price=breakeven_price(avg, side, fee) if avg else None,
+                               stop_price=leg_stop_price(mark, side, room, *((qty, oqty) if side == "LONG" else (oqty, qty))))
+                legs.append(row)
+        out["legs"] = legs
+        return out
+
+    # ---- startup ----
+    def start(self) -> bool:
+        c = config
+        ex = self.bot.exchange
+        logger.warning(
+            f"🎰 Estratégia: martingale/DCA hedge (X={c.MARTINGALE_STEP_PERCENT:g}%, m={c.MARTINGALE_MULTIPLIER:g}, "
+            f"TP={c.MARTINGALE_TP_PERCENT:g}%, N={c.MARTINGALE_MAX_LEVELS}, stop de portfólio "
+            f"{c.MARTINGALE_PORTFOLIO_STOP_PERCENT:g}%, {c.MARTINGALE_LEVERAGE}x) — pesquisa: FAIL 0/360 células, "
+            "só testnet (docs/MARTINGALE_HEDGE.md)"
+        )
+        logger.info("🛡️ Martingale: DESLIGADOS TP/SL/trailing por ordem, IA, kill switches, meta diária, "
+                    "stop global, regime, rotação de pares. Única proteção: stop de portfólio.")
+        # Binance recusa trocar o modo com posição aberta: set_hedge_mode devolve False
+        # e a estratégia não inicia (LONG e SHORT no mesmo par exigem dual-side).
+        if not ex.set_hedge_mode():
+            self._refuse("Hedge mode (dual-side) indisponível — feche as posições abertas e reinicie")
+            return False
+        self.capital = float(ex.get_account_balance())
+        if self.peak <= 0:
+            self.peak = float(self.bot.drawdown_equity(self.capital))
+        # state > env: o conjunto escolhido pelo ranking sobrevive ao restart; AUTO_PAIRS=false prende a env
+        symbols = list(self.saved_pairs) if c.MARTINGALE_AUTO_PAIRS and self.saved_pairs else list(c.MARTINGALE_PAIRS or [])
+        self.first_order, self.double_first, self.stop_usdt = (c.MARTINGALE_FIRST_ORDER_USDT, c.MARTINGALE_DOUBLE_FIRST,
+                                                               c.MARTINGALE_STOP_LOSS_USDT)
+        self.stop_pct = c.MARTINGALE_PORTFOLIO_STOP_PERCENT
+        self._sheet_row = self._stop_row = self._profile = None
+        fixed = self.first_order > 0
+        if fixed:
+            src = "planilha" if self._follow_sheet(self.capital, announce=False) else "env"
+            self.base = fixed_base_notional(self.first_order, c.MARTINGALE_LEVERAGE, c.MARTINGALE_FIRST_ORDER_IS_NOTIONAL)
+            logger.info(f"🎰 Martingale: sizing fixo ({src}) — 1ª ordem ${self.first_order:g} "
+                        f"{'notional' if c.MARTINGALE_FIRST_ORDER_IS_NOTIONAL else f'de margem × {c.MARTINGALE_LEVERAGE}x'}"
+                        f" = B ${self.base:.2f}{' (1ª ordem dobrada)' if self.double_first else ''}, stop ${self.stop_usdt:g}")
+        else:
+            self.base = base_notional(capital=self.capital, leverage=c.MARTINGALE_LEVERAGE, n_pairs=len(symbols),
+                                      m=c.MARTINGALE_MULTIPLIER, n=c.MARTINGALE_MAX_LEVELS,
+                                      double_first=self.double_first)
+        if self.stop_usdt > 0.25 * self.capital:
+            logger.warning(f"⚠️ Martingale: STOP_LOSS_USDT ${self.stop_usdt:g} é "
+                           f"{self.stop_usdt / max(self.capital, 1e-9) * 100:.0f}% da banca "
+                           f"${self.capital:.2f} (acima dos 25% do clamp do stop em %)")
+        for sym in symbols:
+            if sym in getattr(ex, "missing_symbols", ()):   # 40034 persistido: não repete set-leverage no boot
+                logger.warning(f"⏭️ Martingale: {sym} não existe nesta exchange/ambiente — pulado")
+                continue
+            info = ex.get_symbol_info(sym) or {}
+            min_notional = float(info.get("minNotional", 0) or 0)
+            first_fill = level_notional(self.base, c.MARTINGALE_MULTIPLIER, 0, self.double_first)
+            if fixed and first_fill < min_notional:
+                # planilha: não pula o par, sobe a base até a 1ª ordem cobrir o minNotional
+                self.base = min_notional / (2.0 if self.double_first else 1.0)
+                logger.warning(f"⚠️ Martingale: {sym} 1ª ordem ${first_fill:.2f} < minNotional ${min_notional:.2f} — "
+                               f"base subida para ${self.base:.2f} (vale para todos os pares)")
+            elif first_fill < min_notional:
+                logger.warning(f"⏭️ Martingale: {sym} pulado — ordem base ${self.base:.2f} < minNotional "
+                               f"${min_notional:.2f} (capital ${self.capital:.2f})")
+                continue
+            self._add_pair(sym, info, since=0.0)
+        if not self.pairs:
+            self._refuse(f"nenhum par cabe na ordem base ${self.base:.2f} com capital ${self.capital:.2f}")
+            return False
+        if c.MARTINGALE_AUTO_PAIRS:
+            self.score_cache = PairScoreCache(ex, [b + "USDT" for b in sheet_coins(COINTECH2U_GREEN + COINTECH2U_RED)],
+                                              c.MARTINGALE_SCORE_REFRESH_MINUTES)
+        self.enabled = True
+        logger.info(f"🎰 Martingale: capital ${self.capital:.2f}, ordem base ${self.base:.2f}, "
+                    f"pares {list(self.pairs)}, pico ${self.peak:.2f}")
+        return True
+
+    def _add_pair(self, sym: str, info: Dict[str, Any], *, since: float) -> None:
+        """Alavancagem + plano das duas pernas (hedge mode já é da conta, setado em start())."""
+        self.bot.exchange.set_leverage(sym, config.MARTINGALE_LEVERAGE)
+        saved = self.saved_legs.get(sym) or {}
+        self.pairs[sym] = PairPlan(sym, info, {
+            side: Leg(sym, side, **{k: v for k, v in (saved.get(side) or {}).items() if k in LEG_STATE})
+            for side in SIDES}, since=since)
+
+    def _follow_sheet(self, equity: float, *, announce: bool = True) -> bool:
+        """FOLLOW_SHEET + sizing fixo: 1ª ordem e double first da linha da planilha pela equity (ciclo
+        novo), ajustadas ao perfil da conta (strategy_profiles); stop da linha do PICO de equity, pra não
+        apertar no drawdown (stop pela equity atual subia o piso ao cruzar a fronteira de faixa e disparava
+        na hora). Troca só quando a faixa ou o perfil muda; abaixo da 1ª faixa mantém o que está (env no
+        start). Devolve True se os valores em uso vêm da planilha."""
+        c = config
+        if not (c.MARTINGALE_FOLLOW_SHEET and c.MARTINGALE_FIRST_ORDER_USDT > 0):
+            return False
+        row, stop_row = sheet_row_index(equity), sheet_row_index(max(self.peak, equity))
+        if row is None and stop_row is None:
+            return self._sheet_row is not None
+        profile = self.profile.get()
+        switched, changed = profile != self._profile, False
+        self._profile = profile
+        if row is not None and (switched or row != self._sheet_row):
+            self._sheet_row, changed = row, True
+            p = profile_row(profile, equity)
+            self.first_order, self.double_first = p["first_order"], p["double_first"]
+            self.base = fixed_base_notional(self.first_order, c.MARTINGALE_LEVERAGE, c.MARTINGALE_FIRST_ORDER_IS_NOTIONAL)
+            if self.pairs:   # mesma regra do start(): a 1ª ordem (meia planilha no conservador) cobre o minNotional
+                need = max(float(pl.info.get("minNotional", 0) or 0) for pl in self.pairs.values())
+                self.base = max(self.base, need / (2.0 if self.double_first else 1.0))
+        if stop_row is not None and (switched or stop_row != self._stop_row):
+            self._stop_row, changed = stop_row, True
+            p = profile_row(profile, max(self.peak, equity))
+            self.stop_usdt, self.stop_pct = p["stop_usdt"], p["stop_pct"] or c.MARTINGALE_PORTFOLIO_STOP_PERCENT
+        if changed:
+            label = COINTECH2U_SHEET[self._sheet_row][0] if self._sheet_row is not None else "env"
+            stop = f"${self.stop_usdt:g}" if self.stop_usdt > 0 else f"{self.stop_pct:g}% (piso ${self.stop_floor():.0f})"
+            msg = (f"perfil {profile} ativo · planilha: faixa {label} (pico ${max(self.peak, equity):.0f} → stop {stop}) · "
+                   f"1ª ordem ${self.first_order:g}, double first {'ON' if self.double_first else 'OFF'}")
+            if announce:
+                self._announce(msg)
+            else:
+                logger.info(f"🎰 Martingale: {msg}")
+        return True
+
+    def _refuse(self, why: str) -> None:
+        self.enabled = False
+        self.bot.paused = True
+        logger.error(f"❌ Martingale NÃO iniciada: {why}. Bot pausado.")
+        self.bot.telegram.send_message(f"❌ <b>MARTINGALE NÃO INICIADA</b>\n{why}\nBot pausado.")
+
+    # ---- loop ----
+    def tick(self) -> None:
+        if not self.enabled:
+            return
+        bot, ex, c = self.bot, self.bot.exchange, config
+        try:
+            positions = ex.get_open_positions(force_refresh=True)
+            equity = float(bot.drawdown_equity(ex.get_account_balance()))
+        except Exception as exc:
+            logger.warning(f"⚠️ Martingale: exchange indisponível ({exc}) — tick adiado")
+            return
+        if equity <= 0:   # Bitget/OKX devolvem 0.0 em falha de API: 0 ≤ piso dispararia o stop de portfólio
+            logger.warning("⚠️ Martingale: equity 0 (falha ao ler a conta) — tick adiado")
+            return
+        self.peak = max(self.peak, equity)
+        self._breaker_tick()
+        self._follow_sheet(equity)   # stop novo vale já neste tick; base nova só em ciclo novo (Leg.base)
+        if portfolio_stop_hit(equity, self.peak, self.stop_pct, self.stop_usdt):
+            self._portfolio_stop(positions, equity)
+            return
+        by_key = {f"{p['symbol']}_{p['side']}": p for p in positions}
+        busy = {k.rsplit("_", 1)[0] for k in by_key}
+        for sym in [s for s, p in self.pairs.items() if s in self.excluded and s not in busy
+                    and all(leg.level == 0 for leg in p.legs.values())]:
+            del self.pairs[sym]
+            why = "drenado" if sym in self.drain else "bloqueado pelo dono da conta"
+            self._announce(f"{sym} {why}: ambas as pernas zeradas, par removido")
+        if c.MARTINGALE_AUTO_PAIRS and not bot.paused and not self.breaker.active:   # defensivo: sem par novo
+            self._rebalance(by_key, equity)   # antes do loop: a base do par novo abre neste tick
+        for sym, plan in list(self.pairs.items()):
+            try:
+                price = float(ex.get_symbol_ticker(sym).get("price") or 0)
+            except Exception as exc:
+                logger.warning(f"⚠️ Martingale: preço de {sym} indisponível ({exc})")
+                continue
+            if getattr(ex, "demo", False):
+                # demo: o ticker público é do mainnet; o simulador executa/marca pelo preço DELE (LTC divergiu 3%
+                # e abria/fechava em loop). Com perna aberta, usa o mark da posição; só a base vira pelo ticker.
+                marks = [float(by_key[k].get("mark_price") or 0) for k in (f"{sym}_{s}" for s in SIDES) if k in by_key]
+                price = next((m for m in marks if m > 0), price)
+            if price <= 0:
+                continue
+            for side in SIDES:
+                self._leg_tick(plan, plan.legs[side], by_key.get(f"{sym}_{side}"), price)
+
+    def _leg_tick(self, plan: PairPlan, leg: Leg, pos: Optional[Dict[str, Any]], price: float) -> None:
+        c = config
+        if pos is None:
+            leg.reset()
+            if not getattr(self.bot, "allow_new_cycles", True):   # pré-pago sem crédito: só a base não reabre
+                if plan.symbol not in self._no_credit_logged:
+                    self._no_credit_logged.add(plan.symbol)
+                    logger.info(f"🪫 Martingale: {plan.symbol} sem crédito — ciclo novo ({leg.side}) não abre")
+            elif self.breaker.active:   # freio de mercado: só a base não abre (adições/TP seguem)
+                if plan.symbol not in self._breaker_logged:
+                    self._breaker_logged.add(plan.symbol)
+                    logger.info(f"🛑 Martingale: {plan.symbol} modo defensivo — ciclo novo ({leg.side}) não abre")
+            elif not self.bot.paused and plan.symbol not in self.excluded:
+                self._no_credit_logged.discard(plan.symbol)
+                self._breaker_logged.discard(plan.symbol)
+                self._open(plan, leg, price, k=0)
+            return
+        ex_avg, ex_qty = float(pos["entry_price"]), float(pos["quantity"])
+        if leg.level == 0:          # restart sem estado: a média da exchange é o último fill conhecido
+            leg.level = infer_level(ex_avg * ex_qty, leg.base or self.base, c.MARTINGALE_MULTIPLIER, c.MARTINGALE_MAX_LEVELS,
+                                    self.double_first)
+            leg.last_fill, leg.avg, leg.qty = ex_avg, ex_avg, ex_qty
+            logger.info(f"🔁 Martingale: {leg.side} {plan.symbol} recuperada da exchange (nível {leg.level}, "
+                        f"média {ex_avg}, qty {ex_qty})")
+        elif ex_qty >= leg.qty - 1e-9 or time.time() - leg.last_add_ts >= STALE_READ_GRACE_SECONDS:
+            leg.avg, leg.qty = ex_avg, ex_qty   # exchange já reflete o fill (ou passou a janela): reconcilia
+        if tp_hit(price, leg.side, tp_price(leg.avg, leg.side, c.MARTINGALE_TP_PERCENT)):
+            if self.bot.close_position(pos, f"Martingale TP nível {leg.level}"):
+                leg.reset()
+            return
+        if (not self.bot.paused and plan.symbol not in self.excluded and leg.level < c.MARTINGALE_MAX_LEVELS
+                and time.time() - leg.last_add_ts >= c.MARTINGALE_MIN_ADD_INTERVAL_SECONDS
+                and time.monotonic() >= leg.add_retry_at
+                and add_triggered(price, leg.side, next_trigger(leg.last_fill, leg.side, c.MARTINGALE_STEP_PERCENT))):
+            self._open(plan, leg, price, k=leg.level)
+
+    # ---- seleção automática de pares (docs/MARTINGALE_HEDGE.md, "Seleção automática") ----
+    def _rebalance(self, by_key: Dict[str, Dict[str, Any]], equity: float) -> None:
+        """Par vermelho zerado (ambas as pernas) → melhor candidato verde/amarelo; par vermelho com
+        perna aberta sai no zero-a-zero (RED_EXIT_AT_BREAKEVEN); nº de vagas = moedas da faixa da
+        planilha; vaga livre sem verde/amarelo vai pro 1º vermelho do ranking. Sem score, nada muda."""
+        c = config
+        scores = self.score_cache.get()["scores"] if self.score_cache else {}
+        if not scores:
+            return
+        out = self.excluded                                                # drenando ou bloqueado pelo dono: uma leitura por passada
+        active = lambda: sum(s not in out for s in self.pairs)             # noqa: E731  fora de operação não ocupa vaga
+        row = sheet_row_index(equity)
+        slots = COINTECH2U_SHEET[row][8] if row is not None else active()
+        busy = {k.rsplit("_", 1)[0] for k in by_key}                      # símbolo com posição na exchange
+        order = rank_pairs({b + "USDT": scores.get(b + "USDT", {"color": "unknown"}) for b in sheet_coins(COINTECH2U_GREEN)})
+        pos = {s: i for i, s in enumerate(order)}
+        color = lambda s: scores.get(s, {}).get("color", "unknown")  # noqa: E731
+        missing = getattr(self.bot.exchange, "missing_symbols", ())   # contrato inexistente neste ambiente (40034)
+        free = [s for s in order if s not in self.pairs and s not in busy and s not in out and s not in missing]
+        candidates = [s for s in free if color(s) in ("green", "yellow")]
+        reds = [s for s in free if color(s) == "red"]      # só pra vaga livre: 1º do ranking mesmo vermelho
+        now = time.time()
+        # zerada = exchange sem posição E perna local já resetada (leitura vazia transitória não troca par)
+        flat = sorted((s for s, p in self.pairs.items() if s not in busy and s not in out
+                       and all(leg.level == 0 for leg in p.legs.values())),
+                      key=lambda s: -pos.get(s, len(order)))  # pior 1º
+        for sym in flat:
+            if active() <= slots:
+                break
+            del self.pairs[sym]
+            self._announce(f"soltando vaga de {sym} (faixa da planilha pede {slots} moeda(s))")
+        for sym in flat:
+            if sym not in self.pairs or color(sym) != "red" or now - self.pairs[sym].since < c.MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES * 60:
+                continue
+            new = self._take(candidates, now)
+            if new is None:
+                break
+            del self.pairs[sym]
+            self._announce(f"trocando slot {sym} → {new} ({sym[:-4]} vermelho: {'; '.join(scores[sym].get('reasons') or [])}; "
+                           f"{new[:-4]} {'verde' if color(new) == 'green' else 'amarelo'}, {pos[new] + 1}º no ranking)")
+        if c.MARTINGALE_RED_EXIT_AT_BREAKEVEN:
+            # Par vermelho com perna aberta quase nunca zera (a perna que bate TP reabre na hora):
+            # no zero-a-zero fecha as duas a mercado e cede a vaga. Só mexe em posição presente na
+            # leitura; o candidato é só espiado até o fechamento confirmar.
+            for sym in sorted((s for s in self.pairs if s in busy), key=lambda s: -pos.get(s, len(order))):
+                if color(sym) != "red" or now - self.pairs[sym].since < c.MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES * 60:
+                    continue
+                open_legs = [by_key[k] for k in (f"{sym}_{side}" for side in SIDES) if k in by_key]
+                pnl = sum(float(p.get("unrealized_pnl") or 0) for p in open_legs)
+                if pnl < c.MARTINGALE_RED_EXIT_MIN_PNL_USDT:
+                    continue
+                new = self._peek(candidates)
+                if new is None:
+                    break
+                self._announce(f"fechando {sym} no zero-a-zero ({pnl:+.2f}$) para liberar vaga: {sym[:-4]} vermelho "
+                               f"({'; '.join(scores[sym].get('reasons') or [])}); candidato {new[:-4]} "
+                               f"{'verde' if color(new) == 'green' else 'amarelo'} {pos[new] + 1}º")
+                for p in open_legs:
+                    if not self.bot.close_position(p, "Martingale: par vermelho saindo no zero-a-zero"):
+                        logger.error(f"❌ Martingale: fechamento de {p['side']} {sym} falhou — par mantido na vaga")
+                        break
+                    self.pairs[sym].legs[p["side"]].reset()
+                else:
+                    del self.pairs[sym]
+                    if sym in out:               # a vaga já foi reocupada quando saiu de operação
+                        continue
+                    self._take(candidates, now)
+                    self._announce(f"trocando slot {sym} → {new} ({new[:-4]} {pos[new] + 1}º no ranking)")
+        while active() < slots:
+            new = self._take(candidates, now)
+            if new is not None:
+                self._announce(f"ocupando vaga livre com {new} ({pos[new] + 1}º no ranking; faixa pede {slots} moeda(s))")
+                continue
+            new = self._take(reds, now)
+            if new is None:
+                if now - self._no_candidate_logged_at >= 3600:   # tick é ~2s; avisa 1×/hora
+                    self._no_candidate_logged_at = now
+                    logger.info(f"🎰 Martingale: faixa pede {slots} moeda(s), {active()} ativa(s) — nenhuma verde/amarela elegível no score")
+                break
+            self._announce(f"ocupando vaga livre com {new} ({pos[new] + 1}º no ranking, vermelho: "
+                           f"{'; '.join(scores[new].get('reasons') or [])}; faixa pede {slots} moeda(s))")
+
+    def _peek(self, candidates: List[str]) -> Optional[str]:
+        """1º candidato cuja 1ª ordem cobre o minNotional (descarta os que não cabem); não ocupa vaga."""
+        c = config
+        first_fill = level_notional(self.base, c.MARTINGALE_MULTIPLIER, 0, self.double_first)
+        while candidates:
+            info = self.bot.exchange.get_symbol_info(candidates[0]) or {}
+            if first_fill >= float(info.get("minNotional", 0) or 0):
+                return candidates[0]
+            logger.info(f"⏭️ Martingale: candidato {candidates[0]} pulado — 1ª ordem ${first_fill:.2f} < minNotional {info.get('minNotional')}")
+            candidates.pop(0)
+        return None
+
+    def _take(self, candidates: List[str], now: float) -> Optional[str]:
+        """Próximo candidato que cabe; já entra em self.pairs."""
+        sym = self._peek(candidates)
+        if sym is not None:
+            candidates.pop(0)
+            self._add_pair(sym, self.bot.exchange.get_symbol_info(sym) or {}, since=now)
+        return sym
+
+    def _breaker_tick(self) -> None:
+        """Amostra o BTC e, em trip/release, loga 1 linha, avisa no Telegram e salva o state (o worker expõe o
+        evento ao dashboard/Web Push pelo bot_state). Nunca levanta pro tick."""
+        try:
+            ev = self.breaker.tick()
+        except Exception as exc:
+            logger.warning(f"⚠️ Freio de mercado: avaliação falhou ({exc})")
+            return
+        if ev is None:
+            return
+        hold = self.breaker.cfg.hold_minutes
+        msg = (f"🛑 Freio de mercado: {ev['reason']}. Sem rodadas novas por {hold:g} min." if ev["kind"] == "trip"
+               else f"✅ Freio de mercado liberado: {ev['reason']}.")
+        logger.warning(msg)
+        self.bot.telegram.send_message(msg)
+        try:
+            self.bot.save_state()
+        except Exception as exc:
+            logger.warning(f"⚠️ Freio de mercado: estado não salvo: {exc}")
+
+    def _announce(self, msg: str) -> None:
+        logger.info(f"🎰 Martingale: {msg}")
+        self.bot.telegram.send_message(f"🎰 <b>Martingale</b>: {msg}")
+
+    def _portfolio_stop(self, positions: List[Dict[str, Any]], equity: float) -> None:
+        self.stops += 1
+        floor = self.stop_floor()
+        logger.error(f"🛑 Martingale: STOP DE PORTFÓLIO — equity ${equity:.2f} ≤ piso ${floor:.2f} "
+                     f"(pico ${self.peak:.2f}). Fechando {len(positions)} posição(ões) e pausando o bot.")
+        failed = [p for p in positions if not self.bot.close_position(p, "Stop de portfólio")]
+        for plan in self.pairs.values():
+            for leg in plan.legs.values():
+                leg.reset()
+        self.bot.paused = True
+        peak, self.peak = self.peak, equity       # próximo ciclo (se um humano retomar) mede do zero
+        self.bot.telegram.send_message(
+            f"🛑 <b>MARTINGALE — STOP DE PORTFÓLIO</b>\nEquity ${equity:.2f} caiu ${peak - equity:.2f} "
+            f"do pico ${peak:.2f}. {len(positions) - len(failed)} posição(ões) fechadas a mercado"
+            + (f", {len(failed)} FALHARAM ({', '.join(p['symbol'] + ' ' + p['side'] for p in failed)}) — verifique na exchange"
+               if failed else "")
+            + ".\nBot PAUSADO: retome com /resume só depois de decidir se continua."
+        )
+
+    # ---- execução ----
+    def _open(self, plan: PairPlan, leg: Leg, price: float, *, k: int) -> bool:
+        """Fill do nível k (0 = base) a mercado. Atualiza o estado da perna (média/qty locais
+        a partir do próprio fill; a exchange reconcilia quando refletir a qty)."""
+        bot, ex, c = self.bot, self.bot.exchange, config
+        sym, side = plan.symbol, leg.side
+        if sym in getattr(ex, "missing_symbols", ()):
+            # 40034 na margin-mode/alavancagem/ordem: o demo da Bitget não tem este contrato; sem isto
+            # a vaga repetia a ordem a cada tick (AAVE/ARB, 04/12/26). _rebalance não o escolhe de novo.
+            if self.pairs.pop(sym, None) is not None:
+                logger.warning(f"⚠️ Martingale: {sym} não existe nesta exchange/ambiente (40034) — vaga liberada")
+            return False
+        # ciclo novo (k=0) nasce com a base atual; adições seguem a base com que a escada abriu
+        base = self.base if k == 0 else (leg.base or self.base)
+        notional = level_notional(base, c.MARTINGALE_MULTIPLIER, k, self.double_first)
+        qty = _round_qty_for_min_notional(notional / price, price, plan.info)
+        if qty <= 0:
+            return False
+        what = "abrindo base" if k == 0 else f"adicionando nível {k}"
+        logger.info(f"🎰 Martingale: {what} {side} {sym} qty {qty} (~${qty * price:.2f}) @ ~{price}")
+        order = ex.place_market_order(symbol=sym, side="BUY" if side == "LONG" else "SELL",
+                                      position_side=side, quantity=qty)
+        if not order:
+            if k > 0:
+                # 45121 (mark vs market) no LINK SHORT, 05/12/26: sem isto a adição era retentada a cada tick.
+                leg.add_retry_at = time.monotonic() + ADD_RETRY_BACKOFF_S
+                logger.warning(f"⚠️ Martingale: {side} {sym} adição nível {k} recusada — nova tentativa em "
+                               f"{ADD_RETRY_BACKOFF_S / 60:.0f} min")
+                return False
+            logger.error(f"❌ Martingale: ordem {what} {side} {sym} falhou")
+            # Genérico pros códigos que não tratamos um a um (40805 "Unsupported operation" no CRV,
+            # 05/12/26): a base que a exchange recusa seguidas vezes não vai abrir no tick seguinte.
+            self._base_rejects[sym] = self._base_rejects.get(sym, 0) + 1
+            if self._base_rejects[sym] >= BASE_REJECT_LIMIT:
+                mark = getattr(ex, "_mark_missing", None)   # Bitget persiste; _rebalance não o escolhe de novo
+                if mark:
+                    mark(sym)
+                self.pairs.pop(sym, None)
+                self._base_rejects.pop(sym, None)
+                logger.warning(f"⚠️ Martingale: {sym} base rejeitada {BASE_REJECT_LIMIT}× seguidas — vaga liberada")
+            return False
+        fill = _fill_price(order, price, f"Martingale {what} {side} {sym}")
+        if k == 0:
+            leg.reset()
+            leg.base = base
+            self._base_rejects.pop(sym, None)
+        leg.add_retry_at = 0.0
+        leg.avg, leg.qty = add_fill(leg.avg, leg.qty, fill, float(order.get("executedQty") or 0) or qty)
+        # Degrau medido do pior entre fill e mark: um fill acima do mercado (book raso do testnet,
+        # 08/11/26) deixaria o próximo gatilho já satisfeito no tick seguinte.
+        leg.last_fill = min(fill, price) if side == "LONG" else max(fill, price)
+        leg.level, leg.last_add_ts = k + 1, time.time()
+        if k == 0:
+            bot.ledger.record_trade_opened(
+                symbol=sym, signal=f"MARTINGALE_{side}", side=side, quantity=qty,
+                order_size=qty * fill / max(float(c.MARTINGALE_LEVERAGE), 1.0), entry_price=fill,
+                stop_loss=None, take_profit=tp_price(fill, side, c.MARTINGALE_TP_PERCENT),
+                strategy_name=STRATEGY_TYPE, strategy_type=STRATEGY_TYPE,
+            )
+            bot.positions.open(symbol=sym, side=side, entry_price=fill, quantity=qty,
+                               strategy_name=STRATEGY_TYPE, strategy_type=STRATEGY_TYPE)
+            bot.telegram.send_trade_alert(symbol=sym, action=f"OPEN_{side}", price=fill, quantity=qty,
+                                          strategy_name=STRATEGY_TYPE)
+        logger.info(f"✅ Martingale: {side} {sym} nível {leg.level}/{c.MARTINGALE_MAX_LEVELS} @ {fill}; "
+                    f"próxima adição em {next_trigger(leg.last_fill, side, c.MARTINGALE_STEP_PERCENT):.6g}")
+        return True

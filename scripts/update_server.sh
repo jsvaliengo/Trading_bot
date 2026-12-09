@@ -126,6 +126,13 @@ if [[ "${bot_instances:-0}" -gt 1 ]]; then
   exit 1
 fi
 
+# Trava de deploy: o supervisor em runtime do dashboard (worker_supervisor.py) pula seus ciclos
+# enquanto este arquivo existir (< 10 min), senão relançaria um worker entre o quit e o relançamento abaixo.
+DEPLOY_LOCK="$RUNTIME_DIR/deploy.lock"
+mkdir -p "$RUNTIME_DIR"
+date +%s > "$DEPLOY_LOCK"
+trap 'rm -f "$DEPLOY_LOCK"' EXIT
+
 # Mata o wrapper PRIMEIRO — senão ele relança o bot logo após o kill abaixo.
 # `|| log ...` evita que o set -e derrube o deploy se stop_pattern retornar !=0
 # (straggler imortal): preferimos seguir e relançar a deixar o bot fora do ar.
@@ -149,6 +156,21 @@ fi
 
 # Fecha sessão screen anterior (se sobrou) para evitar duplicidade.
 screen -S "$SCREEN_NAME" -X quit >/dev/null 2>&1 || true
+
+# Escrito ANTES de subir o bot: o dashboard lê deploy_sha uma vez no boot
+# (versão ?v= dos assets); escrever depois faria o processo novo ver o SHA antigo.
+mkdir -p "$RUNTIME_DIR"
+DEPLOY_INFO_FILE="$RUNTIME_DIR/deploy_info.json"
+cat > "$DEPLOY_INFO_FILE" <<EOF
+{
+  "deployed_at_utc": "$(date -u '+%Y-%m-%dT%H:%M:%SZ')",
+  "deploy_sha": "$DEPLOY_SHA",
+  "deploy_ref": "$DEPLOY_REF",
+  "deploy_actor": "$DEPLOY_ACTOR",
+  "host": "$(hostname)"
+}
+EOF
+log "Metadados de deploy salvos em $DEPLOY_INFO_FILE"
 
 log "Subindo nova sessão screen '$SCREEN_NAME' via wrapper de auto-restart..."
 chmod +x "$BOT_WRAPPER" 2>/dev/null || true
@@ -180,17 +202,27 @@ else
   exit 1
 fi
 
-mkdir -p "$RUNTIME_DIR"
-DEPLOY_INFO_FILE="$RUNTIME_DIR/deploy_info.json"
-cat > "$DEPLOY_INFO_FILE" <<EOF
-{
-  "deployed_at_utc": "$(date -u '+%Y-%m-%dT%H:%M:%SZ')",
-  "deploy_sha": "$DEPLOY_SHA",
-  "deploy_ref": "$DEPLOY_REF",
-  "deploy_actor": "$DEPLOY_ACTOR",
-  "host": "$(hostname)"
-}
-EOF
-log "Metadados de deploy salvos em $DEPLOY_INFO_FILE"
+# Workers por conta (fase 3): um screen 'bot-accN' por runtime/accounts/N/worker.enabled
+# (marcador criado pelo painel ou à mão). O wrapper já foi encerrado acima (WRAPPER_PROCESS_PATTERN casa
+# todos os run_bot_loop.sh), então aqui só resta o python do worker. Diretório sem
+# marcador = worker parado e não relançado. Sem runtime/accounts/ nada acontece.
+# Fora do deploy quem liga/desliga é o supervisor em runtime (mesmo start_worker.sh).
+for acc_dir in "$RUNTIME_DIR"/accounts/[0-9]*/; do
+  acc_dir="${acc_dir%/}"
+  acc="$(basename "$acc_dir")"
+  [[ -d "$acc_dir" && "$acc" =~ ^[0-9]+$ && "$acc" != "1" ]] || continue
+  worker_screen="bot-acc${acc}"
+  worker_pattern="python.*-m[[:space:]]+trading_bot\\.core\\.worker[[:space:]]+${acc}([[:space:]]|\$)"
+  stop_pattern "Worker da conta $acc" "$worker_pattern" 8 \
+    || log "AVISO: worker da conta $acc sobreviveu ao SIGKILL — seguindo mesmo assim."
+  screen -S "$worker_screen" -X quit >/dev/null 2>&1 || true
+  if [[ ! -f "$acc_dir/worker.enabled" ]]; then
+    log "Conta $acc sem worker.enabled — worker não relançado."
+    continue
+  fi
+  PROJECT_DIR="$PROJECT_DIR" PYTHON_BIN="$PYTHON_BIN" BOT_WRAPPER="$BOT_WRAPPER" RUNTIME_DIR="$RUNTIME_DIR" \
+    bash "$(dirname "${BASH_SOURCE[0]}")/start_worker.sh" "$acc" 2>&1 | while IFS= read -r line; do log "$line"; done \
+    || log "AVISO: start_worker.sh falhou para a conta $acc — o supervisor em runtime tenta de novo."
+done
 
 log "Concluído."

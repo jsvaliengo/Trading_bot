@@ -1,0 +1,593 @@
+"""
+Plataforma › Contas: rotas JSON do painel + cliente só-leitura da Bitget para contas sem bot.
+
+Segredos: secret/passphrase nunca voltam ao browser (só `key_last4`); "Testar conexão" devolve a
+mensagem da corretora, nunca a chave. Conta sem bot neste processo vira um `ReadOnlyAccount`:
+o mesmo shape que `collect_*` lê do bot (exchange, known_positions, paused...), alimentado pela
+Bitget com as chaves da conta. Só leitura: Pausar/Retomar/Fechar respondem 409 nessas contas.
+Conta com worker próprio (`runtime/accounts/N/`, fase 3) vira um `WorkerAccount`: estado e trades vêm dos
+arquivos do worker e Pausar/Retomar/Fechar escrevem `control.json` (docs/PLATAFORMA.md §4).
+"""
+
+from __future__ import annotations
+
+import glob
+import json
+import logging
+import os
+import threading
+import time
+from datetime import datetime
+from typing import Any, Dict, Optional
+
+from flask import Flask, current_app, jsonify, request
+
+from ..core import control_file
+from ..core.bot_state_serde import BotStatePersistence
+from ..core.config import config
+from ..core.martingale import portfolio_stop_floor
+from ..services.martingale_pair_score import COINTECH2U_RED, rank_pairs, rank_score, sheet_coins
+from ..services.pair_blocklist import MAX_BLOCKED, UNIVERSE
+from ..services.strategy_profiles import PROFILES, default_profile_for, profile_row
+from . import auth, credits, fx, worker_supervisor
+from .data import collect_summary
+from .auth import admin_required, login_required
+from .platform import ENVIRONMENTS
+
+logger = logging.getLogger(__name__)
+
+EXCHANGES = ("bitget",)
+POSITIONS_TTL_S = 5.0
+STATE_TTL_S = 2.0        # releitura do bot_state.*.json do worker
+WORKER_STALE_S = 300.0   # log do worker parado há mais que isto = não está rodando (mesmo piso do heartbeat)
+ACK_TIMEOUT_S = 15.0     # espera pelo ack de um comando em control_ack.json
+ACK_POLL_S = 0.5
+
+
+def _bad(msg: str, status: int = 400):
+    return jsonify({"ok": False, "error": msg}), status
+
+
+def exchange_client(exchange: str, creds: Dict[str, str], environment: str = "demo", runtime_dir: Optional[str] = None):
+    """Cliente privado da exchange com as chaves da conta (sem testar no construtor), no ambiente DA CONTA."""
+    if exchange != "bitget":
+        raise LookupError(f"exchange {exchange!r} sem cliente de plataforma")
+    from ..infra.bitget_client import BitgetConnection
+    return BitgetConnection(credentials=creds, demo=environment != "prod", runtime_dir=runtime_dir)
+
+
+def probe(exchange: str, creds: Dict[str, str], environment: str = "demo") -> Dict[str, Any]:
+    """Chamada read-only (saldo USDT-M + nº de posições). {ok, equity, available, positions} ou {ok: False, error}."""
+    if not all(creds.get(k) for k in ("api_key", "api_secret", "passphrase")):
+        return {"ok": False, "error": "conta sem chaves cadastradas"}
+    try:
+        client = exchange_client(exchange, creds, environment)
+        acct = client._fetch_account()
+        positions = client.get_open_positions()
+    except Exception as exc:   # BitgetApiError/ConnectionError/requests: a mensagem da corretora vai pro usuário
+        return {"ok": False, "error": str(exc)[:200] or exc.__class__.__name__}
+    return {"ok": True, "equity": acct["margin_balance"], "available": acct["available"], "positions": len(positions)}
+
+
+class ReadOnlyAccount:
+    """Handle de uma conta sem bot: o que `collect_live/summary/positions/fills` leem de um bot, mas vindo
+    direto da exchange. `known_positions` = posições abertas na corretora (cache de 5 s)."""
+
+    readonly = True
+    running = False
+    paused = False
+    trade_store = None
+    initial_capital = 0.0
+    last_known_balance = 0.0
+    _positions_lock = None
+
+    def __init__(self, exchange_client) -> None:
+        self.exchange = exchange_client
+        self._lock = threading.Lock()
+        self._positions: Dict[str, Dict[str, Any]] = {}
+        self._positions_at = float("-inf")
+
+    @property
+    def known_positions(self) -> Dict[str, Dict[str, Any]]:
+        with self._lock:
+            if time.monotonic() - self._positions_at > POSITIONS_TTL_S:
+                try:
+                    live = self.exchange.get_open_positions() or []
+                except Exception as exc:
+                    logger.warning(f"Posições da conta só-leitura indisponíveis: {exc}")
+                    live = []
+                self._positions = {f"{p['symbol']}_{p['side']}": {"symbol": p["symbol"], "side": p["side"],
+                                   "entry_price": p.get("entry_price"), "quantity": p.get("quantity"),
+                                   "strategy_name": "exchange", "strategy_type": "exchange"} for p in live}
+                self._positions_at = time.monotonic()
+            return dict(self._positions)
+
+
+def worker_runtime_dir(account_id: int) -> Optional[str]:
+    """`runtime/accounts/N` se a conta tem worker (marcador worker.enabled ou bot_state já gravado), senão None."""
+    d = os.path.join(str(getattr(config, "RUNTIME_DIR", "runtime")), "accounts", str(account_id))
+    if os.path.exists(os.path.join(d, "worker.enabled")) or glob.glob(os.path.join(d, "bot_state.*.json")):
+        return d
+    return None
+
+
+def portfolio_stop(store, bot, live: Dict[str, Any]) -> Optional[Dict[str, float]]:
+    """Piso REAL do stop de portfólio da conta: o saldo total em que o robô fecha tudo (`floor_usd`), o pico de onde
+    ele é medido, o limite em % do pico e a folga em $ até ele. O painel usa isto como "limite de queda" no lugar do
+    limite fixo do forward test. Com o runner do martingale neste processo vem dele (`ladder`); numa conta com worker,
+    a mesma conta do runner com o pico gravado pelo worker e o perfil da conta (linha da planilha pela
+    max(pico, equity), como no preview da troca de perfil). None quando não dá para afirmar o piso: conta só-leitura,
+    worker sem pico de martingale, banca abaixo da 1ª faixa ou perfil ilegível."""
+    try:
+        equity = float((live.get("summary") or {}).get("last_balance") or 0.0)
+    except (TypeError, ValueError):
+        return None
+    m = live.get("martingale") or {}
+    floor, peak = m.get("portfolio_stop_equity"), m.get("peak_equity")
+    if floor is None and isinstance(bot, WorkerAccount):
+        try:
+            peak = float(bot._state.get("martingale_peak_equity") or 0.0)
+            row = profile_row(store.account_profile(bot.account_id), max(peak, equity)) if peak > 0 and equity > 0 else None
+        except Exception:
+            return None
+        if row is None:
+            return None
+        floor = portfolio_stop_floor(peak, row["stop_pct"] or config.MARTINGALE_PORTFOLIO_STOP_PERCENT, row["stop_usdt"])
+    try:
+        floor, peak = float(floor), float(peak)
+    except (TypeError, ValueError):
+        return None
+    if not (equity > 0 and 0 < floor < peak):
+        return None
+    return {"floor_usd": round(floor, 2), "peak_usd": round(peak, 2),
+            "limit_pct": round((peak - floor) / peak * 100.0, 1), "room_usd": round(equity - floor, 2)}
+
+
+def has_bot(account_id: int) -> bool:
+    """Conta com bot neste processo ou worker próprio: o painel mostra os controles (data-has-bot)."""
+    return account_id in current_app.config["BOTS"] or worker_runtime_dir(account_id) is not None
+
+
+def _newest(pattern: str) -> Optional[str]:
+    paths = glob.glob(pattern)
+    return max(paths, key=os.path.getmtime) if paths else None
+
+
+class WorkerAccount(ReadOnlyAccount):
+    """Handle de uma conta com worker próprio (`runtime/accounts/N/`): o que `collect_*`/pnl_report leem de
+    um bot, vindo dos arquivos do worker — estado do `bot_state.*.json` (cache de 2 s), trades do
+    `trades.*.db` (mesmo TradeStore) — e exchange com as chaves da conta (saldo, mark price, extrato), como
+    a só-leitura. Pausar/Retomar escrevem `paused` no control.json (sem ack: o worker aplica no próximo ciclo
+    e salva o state); fechar posição/tudo vira comando com ack em até ACK_TIMEOUT_S."""
+
+    readonly = False
+
+    def __init__(self, exchange_client, runtime_dir: str, account_id: int = 0) -> None:
+        super().__init__(exchange_client)
+        self.runtime_dir = runtime_dir
+        self.account_id = account_id
+        self._state_cache: Dict[str, Any] = {}
+        self._state_at = float("-inf")
+        self._store = None
+
+    @property
+    def _state(self) -> Dict[str, Any]:
+        with self._lock:
+            if time.monotonic() - self._state_at > STATE_TTL_S:
+                path = _newest(os.path.join(self.runtime_dir, "bot_state.*.json"))
+                try:
+                    with open(path, encoding="utf-8") as f:
+                        raw = json.load(f)
+                except (TypeError, OSError, ValueError):   # sem state ainda / escrita em curso
+                    raw = None
+                if isinstance(raw, dict):
+                    self._state_cache = raw
+                self._state_at = time.monotonic()
+            return self._state_cache
+
+    @property
+    def trade_store(self):
+        if self._store is None:
+            path = _newest(os.path.join(self.runtime_dir, "trades.*.db"))
+            if path is not None:   # não cria o .db no lugar do worker: sem arquivo = sem histórico ainda
+                from ..core.trade_store import TradeStore
+                self._store = TradeStore(path)
+        return self._store
+
+    @property
+    def paused(self) -> bool:
+        return bool(self._state.get("paused", True))   # worker nasce pausado (START_PAUSED)
+
+    @paused.setter
+    def paused(self, value: bool) -> None:
+        control_file.write_control(self.runtime_dir, paused=bool(value))
+
+    @property
+    def breaker(self) -> Optional[Dict[str, Any]]:
+        return self._state.get("breaker")
+
+    @property
+    def defensive(self) -> bool:
+        return bool((self._state.get("breaker") or {}).get("manual"))
+
+    @defensive.setter
+    def defensive(self, on: bool) -> None:
+        control_file.write_control(self.runtime_dir, defensive=bool(on))
+
+    @property
+    def running(self) -> bool:
+        log = _newest(os.path.join(self.runtime_dir, "trading_bot.*.log"))
+        return log is not None and time.time() - os.path.getmtime(log) < WORKER_STALE_S
+
+    @property
+    def known_positions(self) -> Dict[str, Dict[str, Any]]:
+        return BotStatePersistence.deserialize_known_positions(self._state.get("known_positions"))
+
+    @property
+    def start_time(self) -> Optional[datetime]:
+        try:
+            return datetime.fromisoformat(self._state["start_time"])
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    @property
+    def peak_equity(self) -> float:
+        return float(self._state.get("martingale_peak_equity") or self._state.get("donchian_peak_equity") or 0.0)
+
+    initial_capital = property(lambda self: float(self._state.get("initial_capital") or 0.0))
+    total_pnl = property(lambda self: float(self._state.get("total_pnl") or 0.0))
+    daily_realized_pnl = property(lambda self: float(self._state.get("daily_realized_pnl") or 0.0))
+    closed_trades_count = property(lambda self: int(self._state.get("closed_trades_count") or 0))
+    martingale_legs = property(lambda self: dict(self._state.get("martingale_legs") or {}))   # {sym: {side: {level, qty, …}}}
+    peak_prices = property(lambda self: dict(self._state.get("peak_prices") or {}))
+    trail_floors = property(lambda self: dict(self._state.get("trail_floors") or {}))
+    trailing_activated = property(lambda self: dict(self._state.get("trailing_activated") or {}))
+
+    def _command(self, cmd: str, **fields: Any) -> None:
+        """Escreve o comando no control.json e espera o ack do worker. RuntimeError com o erro do worker;
+        TimeoutError se não respondeu em ACK_TIMEOUT_S (worker parado ou ciclo lento)."""
+        cmd_id = control_file.append_command(self.runtime_dir, cmd, **fields)
+        deadline = time.monotonic() + ACK_TIMEOUT_S
+        while True:
+            ack = control_file.find_ack(self.runtime_dir, cmd_id)
+            if ack is not None:
+                if not ack.get("ok"):
+                    raise RuntimeError(str(ack.get("error") or "o worker recusou o comando"))
+                return
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"o worker da conta não respondeu em {ACK_TIMEOUT_S:.0f} s (comando {cmd} fica na fila)")
+            time.sleep(ACK_POLL_S)
+
+    def _close_all_positions_daily_target(self, reason: str) -> None:
+        self._command("close_all", reason=reason)
+
+    def close_position_manual(self, symbol: str, reason: str = "Manual (dashboard)", side: Optional[str] = None) -> bool:
+        self._command("close_position", symbol=symbol, side=side, reason=reason)
+        return True
+
+
+def _owned(store, account_id: int) -> Optional[Dict[str, Any]]:
+    """Conta se existe e é do usuário logado (admin: qualquer); None caso contrário."""
+    acc = store.account(account_id)
+    user = auth.current_user()
+    if acc is None or (acc["user_id"] != user["id"] and user["role"] != "admin"):
+        return None
+    return acc
+
+
+def _check_and_auto_profile(store, account_id: int, result: Dict[str, Any]) -> None:
+    """Grava a checagem e, enquanto o usuário não escolheu perfil (auto=1), define o perfil pela banca.
+    Checagem ok numa conta fora do processo liga o marcador do worker (nasce pausado; o supervisor sobe o screen)."""
+    store.record_account_check(account_id, result["ok"], "" if result["ok"] else result["error"])
+    profile = default_profile_for(result.get("equity")) if result["ok"] else None
+    if profile and store.account(account_id)["strategy_profile_auto"]:
+        store.set_account_profile(account_id, profile, auto=True)
+    if result["ok"] and account_id not in current_app.config["BOTS"] and worker_supervisor.set_marker(account_id, True):
+        logger.info(f"🧰 Conta {account_id}: worker.enabled criado (chaves ok) — o supervisor sobe o worker pausado")
+
+
+def _process_scores() -> Dict[str, Any]:
+    """Score das moedas calculado pelo runner de um bot DESTE processo (dado público de mercado, igual pra toda
+    conta). Sem runner com seleção automática devolve vazio: a página Moedas lista sem a avaliação, em vez de
+    subir uma thread de score só pra ela."""
+    for bot in current_app.config["BOTS"].values():
+        cache = getattr(getattr(bot, "martingale", None), "score_cache", None)
+        if cache is not None:
+            return cache.get()
+    return {"scores": {}, "updated_at": None}
+
+
+def blocklist_payload(store, acc: Dict[str, Any]) -> Dict[str, Any]:
+    """Página Moedas: as moedas que o robô pode escolher (com a avaliação e a posição no ranking, quando há score),
+    quais o dono bloqueou e o teto de bloqueio. `avoided` = moedas que a estratégia já não opera (informativo): as
+    vermelhas fixas e as da PAIR_BLACKLIST da plataforma, que por isso também não aparecem como opção."""
+    sc = _process_scores()
+    coins = sheet_coins(UNIVERSE)
+    scores = {c: sc["scores"].get(c + "USDT") or {"color": "unknown"} for c in coins}
+    order = [s[:-4] for s in rank_pairs({c + "USDT": scores[c] for c in coins})]
+    rank = {c: i + 1 for i, c in enumerate(c for c in order if rank_score(scores[c]) is not None)}
+    return {"ok": True, "blocked": store.account_blocked(acc["id"]), "max_blocked": MAX_BLOCKED,
+            "coins": [{"coin": c, "color": scores[c].get("color", "unknown"), "reasons": list(scores[c].get("reasons") or []),
+                       "rank": rank.get(c)} for c in coins],
+            "avoided": [c for c in UNIVERSE if c not in coins] + list(COINTECH2U_RED), "scores_updated_at": sc["updated_at"],
+            "has_bot": has_bot(acc["id"]), "can_edit": acc["user_id"] == auth.current_user()["id"]}
+
+
+def _keys(body: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    keys = {k: str(body.get(k) or "").strip() for k in ("api_key", "api_secret", "passphrase")}
+    return keys if all(keys.values()) else None
+
+
+def register(app: Flask) -> None:
+    app.config.setdefault("HANDLES", {})   # account_id → ReadOnlyAccount (descartado ao trocar as chaves)
+
+    @app.before_request
+    def _csrf_on_account_posts():
+        if request.method == "POST" and request.path.startswith("/api/accounts") and not auth.csrf_ok():
+            return _bad("Sessão expirada, recarregue a página.", 400)
+
+    @app.route("/api/accounts")
+    @login_required
+    def list_accounts():
+        store, user = current_app.config["PLATFORM"], auth.current_user()
+        rows = store.all_accounts() if user["role"] == "admin" else store.accounts_for(user["id"])
+        # conta do bot deste processo segue BITGET_DEMO (a coluna do banco não é editável nela)
+        bot_env = "demo" if getattr(config, "BITGET_DEMO", False) else "prod"
+        return jsonify({"accounts": [{**a, "has_bot": has_bot(a["id"]),
+                                      "worker_enabled": os.path.exists(worker_supervisor.marker_path(a["id"])),
+                                      **({"environment": bot_env} if a["id"] in current_app.config["BOTS"] else {})}
+                                     for a in rows]})
+
+    @app.route("/api/accounts", methods=["POST"])
+    @login_required
+    def create_account():
+        store, user = current_app.config["PLATFORM"], auth.current_user()
+        body = request.get_json(silent=True) or {}
+        exchange = str(body.get("exchange") or "bitget").lower()
+        if exchange not in EXCHANGES:
+            return _bad("exchange não suportada")
+        keys = _keys(body)
+        if keys is None:
+            return _bad("API key, secret e passphrase são obrigatórios")
+        owner = int(body.get("user_id") or user["id"]) if user["role"] == "admin" else int(user["id"])
+        if store.user(owner) is None:
+            return _bad("dono não existe", 404)
+        environment = str(body.get("environment") or "demo").lower()
+        if environment not in ENVIRONMENTS:
+            return _bad("ambiente precisa ser demo ou prod")
+        from .asaas import cpf_digits
+        cpf = cpf_digits(body.get("cpf"))   # obrigatório: sem CPF a compra de créditos por PIX trava
+        if cpf is None:
+            return _bad("CPF obrigatório (11 dígitos, com dígito verificador válido)")
+        try:
+            account_id = store.create_account(owner, exchange, str(body.get("label") or "").strip()[:64],
+                                              environment=environment, **keys)
+        except RuntimeError as exc:   # sem segredo da plataforma: não dá pra cifrar
+            return _bad(str(exc), 503)
+        store.set_account_cpf(account_id, cpf)
+        _check_and_auto_profile(store, account_id, probe(exchange, keys, environment))
+        logger.info(f"🧩 Conta {account_id} ({exchange}) criada para o usuário {owner} por {user['username']!r}")
+        return jsonify({"ok": True, "account": store.account(account_id)}), 201
+
+    @app.route("/api/accounts/<int:account_id>/label", methods=["POST"])
+    @login_required
+    def account_label(account_id: int):
+        store = current_app.config["PLATFORM"]
+        if _owned(store, account_id) is None:
+            return _bad("conta não existe", 404)
+        label = str((request.get_json(silent=True) or {}).get("label") or "").strip()[:64]
+        if not label:
+            return _bad("rótulo vazio")
+        store.set_account_label(account_id, label)
+        return jsonify({"ok": True, "account": store.account(account_id)})
+
+    @app.route("/api/accounts/<int:account_id>/environment", methods=["POST"])
+    @login_required
+    def account_environment(account_id: int):
+        store = current_app.config["PLATFORM"]
+        if _owned(store, account_id) is None:
+            return _bad("conta não existe", 404)
+        if account_id in current_app.config["BOTS"]:
+            return _bad("a conta do bot deste processo segue o ambiente do processo (BITGET_DEMO)")
+        environment = str((request.get_json(silent=True) or {}).get("environment") or "").lower()
+        if environment not in ENVIRONMENTS:
+            return _bad("ambiente precisa ser demo ou prod")
+        # o worker nasce com o ambiente da conta: desliga (marcador fora) e a próxima checagem ok religa no ambiente novo
+        if worker_supervisor.set_marker(account_id, False):
+            logger.info(f"🧰 Conta {account_id}: worker.enabled removido ao trocar ambiente — religa na próxima checagem ok")
+        store.set_account_environment(account_id, environment)
+        current_app.config["HANDLES"].pop(account_id, None)   # o próximo poll cria o cliente no ambiente novo
+        logger.info(f"🧩 Conta {account_id} agora em {environment} por {auth.current_user()['username']!r}")
+        return jsonify({"ok": True, "account": store.account(account_id)})
+
+    @app.route("/api/accounts/<int:account_id>/profile", methods=["GET", "POST"])
+    @login_required
+    def account_profile(account_id: int):
+        """Perfil de estratégia da conta (strategy_profiles.PROFILES). Lê quem vê a conta; troca só o dono
+        (admin observando conta de terceiro → 403, regra do modo observador). O bot aplica em ≤30 s:
+        stop no próximo tick, 1ª ordem só em ciclo novo."""
+        store = current_app.config["PLATFORM"]
+        acc = _owned(store, account_id)
+        if acc is None:
+            return _bad("conta não existe", 404)
+        if request.method == "POST":
+            if acc["user_id"] != auth.current_user()["id"]:
+                return _bad("só o dono da conta troca o perfil", 403)
+            profile = str((request.get_json(silent=True) or {}).get("profile") or "")
+            try:
+                store.set_account_profile(account_id, profile)
+            except ValueError as exc:
+                return _bad(str(exc))
+            logger.info(f"🎯 Conta {account_id} agora no perfil {profile!r} por {auth.current_user()['username']!r}")
+        return jsonify({"ok": True, "profile": store.account_profile(account_id), "profiles": PROFILES,
+                        "auto": store.account(account_id)["strategy_profile_auto"]})
+
+    @app.route("/api/accounts/<int:account_id>/profile/preview")
+    @login_required
+    def account_profile_preview(account_id: int):
+        """Piso do stop que o perfil pedido teria com o pico atual, contra a equity de agora (mesma conta do runner:
+        linha da planilha pela max(pico, equity)). `would_stop` True = a troca fecha tudo no próximo tick; None sem
+        pico/equity (conta só-leitura, worker sem state, abaixo da 1ª faixa)."""
+        store = current_app.config["PLATFORM"]
+        acc = _owned(store, account_id)
+        if acc is None:
+            return _bad("conta não existe", 404)
+        profile = str(request.args.get("profile") or "")
+        if profile not in PROFILES:
+            return _bad(f"perfil desconhecido: {profile!r}")
+        handle = current_app.config["ACCOUNT_HANDLE"](acc)
+        peak = float(getattr(handle, "peak_equity", 0.0) or 0.0)
+        equity = collect_summary(handle).get("last_balance") if handle is not None else None
+        out = {"ok": True, "profile": profile, "peak_usd": peak or None, "equity_usd": equity,
+               "stop_floor_usd": None, "room_usd": None, "would_stop": None}
+        row = profile_row(profile, max(peak, equity)) if peak > 0 and equity else None
+        if row is not None:
+            floor = portfolio_stop_floor(peak, row["stop_pct"] or config.MARTINGALE_PORTFOLIO_STOP_PERCENT, row["stop_usdt"])
+            out.update(stop_floor_usd=floor, room_usd=equity - floor, would_stop=equity <= floor)
+        return jsonify(out)
+
+    @app.route("/api/accounts/<int:account_id>/blocklist", methods=["GET", "POST"])
+    @login_required
+    def account_blocklist(account_id: int):
+        """Moedas que o dono tirou do robô nesta conta (pair_blocklist). Lê quem vê a conta; grava só o dono (admin
+        observando conta de terceiro → 403, como no perfil). O robô relê em ≤30 s: moeda bloqueada não abre nem
+        aumenta posição, a que estiver aberta fecha no alvo. POST {blocked: ["ADA", ...]} substitui a lista inteira."""
+        store = current_app.config["PLATFORM"]
+        acc = _owned(store, account_id)
+        if acc is None:
+            return _bad("conta não existe", 404)
+        if request.method == "POST":
+            if acc["user_id"] != auth.current_user()["id"]:
+                return _bad("só o dono da conta escolhe as moedas", 403)
+            try:
+                clean = store.set_account_blocked(account_id, (request.get_json(silent=True) or {}).get("blocked"))
+            except ValueError as exc:
+                return _bad(str(exc))
+            logger.info(f"🚫 Conta {account_id}: moedas bloqueadas {clean or 'nenhuma'} por {auth.current_user()['username']!r}")
+        return jsonify(blocklist_payload(store, acc))
+
+    @app.route("/api/accounts/<int:account_id>/keys", methods=["POST"])
+    @login_required
+    @auth.require_2fa_code
+    def account_keys(account_id: int):
+        store = current_app.config["PLATFORM"]
+        if _owned(store, account_id) is None:
+            return _bad("conta não existe", 404)
+        keys = _keys(request.get_json(silent=True) or {})
+        if keys is None:
+            return _bad("API key, secret e passphrase são obrigatórios")
+        try:
+            store.set_account_keys(account_id, **keys)
+        except RuntimeError as exc:
+            return _bad(str(exc), 503)
+        current_app.config["HANDLES"].pop(account_id, None)
+        logger.info(f"🔐 Chaves da conta {account_id} substituídas por {auth.current_user()['username']!r}")
+        return jsonify({"ok": True, "account": store.account(account_id)})
+
+    @app.route("/api/accounts/<int:account_id>/active", methods=["POST"])
+    @login_required
+    def account_active(account_id: int):
+        store = current_app.config["PLATFORM"]
+        if _owned(store, account_id) is None:
+            return _bad("conta não existe", 404)
+        active = bool((request.get_json(silent=True) or {}).get("active"))
+        if not active and account_id in current_app.config["BOTS"]:
+            return _bad("esta é a conta do bot deste processo; não dá pra desativar pelo painel")
+        if not active and worker_supervisor.set_marker(account_id, False):
+            logger.info(f"🧰 Conta {account_id}: worker.enabled removido ao desativar — o supervisor desliga o worker")
+        store.set_account_active(account_id, active)
+        logger.info(f"🧩 Conta {account_id} {'ativada' if active else 'desativada'} por {auth.current_user()['username']!r}")
+        return jsonify({"ok": True, "account": store.account(account_id)})
+
+    @app.route("/api/accounts/<int:account_id>/worker", methods=["POST"])
+    @admin_required
+    def account_worker(account_id: int):
+        """Liga/desliga o marcador worker.enabled (só admin); o supervisor sobe/derruba o screen no próximo ciclo."""
+        store = current_app.config["PLATFORM"]
+        if store.account(account_id) is None:
+            return _bad("conta não existe", 404)
+        if account_id in current_app.config["BOTS"]:
+            return _bad("a conta do bot deste processo não tem worker")
+        enabled = bool((request.get_json(silent=True) or {}).get("enabled"))
+        if worker_supervisor.set_marker(account_id, enabled):
+            logger.info(f"🧰 Conta {account_id}: worker {'ligado' if enabled else 'desligado'} por {auth.current_user()['username']!r}")
+        return jsonify({"ok": True, "worker_enabled": enabled})
+
+    @app.route("/api/accounts/<int:account_id>/credits")
+    @login_required
+    def account_credits(account_id: int):
+        """Saldo, percentual e extrato (últimos 50) dos créditos pré-pagos da conta."""
+        store = current_app.config["PLATFORM"]
+        if _owned(store, account_id) is None:
+            return _bad("conta não existe", 404)
+        return jsonify({"ok": True, **credits.summary(store, account_id), "rate_brl": fx.usd_brl()["usd_brl"]})
+
+    @app.route("/api/accounts/<int:account_id>/credits", methods=["POST"])
+    @admin_required
+    def account_credits_topup(account_id: int):
+        """Recarga manual (admin): {amount_brl, note, credit_pct?} após o PIX — converte pela cotação USDT/BRL do
+        momento (fx.usd_brl; sem cotação → 503, nunca chuta) e lança o USDT com R$ e cotação no ledger. {amount} em
+        USDT segue valendo (lançamento manual). amount 0 só troca o percentual.
+        Reaplica a trava na hora: saldo > 0 religa new_cycles no control.json."""
+        store = current_app.config["PLATFORM"]
+        if store.account(account_id) is None:
+            return _bad("conta não existe", 404)
+        body = request.get_json(silent=True) or {}
+        topup = None
+        try:
+            amount, pct = float(body.get("amount") or 0), body.get("credit_pct")
+            amount_brl = float(body.get("amount_brl") or 0)
+            if amount < 0 or amount_brl < 0:
+                raise ValueError("valor precisa ser positivo")
+            if 0 < amount_brl < credits.MIN_TOPUP_BRL:
+                raise ValueError(f"recarga mínima R$ {credits.MIN_TOPUP_BRL:.2f}".replace(".", ","))
+            if pct is not None:
+                store.set_credit_pct(account_id, float(pct))
+            note = str(body.get("note") or "")
+            if amount_brl > 0:
+                q = fx.usd_brl()
+                rate = q["usd_brl"]
+                if not rate:
+                    return _bad("cotação indisponível; tente de novo", 503)
+                amount = round(amount_brl / rate, 4)
+                topup = {"amount_brl": amount_brl, "rate": rate, "amount_usdt": amount}
+                pix = f"PIX R$ {amount_brl:.2f} @ {rate:.4f} ({q['source']}, {q['fetched_at']}) → {amount:.4f} USDT"
+                store.add_credit(account_id, "topup", amount, "pix", pix + (f" · {note}" if note else ""), amount_brl=amount_brl, rate=rate)
+            elif amount > 0:
+                store.add_credit(account_id, "topup", amount, str(body.get("ref") or "manual"), note)
+        except (TypeError, ValueError) as exc:
+            return _bad(str(exc) or "valor inválido")
+        credits.admin_cache["at"] = float("-inf")   # a página Créditos (admin) mostra o saldo novo na hora
+        who = auth.current_user()["username"]
+        logger.info(f"🪙 Conta {account_id}: recarga {amount:.2f} USDT" + (f" (R$ {amount_brl:.2f})" if topup else "")
+                    + (f", pct {pct}" if pct is not None else "") + f" por {who!r}")
+        return jsonify({"ok": True, **credits.settle_credits(store, account_id, worker_runtime_dir(account_id)), "topup": topup})
+
+    @app.route("/api/pix/credits")
+    @login_required
+    def pix_credits():
+        """Como pagar: BR Code PIX estático com valor (copia-e-cola + QR em SVG) para o cliente comprar créditos.
+        ?amount_brl=X (mínimo credits.MIN_TOPUP_BRL). 404 enquanto TRADING_BOT_PIX_KEY está vazio."""
+        from . import pix
+        if not config.PIX_KEY:
+            return _bad("chave PIX não configurada", 404)
+        try:
+            amount = float(request.args.get("amount_brl") or 0)
+        except ValueError:
+            return _bad("valor inválido")
+        if amount < credits.MIN_TOPUP_BRL:
+            return _bad(f"recarga mínima R$ {credits.MIN_TOPUP_BRL:.2f}".replace(".", ","))
+        code = pix.br_code(config.PIX_KEY, config.PIX_NAME, config.PIX_CITY, amount)
+        return jsonify({"ok": True, "amount_brl": amount, "code": code, "key": config.PIX_KEY, "name": config.PIX_NAME,
+                        "qr_svg": pix.qr_svg(code)})
+
+    @app.route("/api/accounts/<int:account_id>/test", methods=["POST"])
+    @login_required
+    def account_test(account_id: int):
+        store = current_app.config["PLATFORM"]
+        acc = _owned(store, account_id)
+        if acc is None:
+            return _bad("conta não existe", 404)
+        result = probe(acc["exchange"], store.account_credentials(account_id), acc["environment"])
+        _check_and_auto_profile(store, account_id, result)
+        return jsonify({**result, "account": store.account(account_id)})

@@ -918,13 +918,17 @@ class BinanceConnection:
             available = float(account.get('availableBalance', 0))
             wallet, available = self._apply_simulated_cap(wallet, available)
 
-            return {
+            info = {
                 'wallet_balance': wallet,
                 'available_balance': available,
                 'unrealized_pnl': float(account.get('totalUnrealizedProfit', 0)),
                 'margin_balance': float(account.get('totalMarginBalance', 0)),
                 'total_initial_margin': float(account.get('totalInitialMargin', 0)),
             }
+            # margem de manutenção da conta: o painel mostra a distância até a liquidação da conta inteira
+            if account.get('totalMaintMargin') is not None:
+                info['maintenance_margin'] = float(account.get('totalMaintMargin') or 0)
+            return info
             
         except Exception as e:
             logger.error(f"Erro ao obter info da conta: {e}")
@@ -1008,11 +1012,11 @@ class BinanceConnection:
 
         metrics.record_cache_miss("daily_pnl")
         try:
-            from ..core.trade_store import trading_day_start
+            from ..core.trade_store import daily_pnl_start_ms
 
             # Início do dia de trading (DAILY_PNL_TZ_OFFSET_HOURS; 0 = UTC). O app
             # da Binance mostra o realizado de hoje no fuso da conta (ex: -3).
-            start_timestamp = int(trading_day_start().timestamp() * 1000)
+            start_timestamp = daily_pnl_start_ms()
 
             income_list = self._api_call(
                 "futures_income_history_daily",
@@ -1458,6 +1462,24 @@ class BinanceConnection:
         except Exception as e:
             logger.error(f"Erro ao obter exchange info: {e}")
             return {}
+
+    def get_market_exchange_info(self) -> Dict:
+        """exchangeInfo da fonte de SINAL (mainnet pública com SIGNALS_FROM_MAINNET)."""
+        try:
+            return self._api_call("futures_exchange_info_market", self.market_client.futures_exchange_info)
+        except Exception as e:
+            logger.error(f"Erro ao obter exchange info da fonte de sinal: {e}")
+            return {}
+
+    def cancel_open_orders(self, symbol: str) -> bool:
+        """Cancela as ordens abertas do símbolo (ex.: STOP_MARKET closePosition órfão)."""
+        try:
+            self._api_call("futures_cancel_all_open_orders", self.client.futures_cancel_all_open_orders,
+                           symbol=symbol)
+            return True
+        except Exception as e:
+            logger.warning(f"⚠️ Falha ao cancelar ordens abertas de {symbol}: {e}")
+            return False
 
     def get_ticker_24h(self, symbol: str) -> Dict:
         """
