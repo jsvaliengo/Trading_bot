@@ -76,7 +76,7 @@
     const HINT = { account: 'Só lê os dados desta conta e explica; não opera nem recomenda ordens.',
                   operator: 'Lê logs, reinícios, heartbeat e control.json de todas as contas; não executa nada.',
                   onboarding: 'Explica o serviço, os riscos e os termos; não acessa dados da sua conta.' };
-    const PLACEHOLDER = { account: 'Pergunte sobre a conta…', operator: 'pergunte sobre logs, workers, reinícios, heartbeat…', onboarding: 'Pergunte como o serviço funciona…' };
+    const PLACEHOLDER = { account: 'Pergunte sobre a conta…', operator: 'Pergunte sobre logs, workers, reinícios, heartbeat…', onboarding: 'Pergunte como o serviço funciona…' };
     const key = () => 'tradingbot-assistant-conv:' + (scope === 'account' ? (sel ? sel.value : '1') : scope);
     const qs = () => (scope === 'account' ? '' : '&scope=' + scope);
     function loadConversation() { conversationId = null; try { conversationId = parseInt(sessionStorage.getItem(key()), 10) || null; } catch (e) { /* storage bloqueado */ } }
@@ -184,7 +184,7 @@
             const d = await r.json().catch(() => ({}));
             pending.remove();
             if (!r.ok) {
-                fail(d.error || ({ 429: 'limite diário de mensagens atingido', 402: 'sem crédito para o assistente; recarregue créditos', 409: 'aguarde a resposta anterior', 502: 'assistente indisponível agora' }[r.status] || ('HTTP ' + r.status)));
+                fail(d.error || ({ 429: 'Limite diário de mensagens atingido', 402: 'Sem crédito para o assistente; recarregue créditos', 409: 'Aguarde a resposta anterior', 502: 'Assistente indisponível agora' }[r.status] || ('HTTP ' + r.status)));
                 if (r.status === 402 || (r.status === 429 && !r.headers.get('Retry-After'))) quotaHit = true;   // rate limit (Retry-After) é passageiro
                 return;
             }
@@ -194,10 +194,10 @@
             const b = d.billing || {};
             if (typeof b.free_remaining !== 'number') quota.textContent = '';
             else if (b.free_remaining > 0) quota.textContent = b.free_remaining + ' grátis restantes hoje';
-            else quota.textContent = 'cobrando dos créditos' + (b.charged_usdt > 0 ? ' (≈ $' + b.charged_usdt.toFixed(2).replace('.', ',') + ' por mensagem · saldo ' + Number(b.balance).toFixed(2).replace('.', ',') + ')' : '');
+            else quota.textContent = 'Cobrando dos créditos' + (b.charged_usdt > 0 ? ' (≈ $' + b.charged_usdt.toFixed(2).replace('.', ',') + ' por mensagem · Saldo ' + Number(b.balance).toFixed(2).replace('.', ',') + ')' : '');
         } catch (e3) {
             pending.remove();
-            fail('sem resposta do servidor');
+            fail('Sem resposta do servidor');
         } finally {
             send.disabled = quotaHit;
             input.disabled = false; input.focus();
