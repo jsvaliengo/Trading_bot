@@ -1061,8 +1061,41 @@ body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi-v { font-size
     .brand-row { flex:none; height:56px; margin-top:var(--gutter); padding:0 12px 0 20px; }
     body:has(> .demo-strip:not([hidden])) .brand-row { margin-top:calc(var(--gutter) + 27px); }
     .nav { padding:12px 12px 16px; }
+    .top-title { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }   /* a marca já está no menu; o h1 fica para leitor de tela */
+
+    /* recolher: botão discreto acima do rodapé; recolhido = barra de 64px só com ícones, dica com o nome (main.js: .side-tip) */
+    .side-fold-row { flex:none; padding:0 12px 8px; }
+    .side-fold { display:flex; align-items:center; gap:10px; width:100%; height:32px; padding:0 8px; border:0; border-radius:var(--radius-sm); background:transparent; color:var(--text-muted); font:inherit; font-size:12.5px; font-weight:500; cursor:pointer; }
+    .side-fold svg { width:16px; height:16px; flex:none; stroke-width:1.8; }
+    .side-fold:hover { background:var(--bg-elevated); color:var(--text); }
+    .side-fold:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+    .fold-chev { transform-box:fill-box; transform-origin:center; transition:transform .18s ease; }
+    .sidebar { transition:width .18s ease; }
+    .shell { transition:padding-left .18s ease; }
+    .demo-strip { transition:margin-left .18s ease; }
+    .nav-item > span, .side-fold > span, .brand-name, .side-id { transition:opacity .12s ease; }
+
+    :root[data-side="folded"] { --side-w:64px; }
+    [data-side="folded"] .fold-chev { transform:rotate(180deg); }
+    [data-side="folded"] .brand-row { padding:0; justify-content:center; }
+    [data-side="folded"] .brand { flex:none; padding:4px; }
+    [data-side="folded"] :is(.brand-name, .nav-item > span, .side-fold > span, .side-id) { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; opacity:0; }
+    [data-side="folded"] .nav { overflow-x:hidden; scrollbar-width:none; }
+    [data-side="folded"] .nav-h { height:1px; margin:0 6px 8px; padding:0; overflow:hidden; font-size:0; background:var(--border); }   /* rótulo de seção vira divisória fina */
+    [data-side="folded"] .nav-group:first-child .nav-h { display:none; }
+    [data-side="folded"] .nav-group + .nav-group { margin-top:8px; }
+    [data-side="folded"] :is(.nav-item, .side-fold) { justify-content:center; padding:0; gap:0; height:36px; }
+    [data-side="folded"] .sidebar-foot { flex-direction:column; gap:6px; padding:12px 0; }
+    [data-side="folded"] .side-acct { flex:none; }
+    [data-side="folded"] .sidebar-foot .nav-exit { width:36px; height:32px; padding:0; justify-content:center; }
+    .side-tip { position:fixed; z-index:60; padding:5px 9px; border-radius:var(--radius-sm); background:var(--bg-elevated); border:1px solid var(--border-strong); color:var(--text); font-size:12px; font-weight:500; line-height:1.3; white-space:nowrap; pointer-events:none; box-shadow:var(--shadow-pop); }
+    .side-tip[hidden] { display:none; }
+}
+@media (width > 1100px) and (prefers-reduced-motion: reduce) {
+    .sidebar, .shell, .demo-strip, .fold-chev, .nav-item > span, .side-fold > span, .brand-name, .side-id { transition:none; }
 }
 @media (width <= 1100px) {
+    .side-fold-row, .side-tip { display:none; }
     .sidebar { background:var(--bg-card); }
     .nav { padding:12px; }
     .nav-group + .nav-group { margin-top:16px; }

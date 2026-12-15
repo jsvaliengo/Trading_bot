@@ -894,7 +894,8 @@ def test_shell_sidebar_kpis_and_pages():
     _login(client)
     html = client.get("/").data.decode()
     assert 'id="sidebar"' in html and 'id="sidebar-toggle"' in html and 'id="sidebar-backdrop"' in html
-    assert 'id="sidebar-collapse"' not in html and 'nav-toggle' not in html   # rail fixa (wallet-rail.tsx): sem recolher nem accordion
+    assert 'id="sidebar-collapse" type="button" aria-controls="sidebar" aria-expanded="true"' in html and 'nav-toggle' not in html   # menu recolhível (desktop), sem accordion
+    assert "localStorage.getItem('orbe-side')" in html   # estado recolhido aplicado no <head>, antes do primeiro paint
     assert html.count('class="nav-item" href=') == 12 and html.count('title="') >= 13   # 12 itens (admin: + Clientes, Créditos, Usuários); nome no tooltip (rail só com ícones)
     assert 'href="#system" data-page="system" title="Sistema"' in html and 'href="#system/eng-card"' not in html   # Motor Donchian fica oculto fora do Donchian: um tile só
     pages = re.findall(r'<div class="page" data-page="([^"]+)"', html)

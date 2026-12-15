@@ -2882,6 +2882,35 @@
     function closeSidebar() { setSidebar(false); }
     [$('sidebar-toggle'), $('tab-more')].forEach(b => b.addEventListener('click', () => setSidebar(!document.body.classList.contains('nav-open'))));
     $('sidebar-backdrop').addEventListener('click', closeSidebar);
+    // menu recolhido (desktop): o <head> aplica data-side antes do paint; aqui o botão, o Ctrl/Cmd+B e a dica com o nome do item
+    const sideFold = $('sidebar-collapse'), sideDesk = matchMedia('(min-width: 1101px)');
+    const isFolded = () => document.documentElement.dataset.side === 'folded';
+    function setFolded(folded) {
+        if (folded) document.documentElement.dataset.side = 'folded'; else delete document.documentElement.dataset.side;
+        sideFold.setAttribute('aria-expanded', String(!folded));
+        sideFold.querySelector('span').textContent = folded ? 'Expandir menu' : 'Recolher menu';
+        try { localStorage.setItem('orbe-side', folded ? 'folded' : 'open'); } catch (e) { /* storage bloqueado */ }
+        sideTip.hidden = true;
+    }
+    const sideTip = document.createElement('div'); sideTip.className = 'side-tip'; sideTip.hidden = true; sideTip.setAttribute('aria-hidden', 'true'); document.body.appendChild(sideTip);
+    $$('#sidebar .nav-item[title], #sidebar .nav-exit[title]').forEach(a => a.removeAttribute('title'));   // a dica abaixo substitui o title nativo (sem dica dupla)
+    function sideTipShow(e) {
+        const el = isFolded() && sideDesk.matches && e.target.closest && e.target.closest('#sidebar :is(.nav-item, .side-fold, .side-acct)');
+        if (!el || (e.type === 'focusin' && !el.matches(':focus-visible'))) { sideTip.hidden = true; return; }
+        sideTip.textContent = el.matches('.side-acct') ? Array.from(el.querySelectorAll('.side-id > *'), x => x.textContent).join(' · ') : el.querySelector('span').textContent;
+        const r = el.getBoundingClientRect(); sideTip.hidden = false;
+        sideTip.style.left = (r.right + 10) + 'px'; sideTip.style.top = (r.top + r.height / 2 - sideTip.offsetHeight / 2) + 'px';
+    }
+    ['mouseover', 'focusin'].forEach(t => $('sidebar').addEventListener(t, sideTipShow));
+    ['mouseleave', 'focusout'].forEach(t => $('sidebar').addEventListener(t, () => { sideTip.hidden = true; }));
+    $('nav').addEventListener('scroll', () => { sideTip.hidden = true; }, { passive: true });
+    sideFold.addEventListener('click', () => setFolded(!isFolded()));
+    setFolded(isFolded());
+    document.addEventListener('keydown', (e) => {
+        if (e.key.toLowerCase() !== 'b' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || !sideDesk.matches) return;
+        if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+        e.preventDefault(); setFolded(!isFolded());
+    });
     window.addEventListener('hashchange', () => showPage(location.hash.slice(1)));
     showPage(location.hash.slice(1));
     // Tema: grava em localStorage (o <head> aplica antes do primeiro paint). Os gráficos leem as cores ao nascer: destrói e redesenha.
