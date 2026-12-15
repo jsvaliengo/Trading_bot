@@ -901,8 +901,8 @@ def test_shell_sidebar_kpis_and_pages():
     assert pages == ["overview", "pnl", "sheet", "coins", "market", "fills", "sim", "accounts", "users", "clients", "credits", "system"]
     nav = html.split('<nav class="nav" id="nav">')[1].split("</nav>")[0]
     assert set(re.findall(r'data-page="([^"]+)"', nav)) == set(pages)
-    # um cartão por grupo (sempre visível), itens apontando para página/card existentes
-    assert re.findall(r'data-group="([^"]+)"', nav) == ["main", "trading", "market", "reports", "system", "platform"]
+    # três seções com rótulo (Painel, Mercado, Administração), itens apontando para página/card existentes
+    assert re.findall(r'data-group="([^"]+)"', nav) == ["main", "market", "admin"]
     for target in re.findall(r'data-target="([^"]+)"', nav):
         assert f'id="{target}"' in html, target
     assert html.count('class="page" data-page="overview"') == 1 and ' hidden' in re.findall(r'<div class="page" data-page="pnl"[^>]*>', html)[0]

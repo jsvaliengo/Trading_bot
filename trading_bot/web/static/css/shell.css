@@ -1,7 +1,7 @@
 /* Shell no layout "wallet" do AdityveCRM sobre a pele glass (tokens no style.css): topo e cartões translúcidos (raio 18,
-   borda clara de 1px). Menu lateral = wallet-rail.tsx: rail de ícones, um cartão por grupo (tile 42px, raio 14, ativo em gradiente
-   da marca, nome no tooltip), Sair no último cartão; sem botão de recolher. No celular (≤1100px) o mesmo DOM vira a
-   gaveta do mobile-nav.tsx (marca, título de grupo, item com rótulo). Os cards seguem style.css/mobile.css. */
+   borda clara de 1px). Menu lateral: o visual final está na "3ª camada: menu lateral" no fim do arquivo (barra fixa de
+   altura total no desktop, sem botão de recolher); no celular (≤1100px) o mesmo DOM vira a gaveta. Os cards seguem
+   style.css/mobile.css. */
 :root { --side-w:208px; --gutter:22px; }
 
 .shell { display:flex; align-items:flex-start; gap:16px; min-height:100vh; padding:var(--gutter); }
@@ -1017,3 +1017,60 @@ body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi-v { font-size
     #mg-list:not(.compact) > :last-child:nth-child(odd) { grid-column:auto; }
 }
 .leg-grid dd { white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:anywhere; }
+
+/* ───────── Orbe DS, 3ª camada: menu lateral ─────────
+   Desktop: barra fixa de altura total colada à esquerda, fundo sólido do cartão e borda de 1px (sem cartão flutuante);
+   marca na altura da barra do topo, itens em seções com rótulo, rolagem por dentro, bloco da conta + Sair preso no fim.
+   Ativo = fundo sutil + traço violeta na borda da barra + ícone violeta. Celular: a mesma linguagem na gaveta. */
+.nav-h { display:block; margin:0; padding:0 8px 6px; font-size:12px; font-weight:500; line-height:16px; color:var(--text-muted); text-transform:none; letter-spacing:.01em; }
+.nav { display:flex; flex-direction:column; gap:0; margin:0; flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:var(--border-strong) transparent; }
+.nav-group { display:flex; flex-direction:column; gap:1px; padding:0; }
+.nav-group + .nav-group { margin-top:18px; }
+.nav-item { height:32px; padding:0 8px; gap:10px; border-radius:var(--radius-sm); color:var(--text-dim); font-size:13px; font-weight:500; text-align:left; }
+.nav-item svg { width:16px; height:16px; color:var(--text-muted); stroke-width:1.8; transition:color .12s ease; }
+.nav-item:hover { background:var(--bg-elevated); color:var(--text); }
+.nav-item:hover svg { color:var(--text-dim); }
+.nav-item.on, .nav-item.on:hover { background:var(--accent-soft); color:var(--text); font-weight:600; box-shadow:none; }
+.nav-item.on svg { color:var(--accent-text); }
+.nav-item.on::before { content:""; position:absolute; left:-12px; top:7px; bottom:7px; width:3px; border-radius:0 3px 3px 0; background:var(--accent); }
+.nav-item:focus-visible, .brand:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+.brand { border-radius:var(--radius-sm); }
+.brand-mark { width:26px; height:26px; }
+.brand-mark circle:first-of-type { stroke:var(--border-strong); }   /* trilho do anel: o branco fixo some no tema claro */
+
+.sidebar-foot { display:flex; flex-direction:row; align-items:center; gap:8px; margin:0; padding:12px; border-top:1px solid var(--border); flex:none; }
+.side-acct { display:flex; align-items:center; gap:10px; flex:1; min-width:0; }
+.side-av { width:30px; height:30px; flex:none; display:grid; place-items:center; border-radius:50%; background:var(--bg-elevated); border:1px solid var(--border-strong); color:var(--text); font-size:12px; font-weight:600; }
+.side-id { display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-width:0; line-height:1.25; }
+.side-id b { max-width:100%; font-size:13px; font-weight:600; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.side-id .env { display:inline-block; padding:0; background:none; font-size:12px; font-weight:500; color:var(--text-muted); }
+.side-id .env::before { content:""; display:inline-block; width:6px; height:6px; margin-right:6px; border-radius:50%; vertical-align:1px; background:var(--warn); }
+.side-id .env-mainnet { color:var(--bad); }
+.side-id .env-mainnet::before { background:var(--bad); }
+.sidebar-foot .nav-exit { width:auto; height:30px; padding:0 8px; gap:6px; font-size:12.5px; color:var(--text-muted); }
+.sidebar-foot .nav-exit svg { width:15px; height:15px; color:currentColor; }
+.sidebar-foot .nav-exit:hover { background:var(--bg-elevated); color:var(--bad); }
+
+@media (width > 1100px) {
+    :root { --side-w:232px; }
+    .shell { padding-left:calc(var(--side-w) + var(--gutter)); }
+    .demo-strip { margin-left:var(--side-w); }   /* a faixa DEMO fica sobre o conteúdo; o menu ocupa a altura toda */
+    /* align-self:stretch desfaz o flex-start da regra base: no Chrome atual ele vale também para o fixed e encolhe a altura */
+    .sidebar { position:fixed; top:0; left:0; bottom:0; align-self:stretch; width:var(--side-w); height:auto; max-height:none; padding:0; overflow:hidden; border:0; border-right:1px solid var(--border); border-radius:0; background:var(--bg-card); }
+    /* marca alinhada à barra do topo: mesmo respiro (gutter), mesma altura (56px), +27px quando a faixa DEMO está visível */
+    .brand-row { flex:none; height:56px; margin-top:var(--gutter); padding:0 12px 0 20px; }
+    body:has(> .demo-strip:not([hidden])) .brand-row { margin-top:calc(var(--gutter) + 27px); }
+    .nav { padding:12px 12px 16px; }
+}
+@media (width <= 1100px) {
+    .sidebar { background:var(--bg-card); }
+    .nav { padding:12px; }
+    .nav-group + .nav-group { margin-top:16px; }
+    .nav-item { height:40px; padding:0 10px; gap:12px; font-size:14px; }
+    .nav-item + .nav-item { margin-top:2px; }
+    .nav-item svg { width:18px; height:18px; color:var(--text-muted); }
+    .nav-item.on { background:var(--accent-soft); color:var(--text); }
+    .nav-item.on svg { color:var(--accent-text); }
+    .nav-h { padding:4px 10px 6px; font-size:12px; }
+    .sidebar-foot { padding:12px 16px max(12px, env(safe-area-inset-bottom)); }
+}
