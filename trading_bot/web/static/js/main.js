@@ -3001,4 +3001,40 @@
         ['regime_changed', 'balance_update'].forEach(ev => socket.on(ev, () => reqRefresh()));
     } else { setConn('polling'); startPolling(); }
     setTimeout(() => { if (!state.live) { setConn('polling'); startPolling(); } }, 1500);
+
+    // Início no desktop: duas pilhas independentes (livro → Desempenho|Pulso → … à esquerda; Controle → velas → Risco → …
+    // à direita) numa grade de linhas de 4px; cada cartão ocupa as linhas da própria altura, então o livro curto não
+    // deixa vazio embaixo e o comprido não estica o Controle. A ordem e as colunas vêm do mesa.css (.ov-mason).
+    const ovPage = document.querySelector('.page[data-page="overview"]'), ovWide = window.matchMedia('(min-width: 1181px)');
+    const ovItems = (el) => [...el.children].flatMap(c => getComputedStyle(c).display === 'contents' ? ovItems(c) : [c]);
+    let ovRaf = 0;
+    const ovLayout = () => {
+        ovRaf = 0;
+        const on = ovWide.matches;
+        ovPage.classList.toggle('ov-mason', on);
+        const items = ovItems(ovPage);
+        items.forEach(el => { el.style.gridRowEnd = ''; el.style.minHeight = ''; });
+        if (!on) return;
+        const pair = [$('eq-card'), $('pulse-card')].filter(el => el && el.getClientRects().length);
+        const tall = Math.max(0, ...pair.map(el => el.getBoundingClientRect().height));
+        if (pair.length === 2) pair.forEach(el => { el.style.minHeight = tall + 'px'; });   // lado a lado: mesma altura
+        const span = (el) => { const h = el.getBoundingClientRect().height; if (h) el.style.gridRowEnd = `span ${Math.ceil((h + 1) / 4)}`; };
+        items.forEach(span);
+        // pilhas de alturas diferentes: o gráfico da pilha mais curta (Atividade de trading à esquerda, velas à direita)
+        // cresce até igualar, com teto de 400px; o resto do vazio, se houver, fica no fim da pilha
+        const side = (el) => { const c = getComputedStyle(el); return c.gridColumnEnd === '-1' ? '' : c.gridColumnStart === '3' ? 'r' : 'l'; };
+        const bottom = (k) => Math.max(0, ...items.filter(el => el.getClientRects().length && side(el) === k).map(el => el.getBoundingClientRect().bottom));
+        const diff = bottom('r') - bottom('l'), grow = diff > 0 ? $('tact-card') : $('ov-chart-card');
+        if (grow && grow.getClientRects().length && side(grow) === (diff > 0 ? 'l' : 'r') && Math.abs(diff) > 8) {
+            grow.style.minHeight = (grow.getBoundingClientRect().height + Math.min(400, Math.abs(diff))) + 'px';
+            span(grow);
+        }
+    };
+    const ovQueue = () => { if (!ovRaf) ovRaf = requestAnimationFrame(ovLayout); };
+    if (ovPage && window.ResizeObserver) {
+        const ro = new ResizeObserver(ovQueue);
+        ovItems(ovPage).forEach(el => ro.observe(el));
+        ovWide.addEventListener('change', ovQueue);
+        ovQueue();
+    }
 })();
