@@ -479,3 +479,57 @@ body[data-view="simple"] #sum-card { grid-template-columns:1fr; }
 .ring-card .ring-wrap, #ring-card .ring-wrap { width:min(100%, 168px); margin:10px auto 0; }
 #ring-card .ring-center b { font-size:20px; font-weight:500; }
 #gauge-card .g-legend li { gap:6px; }
+
+/* ═════════════ páginas internas: mesma linguagem (painéis colados, tabelas mono, sem caixas arredondadas) ═════════════ */
+.page:not([data-page="overview"]) > .card, .page:not([data-page="overview"]) > .two > .card, .page:not([data-page="overview"]) > section > .card {
+    background:var(--bg-solid); border:0; border-bottom:1px solid var(--border); border-radius:0; box-shadow:none; padding:0 var(--panel-pad) var(--panel-pad); }
+.page:not([data-page="overview"]) > details.card:not([open]), .page:not([data-page="overview"]) > .two > details.card:not([open]) { padding-bottom:0; }
+.page:not([data-page="overview"]) > details.card > summary, .page:not([data-page="overview"]) > .two > details.card > summary { margin:0 calc(-1 * var(--panel-pad)); padding:4px var(--panel-pad); min-height:40px; }
+.page:not([data-page="overview"]) > .card > :is(.card-head, .ch, summary) h2, .page > .two > .card > :is(.card-head, .ch, summary) h2 { font-size:14px; letter-spacing:.005em; }
+.page:not([data-page="overview"]) > .card > :is(.card-head, .ch) { flex-wrap:wrap; }
+.page:not([data-page="overview"]) > .card > .ch.card-head > div > .cs { margin-top:2px; }
+.page > .two { border-bottom:1px solid var(--border); }
+.page > .two > .card { border-bottom:0; }
+/* grades de números (Mercado, Simulações, Créditos): células separadas por linha */
+.kpis:not(.kpis-top) { gap:1px; background:var(--border); border-bottom:1px solid var(--border); }
+.kpis:not(.kpis-top) .kpi { border:0; border-radius:0; background:var(--bg-solid); min-height:0; padding:12px 16px 14px; }
+.kpis:not(.kpis-top) .kpi-h { padding:0; }
+.kpis:not(.kpis-top) .kpi-v { font-size:20px; font-weight:500; }
+.kpis:not(.kpis-top) .kpi-l { font-size:12px; color:var(--text-muted); }
+.big-v b { font-size:24px; font-weight:500; letter-spacing:-.01em; }
+.ctot { gap:1px; background:var(--border); border:1px solid var(--border); }
+.ctot .pcard { border:0; background:var(--bg-solid); } .ctot .pcard b { font-family:var(--font-mono); font-weight:500; }
+/* selo da moeda: quadrado monocromático (a cor fica para ganho/perda) */
+.coin { border-radius:0; background:var(--bg-elevated) !important; color:var(--text-dim) !important; border:1px solid var(--border-strong); font-family:var(--font-mono); font-weight:500; }
+/* Mercado: pares em faixa colada; o escolhido com traço de 2px */
+.asset-row { gap:0; border-bottom:1px solid var(--border); background:var(--bg-solid); }
+.asset { border:0; border-right:1px solid var(--border); border-radius:0; background:transparent; box-shadow:none; }
+.asset.on, .asset[aria-selected="true"] { background:var(--bg-elevated); box-shadow:inset 0 -2px 0 var(--accent); border-color:var(--border); }
+.mk-chart { border-radius:0; }
+/* Estratégia: perfis em colunas coladas; o ativo com traço */
+.profile-cards { gap:1px; background:var(--border); border:1px solid var(--border); }
+.pcard { border:0; background:var(--bg-solid); }
+.pcard.on { background:var(--bg-elevated); box-shadow:inset 0 2px 0 var(--accent); }
+.pcard h3 { font-size:15px; font-weight:600; }
+.pcard li b { font-weight:500; }
+/* Moedas: linhas com divisória; selo de moeda some (lista já tem o nome) */
+.coin-list { gap:0 24px; }
+.coin-row .coin { display:none; }
+.coin-row label { min-height:48px; padding:6px 4px; }
+.coins-save { border-radius:0; border-color:var(--border-strong); }
+#coins-note.ok { background:var(--good-soft); }
+/* P&L: calendário, abas e números */
+.pnl-cal .day, .cal i, .cal .day, .pnl-wins div, .pnl-today, .tr-stats > *, .sim-kpis .kpi, .sim-sheet, .sim-recs > li, .sim-derived, .plan-alert { border-radius:0; }
+.pnl-wins { gap:1px; background:var(--border); border:1px solid var(--border); }
+.pnl-wins > div { background:var(--bg-solid); }
+.pnl-tabs { gap:0; }
+/* Simulações: caixas viram células com linha */
+.sim-form, .sim-fields { gap:10px 14px; }
+.page[data-page="sim"] .card :is(.sim-box, .sim-k, .sim-block) { border-radius:0; }
+/* filtros e rodapés */
+.filters label, .fills-filters label { font-size:12px; color:var(--text-muted); }
+.pager { gap:8px; } .pg-info { font-size:12px; color:var(--text-muted); }
+.hlist li, .kv td, .kvl > div { border-color:var(--border); }
+.tr-stats, .fills-stats, #fills-stats { font-size:12.5px; color:var(--text-muted); }
+.report-pairs li { background:transparent; border:1px solid var(--border-strong); }
+.report-alerts > * { border-radius:0; }
