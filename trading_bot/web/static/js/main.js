@@ -2726,7 +2726,7 @@
     const coinsPending = (saved, draft) => ({ block: [...draft].filter(c => !saved.has(c)).sort(), allow: [...saved].filter(c => !draft.has(c)).sort() });
     const listPt = (a) => a.length < 2 ? (a[0] || '') : `${a.slice(0, -1).join(', ')} e ${a[a.length - 1]}`;
     const coinsSt = { data: null, saved: new Set(), draft: new Set(), q: '', filter: 'all', sig: '' };
-    const COIN_EVAL = { green: ['l', 'favorável', 'Oscila pouco e sem tendência forte'], yellow: ['w', 'atenção', 'Perto do limite'], red: ['s', 'Arriscada agora', 'Oscilando demais ou em tendência forte'] };
+    const COIN_EVAL = { green: ['l', 'Favorável', 'Oscila pouco e sem tendência forte'], yellow: ['w', 'Atenção', 'Perto do limite'], red: ['s', 'Arriscada agora', 'Oscilando demais ou em tendência forte'] };
     const coinsAcct = () => accountId() || document.body.dataset.accountId;
     const coinsEditable = () => !!(coinsSt.data && coinsSt.data.can_edit) && !observer;
     // do /api/live: moedas com posição aberta, moedas que o robô está usando, moedas sem contrato nesta conta e vagas da faixa de banca
@@ -2759,7 +2759,7 @@
         empty.textContent = rows.length ? '' : gone.length ? `${listPt(gone)}: a estratégia já não opera ${gone.length === 1 ? 'essa moeda' : 'essas moedas'}, não é preciso bloquear.`
             : q ? `Nenhuma moeda da estratégia com "${q}".` : f === 'off' ? 'Nenhuma moeda bloqueada: o robô pode operar todas.' : f === 'used' ? 'O robô não está operando nenhuma moeda agora.' : 'Nenhuma moeda nesta lista.';
         const scored = d.coins.some(c => COIN_EVAL[c.color]);
-        $('coins-avoided').textContent = (scored ? 'Avaliação do robô: favorável = oscila pouco e sem tendência forte · Atenção = perto do limite · Arriscada agora = oscilando demais ou em tendência forte (o robô evita sozinho). A ordem de opção muda com o mercado. ' : '')
+        $('coins-avoided').textContent = (scored ? 'Avaliação do robô: Favorável = oscila pouco e sem tendência forte · Atenção = perto do limite · Arriscada agora = oscilando demais ou em tendência forte (o robô evita sozinho). A ordem de opção muda com o mercado. ' : '')
             + ((d.avoided || []).length ? `A estratégia já não opera ${listPt(d.avoided)} (voláteis demais): não é preciso bloquear.` : '');
         renderCoinsMeta();
     }
@@ -2768,7 +2768,7 @@
         const d = coinsSt.data; if (!d) return;
         const cx = coinsCtx(), n = coinsSt.draft.size, total = d.coins.length, p = coinsPending(coinsSt.saved, coinsSt.draft), dirty = p.block.length + p.allow.length > 0;
         const tag = $('coins-count'); tag.textContent = `${total - n} de ${total} liberadas`; tag.className = 'tag ' + (n ? 'warn' : 'on');
-        $('coins-sub').textContent = 'marcada = o robô pode operar · Desmarcada = o robô não opera · A escolha vale só para esta conta'
+        $('coins-sub').textContent = 'Marcada = o robô pode operar · Desmarcada = o robô não opera · A escolha vale só para esta conta'
             + (isNum(cx.slots) ? ` · Com a sua banca o robô usa até ${pl(cx.slots, 'moeda', 'moedas')} ao mesmo tempo` : '')
             + ` · Dá para bloquear até ${d.max_blocked}` + (n ? ` (${n} ${n === 1 ? 'bloqueada' : 'bloqueadas'})` : '');
         $('coins-all').hidden = !coinsEditable() || !n;
