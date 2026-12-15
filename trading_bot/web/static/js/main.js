@@ -973,7 +973,7 @@
             : 'Melhores agora: ainda sem dado';
         const bad = [...bases].filter(c => (scores[c + 'USDT'] || {}).color === 'red');
         $('sheet-warn').hidden = !bad.length;
-        $('sheet-warn').textContent = bad.map(c => `⚠ ${c} está vermelho: ${(scores[c + 'USDT'].reasons || []).join('; ')}`).join(' · ');
+        $('sheet-warn').textContent = bad.map(c => `${c} está vermelho: ${(scores[c + 'USDT'].reasons || []).join('; ')}`).join(' · ');
     }
 
     // ───────── Saúde ─────────
