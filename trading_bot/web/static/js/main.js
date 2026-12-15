@@ -3026,7 +3026,7 @@
         sideFold.setAttribute('aria-expanded', String(!folded));
         sideFold.querySelector('span').textContent = folded ? 'Expandir menu' : 'Recolher menu';
         if (sideDesk.matches) { const bg = $('sidebar-toggle'); bg.setAttribute('aria-label', folded ? 'Expandir menu' : 'Recolher menu'); bg.setAttribute('aria-expanded', String(!folded)); }
-        try { localStorage.setItem('orbe-side', folded ? 'folded' : 'open'); } catch (e) { /* storage bloqueado */ }
+        try { localStorage.setItem(ORBITA ? 'orbe-side-orbita' : 'orbe-side', folded ? 'folded' : 'open'); } catch (e) { /* storage bloqueado */ }
         sideTip.hidden = true;
     }
     const sideTip = document.createElement('div'); sideTip.className = 'side-tip'; sideTip.hidden = true; sideTip.setAttribute('aria-hidden', 'true'); document.body.appendChild(sideTip);

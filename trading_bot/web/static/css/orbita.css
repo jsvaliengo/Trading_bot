@@ -238,7 +238,7 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-gauge { display:none; }
 .orb-gauge .g-legend i { width:7px; height:7px; border-radius:50%; background:var(--c); }
 
 /* o lado direito do herói: a faixa de KPIs vira saldo enorme + 3 números + linha de risco */
-.orb-hero .kpis-top { display:grid; grid-template-columns:1.3fr 1fr 1fr 1fr; grid-template-areas:"eq eq eq eq" "pnl net av un" "rk rk rk rk"; gap:0; padding:28px 32px 24px; align-content:start; }
+.orb-hero .kpis-top { background:none; border:0; border-radius:0; box-shadow:none; display:grid; grid-template-columns:1.3fr 1fr 1fr 1fr; grid-template-areas:"eq eq eq eq" "pnl net av un" "rk rk rk rk"; gap:0; padding:28px 32px 24px; align-content:start; }
 .orb-hero .kpis-top .kpi { min-height:0; background:none; box-shadow:none; border-radius:0; overflow:visible; }
 .orb-hero .kpis-top > .kpi:has(#kpi-equity) { grid-area:eq; }
 .orb-hero .kpis-top > .kpi:has(#kpi-pnl) { grid-area:pnl; }
@@ -430,6 +430,7 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 #watch-card .table td:first-child, #watch-card .table th:first-child { color:var(--text-muted); }
 
 /* resumo e painel de risco (ficam depois da grade); seções sem caixa da base viram cartão */
+#sum-card { margin-top:0; }
 .card.sec { background:var(--card-bg); box-shadow:var(--shadow-card); border:0; padding:20px 24px 22px; }
 .sum-risk { border-radius:var(--radius-in); }
 .risk-grid { gap:var(--gap); }
@@ -501,20 +502,33 @@ details.card > summary .cs { font-family:var(--font-sans); }
     .top { padding:8px 12px; }
     .top::after { inset:0; }
 }
+@media (max-width: 1180px) and (min-width: 901px) { .ticker, #profile-tag { display:none; } .ticker[hidden] + .ctx, .top .ctx { margin-left:auto; } }
+@media (max-width: 900px) {
+    .top { flex-wrap:wrap; gap:6px 8px; min-height:56px; }
+    .top-acct { flex:1 1 0; min-width:0; overflow:hidden; }
+    .top .acct { min-width:0; } .top .acct .acct-sel { max-width:100%; min-width:0; }
+    .ctx-last, .clock, .ticker, #profile-tag { display:none; }
+    .top .ctx { height:34px; padding:0 10px; }
+    .top-id { order:5; flex:1 0 100%; flex-wrap:wrap; margin:0; }
+    .top-id:not(:has(> :not([hidden]):not(.top-title):not(#profile-tag))) { display:none; }
+    .demo-strip { margin:6px 12px 0; white-space:nowrap; max-width:calc(100% - 24px); overflow:hidden; text-overflow:ellipsis; }
+}
 @media (max-width: 860px) {
     .orb-hero { grid-template-columns:minmax(0,1fr); }
     .orb-gauge.card { border-right:0; border-bottom:1px solid var(--border); padding:14px 20px; }
     .orb-ring { max-width:280px; }
     .orb-hero .kpis-top { padding:20px; }
     .orb-hero .kpis-top > .kpi:has(#kpi-equity) .kpi-cv { position:static; width:100%; height:48px; margin:8px 0 0; }
-    #legs-card { grid-template-columns:minmax(0,1fr) auto; }
-    #legs-card > .card-head { grid-column:1 / -1; }
-    #legs-card > .pills { grid-column:1; margin-left:24px; margin-top:10px; }
-    #legs-card > .legs-mode { grid-column:2; margin-top:10px; }
+    #legs-card:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+    #legs-card > .card-head { flex:1 1 100%; min-width:0; justify-content:flex-start; text-align:left; flex-wrap:wrap; }
+    #legs-card > .pills { margin:0 0 0 24px; flex-wrap:wrap; }
+    #legs-card > .legs-mode { margin:0 24px 0 auto; }
+    #legs-card > .legs-flag, #legs-card > #mg-list { flex:1 1 100%; min-width:0; }
     #ctl-card { flex-direction:column; align-items:stretch; }
     #ctl-card .seg { display:flex; } #ctl-card .seg-b { flex:1; justify-content:center; padding:8px 6px; }
     #ctl-card .ctl-kv { margin:6px 0 0; display:grid; grid-template-columns:1fr 1fr; gap:10px 0; }
-    #ctl-card .ctl-kv > div { border-left:0; padding:2px 4px; }
+    #ctl-card .ctl-kv > div { border-left:0; padding:2px 4px; align-items:flex-start; text-align:left; }
+    #ctl-card .ctl-kv dd { justify-content:flex-start; }
     #ctl-card .ctl-close { margin:4px 0 0; width:100%; }
 }
 @media (max-width: 600px) {
