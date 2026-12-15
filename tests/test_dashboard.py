@@ -1405,7 +1405,7 @@ def test_panel_copy_is_portuguese_and_each_number_has_one_place():
     for term in ("trade(s)", "win rate", "dia(s) com snapshot", "fees da corretora", "IC 95%", "(bootstrap)", "% notional", "equity bruto"):
         assert term not in js, term
     # um lugar por número
-    assert "`partindo de ${fmt.money(first.y)} em ${fmt.dateTime(first.x)}" in js and "a ${fmt.money(last.y)} (" not in js
+    assert "`Partindo de ${fmt.money(first.y)} em ${fmt.dateTime(first.x)}" in js and "a ${fmt.money(last.y)} (" not in js
     assert "$('tile-pos').hidden = !max;" in js and 'id="tile-pos" hidden' in html
     assert "'dividida por par'" in js and "operações fechadas · taxas" not in js and "financiamento acumulado ${" not in js
     assert "$('hold-total-w').hidden = !pos.length;" in js and 'id="hold-total-w"' in html
@@ -2341,7 +2341,7 @@ def test_components_mobile_cards_empty_columns_legend_calendar_and_wording():
     assert "borderColor: p.dim, backgroundColor: p.dim, borderWidth: 1.5, borderDash: [6, 4]" in sim
     assert '<p class="legend" id="sim-legend"></p>' in html and "$('sim-legend').innerHTML = " in sim and ".sw-dash {" in css
     # prazos em anos e meses, nunca "~1892 dias"
-    assert "const dz = (n) => n === 0 ? 'já alcançado' : isNum(n) ? span(n) : 'não alcança';" in sim
+    assert "const dz = (n) => n === 0 ? 'Já alcançado' : isNum(n) ? span(n) : 'Não alcança';" in sim
     assert "} dias`" not in sim and "kpi('4. Tempo reinvestindo até lá (sem depositar)', dz(req.days_to_target)," in sim and "${span(eta)} no ritmo atual" in sim
     # progresso neutro não usa o amarelo de "atenção"
     assert ".sim-goal:not(.ok) .kpi-bar i" not in shell and ".kpi-bar i { display:block; height:100%; width:0; border-radius:4px; background:var(--brand-gradient);" in shell
@@ -2495,8 +2495,8 @@ def test_summary_block_uses_the_real_stop_and_the_risk_panel_levels(tmp_path):
     assert "const dd = ft.drawdown_pct, lim = stop ? stop.limit_pct : (ft.dd_limit_pct || 20);" in js
     assert "riskLv[id] = level || '';" in js and "const lv = (id) => ({ hot: 2, warn: 1 }[riskLv[id]] || 0), items = [];" in js
     assert "items.sort((a, b) => b[0] - a[0]);" in js                    # vale o pior
-    assert "const level = stale ? ['off', 'sem atualização', '?'] : SUM_LEVELS[worst];" in js   # dado velho: cinza, nunca verde
-    assert "['ok', 'dentro do esperado', '✓']" in js and "seguro" not in js.split("function renderSummary()")[1].split("setInterval(")[0]
+    assert "const level = stale ? ['off', 'Sem atualização', '?'] : SUM_LEVELS[worst];" in js   # dado velho: cinza, nunca verde
+    assert "['ok', 'Dentro do esperado', '✓']" in js and "seguro" not in js.split("function renderSummary()")[1].split("setInterval(")[0]
     assert "o saldo fica em cerca de ${fmt.money(stop.floor_usd)}" in js and "w.hidden = stale || !floorTxt;" in js
     assert "<p>Nada a fazer agora.</p>" in js and "Seus créditos acabaram e o robô não abre rodadas novas." in js
     # seletor: preferência por usuário; cliente começa no Simples, admin no Completo; card pedido pelo menu abre no Completo
@@ -2551,8 +2551,8 @@ def test_chart_events_mark_restarts_and_closing_bursts(tmp_path, monkeypatch):
     assert "charts.eq.data.datasets = [dsEv, dsMarks, dsLine];" in js and "near = (t1 - t0) / 40" in js
     assert "`robô reiniciou ${e.n}×${when}`" in js and "`${e.n} operações fechadas de uma vez${when}`" in js
     legend = html.split('id="drawdown-chart"')[1].split("</p>")[0]
-    assert '<span id="lg-restart" hidden><i class="sw sw-tri"></i>robô reiniciou</span>' in legend
-    assert '<span id="lg-burst" hidden><i class="sw sw-dia"></i>muitos fechamentos de uma vez</span>' in legend
+    assert '<span id="lg-restart" hidden><i class="sw sw-tri"></i>Robô reiniciou</span>' in legend
+    assert '<span id="lg-burst" hidden><i class="sw sw-dia"></i>Muitos fechamentos de uma vez</span>' in legend
     assert '<span id="lg-trade" hidden>' in legend and "$('lg-restart').hidden = !evs.some(e => e.ev.k === 'restart');" in js
     assert ".sw-tri {" in css and ".sw-dia {" in css
 
@@ -3022,7 +3022,7 @@ def test_simulation_route_requires_store_and_returns_scenarios(tmp_path, monkeyp
                 'id="sim-sheet"', "Faixa da estratégia para a meta", "fora do plano da estratégia", "pl(sh.steps_up, 'faixa', 'faixas')} acima"):
         assert txt in js, txt
     assert "Precisa ganhar por dia" in html and "Tempo reinvestindo</th>" in html
-    assert 'title="folga acima do capital necessário, protege a banca"' in html and "com reserva de segurança" in js and "reserve_pct: d.reserve_pct" in js
+    assert 'title="Folga acima do capital necessário, protege a banca"' in html and "com reserva de segurança" in js and "reserve_pct: d.reserve_pct" in js
     assert d["reserve_pct"] == 20.0 and d["required"]["reserve_floor"] == pytest.approx(10000 * 1.2 + 1680, rel=1e-3)
     assert client.get("/api/simulation?target_brl=6000&fx=6&capital=320&reserve=0").get_json()["required"]["reserve_floor"] == pytest.approx(11680, rel=1e-3)
 
@@ -3346,7 +3346,7 @@ def test_plan_ui_elements_present():
     assert "Criar plano com esta simulação" in html and "Cancelar plano" in html and "Meu plano" in html
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     for txt in ("function fetchPlan(", "function renderPlan(", "/api/plan/withdraw", "apiPost('/api/plan', null, 'DELETE')", "Registrar saque",
-                "Pronto para sacar", 'href="#sim/plan-card">Ver plano', "Reserva atingida em", "Reserva: capital", "Próximo saque", "Saque liberado", "ritmo atual não permite estimar",
+                "Pronto para sacar", 'href="#sim/plan-card">Ver plano', "Reserva atingida em", "Reserva: capital", "Próximo saque", "Saque liberado", "Ritmo atual não permite estimar",
                 "o excedente pode ser sacado a qualquer momento", "Rumo ao capital necessário", "sim-plan-btn"):
         assert txt in js, txt
 
@@ -3427,7 +3427,7 @@ def test_fees_tab_in_template_fetches_on_open_and_every_5min_while_visible():
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "const FEES_MS = 300000;" in js and "if (pnlState.tab === 'fees' && !document.hidden) fetchFees();" in js
     assert "if (pnlState.tab === 'fees') fetchFees();" in js and "await fetch('/api/fees', { credentials: 'include' })" in js
-    assert "FEE_SOURCE = { conta: ['l', 'efetiva da conta'], contrato: ['u', 'padrão do contrato'] }" in js
+    assert "FEE_SOURCE = { conta: ['l', 'Efetiva da conta'], contrato: ['u', 'Padrão do contrato'] }" in js
 
 
 # ---------- Fase 3: WorkerAccount (conta com runtime/accounts/N) ----------
@@ -3630,7 +3630,7 @@ def test_admin_observes_other_users_account_but_controls_are_403(monkeypatch, tm
     assert '<option value="1" data-has-bot="1" data-proc="1" data-owner="1"' in html and "com worker (maria)" in html
     assert 'data-page="clients"' not in maria.get("/").data.decode()   # usuário comum: sem Clientes
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
-    assert "/api/admin/clients" in js and "Somente visualização · conta de" in js and "accountIsProc()" in js
+    assert "/api/admin/clients" in js and "Somente visualização · Conta de" in js and "accountIsProc()" in js
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
     assert "body.observer [data-action]" in css and "body.observer #buy-credits-btn" in css
 

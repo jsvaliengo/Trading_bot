@@ -289,14 +289,19 @@ details.card > :not(summary):first-of-type { margin-top:10px; }
 .kvl div { display:flex; justify-content:space-between; gap:10px; padding:6px 0; border-top:1px solid var(--border); }
 .kvl dt { color:var(--text-dim); } .kvl dd { text-align:right; }
 .ci { margin-top:14px; }
-.ci-plot { width:100%; height:110px; display:block; }
-.ci-plot .axis { stroke:var(--border-strong); stroke-width:1; }
-.ci-plot .zero { stroke:var(--text-dim); stroke-width:1.5; }
-.ci-plot .band { fill:var(--accent); opacity:.22; }
-.ci-plot .mean { fill:var(--accent); }
+.ci-plot { width:100%; height:96px; display:block; overflow:visible; }   /* o main.js põe o viewBox na largura real: escala 1:1, texto e ponto sem deformar */
+.ci-plot .axis { stroke:var(--border); stroke-width:1; }
+.ci-plot .zero { stroke:var(--text-dim); stroke-width:2; }
 .ci-plot .research { stroke:var(--text-muted); stroke-width:1.5; stroke-dasharray:3 3; }
-.ci-plot text { font-family:var(--font-sans); font-size:12px; fill:var(--text-muted); }
-.ci-plot text.strong { fill:var(--text-dim); font-weight:500; }
+.ci-plot .band { fill:var(--accent); fill-opacity:.24; stroke:var(--accent); stroke-opacity:.55; stroke-width:1; }
+.ci-plot .band.good { fill:var(--good); stroke:var(--good); } .ci-plot .band.bad { fill:var(--bad); stroke:var(--bad); }
+.ci-plot .mean { fill:var(--accent); stroke:var(--bg-card); stroke-width:2; }   /* anel da cor do card separa o ponto da faixa */
+.ci-plot .mean.good { fill:var(--good); } .ci-plot .mean.bad { fill:var(--bad); }
+.ci-plot text { font-family:var(--font-sans); font-size:12px; fill:var(--text-muted); paint-order:stroke; stroke:var(--bg-card); stroke-width:4px; stroke-linejoin:round; }   /* halo: rótulo que cruza a linha do zero não fica riscado */
+.ci-plot text.strong { fill:var(--text-dim); font-weight:600; }
+.ci-plot text.end, .ci-plot text.val { font-family:var(--font-mono); fill:var(--text-dim); font-variant-numeric:tabular-nums; }
+.ci-plot text.val { fill:var(--text); font-weight:600; }
+.ci-plot g:hover .band { fill-opacity:.34; } .ci-plot g:hover .mean { r:8; }
 
 /* Gráficos */
 .cv { position:relative; width:100%; }

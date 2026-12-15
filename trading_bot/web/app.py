@@ -19,7 +19,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from flask import Flask, Response, abort, jsonify, redirect, render_template, request, session, url_for
-from flask_socketio import SocketIO
+from flask_socketio import SocketIO, emit
 
 from ..core.config import config, exchange_label
 from . import accounts, asaas, assistant_routes, auth, credits, forward_test, klines, twofa, users, webpush, worker_supervisor
@@ -698,12 +698,15 @@ def _register_sockets(socketio: SocketIO) -> None:
         mine = {a["id"] for a in current_app.config["PLATFORM"].accounts_for(auth.current_user()["id"])}
         if not mine & set(current_app.config["BOTS"]):
             return False
-        # No connect, envia o estado vivo; o histórico o client pede por HTTP.
+        # No connect, envia o estado vivo só pra quem conectou; o histórico o client pede por HTTP. Broadcast
+        # (socketio.emit) aqui não chega: desde o python-socketio 5.19.1 o servidor não manda broadcast a um
+        # cliente antes de o connect dele terminar.
         bot = current_app.config["BOT"]
-        socketio.emit("snapshot", current_app.config["LIVE_PAYLOAD"](bot))
+        emit("snapshot", current_app.config["LIVE_PAYLOAD"](bot))
 
     @socketio.on("request_snapshot")
     def on_request_snapshot():
+        # resposta só pra quem pediu (antes ia em broadcast pra todos os painéis abertos)
         from flask import current_app
         bot = current_app.config["BOT"]
-        socketio.emit("snapshot", current_app.config["LIVE_PAYLOAD"](bot))
+        emit("snapshot", current_app.config["LIVE_PAYLOAD"](bot))
