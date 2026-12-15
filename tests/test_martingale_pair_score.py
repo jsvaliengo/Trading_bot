@@ -170,8 +170,9 @@ def test_strategy_universe_keeps_sheet_greens_and_adds_crypto_above_the_floor(mo
         ("BTCPERP", 1e9), ("ETHUSDT_250627", 1e9), ("XYZUSDT", 1e8),      # fora de USDT / fora dos perpétuos
         ("TSLAUSDT", 1e9)]}                                               # RWA (ação): só cripto
     perps = {"BTCUSDT", "HYPEUSDT", "TINYUSDT", "TRXUSDT", "DOGEUSDT", "LTCUSDT", "AAVEUSDT", "TSLAUSDT"}
+    perps |= {g + "USDT" for g in ps.COINTECH2U_GREEN if g != "ARB"}      # verde que a exchange não lista (demo): fora
     ex = _Tickers(tickers, perps, missing={"AAVEUSDT"})
-    expected = sorted((set(ps.COINTECH2U_GREEN) | {"BTC", "HYPE"}) - {"LTC", "AAVE"})
+    expected = sorted((set(ps.COINTECH2U_GREEN) | {"BTC", "HYPE"}) - {"LTC", "AAVE", "ARB"})
     assert ps.strategy_universe(ex) == expected and "TRX" in expected and "BCH" in expected
     ex.missing_symbols.add("BTCUSDT")                                     # 40034 novo vale já, sem esperar o cache
     assert ps.strategy_universe(ex) == [c for c in expected if c != "BTC"] and ex.calls == 1   # 1 chamada de tickers por hora
