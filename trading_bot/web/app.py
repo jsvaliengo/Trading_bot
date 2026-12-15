@@ -26,7 +26,7 @@ from . import accounts, asaas, assistant_routes, auth, credits, forward_test, kl
 from .auth import login_required
 from .data import (_deploy_info, collect_forward_test, collect_history, collect_live, collect_martingale, collect_positions,
                    collect_snapshot, collect_summary, income_since, income_totals)
-from .platform import PlatformStore
+from .platform import LAYOUTS, PlatformStore
 
 logger = logging.getLogger(__name__)
 
@@ -194,6 +194,10 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
     app.config["ACCOUNT_BOT"] = account_bot   # outras rotas de conta (assistant_routes) resolvem a conta do mesmo jeito
     app.config["ACCOUNT_HANDLE"] = account_handle
 
+    def user_layout(user):
+        """Layout salvo do usuário; Basic Auth/.env (sem linha na tabela) e valor estranho caem na Mesa."""
+        return user.get("layout") if user.get("layout") in LAYOUTS else "mesa"
+
     @app.route("/")
     @login_required
     def index():
@@ -212,6 +216,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             assistant_enabled=bool(getattr(config, "ASSISTANT_ENABLED", False)),
             push_key=config.WEBPUSH_VAPID_PUBLIC if webpush.enabled() else "",   # vazio = sem botão, sem service worker
             require_2fa_admin=app.config["TWOFA_REQUIRE_ADMIN"],
+            layout=user_layout(user),
         )
 
     @app.route("/login", methods=["GET", "POST"])
@@ -254,6 +259,8 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             username=request.form.get("username", "")[:128],
             pending=bool(session.get(auth.PENDING_KEY)) and request.method == "GET",
             environment="testnet" if getattr(config, "USE_TESTNET", False) else "mainnet",
+            # antes do login não há usuário: o cookie (gravado ao trocar o layout) só escolhe a folha de estilo
+            layout=request.cookies.get(users.LAYOUT_COOKIE) if request.cookies.get(users.LAYOUT_COOKIE) in LAYOUTS else "mesa",
         ), status
 
     @app.route("/logout", methods=["POST"])
@@ -266,7 +273,8 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
     @login_required
     def termos():
         """Termos de uso (docs/TERMOS.md) renderizados no cliente por assistant-md.js a partir de /api/docs/termos."""
-        return render_template("termos.html", environment="testnet" if getattr(config, "USE_TESTNET", False) else "mainnet")
+        return render_template("termos.html", environment="testnet" if getattr(config, "USE_TESTNET", False) else "mainnet",
+                               layout=user_layout(auth.current_user()))
 
     @app.route("/api/docs/termos")
     @login_required

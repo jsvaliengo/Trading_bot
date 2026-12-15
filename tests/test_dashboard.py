@@ -2399,9 +2399,12 @@ def test_visual_consistency_fonts_live_test_limit_calendar_and_mobile_header():
     # 1) o canvas só usa fontes que o site carrega: família inexistente cai na serifada do navegador
     families = set(re.findall(r"@font-face \{ font-family:'([^']+)'", css))
     assert {"IBM Plex Sans Condensed", "IBM Plex Mono"} <= families and "JetBrains" not in js and "Jakarta" not in js
-    assert """const MONO = "'IBM Plex Mono', ui-monospace, monospace", SANS = "'IBM Plex Sans Condensed', system-ui, sans-serif";""" in js
+    # Mesa usa IBM Plex; Órbita só carrega Hanken Grotesk (orbita.css): o canvas segue o layout do <html>
+    orbita_css = open("trading_bot/web/static/css/orbita.css", encoding="utf-8").read()
+    assert "Hanken Grotesk" in set(re.findall(r"@font-face \{ font-family:'([^']+)'", orbita_css))
+    assert """const MONO = ORBITA ? "'Hanken Grotesk', system-ui, sans-serif" : "'IBM Plex Mono', ui-monospace, monospace", SANS = ORBITA ? MONO : "'IBM Plex Sans Condensed', system-ui, sans-serif";""" in js
     assert "titleFont: { family: SANS, size: 11 }, bodyFont: { family: MONO, size: 11 } });" in js
-    assert """document.fonts.load("12px 'IBM Plex Mono'").then(() => Object.values(charts).forEach(""" in js   # redesenha quando a fonte chega
+    assert """document.fonts.load(`12px ${MONO.split(',')[0]}`).then(() => Object.values(charts).forEach(""" in js   # redesenha quando a fonte chega
     # 2) "Teste ao vivo" usa o limite de queda real da conta (o mesmo do painel de risco)
     assert 'data["forward_test"] = forward_test.with_dd_limit(data.get("forward_test"), stop["limit_pct"], stop["floor_usd"])' in app_src
     assert 'a maior queda ficar abaixo de <span id="ft-lim">20%</span>.' in html

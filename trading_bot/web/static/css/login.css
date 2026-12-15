@@ -38,3 +38,14 @@
 .login-back { margin-top:16px; text-align:center; }
 .login-back .btn { border-radius:var(--radius-sm); min-height:36px; padding:6px 14px; background:transparent; border-color:var(--border-strong); color:var(--text-dim); }
 .login-back .btn:hover { color:var(--text); background:var(--bg-elevated); }
+
+/* Órbita (layout escolhido no painel; antes do login vem do cookie orbe-layout): cartão com raio e luz no topo, sem grade */
+[data-layout="orbita"] .login-body { background:radial-gradient(900px 520px at 50% -10%, #171C2E 0%, transparent 65%), var(--bg-app); }
+[data-layout="orbita"][data-theme="light"] .login-body { background:radial-gradient(900px 520px at 50% -10%, #FFFFFF 0%, transparent 65%), var(--bg-app); }
+[data-layout="orbita"] .login-card { border:0; border-radius:var(--radius-card); background:var(--card-bg); box-shadow:var(--shadow-card); }
+[data-layout="orbita"] .login-title { font-family:var(--font-display); font-weight:500; letter-spacing:-.02em; }
+[data-layout="orbita"] .login-brand .env { border-radius:7px; font-family:var(--font-sans); font-weight:700; }
+[data-layout="orbita"] .login-field input { background:var(--bg-app); border:0; box-shadow:inset 0 0 0 1px var(--border-strong); border-radius:12px; }
+[data-layout="orbita"] .login-submit { border-radius:12px; border:0; }
+[data-layout="orbita"] .login-logo circle:nth-of-type(2) { stroke:var(--accent); }
+[data-layout="orbita"] .login-logo circle:nth-of-type(3) { fill:var(--accent); }

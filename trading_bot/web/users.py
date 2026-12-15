@@ -15,6 +15,9 @@ from flask import Flask, current_app, jsonify, request
 
 from . import auth
 from .auth import admin_required, login_required
+from .platform import LAYOUTS
+
+LAYOUT_COOKIE = "orbe-layout"
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +120,20 @@ def register(app: Flask) -> None:
             return _bad(str(exc))
         logger.info(f"👤 Usuário {target['username']!r} agora é {role} (por {auth.current_user()['username']!r})")
         return jsonify({"ok": True, "user": store.user(user_id)})
+
+    @app.route("/api/me/layout", methods=["POST"])
+    @login_required
+    def set_my_layout():
+        """Layout do painel (mesa|orbita) do próprio usuário; qualquer papel escolhe para si. O cookie só serve para a
+        tela de login (antes de autenticar) abrir no mesmo layout: não é sensível nem decide nada no servidor."""
+        layout = str((request.get_json(silent=True) or {}).get("layout") or "")
+        if layout not in LAYOUTS:
+            return _bad("layout precisa ser mesa ou orbita")
+        user = auth.current_user()
+        current_app.config["PLATFORM"].set_layout(int(user["id"]), layout)
+        resp = jsonify({"ok": True, "layout": layout})
+        resp.set_cookie(LAYOUT_COOKIE, layout, max_age=365 * 86400, samesite="Lax", secure=request.is_secure)
+        return resp
 
     @app.route("/api/me/password", methods=["POST"])
     @login_required

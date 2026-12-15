@@ -396,6 +396,15 @@
 .um-note { display:block; padding:0 10px 8px; font-size:13px; color:var(--text-muted); }
 .um-note:empty { display:none; }
 .um-tools:empty { display:none; }
+/* Layout (Mesa | Órbita) no menu do perfil: rótulo + dois botões de rádio; o marcado é o layout salvo no usuário */
+.um-layout { display:flex; align-items:center; gap:6px; padding:8px 10px; margin-bottom:4px; border-bottom:1px solid var(--border); font-size:13px; color:var(--text-muted); }
+.um-layout > span { margin-right:auto; }
+.um-lay { all:unset; box-sizing:border-box; padding:4px 12px; min-height:30px; display:inline-flex; align-items:center; border:1px solid var(--border); border-radius:var(--radius-sm); color:var(--text-dim); font-weight:500; cursor:pointer; }
+.um-lay:hover { color:var(--text); border-color:var(--border-hover); }
+.um-lay[aria-checked="true"] { background:var(--bg-elevated); color:var(--text); font-weight:600; border-color:var(--border-strong); cursor:default; }
+.um-lay:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
+.um-lay:disabled { opacity:.6; }
+@media (pointer: coarse) { .um-lay { min-height:40px; } }
 .um-tools .top-tools { justify-content:space-between; margin:0; padding:6px 10px 10px; margin-bottom:4px; border-bottom:1px solid var(--border); }
 .pill-btn { border-radius:var(--radius-sm); padding:8px 18px; font-weight:700; background:var(--accent); color:var(--on-accent); border-color:transparent; white-space:nowrap; box-shadow:var(--shadow-brand); }
 .pill-btn:hover:not(:disabled) { background:var(--accent-dark); border-color:transparent; }
