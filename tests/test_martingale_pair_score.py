@@ -158,21 +158,23 @@ class _Tickers:
         return {"TSLAUSDT"}
 
 
-def test_strategy_universe_filters_volume_reds_perps_and_missing_and_caches(monkeypatch):
+def test_strategy_universe_keeps_sheet_greens_and_adds_crypto_above_the_floor(monkeypatch):
     monkeypatch.setattr(ps, "_universe_cache", {})
     monkeypatch.setattr(config, "PAIR_BLACKLIST", ["LTCUSDT"], raising=False)
     floor = config.MARTINGALE_SCORE_MIN_VOLUME_USD
     tickers = {s: {"quoteVolume": str(v)} for s, v in [
-        ("BTCUSDT", 3e9), ("ADAUSDT", floor), ("TINYUSDT", floor - 1),   # piso inclusivo; abaixo dele fica de fora
-        ("DOGEUSDT", 1e9),                                              # vermelha fixa da planilha: nunca entra
-        ("LTCUSDT", 1e8), ("AAVEUSDT", 1e8),                            # blacklist / missing (40034) da conta
-        ("BTCPERP", 1e9), ("ETHUSDT_250627", 1e9), ("XRPUSDT", 1e8),    # fora de USDT / fora dos perpétuos
-        ("TSLAUSDT", 1e9)]}                                             # RWA (ação): só cripto
-    perps = {"BTCUSDT", "ADAUSDT", "TINYUSDT", "DOGEUSDT", "LTCUSDT", "AAVEUSDT", "TSLAUSDT"}
+        ("BTCUSDT", 3e9), ("HYPEUSDT", floor), ("TINYUSDT", floor - 1),   # piso inclusivo; nova abaixo dele fica de fora
+        ("TRXUSDT", 1e3),                                                 # verde da planilha abaixo do piso: fica
+        ("DOGEUSDT", 1e9),                                                # vermelha fixa da planilha: nunca entra
+        ("LTCUSDT", 1e8), ("AAVEUSDT", 1e8),                              # blacklist / missing (40034) da conta
+        ("BTCPERP", 1e9), ("ETHUSDT_250627", 1e9), ("XYZUSDT", 1e8),      # fora de USDT / fora dos perpétuos
+        ("TSLAUSDT", 1e9)]}                                               # RWA (ação): só cripto
+    perps = {"BTCUSDT", "HYPEUSDT", "TINYUSDT", "TRXUSDT", "DOGEUSDT", "LTCUSDT", "AAVEUSDT", "TSLAUSDT"}
     ex = _Tickers(tickers, perps, missing={"AAVEUSDT"})
-    assert ps.strategy_universe(ex) == ["ADA", "BTC"]
-    ex.missing_symbols.add("BTCUSDT")                                   # 40034 novo vale já, sem esperar o cache
-    assert ps.strategy_universe(ex) == ["ADA"] and ex.calls == 1        # 1 chamada de tickers por hora
+    expected = sorted((set(ps.COINTECH2U_GREEN) | {"BTC", "HYPE"}) - {"LTC", "AAVE"})
+    assert ps.strategy_universe(ex) == expected and "TRX" in expected and "BCH" in expected
+    ex.missing_symbols.add("BTCUSDT")                                     # 40034 novo vale já, sem esperar o cache
+    assert ps.strategy_universe(ex) == [c for c in expected if c != "BTC"] and ex.calls == 1   # 1 chamada de tickers por hora
 
 
 def test_strategy_universe_falls_back_to_sheet_greens_and_retries(monkeypatch, caplog):
@@ -180,12 +182,12 @@ def test_strategy_universe_falls_back_to_sheet_greens_and_retries(monkeypatch, c
     greens = ps.sheet_coins(ps.COINTECH2U_GREEN)
     assert ps.strategy_universe(None) == greens                         # sem exchange (dashboard sem bot)
     ex = _Tickers(RuntimeError("timeout"), missing={"ADAUSDT"})
-    assert ps.strategy_universe(ex) == [c for c in greens if c != "ADA"] and "indisponível" in caplog.text
+    assert ps.strategy_universe(ex) == sorted(set(greens) - {"ADA"}) and "indisponível" in caplog.text
     ps.strategy_universe(ex)
     assert ex.calls == 1                                                # falha também tem cache (5 min)
     ex.tickers = {}
     ps._universe_cache[id(ex)] = (-1e9, [])
-    assert ps.strategy_universe(ex) == [c for c in greens if c != "ADA"] and ex.calls == 2   # vazio → planilha
+    assert ps.strategy_universe(ex) == sorted(set(greens) - {"ADA"}) and ex.calls == 2   # vazio → planilha
 
 
 def test_cache_rereads_callable_universe_and_drops_coins_that_left(monkeypatch):

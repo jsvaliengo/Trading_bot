@@ -132,7 +132,8 @@ _universe_cache: Dict[int, tuple] = {}   # id(exchange) -> (monotonic, bases)
 
 
 def strategy_universe(exchange, cfg=config) -> List[str]:
-    """Bases que o robô pode escolher: todo perpétuo USDT de cripto da exchange (sem RWA: ações/ETFs/commodities)
+    """Bases que o robô pode escolher: as verdes da planilha (COINTECH2U_GREEN, sem piso de volume: o score de 14 dias
+    as pinta de vermelho se for o caso) + todo perpétuo USDT de cripto da exchange (sem RWA: ações/ETFs/commodities)
     com volume 24h ≥ MARTINGALE_SCORE_MIN_VOLUME_USD
     (1 chamada de tickers, cache UNIVERSE_TTL_S), menos as vermelhas fixas da planilha, a PAIR_BLACKLIST e os
     missing_symbols da conta (40034 neste ambiente, relidos a cada chamada). Sem exchange, falha ou lista vazia →
@@ -157,7 +158,7 @@ def strategy_universe(exchange, cfg=config) -> List[str]:
                 logger.warning(f"⚠️ Universo de moedas indisponível ({exc}); usando as moedas da planilha")
             hit = (now, listed) if listed else (now - UNIVERSE_TTL_S + UNIVERSE_RETRY_S, [])
             _universe_cache[id(exchange)] = hit
-        bases = hit[1] or bases
+        bases = sorted(set(bases) | set(hit[1]))   # as verdes da planilha ficam mesmo abaixo do piso (decisão 15/12/26)
     missing = set(getattr(exchange, "missing_symbols", ()) or ())
     return [b for b in sheet_coins(bases, cfg) if b + "USDT" not in missing]
 

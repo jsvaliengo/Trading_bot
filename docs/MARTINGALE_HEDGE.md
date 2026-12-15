@@ -74,7 +74,8 @@ par, não pausa nada. Klines da fonte de sinal (mainnet), candles fechados, reca
 a cada `TRADING_BOT_MARTINGALE_SCORE_REFRESH_MINUTES` (720). Falha de rede mantém o último resultado;
 sem resultado anterior a moeda fica cinza (`unknown`). Código: `services/martingale_pair_score.py`.
 
-**Universo** (`strategy_universe`, 15/12/26): todo perpétuo USDT-M da exchange com volume 24h ≥
+**Universo** (`strategy_universe`, 15/12/26): as 28 verdes da planilha (sem prefiltro de volume) ∪ todo perpétuo
+USDT-M de cripto da exchange (sem RWA, `isRwa=YES`) com volume 24h ≥
 `MARTINGALE_SCORE_MIN_VOLUME_USD` (1 chamada de tickers, cache 1h), menos vermelhas fixas, `PAIR_BLACKLIST` e
 `missing_symbols` (40034); falha ou lista vazia → `COINTECH2U_GREEN`. Klines da rodada com pausa de 0,25 s por moeda.
 
