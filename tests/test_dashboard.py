@@ -792,8 +792,11 @@ def test_legs_compact_mode_ui_present():
         assert s in legs, s
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "function renderLegs(" in js and "const LEGS_MODE_KEY = " in js and "function setLegsMode(" in js
-    assert 'class="leg-row" role="button" tabindex="0" aria-expanded="false"' in js and 'aria-expanded="true"' in js
-    assert "legOpen === legKey(l) ? card(l, true) : mini(l)" in js and "const byRisk = " in js
+    # Mesa: o modo compacto é o livro espelhado (LONG | par | SHORT); a escada de cada lado é o botão que abre, numa linha
+    # embaixo do par, o card detalhado daquela perna (acordeão: legOpen); Detalhado abre todas
+    assert 'class="leg-row" role="button" tabindex="0" aria-expanded="${open}"' in js and 'aria-expanded="true"' in js
+    assert "legsMode === 'detailed' || legOpen === legKey(l)" in js and "card(l, legsMode !== 'detailed')" in js and "const byRisk = " in js
+    assert '<table class="book">' in js and "<th colspan=\"5\" class=\"l\">LONG</th>" in js
     assert "function liqCell(" in js and "dist > 100 ? '—'" in js and "liqCell(pos.liquidation_price, pos.mark_price)" in js
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
     assert ".leg.mini" in css and ".leg-pair" in css and "#mg-list.compact" in css and ".leg-pair > .leg.open" in css

@@ -250,3 +250,232 @@ input[type=checkbox], input[type=radio] { accent-color:var(--accent); }
 .modal-card { background:var(--bg-solid); border:1px solid var(--border-strong); }
 .info-pop { background:var(--bg-elevated); border-color:var(--border-strong); font-size:12.5px; }
 .secret-box, .twofa-codes, .twofa-qr, .pcard, .coin-row label, .coins-save, .hold-note, .sum-risk, .sum-level, .asset, .ctl-kv div, .ring-state, .report-pairs li { border-radius:0; }
+
+/* ═════════════ Início: grade da referência ═════════════
+   A ordem do DOM não muda (testes e leitor de tela seguem a hierarquia do que se age primeiro); a grade posiciona
+   por área: livro de posições | Controle + velas; Desempenho | Pulso | Risco + Saúde + Alocação; Moedas | Atividade;
+   Atividade de trading | tiles; Resumo. .ov-grid e as colunas internas viram display:contents. */
+.page[data-page="overview"] { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) 360px; gap:1px; align-items:stretch;
+    grid-template-areas:
+        "book  book  ctl"
+        "book  book  chart"
+        "eq    pulse risk"
+        "eq    pulse gauge"
+        "eq    pulse ring"
+        "watch watch act"
+        "tact  tact  stats"
+        "sum   sum   sum"; }
+.page[data-page="overview"] > *, .page[data-page="overview"] .ov-grid > *, .page[data-page="overview"] .ov-col > * { box-shadow:1px 0 0 var(--border), 0 1px 0 var(--border); border-bottom:0; }
+.page[data-page="overview"] .ov-grid, .page[data-page="overview"] .ov-col, .page[data-page="overview"] .ov-strip { display:contents; }
+.page[data-page="overview"] > .page-empty { grid-column:1 / -1; padding:14px; box-shadow:none; }
+#legs-card, #hold-card { grid-area:book; } #ctl-card { grid-area:ctl; } #ov-chart-card { grid-area:chart; }
+#eq-card { grid-area:eq; } #pulse-card { grid-area:pulse; } #risk-card { grid-area:risk; } #gauge-card { grid-area:gauge; } #ring-card { grid-area:ring; }
+#watch-card { grid-area:watch; } #act-card { grid-area:act; } #tact-card { grid-area:tact; } #ring-stats { grid-area:stats; } #sum-card { grid-area:sum; }
+.page[data-page="overview"] > :is(#report-card, #ro-pnl-card, #ft-card, #eqperf-row, #status) { grid-column:1 / -1; }
+/* conta sem martingale (cliente): sem Controle/velas/Pulso/Saúde/Moedas, as posições e o desempenho ocupam a largura */
+.page[data-page="overview"]:has(#ctl-card[hidden]):has(#ov-chart-card[hidden]) #hold-card { grid-column:1 / -1; }
+.page[data-page="overview"]:has(#pulse-card[hidden]) #eq-card { grid-column:1 / 3; }
+.page[data-page="overview"]:has(#watch-card[hidden]) #act-card { grid-column:1 / -1; }
+#ring-stats:not(:has(.tile:not([hidden]))) { display:none; }
+/* visão Simples: só o resumo (e o resumo de ontem), na largura toda */
+body[data-view="simple"] .page[data-page="overview"] { grid-template-areas:"sum sum sum"; }
+body[data-view="simple"] .page[data-page="overview"] .ov-grid { display:none; }
+
+/* ───────── livro espelhado de posições ───────── */
+#legs-card { padding:0; display:flex; flex-direction:column; }
+#legs-card > .card-head { margin:0; }
+#legs-sum { font-family:var(--font-mono); font-size:12.5px; color:var(--text-dim); }
+#legs-card .pills, #legs-card .legs-mode, #legs-card .legs-flag { margin:8px var(--panel-pad) 0; }
+.page[data-page="overview"]:has(#ctl-card:not([hidden])) #legs-card .pills { display:none; }   /* Pausar/Retomar/Fechar tudo já estão no Controle ao lado */
+#legs-card .legs-mode { align-self:flex-start; }
+.legs-flag { font-size:12.5px; border:0; padding:0; background:none; }
+#mg-list { margin-top:8px; overflow-x:auto; }
+.book { width:100%; border-collapse:collapse; font-family:var(--font-mono); font-size:13px; font-variant-numeric:tabular-nums; }
+.book col.c-act { width:104px; } .book col.c-ld { width:118px; } .book col.c-pnl { width:76px; } .book col.c-pair { width:120px; }
+.book th, .book td { height:34px; padding:0 8px; border-top:1px solid var(--border); white-space:nowrap; text-align:left; vertical-align:middle; }
+.book th.r, .book td.r { text-align:right; }
+.book thead th { height:30px; border-top:0; font-family:var(--font-sans); font-size:12px; font-weight:400; color:var(--text-muted); }
+.book thead tr + tr th { border-bottom:1px solid var(--border); }
+.book .bk-side th { height:30px; font-family:var(--font-mono); font-size:12px; font-weight:600; letter-spacing:.04em; border-bottom:1px solid var(--border); }
+.book .bk-side th.l { color:var(--good); text-align:left; } .book .bk-side th.s { color:var(--bad); text-align:right; }
+.book tbody tr:first-child td { border-top:0; }
+.book td small { display:block; font-size:12px; line-height:1.2; color:var(--text-muted); }
+.book .bk-nx, .book .bk-tp { line-height:1.2; }
+.book .bk-pair, .book th.bk-pair { width:120px; text-align:center; background:var(--bg-elevated); border-left:1px solid var(--border); border-right:1px solid var(--border); }
+.book td.bk-pair { line-height:1.2; padding:3px 8px; }
+.book .bk-pair .sym-btn { all:unset; cursor:pointer; font-family:var(--font-sans); font-size:13.5px; font-weight:600; color:var(--text); }
+.book .bk-pair .sym-btn:hover { text-decoration:underline; text-underline-offset:3px; }
+.book .bk-pair .sym-btn:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+.book .bk-pair small { white-space:nowrap; }
+.book .bk-pair .badge { margin-top:2px; font-size:12px; line-height:16px; }
+.book .bk-pnl b { font-size:13.5px; font-weight:600; }
+.book .bk-pnl .badge { display:block; width:max-content; margin:2px 0 0 auto; line-height:15px; }
+.book td[data-leg] { cursor:pointer; }
+.book tbody tr.bk-row:hover td:not(.bk-pair) { background:color-mix(in srgb, var(--bg-elevated) 70%, transparent); }
+.book tr.bk-row.flag-warn td.bk-pair { box-shadow:inset 0 2px 0 var(--warn); } .book tr.bk-row.flag-bad td.bk-pair { box-shadow:inset 0 2px 0 var(--bad); }
+/* escada: 9 traços de 4×12px; LONG enche do centro para fora (direita→esquerda), SHORT do centro para a direita */
+.leg-row { display:inline-flex; align-items:center; gap:6px; padding:3px 4px; margin:0 -4px; cursor:pointer; outline-offset:0; }
+.leg-row:hover em, .leg-row[aria-expanded="true"] em { color:var(--text); }
+.bk-lad { display:inline-flex; gap:1.5px; }
+.book td.bk-ld:nth-child(4) .bk-lad { flex-direction:row-reverse; }
+.bk-lad i { width:4px; height:12px; background:var(--border-strong); }
+.bk-lad i.on { background:var(--text-dim); } .bk-lad i.on.warn { background:var(--warn); } .bk-lad i.on.bad { background:var(--bad); }
+.book td.bk-ld em { font-style:normal; font-size:12px; color:var(--text-muted); }
+.bk-wait { display:inline-flex; align-items:center; gap:6px; opacity:.6; }
+/* ações: Drenar/Fechar discretos até passar o mouse na linha (sempre visíveis no toque e no foco) */
+.book td.bk-act { position:relative; padding:0 6px; }
+.book td.bk-act > * { vertical-align:middle; }
+.book td.bk-act .btn-xs { min-height:22px; padding:0 7px; font-size:12px; font-family:var(--font-sans); color:var(--text-muted); border-color:var(--border); }
+.book td.bk-act .btn-xs:hover { color:var(--text); border-color:var(--text-muted); }
+.book td.bk-act .pr-close { display:inline-flex; gap:4px; align-items:center; margin-left:4px; }
+.book td.bk-act .pr-close [data-close="yes"] { color:var(--bad); border-color:var(--bad); }
+.book td.bk-act .pr-close small { font-family:var(--font-sans); color:var(--text-dim); white-space:normal; max-width:200px; line-height:1.2; }
+.book td.bk-act .pr-close:has([data-close="yes"]) { position:absolute; top:2px; z-index:3; padding:6px 8px; background:var(--bg-solid); border:1px solid var(--border-strong); box-shadow:var(--shadow-pop); flex-wrap:wrap; width:240px; }
+.book td.bk-act:last-child .pr-close:has([data-close="yes"]) { right:4px; }
+@media (hover:hover) and (pointer:fine) { .book tr.bk-row td.bk-act > * { opacity:.4; transition:opacity .12s ease; } .book tr.bk-row:hover td.bk-act > *, .book td.bk-act > :focus-within, .book td.bk-act > :focus-visible, .book td.bk-act .pr-close:has([data-close="yes"]) { opacity:1; } }
+.book tfoot td { height:32px; border-top:1px solid var(--border); font-size:12.5px; color:var(--text-muted); }
+.book tfoot b { margin-left:6px; font-size:13px; }
+.book tr.bk-det > td { height:auto; padding:0; background:var(--bg-app); border-top:0; white-space:normal; }
+.book tr.bk-det .leg-pair { display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:1px; background:var(--border); border-top:1px solid var(--border); border-bottom:1px solid var(--border); }
+.book tr.bk-det .leg { border:0; border-radius:0; background:var(--bg-solid); margin:0; box-shadow:none; font-family:var(--font-sans); }
+.leg-grid div, .leg-grid dd { border-radius:0; }
+
+/* ───────── Controle ───────── */
+#ctl-card { padding-bottom:var(--panel-pad); }
+#ctl-card .seg { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:6px; margin:0 0 6px; }
+#ctl-card .seg-b { height:34px; padding:0 6px; border:1px solid var(--border-strong); background:transparent; color:var(--text); font-size:13px; font-weight:600; }
+#ctl-card .seg-b:hover:not(:disabled) { background:var(--bg-elevated); }
+#ctl-card .seg-b:disabled { color:var(--text-muted); opacity:1; cursor:default; }
+#ctl-card .seg-b.on { background:transparent; color:var(--text-muted); }
+#ctl-card .seg-b.defensive.on { background:var(--warn-soft); border-color:var(--warn); color:var(--warn); }
+.ctl-kv { grid-template-columns:1fr; gap:0; margin:4px 0 12px; }
+.ctl-kv div { padding:0; min-height:34px; border:0; border-bottom:1px solid var(--border); border-radius:0; background:transparent; }
+.ctl-kv dt { font-size:13px; color:var(--text-dim); }
+.ctl-kv dd { display:inline-flex; align-items:center; gap:7px; justify-content:flex-end; font-size:13px; font-weight:500; color:var(--text); }
+.ctl-kv dd.pos, .ctl-kv dd.neg { color:var(--text); }
+.tg { position:relative; width:26px; height:14px; background:var(--border-strong); flex:none; }
+.tg::after { content:""; position:absolute; top:2px; left:2px; width:10px; height:10px; background:var(--text-muted); }
+.tg.on { background:var(--good); } .tg.on::after { left:14px; background:var(--bg-solid); }
+#ctl-card .ctl-close { min-height:36px; margin-top:0; background:transparent; border:1px solid var(--bad); color:var(--bad); font-weight:600; }
+#ctl-card .ctl-close:hover:not(:disabled) { background:var(--bad-soft); color:var(--bad); border-color:var(--bad); }
+
+/* ───────── velas (BTC e pares) ───────── */
+#ov-chart-card { display:flex; flex-direction:column; padding:0 0 4px; }
+#ov-chart-card > .card-head { margin:0; flex-wrap:wrap; gap:6px; padding-top:5px; padding-bottom:5px; }
+#ov-chart-card .ov-sym { gap:6px; }
+#ov-chart-card #ov-coin, #ov-chart-card .ov-sym-l { display:none; }
+#ov-chart-card .ov-sym .acct-sel { font-size:13px; font-weight:600; padding:2px 20px 2px 6px; background-color:transparent; border-color:transparent; }
+#ov-chart-card .chips { margin:0; }
+#ov-chart-card #ov-expand { width:26px; height:26px; }
+.ov-price { margin:8px var(--panel-pad) 4px; gap:8px; } .ov-price b { font-size:18px; font-weight:500; }
+.ov-chart { flex:1; height:300px; min-height:300px; border-radius:0; }
+#ov-chart-error { margin:0 var(--panel-pad); }
+
+/* ───────── Desempenho ───────── */
+#eq-card { display:flex; flex-direction:column; }
+#eq-card .big-v { margin:12px 0 6px; gap:10px; } #eq-card .big-v b { font-size:20px; font-weight:500; }
+#eq-card .big-d { font-family:var(--font-mono); font-size:13px; font-weight:500; }
+#eq-card #eq-sub { font-size:12px; color:var(--text-muted); margin:0 0 8px; }
+#eq-card .chips { align-self:flex-start; margin:0 0 8px; }
+.ov-perf .cv-eq { flex:1 1 240px; min-height:240px; }
+#eq-card .legend { font-size:12px; }
+
+/* ───────── Pulso: tabela de calor ───────── */
+#pulse-card .pulse { display:block; overflow-x:auto; }
+.pulse-t { width:100%; border-collapse:separate; border-spacing:2px; font-family:var(--font-mono); font-size:12px; font-variant-numeric:tabular-nums; }
+.pulse-t th { font-weight:400; color:var(--text-muted); padding:0 4px; height:22px; text-align:center; white-space:nowrap; }
+.pulse-t th[scope="row"] { text-align:right; font-family:var(--font-sans); padding-right:6px; }
+.pulse-t td { height:20px; padding:0 4px; text-align:center; color:var(--text-dim); background:var(--bg-elevated); white-space:nowrap; }
+.pulse-t tbody td.pos { color:var(--text); background:color-mix(in srgb, var(--good) calc(var(--k) * 100%), var(--bg-elevated)); }
+.pulse-t tbody td.neg { color:var(--text); background:color-mix(in srgb, var(--bad) calc(var(--k) * 100%), var(--bg-elevated)); }
+.pulse-t tbody td.z { color:var(--text-muted); }
+.pulse-t tfoot td { background:none; font-weight:600; color:var(--text); }
+.pulse-t tfoot td.pos { color:var(--good); } .pulse-t tfoot td.neg { color:var(--bad); }
+
+/* ───────── Risco da conta (coluna estreita): uma linha por item, número à direita, medidor de 4px ───────── */
+#risk-card .risk-grid { grid-template-columns:1fr; gap:0; }
+#risk-card .risk-i { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:baseline; gap:0 10px; padding:8px 0 9px; border:0; border-bottom:1px solid var(--border); border-radius:0; background:transparent; }
+#risk-card .risk-i:last-child { border-bottom:0; }
+#risk-card .risk-i .tl { margin:0; font-size:13px; color:var(--text-dim); }
+#risk-card .risk-v { justify-content:flex-end; gap:4px; }
+#risk-card .risk-v .tv { font-size:13px; font-weight:500; }
+#risk-card .risk-v .brl { display:none; }
+#risk-card .risk-of { font-family:var(--font-mono); font-size:12px; color:var(--text-muted); }
+#risk-card .meter { grid-column:1 / -1; height:4px; margin:7px 0 5px; border-radius:0; background:var(--bg-elevated); }
+#risk-card .meter i { border-radius:0; background:var(--good); }
+#risk-card .tf { grid-column:1 / -1; font-size:12px; color:var(--text-muted); line-height:1.4; }
+#risk-card .tf + .tf { margin-top:0; }
+
+/* ───────── Saúde da banca e Alocação (monocromática) ───────── */
+#gauge-card .gauge { width:min(100%, 170px); margin:8px auto 0; }
+.g-track { stroke:var(--bg-elevated); stroke-linecap:butt; stroke-width:12; } .g-val { stroke-linecap:butt; stroke-width:12; }
+.g-center b { font-size:20px; font-weight:500; }
+.g-legend { margin-top:8px; font-size:12.5px; gap:4px; }
+.g-legend i { border-radius:0; width:8px; height:8px; }
+#ring-card .ring-wrap { width:min(100%, 180px); margin:8px auto 0; }
+.ring-state { font-size:12px; padding:0 6px; line-height:18px; border:1px solid var(--border-strong); background:transparent; }
+.ring-list { display:grid; grid-template-columns:1fr 1fr; gap:0 14px; margin-top:8px; font-size:12.5px; }
+.ring-list i { border-radius:0; width:8px; height:8px; }
+.ring-row { padding:3px 0; border-radius:0; }
+.ring-list b { font-weight:500; }
+.ring-split { margin-top:8px; padding-top:8px; }
+.split-bar { height:4px; }
+
+/* ───────── Moedas da estratégia e Atividade ───────── */
+#watch-card .tfilt { margin:8px 0; }
+#watch-card .cell-coin .coin, #hold-table .cell-coin .coin { display:none; }
+#watch-card .table td, #hold-table td { height:36px; }
+.wspark { width:84px; height:22px; }
+.star.on { color:var(--text); }
+.act-list li { display:grid; grid-template-columns:64px minmax(0,1fr) auto; align-items:center; gap:10px; min-height:31px; padding:0; border-top:1px solid var(--border); }
+.act-list li:first-child { border-top:0; padding-top:0; }
+#act-card > .act-list { margin-top:4px; }
+.act-ago { font-family:var(--font-mono); font-size:12px; color:var(--text-muted); white-space:nowrap; }
+.act-t { flex-direction:row; align-items:center; gap:8px; }
+.act-t b { font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.act-v { flex-direction:row; align-items:center; gap:6px; }
+.act-v b { font-size:13px; font-weight:500; }
+#tact-card .cv-pnl { height:200px; }
+
+/* ───────── tiles (linha de status) e Resumo ───────── */
+#ring-stats { background:var(--bg-solid); padding:0; }
+#ring-stats .status { gap:1px; background:var(--border); margin:0; }
+#ring-stats .tile { padding:10px 12px; }
+.ring-card .status .tile, .ring-card .status .tile-main { border:0; border-radius:0; background:var(--bg-solid); }
+#sum-card { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr); gap:6px 20px; align-items:start; }
+#sum-card > .card-head { grid-column:1 / -1; }
+#sum-card > * { margin-top:0; }
+#sum-card > .card-head + * { margin-top:10px; }
+.sum-robot, .sum-robot.ok, .sum-robot.warn, .sum-robot.bad { font-size:13px; font-weight:500; }
+.sum-dot { width:7px; height:7px; } .sum-robot .sum-dot { box-shadow:none !important; }
+.sum-risk, .sum-risk.ok, .sum-risk.warn, .sum-risk.bad { padding:8px 12px; border:0; border-left:2px solid var(--text-muted); background:var(--bg-app); }
+.sum-risk.ok { border-left-color:var(--good); } .sum-risk.warn { border-left-color:var(--warn); } .sum-risk.bad { border-left-color:var(--bad); background:var(--bad-soft); }
+.sum-level { padding:0; border:0; background:none; font-size:12.5px; }
+.sum-ic { width:14px; height:14px; font-size:10px; }
+.sum-lines p { margin-top:6px; font-size:13px; } .sum-worst { font-size:12.5px; } .sum-act { font-size:13px; }
+.sum-more { grid-column:1 / -1; color:var(--text-dim); font-size:12.5px; }
+body[data-view="simple"] #sum-card { grid-template-columns:1fr; }
+
+/* ───────── tabela de posições da conta sem martingale (cliente) ───────── */
+#hold-card .hold-note { margin:8px 0; background:var(--bg-app); border-left:2px solid var(--border-strong); }
+.hold-tgl, .pg-btn { border-radius:0; }
+
+/* ───────── até 1180px: duas colunas, faixa de KPIs em 3, sem letreiro ───────── */
+@media (max-width: 1180px) {
+    .page[data-page="overview"] { grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+        grid-template-areas:"book book" "ctl chart" "eq eq" "pulse pulse" "risk gauge" "ring stats" "watch watch" "act act" "tact tact" "sum sum"; }
+    .page[data-page="overview"]:has(#pulse-card[hidden]) #eq-card { grid-column:1 / -1; }
+    .kpis-top { grid-template-columns:repeat(3, minmax(0,1fr)); }
+    .kpis-top .kpi { border-bottom:1px solid var(--border); }
+    .ticker { display:none; }
+    .top-id { margin-right:auto; }
+}
+
+/* seções "sec" (Risco, Moedas, Resumo de ontem) viram painel como as outras */
+.card.sec { background:var(--bg-solid); border:0; border-bottom:1px solid var(--border); padding:0 var(--panel-pad) var(--panel-pad); }
+.card.sec > .card-head h2, .card.sec > .ch h2 { font-size:13.5px; letter-spacing:.005em; }
+#ctl-card .ctl-kv { grid-template-columns:1fr; gap:0; }
+#ctl-card .ctl-kv div { display:flex; justify-content:space-between; align-items:center; }
+.ring-card .ring-wrap, #ring-card .ring-wrap { width:min(100%, 168px); margin:10px auto 0; }
+#ring-card .ring-center b { font-size:20px; font-weight:500; }
+#gauge-card .g-legend li { gap:6px; }
