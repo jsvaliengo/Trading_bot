@@ -295,6 +295,17 @@
                 <div class="pulse" id="pulse"></div>
             </section>
         </div>
+        <!-- 7a. Atividade recente: trades fechados + créditos (cobrança/PIX pendente; recarga só no extrato) -->
+        <section class="card c6" id="act-card" aria-labelledby="act-h">
+            <header class="card-head"><h2 id="act-h">Atividade recente{{ info("As últimas operações fechadas e as cobranças de crédito, da mais recente para a mais antiga.") }}</h2><a href="#fills">Ver execuções →</a></header>
+            <ul class="act-list" id="act-list"></ul>
+        </section>
+        <!-- 7b. Atividade de trading: valor negociado por dia, LONG × SHORT -->
+        <section class="card c6" id="tact-card" aria-labelledby="tact-h">
+            <header class="card-head"><h2 id="tact-h">Atividade de trading{{ info("Quanto foi negociado em cada dia do período escolhido, separado em compras (LONG) e vendas (SHORT).") }}</h2><select class="acct-sel" id="tact-days" aria-label="Período"><option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option></select></header>
+            <div class="cv cv-pnl"><canvas id="tact-chart" role="img" aria-label="Valor negociado por dia, LONG e SHORT"></canvas></div>
+            <p class="legend" id="tact-legend"></p>
+        </section>
         <!-- 6. Posições abertas: o único lugar das posições em conta sem snapshot do martingale. Uma linha por par (LONG e
              SHORT do mesmo par = hedge, com o resultado líquido); o clique abre as pernas com contratos, entrada, marca e margem. -->
         <section class="card c12" id="hold-card" aria-labelledby="hold-h">
@@ -321,17 +332,6 @@
             </div>
             <p class="legs-flag" id="legs-flag" hidden title="Amarelo: a perna já perde 1% ou mais do seu saldo, ou está na 4ª entrada da escada. Vermelho: perde 3% ou mais, ou está na 6ª entrada. Quanto mais fundo na escada, maior a próxima ordem e o prejuízo se o preço não voltar."></p>
             <div id="mg-list"></div>
-        </section>
-        <!-- 7a. Atividade recente: trades fechados + créditos (cobrança/PIX pendente; recarga só no extrato) -->
-        <section class="card c6" id="act-card" aria-labelledby="act-h">
-            <header class="card-head"><h2 id="act-h">Atividade recente{{ info("As últimas operações fechadas e as cobranças de crédito, da mais recente para a mais antiga.") }}</h2><a href="#fills">Ver execuções →</a></header>
-            <ul class="act-list" id="act-list"></ul>
-        </section>
-        <!-- 7b. Atividade de trading: valor negociado por dia, LONG × SHORT -->
-        <section class="card c6" id="tact-card" aria-labelledby="tact-h">
-            <header class="card-head"><h2 id="tact-h">Atividade de trading{{ info("Quanto foi negociado em cada dia do período escolhido, separado em compras (LONG) e vendas (SHORT).") }}</h2><select class="acct-sel" id="tact-days" aria-label="Período"><option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option></select></header>
-            <div class="cv cv-pnl"><canvas id="tact-chart" role="img" aria-label="Valor negociado por dia, LONG e SHORT"></canvas></div>
-            <p class="legend" id="tact-legend"></p>
         </section>
     </div>
 
