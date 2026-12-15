@@ -11,7 +11,7 @@ import logging
 import threading
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional, Union
 
 from ..core.config import config
 from ..core.strategy import TechnicalAnalysis
@@ -21,9 +21,14 @@ logger = logging.getLogger(__name__)
 ADX_PERIOD = 14
 VOL_DAYS = 14
 MOVE_DAYS = 30
-# Klines pedidos à Binance: +1 porque o último candle está aberto e é descartado.
+# Klines pedidos à exchange da conta (Bitget/Binance, formato Binance-like): +1 porque o último candle está aberto e é descartado.
 KLINES_1D_LIMIT = MOVE_DAYS + 1
 KLINES_4H_LIMIT = 60 + 1
+# Pausa entre moedas na rodada do score (2 klines por moeda): ~8 req/s por processo, abaixo dos 20 req/s por IP do
+# endpoint público da Bitget mesmo com o dashboard e o worker da conta 2 pontuando ao mesmo tempo na mesma VM.
+KLINE_THROTTLE_S = 0.25
+UNIVERSE_TTL_S = 3600.0          # lista de contratos + volume 24h: 1 chamada de tickers por hora
+UNIVERSE_RETRY_S = 300.0         # falhou: usa a planilha e tenta de novo em 5 min
 
 
 def _pt(v: float, nd: int = 1) -> str:
@@ -123,6 +128,41 @@ def sheet_coins(coins: Iterable[str], cfg=config) -> List[str]:
     return [c for c in coins if c + "USDT" not in blocked]
 
 
+_universe_cache: Dict[int, tuple] = {}   # id(exchange) -> (monotonic, bases)
+
+
+def strategy_universe(exchange, cfg=config) -> List[str]:
+    """Bases que o robô pode escolher: as verdes da planilha (COINTECH2U_GREEN, sem piso de volume: o score de 14 dias
+    as pinta de vermelho se for o caso) + todo perpétuo USDT de cripto da exchange (sem RWA: ações/ETFs/commodities)
+    com volume 24h ≥ MARTINGALE_SCORE_MIN_VOLUME_USD
+    (1 chamada de tickers, cache UNIVERSE_TTL_S), menos as vermelhas fixas da planilha, a PAIR_BLACKLIST e os
+    missing_symbols da conta (40034 neste ambiente, relidos a cada chamada). Sem exchange, falha ou lista vazia →
+    COINTECH2U_GREEN (fail-safe: o robô segue com as moedas da planilha)."""
+    bases: List[str] = list(COINTECH2U_GREEN)
+    if exchange is not None and hasattr(exchange, "get_all_tickers_24h"):
+        now = time.monotonic()
+        hit = _universe_cache.get(id(exchange))
+        if hit is None or now - hit[0] > UNIVERSE_TTL_S:
+            listed: List[str] = []
+            try:
+                tickers = exchange.get_all_tickers_24h() or {}
+                perps = exchange.available_symbols() if hasattr(exchange, "available_symbols") else None
+                rwa = exchange.rwa_symbols() if hasattr(exchange, "rwa_symbols") else set()   # só cripto (decisão 15/12/26)
+                floor = cfg.MARTINGALE_SCORE_MIN_VOLUME_USD
+                listed = sorted(sym[:-4] for sym, t in tickers.items()
+                                if sym.endswith("USDT") and (not perps or sym in perps) and sym not in rwa
+                                and float(t.get("quoteVolume") or 0) >= floor and sym[:-4] not in COINTECH2U_RED)
+                if not listed:
+                    logger.warning("⚠️ Universo de moedas vazio (tickers sem volume); usando as moedas da planilha")
+            except Exception as exc:
+                logger.warning(f"⚠️ Universo de moedas indisponível ({exc}); usando as moedas da planilha")
+            hit = (now, listed) if listed else (now - UNIVERSE_TTL_S + UNIVERSE_RETRY_S, [])
+            _universe_cache[id(exchange)] = hit
+        bases = sorted(set(bases) | set(hit[1]))   # as verdes da planilha ficam mesmo abaixo do piso (decisão 15/12/26)
+    missing = set(getattr(exchange, "missing_symbols", ()) or ())
+    return [b for b in sheet_coins(bases, cfg) if b + "USDT" not in missing]
+
+
 def sheet_row_index(equity: Optional[float]) -> Optional[int]:
     """Índice da linha da planilha pra equity (None abaixo da 1ª faixa ou sem equity)."""
     if equity is None:
@@ -151,11 +191,12 @@ def rank_pairs(scores: Dict[str, Dict[str, Any]]) -> List[str]:
 class PairScoreCache:
     """Recalcula o score de todos os símbolos a cada `refresh_minutes` numa thread daemon
     iniciada no 1º get(). get() nunca bloqueia: devolve {} até a 1ª rodada terminar.
-    Falha de rede num símbolo mantém a entrada anterior (ou "unknown" se não houver)."""
+    Falha de rede num símbolo mantém a entrada anterior (ou "unknown" se não houver).
+    `symbols` pode ser uma função: relida a cada rodada (universo que muda com o volume)."""
 
-    def __init__(self, exchange, symbols: Iterable[str], refresh_minutes: float):
+    def __init__(self, exchange, symbols: Union[Iterable[str], Callable[[], Iterable[str]]], refresh_minutes: float):
         self.exchange = exchange
-        self.symbols = list(symbols)
+        self.symbols = symbols if callable(symbols) else list(symbols)
         self.refresh_seconds = max(60.0, float(refresh_minutes) * 60.0)
         self.scores: Dict[str, Dict[str, Any]] = {}
         self.updated_at: Optional[str] = None
@@ -181,17 +222,20 @@ class PairScoreCache:
         now = datetime.now(timezone.utc).isoformat()
         # Calcula numa cópia e publica tudo de uma vez: get() nunca vê uma rodada parcial
         # (o runner escolhia a vaga livre pelo ranking de 3 moedas durante a 1ª rodada).
-        new = dict(self.scores)
-        for sym in self.symbols:
+        symbols = self.symbols() if callable(self.symbols) else self.symbols
+        new = {}
+        for i, sym in enumerate(symbols):
+            if i:
+                time.sleep(KLINE_THROTTLE_S)
             # get_klines_raw já loga e devolve [] em erro; o último candle está aberto.
             d1 = (self.exchange.get_klines_raw(sym, "1d", limit=KLINES_1D_LIMIT) or [])[:-1]
             h4 = (self.exchange.get_klines_raw(sym, "4h", limit=KLINES_4H_LIMIT) or [])[:-1]
             score = score_pair(d1, h4)
-            if score["color"] == "unknown" and sym in new:
-                continue
-            new[sym] = {**score, "updated_at": now}
+            prev = self.scores.get(sym)
+            new[sym] = prev if score["color"] == "unknown" and prev else {**score, "updated_at": now}
         with self._lock:
             self.scores = new
             self.updated_at = now
-        logger.info("📊 Score da planilha CoinTech2u atualizado: "
-                    + ", ".join(f"{s}={v['color']}" for s, v in sorted(new.items())))
+        colors = [v.get("color") for v in new.values()]
+        logger.info(f"📊 Score das moedas atualizado: {len(new)} moedas, {colors.count('green')} verdes, "
+                    f"{colors.count('yellow')} amarelas, {colors.count('red')} vermelhas")

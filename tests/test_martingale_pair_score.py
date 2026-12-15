@@ -140,7 +140,68 @@ def test_sheet_stop_is_60x_first_order_in_every_row_and_low_rows_step_by_one():
         (90, 5, 300), (300, 6, 360), (500, 7, 420), (1000, 8, 480), (2000, 9, 540), (3000, 10, 600)]
 
 
-# ───────────── blacklist da plataforma (PAIR_BLACKLIST, default BCH) ─────────────
+# ───────────── universo: todos os perpétuos da exchange acima do piso de volume ─────────────
+class _Tickers:
+    def __init__(self, tickers, perps=None, missing=()):
+        self.tickers, self.perps, self.missing_symbols, self.calls = tickers, perps, set(missing), 0
+
+    def get_all_tickers_24h(self):
+        self.calls += 1
+        if isinstance(self.tickers, Exception):
+            raise self.tickers
+        return self.tickers
+
+    def available_symbols(self):
+        return self.perps or set()
+
+    def rwa_symbols(self):
+        return {"TSLAUSDT"}
+
+
+def test_strategy_universe_keeps_sheet_greens_and_adds_crypto_above_the_floor(monkeypatch):
+    monkeypatch.setattr(ps, "_universe_cache", {})
+    monkeypatch.setattr(config, "PAIR_BLACKLIST", ["LTCUSDT"], raising=False)
+    floor = config.MARTINGALE_SCORE_MIN_VOLUME_USD
+    tickers = {s: {"quoteVolume": str(v)} for s, v in [
+        ("BTCUSDT", 3e9), ("HYPEUSDT", floor), ("TINYUSDT", floor - 1),   # piso inclusivo; nova abaixo dele fica de fora
+        ("TRXUSDT", 1e3),                                                 # verde da planilha abaixo do piso: fica
+        ("DOGEUSDT", 1e9),                                                # vermelha fixa da planilha: nunca entra
+        ("LTCUSDT", 1e8), ("AAVEUSDT", 1e8),                              # blacklist / missing (40034) da conta
+        ("BTCPERP", 1e9), ("ETHUSDT_250627", 1e9), ("XYZUSDT", 1e8),      # fora de USDT / fora dos perpétuos
+        ("TSLAUSDT", 1e9)]}                                               # RWA (ação): só cripto
+    perps = {"BTCUSDT", "HYPEUSDT", "TINYUSDT", "TRXUSDT", "DOGEUSDT", "LTCUSDT", "AAVEUSDT", "TSLAUSDT"}
+    ex = _Tickers(tickers, perps, missing={"AAVEUSDT"})
+    expected = sorted((set(ps.COINTECH2U_GREEN) | {"BTC", "HYPE"}) - {"LTC", "AAVE"})
+    assert ps.strategy_universe(ex) == expected and "TRX" in expected and "BCH" in expected
+    ex.missing_symbols.add("BTCUSDT")                                     # 40034 novo vale já, sem esperar o cache
+    assert ps.strategy_universe(ex) == [c for c in expected if c != "BTC"] and ex.calls == 1   # 1 chamada de tickers por hora
+
+
+def test_strategy_universe_falls_back_to_sheet_greens_and_retries(monkeypatch, caplog):
+    monkeypatch.setattr(ps, "_universe_cache", {})
+    greens = ps.sheet_coins(ps.COINTECH2U_GREEN)
+    assert ps.strategy_universe(None) == greens                         # sem exchange (dashboard sem bot)
+    ex = _Tickers(RuntimeError("timeout"), missing={"ADAUSDT"})
+    assert ps.strategy_universe(ex) == sorted(set(greens) - {"ADA"}) and "indisponível" in caplog.text
+    ps.strategy_universe(ex)
+    assert ex.calls == 1                                                # falha também tem cache (5 min)
+    ex.tickers = {}
+    ps._universe_cache[id(ex)] = (-1e9, [])
+    assert ps.strategy_universe(ex) == sorted(set(greens) - {"ADA"}) and ex.calls == 2   # vazio → planilha
+
+
+def test_cache_rereads_callable_universe_and_drops_coins_that_left(monkeypatch):
+    monkeypatch.setattr(ps, "KLINE_THROTTLE_S", 0.0)
+    universe = ["ADAUSDT", "TRXUSDT"]
+    cache = ps.PairScoreCache(_Exchange(), lambda: list(universe), 720)
+    cache.refresh()
+    assert sorted(cache.get()["scores"]) == ["ADAUSDT", "TRXUSDT"]
+    universe[:] = ["ADAUSDT", "BTCUSDT"]
+    cache.refresh()
+    assert sorted(cache.get()["scores"]) == ["ADAUSDT", "BTCUSDT"]
+
+
+# ───────────── blacklist da plataforma (PAIR_BLACKLIST, default vazio desde 15/12/26) ─────────────
 def test_blacklisted_coin_never_enters_sheet_or_ranking_even_when_green(monkeypatch):
     monkeypatch.setattr(config, "PAIR_BLACKLIST", ["BCHUSDT"], raising=False)
     coins = ps.sheet_coins(ps.COINTECH2U_GREEN)
@@ -152,7 +213,7 @@ def test_blacklisted_coin_never_enters_sheet_or_ranking_even_when_green(monkeypa
 def test_pair_blacklist_env_overrides_default_and_feeds_disabled_pairs(monkeypatch):
     from trading_bot.core.config import TradingConfig
     monkeypatch.delenv("TRADING_BOT_PAIR_BLACKLIST", raising=False)
-    assert TradingConfig().PAIR_BLACKLIST == ["BCHUSDT"]
+    assert TradingConfig().PAIR_BLACKLIST == []                          # BCH liberado em 15/12/26
     monkeypatch.setenv("TRADING_BOT_PAIR_BLACKLIST", "dogeusdt, ADA")
     c = TradingConfig()
     assert c.PAIR_BLACKLIST == ["DOGEUSDT", "ADAUSDT"]
