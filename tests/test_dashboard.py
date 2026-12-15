@@ -3749,9 +3749,9 @@ def test_overview_grid_cards_and_ids():
     ov = html.split('<div class="page" data-page="overview"')[1].split('<div class="page"')[0]
     assert ov.index('id="ring-stats"') < ov.index('<div class="ov-grid">')   # linha de KPIs (drawdown/posições/desde o início/stop) acima da grade
     grid = ov.split('<div class="ov-grid">')[1].split('id="status"')[0]
-    # hierarquia: o que se age primeiro (posições + controle rápido + folga até o stop), depois carteira, mercado e
+    # hierarquia: o que se age primeiro (faixa controle rápido + folga até o stop, depois as posições), depois carteira, mercado e
     # atividade; moedas da estratégia por último, como referência; teste ao vivo e performance seguem fora da grade
-    order = ["hold-card", "legs-card", "ctl-card", "gauge-card", "eq-card", "ring-card", "ov-chart-card", "pulse-card", "act-card", "tact-card", "watch-card"]
+    order = ["ctl-card", "gauge-card", "hold-card", "legs-card", "eq-card", "ring-card", "ov-chart-card", "pulse-card", "act-card", "tact-card", "watch-card"]
     assert ov.index('id="ring-stats"') < ov.index('<div class="ov-grid">') < ov.index('id="status"') < ov.index('id="ft-card"') < ov.index('id="eqperf-row"')
     idx = [grid.index(f'id="{i}"') for i in order]
     assert idx == sorted(idx)
