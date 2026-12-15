@@ -856,3 +856,105 @@ details.card > summary { margin:-16px -20px; padding:14px 20px; }
     .risk-i, .risk-grid > .risk-i:first-child { padding:14px 0 4px; }
     .risk-i + .risk-i { border-left:0; border-top:1px solid var(--border); }
 }
+
+/* ───────── Orbe DS, 2ª camada: hierarquia da visão geral ─────────
+   Herói = faixa de saldos + "Resumo de agora" num bloco só; depois o que se age (posições + controle + folga);
+   carteira, mercado e atividade em cartões; risco, moedas e resumo de ontem como seções sem caixa (título + régua). */
+
+/* herói: os saldos e o estado do robô formam um bloco único na visão geral */
+body[data-page-now="overview"] .kpis-top { border-bottom-left-radius:0; border-bottom-right-radius:0; }
+body[data-page-now="overview"] .page[data-page="overview"] > #sum-card { margin-top:-17px; border-top-left-radius:0; border-top-right-radius:0; }
+body[data-page-now="overview"] .kpis-top .kpi:first-child .kpi-v { font-size:32px; letter-spacing:-.025em; }
+.kpis-top .kpi-l { font-size:12px; color:var(--text-muted); }
+.kpis-top .kpi-s { font-size:12px; color:var(--text-muted); line-height:1.45; }
+#sum-card { gap:12px; padding:16px 20px; }
+#sum-card > .card-head h2 { font-size:12px; font-weight:500; color:var(--text-muted); }
+#sum-card .sum-robot { font-size:14px; }
+.sum-risk, .sum-risk.ok, .sum-risk.warn, .sum-risk.bad { background:none; border:0; border-left:2px solid var(--text-muted); border-radius:0; padding:2px 0 2px 14px; }
+.sum-risk.ok { border-left-color:var(--good); } .sum-risk.warn { border-left-color:var(--warn); } .sum-risk.bad { border-left-color:var(--bad); background:none; }
+.sum-level { background:none; border:0; padding:0; gap:6px; font-size:13px; font-weight:600; }
+.sum-ic { width:16px; height:16px; font-size:12px; }
+.sum-lines p { margin-top:6px; font-size:14px; }
+.sum-worst { margin-top:6px; padding-top:0; border-top:0; font-size:13px; color:var(--text-muted); }
+.sum-act { font-size:13px; }
+
+/* seção sem caixa: título com presença, uma régua em cima, conteúdo direto no fundo */
+.card.sec { background:transparent; border:0; border-top:1px solid var(--border); border-radius:0; padding:20px 0 0; }
+.card.sec > .card-head h2, .card.sec > .ch h2 { font-size:16px; letter-spacing:-.01em; }
+.card.sec .risk-grid { border-top:0; margin-top:4px; }
+#risk-card > .card-head > .cs { display:none; }   /* a mesma frase está no (i) do título */
+.card-head h2 { font-size:15px; letter-spacing:-.005em; }
+.info { width:14px; height:14px; color:var(--text-muted); border-color:var(--border-strong); opacity:.85; }
+
+/* grade: sem buraco quando a coluna ao lado some; colunas laterais esticam até a altura do vizinho */
+.ov-grid { align-items:stretch; }
+.ov-grid > #legs-card:has(+ .ov-col:not(:has(> :not([hidden])))), .ov-grid > #ov-chart-card:has(+ .ov-col:not(:has(> :not([hidden])))) { grid-column:span 12; }
+.ov-grid > #ov-chart-card[hidden] + .ov-col { grid-column:span 12; }
+.ov-col > .card { display:flex; flex-direction:column; }
+
+/* controle rápido: parâmetros como lista de definição em duas colunas, sem caixinhas */
+.ctl-kv { gap:0 24px; margin:12px 0 16px; }
+.ctl-kv div { border:0; border-bottom:1px solid var(--border); border-radius:0; background:none; padding:8px 0; }
+.ctl-kv dd { font-weight:600; }
+/* saúde da banca: medidor menor e mais fino, legenda logo abaixo */
+.gauge { width:min(100%, 180px); }
+.g-track, .g-val { stroke-width:10; }
+.g-center b { font-size:24px; font-weight:600; }
+.g-legend { margin-top:16px; }
+#gauge-card .g-legend { margin-top:auto; padding-top:16px; }
+/* pulso: as células preenchem a altura do cartão (alinha com o gráfico ao lado) */
+#pulse-card .pulse { flex:1; grid-auto-rows:minmax(24px, 1fr); align-items:stretch; }
+.pulse i { aspect-ratio:auto; min-height:24px; border-radius:3px; }
+.pulse .pl, .pulse .pd { align-self:center; }
+
+/* posições (compacto): linhas de lista, não cartões; o lado é um filete de 2px, a atenção um fundo leve */
+#mg-list.compact { gap:0; border-top:1px solid var(--border); }
+#mg-list.compact .leg-pair { gap:0 24px; border-bottom:1px solid var(--border); }
+#mg-list.compact .leg.mini { background:none; border:0; border-radius:0; box-shadow:inset 2px 0 0 var(--good); padding:10px 8px 10px 14px; }
+#mg-list.compact .leg.mini.short { box-shadow:inset 2px 0 0 var(--bad); }
+#mg-list.compact .leg.mini.wait { box-shadow:inset 2px 0 0 var(--border-strong); }
+#mg-list.compact .leg.mini.flag-warn { background:var(--warn-soft); }
+#mg-list.compact .leg.mini.flag-bad { background:var(--bad-soft); }
+.leg { box-shadow:inset 2px 0 0 var(--good); } .leg.short { box-shadow:inset 2px 0 0 var(--bad); } .leg.wait { box-shadow:inset 2px 0 0 var(--border-strong); }
+.leg.flag-warn, .leg.flag-bad { border-color:var(--border); }
+.leg.mini .leg-pnl b { font-size:14px; font-weight:600; }
+#legs-card .pills { margin-bottom:12px; }
+
+/* selos discretos: lado e status como texto colorido com contorno fino, sem preenchimento */
+.side, .spill { background:transparent; border:1px solid color-mix(in srgb, currentColor 35%, transparent); font-weight:500; }
+.side.l, .spill.ok { background:transparent; } .side.s, .spill.bad { background:transparent; } .side.w, .side.u, .spill.pend { background:transparent; }
+.act-ic { width:28px; height:28px; background:none; border:1px solid var(--border); }
+.act-list li { padding:10px 0; }
+
+/* celular: herói compacto */
+@media (width <= 760px) {
+    body[data-page-now="overview"] .page[data-page="overview"] > #sum-card { margin-top:-13px; }
+    body[data-page-now="overview"] .kpis-top .kpi:first-child .kpi-v { font-size:24px; }
+    #sum-card { padding:14px 16px; }
+    #mg-list.compact .leg-pair { gap:0; }
+    #mg-list.compact .leg-pair > .leg.mini + .leg.mini { border-top:1px solid var(--border); }
+    .card.sec { padding-top:16px; }
+}
+
+/* ───────── Orbe DS, 2ª camada: estados e terminal ───────── */
+/* esqueleto: até o 1º snapshot chegar, os números do herói e do risco são barras neutras (o "—" não pula) */
+body:not(.loaded) :is(.kpis-top .kpi-v, .kpis-top .kpi-s, .risk-v .tv, #sum-robot) { color:transparent; border-radius:4px; user-select:none;
+    background:linear-gradient(90deg, var(--bg-elevated) 0%, color-mix(in srgb, var(--bg-elevated) 55%, var(--border-strong)) 50%, var(--bg-elevated) 100%) 0 0 / 200% 100%;
+    animation:skel 1.4s ease-in-out infinite; }
+body:not(.loaded) .kpis-top .kpi-v { min-width:8ch; }
+body:not(.loaded) .kpis-top .kpi-v * { visibility:hidden; }
+@keyframes skel { from { background-position:100% 0; } to { background-position:-100% 0; } }
+/* número que muda: um fundo leve que some em 0,9s */
+[data-tick] { border-radius:4px; }
+[data-tick].tick { animation:tick .9s ease-out; }
+@keyframes tick { from { background-color:var(--accent-soft); } to { background-color:transparent; } }
+@media (prefers-reduced-motion: reduce) { [data-tick].tick, body:not(.loaded) :is(.kpis-top .kpi-v, .kpis-top .kpi-s, .risk-v .tv, #sum-robot) { animation:none; } }
+/* foco de teclado visível e igual em tudo */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+/* lucro/perda: a mesma tinta em todo lugar */
+:is(.kpi-d, td, dd, .act-v *, .big-d, .leg-pnl).pos { color:var(--good); }
+:is(.kpi-d, td, dd, .act-v *, .big-d, .leg-pnl).neg { color:var(--bad); }
+/* moedas: avatar, nome e selo numa linha (linha da tabela mais baixa) */
+#watch-table .cell-coin { display:inline-flex; vertical-align:middle; }
+#watch-table .cell-coin + .side { margin-left:8px; vertical-align:middle; }
+#watch-table td { padding-top:10px; padding-bottom:10px; }

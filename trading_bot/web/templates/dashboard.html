@@ -156,7 +156,7 @@
          liquidação da CONTA: numa estratégia alavancada com várias entradas é o que o usuário mais precisa ver. O
          stop de portfólio entra como 4º item quando há martingale neste processo. As barras enchem conforme o risco
          sobe (cor: normal, atenção, crítico). Cada um desses números mora só aqui. -->
-    <section class="card risk" id="risk-card" aria-labelledby="risk-h">
+    <section class="card sec risk" id="risk-card" aria-labelledby="risk-h">
         <header class="card-head"><h2 id="risk-h">Risco da conta{{ info("O quanto a conta está exposta agora: a queda do saldo desde o pico comparada ao limite, a garantia presa nas posições e a distância até a liquidação. Cada barra enche e muda de cor (normal, atenção, crítico) conforme o risco sobe.") }}</h2><span class="cs">As barras enchem conforme o risco sobe</span></header>
         <div class="risk-grid">
             <div class="risk-i">
@@ -190,21 +190,70 @@
     <!-- Linha de tiles que sobram por tipo de conta (posições e barras do motor Donchian, créditos) logo abaixo: o
          main.js move #status pra cá em qualquer conta; sem nenhum tile visível a linha some -->
     <div class="ring-card status-row" id="ring-stats"></div>
-    {% if assistant_enabled %}<!-- Resumo de ontem (IA, PR B): fatos por código, prosa do modelo; preenchido pelo assistant.js -->
-    <section class="card" id="report-card" aria-labelledby="report-h" hidden>
-        <header class="ch card-head"><h2 id="report-h">Resumo de ontem{{ info("O que aconteceu no dia anterior, em texto: quantas rodadas fecharam, o resultado e o que merece atenção. Os selos coloridos no topo são alertas calculados pelo sistema, como robô reiniciado muitas vezes ou dia fechado no prejuízo.") }}</h2><span class="cs" id="report-sub">—</span></header>
-        <!-- Alertas reais do dia (reinícios do robô, dia no prejuízo): selos calculados por código, acima da prosa -->
-        <div class="report-alerts" id="report-alerts" role="status" aria-label="Alertas do dia" hidden></div>
-        <div class="report-blocks" id="report-blocks"></div>
-        <p class="cs report-foot"><span id="report-foot">—</span>{% if user.role == 'admin' %} · <a href="#" id="report-regen">Regenerar</a>{% endif %}</p>
-    </section>{% endif %}
     <!-- Grade da visão geral (12 colunas; no celular empilha na mesma ordem). Cada card lê /api/live, /api/history,
          credits e /api/market/*; as seções detalhadas (escadas, resumo, performance) vêm depois da grade. -->
     <div class="ov-grid">
+        <!-- 1. O que se age: posições abertas (tabela ou escadas do martingale) ao lado do controle rápido e da folga até o stop -->
+        <!-- 6. Posições abertas: o único lugar das posições em conta sem snapshot do martingale. Uma linha por par (LONG e
+             SHORT do mesmo par = hedge, com o resultado líquido); o clique abre as pernas com contratos, entrada, marca e margem. -->
+        <section class="card c12" id="hold-card" aria-labelledby="hold-h">
+            <header class="card-head"><h2 id="hold-h">Posições abertas{{ info("Uma linha por par com posição aberta. Comprado (LONG) e vendido (SHORT) no mesmo par se compensam, por isso a linha mostra o resultado líquido dos dois. Clique na linha para ver cada lado com contratos, preço de entrada e garantia.") }}</h2><span class="cs"><span id="hold-count">—</span><span id="hold-total-w"> · Resultado em aberto <b id="hold-total">—</b></span></span></header>
+            <p class="hold-note" id="hold-note" hidden></p>
+            <div class="tfilt" id="hold-filters"><div class="chips"><button type="button" class="chip on" data-f="">Todos</button><button type="button" class="chip" data-f="LONG">LONG</button><button type="button" class="chip" data-f="SHORT">SHORT</button></div><input type="search" class="tsearch" id="hold-q" placeholder="Buscar ativo" aria-label="Buscar ativo nas posições" autocomplete="off"></div>
+            <div class="table-scroll"><table class="table hold-table" id="hold-table">
+                <thead><tr><th scope="col" data-sort="symbol"><button type="button">Par</button></th><th scope="col">Posição</th><th scope="col" class="r" data-sort="pnl" title="Resultado em aberto (não realizado) da posição, em dólares"><button type="button">Resultado</button></th><th scope="col" class="r" data-sort="roe" title="Retorno sobre a margem (ROE): resultado dividido pela garantia da posição, já multiplicado pela alavancagem. A variação do preço aparece nos detalhes de cada lado."><button type="button">Retorno <small>sobre a margem</small></button></th><th scope="col" class="r" data-sort="notional" aria-sort="descending" title="Valor da posição: contratos × preço de marca"><button type="button">Valor</button></th><th scope="col" title="Parte deste par no valor de todas as posições">Alocação</th><th scope="col" class="r" data-sort="age"><button type="button">Aberta há</button></th><th scope="col" class="r"><span class="sr-only">Detalhes</span></th></tr></thead>
+                <tbody><tr><td colspan="8" class="empty sans">Sem posições abertas.</td></tr></tbody>
+            </table></div>
+            <div class="pager" id="hold-pager" hidden><button type="button" class="pg-btn" id="hold-prev" aria-label="Página anterior">‹</button><span class="pg-info" id="hold-page">—</span><button type="button" class="pg-btn" id="hold-next" aria-label="Próxima página">›</button></div>
+        </section>
+        <!-- 0b. Posições abertas (pernas da escada) + ações (só no martingale) -->
+        <section class="card c8" id="legs-card" aria-labelledby="legs-h" hidden>
+            <header class="ch card-head"><h2 id="legs-h">Posições abertas{{ info("Cada posição aberta pelo robô, com o resultado de agora. A escada mostra quantas entradas ele já fez: quando o preço vai contra, o robô aumenta a posição para melhorar o preço médio. A régua indica o preço da próxima entrada e o do alvo de saída.") }}</h2><span class="cs" id="legs-sum">—</span></header>
+            <div class="pills">
+                <button class="btn" id="btn-pause" data-action="pause" title="Pausar novas entradas">Pausar</button>
+                <button class="btn" id="btn-resume" data-action="resume" title="Retomar entradas">Retomar</button>
+                <button class="btn btn-danger" id="btn-close-all" data-action="close_all" title="Fechar todas as posições a mercado">Fechar tudo</button>
+            </div>
+            <div class="chips legs-mode" role="group" aria-label="Densidade das posições">
+                <button type="button" class="chip on" data-legs-mode="compact" aria-pressed="true" title="Uma linha por par; toque numa perna para ver régua e detalhes">Compacto</button>
+                <button type="button" class="chip" data-legs-mode="detailed" aria-pressed="false" title="Todos os cards abertos, com régua de saída e métricas">Detalhado</button>
+            </div>
+            <p class="legs-flag" id="legs-flag" hidden title="Amarelo: a perna já perde 1% ou mais do seu saldo, ou está na 4ª entrada da escada. Vermelho: perde 3% ou mais, ou está na 6ª entrada. Quanto mais fundo na escada, maior a próxima ordem e o prejuízo se o preço não voltar."></p>
+            <div id="mg-list"></div>
+        </section>
+        <div class="c4 ov-col">
+        <!-- 4b. Controle rápido: pausar/retomar, ciclos novos, parâmetros da faixa (só leitura) e Fechar tudo (ações existentes) -->
+        <section class="card c4 mg-only" id="ctl-card" aria-labelledby="ctl-h" hidden>
+            <header class="card-head"><h2 id="ctl-h">Controle rápido{{ info("Comandos do robô. Pausar: ele não abre operações novas, mas as posições abertas continuam. Retomar: volta a operar. Modo defensivo: mantém as posições e não começa rodadas novas. Fechar tudo encerra todas as posições pelo preço de mercado.") }}</h2></header>
+            <div class="seg" role="group" aria-label="Entradas">
+                <button class="seg-b" id="ctl-pause" data-action="pause" type="button">Pausar</button>
+                <button class="seg-b" id="ctl-resume" data-action="resume" type="button">Retomar</button>
+                <button class="seg-b defensive" id="ctl-defensive" data-action="defensive" type="button" title="Freio de mercado: sem rodadas novas; escadas abertas seguem">Modo defensivo</button>
+            </div>
+            <dl class="ctl-kv">
+                <div title="Ligado quando o robô não está pausado e há crédito; sem botão: depende do crédito e da pausa"><dt>Novos ciclos</dt><dd id="ctl-cycles">—</dd></div>
+                <div><dt>Alavancagem</dt><dd id="ctl-lev">—</dd></div>
+                <div><dt>Par</dt><dd id="ctl-pair">—</dd></div>
+                <div><dt>1ª ordem</dt><dd id="ctl-first">—</dd></div>
+                <div><dt>Stop</dt><dd id="ctl-stop">—</dd></div>
+                <div><dt>Faixa</dt><dd id="ctl-band">—</dd></div>
+            </dl>
+            <button class="btn pill-btn ctl-close" id="ctl-close" data-action="close_all" type="button" title="Fechar todas as posições a mercado (pede confirmação)">Fechar tudo</button>
+        </section>
+            <!-- 5b. Saúde da banca: folga até o stop de portfólio (gauge) + drawdown -->
+            <section class="card mg-only" id="gauge-card" aria-labelledby="gauge-h" hidden>
+                <header class="card-head"><h2 id="gauge-h">Saúde da banca{{ info("Quanto o saldo ainda pode cair antes do stop de portfólio, o ponto em que o robô fecha todas as posições. Quanto mais cheio o medidor, maior a folga; abaixo de 20% fica em atenção e abaixo de 5%, em perigo.") }}</h2></header>
+                <div class="gauge">
+                    <svg viewBox="0 0 200 110" aria-hidden="true"><path class="g-track" d="M20 100 A80 80 0 0 1 180 100"/><path class="g-val" id="gauge-arc" d="M20 100 A80 80 0 0 1 180 100"/></svg>
+                    <div class="g-center"><b id="gauge-v">—</b><span id="gauge-l">—</span></div>
+                </div>
+                <ul class="g-legend" id="gauge-legend"></ul>
+            </section>
+        </div>
+        <!-- 2. Como a carteira anda: curva do saldo e alocação -->
         <!-- 2a. Desempenho da carteira: curva do saldo total + queda desde o pico (sempre visível). O número grande é a
              variação no período escolhido (o saldo em si fica só no card "Saldo total"); a decoração são as órbitas da marca. -->
         <section class="card c8 ov-perf" id="eq-card" aria-labelledby="eq-h">
-            <svg class="ov-deco" viewBox="0 0 240 240" aria-hidden="true"><defs><linearGradient id="dg" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs><circle cx="120" cy="120" r="112" fill="none" stroke="url(#dg)" stroke-width="1.5" opacity=".45"/><circle cx="120" cy="120" r="80" fill="none" stroke="url(#dg)" stroke-width="1.5" stroke-dasharray="3 8" opacity=".6"/><circle cx="120" cy="120" r="48" fill="none" stroke="url(#dg)" stroke-width="9" stroke-linecap="round" stroke-dasharray="190 112" transform="rotate(120 120 120)" opacity=".5"/><circle cx="41" cy="199" r="5" fill="#a78bfa"/><circle cx="63" cy="63" r="3.5" fill="#34d399"/></svg>
             <header class="card-head"><h2 id="eq-h">Desempenho da carteira{{ info("A linha é o saldo total ao longo do tempo e o número grande é quanto ele variou no período escolhido (1D, 7D, 1M...). A faixa vermelha embaixo mostra a queda em relação ao maior saldo já atingido. Triângulos marcam quando o robô reiniciou; losangos, quando muitas operações fecharam de uma vez.") }}</h2></header>
             <div class="big-v"><b id="eq-big">—</b><span class="big-d" id="eq-delta">—</span></div>
             <p class="cs" id="eq-sub">—</p>
@@ -238,6 +287,7 @@
             <ul class="ring-list" id="ring-list" aria-label="Alocação por par"></ul>
             <div class="ring-split" id="ring-split" hidden title="Quanto do valor das posições está comprado (LONG) e quanto está vendido (SHORT)"></div>
         </section>
+        <!-- 3. Mercado: velas do par com os níveis da escada, ao lado do pulso por par -->
         <!-- 4a. Gráfico de preço do par (velas, lightweight-charts) com os níveis da escada -->
         <section class="card c8" id="ov-chart-card" aria-labelledby="ov-chart-h" hidden>
             <header class="card-head ov-chart-head">
@@ -252,43 +302,7 @@
             <div class="mk-chart ov-chart" id="ov-chart" role="img" aria-label="Velas do par selecionado"></div>
             <p class="empty" id="ov-chart-error" hidden></p>
         </section>
-        <!-- 4b. Controle rápido: pausar/retomar, ciclos novos, parâmetros da faixa (só leitura) e Fechar tudo (ações existentes) -->
-        <section class="card c4 mg-only" id="ctl-card" aria-labelledby="ctl-h" hidden>
-            <header class="card-head"><h2 id="ctl-h">Controle rápido{{ info("Comandos do robô. Pausar: ele não abre operações novas, mas as posições abertas continuam. Retomar: volta a operar. Modo defensivo: mantém as posições e não começa rodadas novas. Fechar tudo encerra todas as posições pelo preço de mercado.") }}</h2></header>
-            <div class="seg" role="group" aria-label="Entradas">
-                <button class="seg-b" id="ctl-pause" data-action="pause" type="button">Pausar</button>
-                <button class="seg-b" id="ctl-resume" data-action="resume" type="button">Retomar</button>
-                <button class="seg-b defensive" id="ctl-defensive" data-action="defensive" type="button" title="Freio de mercado: sem rodadas novas; escadas abertas seguem">Modo defensivo</button>
-            </div>
-            <dl class="ctl-kv">
-                <div title="Ligado quando o robô não está pausado e há crédito; sem botão: depende do crédito e da pausa"><dt>Novos ciclos</dt><dd id="ctl-cycles">—</dd></div>
-                <div><dt>Alavancagem</dt><dd id="ctl-lev">—</dd></div>
-                <div><dt>Par</dt><dd id="ctl-pair">—</dd></div>
-                <div><dt>1ª ordem</dt><dd id="ctl-first">—</dd></div>
-                <div><dt>Stop</dt><dd id="ctl-stop">—</dd></div>
-                <div><dt>Faixa</dt><dd id="ctl-band">—</dd></div>
-            </dl>
-            <button class="btn pill-btn ctl-close" id="ctl-close" data-action="close_all" type="button" title="Fechar todas as posições a mercado (pede confirmação)">Fechar tudo</button>
-        </section>
-        <!-- 5a. Watchlist: moedas da planilha com score, preço/24h/7d (mini) e estrela nos pares ativos -->
-        <section class="card c8 mg-only" id="watch-card" aria-labelledby="watch-h" hidden>
-            <header class="card-head"><h2 id="watch-h">Moedas da estratégia{{ info("As moedas que a estratégia pode operar, com preço, variação e a nota de cada uma (verde, amarelo ou vermelho). A estrela marca os pares em que o robô está operando agora.") }}</h2><a href="#sheet">Ver estratégia →</a></header>
-            <div class="tfilt" id="watch-filters"><div class="chips"><button type="button" class="chip on" data-f="">Todas</button><button type="button" class="chip" data-f="active">Ativas</button><button type="button" class="chip" data-f="green">Verde</button><button type="button" class="chip" data-f="yellow">Amarelo</button><button type="button" class="chip" data-f="red">Vermelho</button></div><input type="search" class="tsearch" id="watch-q" placeholder="Buscar ativo" aria-label="Buscar entre as moedas da estratégia" autocomplete="off"></div>
-            <div class="table-scroll"><table class="table" id="watch-table">
-                <thead><tr><th scope="col" class="idx">#</th><th scope="col" data-sort="symbol"><button type="button">Ativo</button></th><th scope="col" class="r" data-sort="last"><button type="button">Preço</button></th><th scope="col" class="r" data-sort="change"><button type="button">24h</button></th><th scope="col">Tendência 7d</th><th scope="col" class="r" data-sort="star" aria-label="Ativo no robô"><button type="button">★</button></th></tr></thead>
-                <tbody><tr><td colspan="6" class="empty sans">Carregando…</td></tr></tbody>
-            </table></div>
-        </section>
         <div class="c4 ov-col">
-            <!-- 5b. Saúde da banca: folga até o stop de portfólio (gauge) + drawdown -->
-            <section class="card mg-only" id="gauge-card" aria-labelledby="gauge-h" hidden>
-                <header class="card-head"><h2 id="gauge-h">Saúde da banca{{ info("Quanto o saldo ainda pode cair antes do stop de portfólio, o ponto em que o robô fecha todas as posições. Quanto mais cheio o medidor, maior a folga; abaixo de 20% fica em atenção e abaixo de 5%, em perigo.") }}</h2></header>
-                <div class="gauge">
-                    <svg viewBox="0 0 200 110" aria-hidden="true"><path class="g-track" d="M20 100 A80 80 0 0 1 180 100"/><path class="g-val" id="gauge-arc" d="M20 100 A80 80 0 0 1 180 100"/></svg>
-                    <div class="g-center"><b id="gauge-v">—</b><span id="gauge-l">—</span></div>
-                </div>
-                <ul class="g-legend" id="gauge-legend"></ul>
-            </section>
             <!-- 5c. Pulso: P&L por dia × par nos últimos 7 dias -->
             <section class="card mg-only" id="pulse-card" aria-labelledby="pulse-h" hidden>
                 <header class="card-head"><h2 id="pulse-h">Pulso{{ info("O resultado de cada par em cada um dos últimos 7 dias. Verde é ganho, vermelho é perda, e a cor mais forte indica valor maior.") }}</h2><span class="cs">P&amp;L por dia e par</span></header>
@@ -306,34 +320,26 @@
             <div class="cv cv-pnl"><canvas id="tact-chart" role="img" aria-label="Valor negociado por dia, LONG e SHORT"></canvas></div>
             <p class="legend" id="tact-legend"></p>
         </section>
-        <!-- 6. Posições abertas: o único lugar das posições em conta sem snapshot do martingale. Uma linha por par (LONG e
-             SHORT do mesmo par = hedge, com o resultado líquido); o clique abre as pernas com contratos, entrada, marca e margem. -->
-        <section class="card c12" id="hold-card" aria-labelledby="hold-h">
-            <header class="card-head"><h2 id="hold-h">Posições abertas{{ info("Uma linha por par com posição aberta. Comprado (LONG) e vendido (SHORT) no mesmo par se compensam, por isso a linha mostra o resultado líquido dos dois. Clique na linha para ver cada lado com contratos, preço de entrada e garantia.") }}</h2><span class="cs"><span id="hold-count">—</span><span id="hold-total-w"> · Resultado em aberto <b id="hold-total">—</b></span></span></header>
-            <p class="hold-note" id="hold-note" hidden></p>
-            <div class="tfilt" id="hold-filters"><div class="chips"><button type="button" class="chip on" data-f="">Todos</button><button type="button" class="chip" data-f="LONG">LONG</button><button type="button" class="chip" data-f="SHORT">SHORT</button></div><input type="search" class="tsearch" id="hold-q" placeholder="Buscar ativo" aria-label="Buscar ativo nas posições" autocomplete="off"></div>
-            <div class="table-scroll"><table class="table hold-table" id="hold-table">
-                <thead><tr><th scope="col" data-sort="symbol"><button type="button">Par</button></th><th scope="col">Posição</th><th scope="col" class="r" data-sort="pnl" title="Resultado em aberto (não realizado) da posição, em dólares"><button type="button">Resultado</button></th><th scope="col" class="r" data-sort="roe" title="Retorno sobre a margem (ROE): resultado dividido pela garantia da posição, já multiplicado pela alavancagem. A variação do preço aparece nos detalhes de cada lado."><button type="button">Retorno <small>sobre a margem</small></button></th><th scope="col" class="r" data-sort="notional" aria-sort="descending" title="Valor da posição: contratos × preço de marca"><button type="button">Valor</button></th><th scope="col" title="Parte deste par no valor de todas as posições">Alocação</th><th scope="col" class="r" data-sort="age"><button type="button">Aberta há</button></th><th scope="col" class="r"><span class="sr-only">Detalhes</span></th></tr></thead>
-                <tbody><tr><td colspan="8" class="empty sans">Sem posições abertas.</td></tr></tbody>
+        <!-- 4. Referência, mais leve (seção sem caixa) -->
+        <!-- 5a. Watchlist: moedas da planilha com score, preço/24h/7d (mini) e estrela nos pares ativos -->
+        <section class="card c12 sec mg-only" id="watch-card" aria-labelledby="watch-h" hidden>
+            <header class="card-head"><h2 id="watch-h">Moedas da estratégia{{ info("As moedas que a estratégia pode operar, com preço, variação e a nota de cada uma (verde, amarelo ou vermelho). A estrela marca os pares em que o robô está operando agora.") }}</h2><a href="#sheet">Ver estratégia →</a></header>
+            <div class="tfilt" id="watch-filters"><div class="chips"><button type="button" class="chip on" data-f="">Todas</button><button type="button" class="chip" data-f="active">Ativas</button><button type="button" class="chip" data-f="green">Verde</button><button type="button" class="chip" data-f="yellow">Amarelo</button><button type="button" class="chip" data-f="red">Vermelho</button></div><input type="search" class="tsearch" id="watch-q" placeholder="Buscar ativo" aria-label="Buscar entre as moedas da estratégia" autocomplete="off"></div>
+            <div class="table-scroll"><table class="table" id="watch-table">
+                <thead><tr><th scope="col" class="idx">#</th><th scope="col" data-sort="symbol"><button type="button">Ativo</button></th><th scope="col" class="r" data-sort="last"><button type="button">Preço</button></th><th scope="col" class="r" data-sort="change"><button type="button">24h</button></th><th scope="col">Tendência 7d</th><th scope="col" class="r" data-sort="star" aria-label="Ativo no robô"><button type="button">★</button></th></tr></thead>
+                <tbody><tr><td colspan="6" class="empty sans">Carregando…</td></tr></tbody>
             </table></div>
-            <div class="pager" id="hold-pager" hidden><button type="button" class="pg-btn" id="hold-prev" aria-label="Página anterior">‹</button><span class="pg-info" id="hold-page">—</span><button type="button" class="pg-btn" id="hold-next" aria-label="Próxima página">›</button></div>
-        </section>
-        <!-- 0b. Posições abertas (pernas da escada) + ações (só no martingale) -->
-        <section class="card c12" id="legs-card" aria-labelledby="legs-h" hidden>
-            <header class="ch card-head"><h2 id="legs-h">Posições abertas{{ info("Cada posição aberta pelo robô, com o resultado de agora. A escada mostra quantas entradas ele já fez: quando o preço vai contra, o robô aumenta a posição para melhorar o preço médio. A régua indica o preço da próxima entrada e o do alvo de saída.") }}</h2><span class="cs" id="legs-sum">—</span></header>
-            <div class="pills">
-                <button class="btn" id="btn-pause" data-action="pause" title="Pausar novas entradas">Pausar</button>
-                <button class="btn" id="btn-resume" data-action="resume" title="Retomar entradas">Retomar</button>
-                <button class="btn btn-danger" id="btn-close-all" data-action="close_all" title="Fechar todas as posições a mercado">Fechar tudo</button>
-            </div>
-            <div class="chips legs-mode" role="group" aria-label="Densidade das posições">
-                <button type="button" class="chip on" data-legs-mode="compact" aria-pressed="true" title="Uma linha por par; toque numa perna para ver régua e detalhes">Compacto</button>
-                <button type="button" class="chip" data-legs-mode="detailed" aria-pressed="false" title="Todos os cards abertos, com régua de saída e métricas">Detalhado</button>
-            </div>
-            <p class="legs-flag" id="legs-flag" hidden title="Amarelo: a perna já perde 1% ou mais do seu saldo, ou está na 4ª entrada da escada. Vermelho: perde 3% ou mais, ou está na 6ª entrada. Quanto mais fundo na escada, maior a próxima ordem e o prejuízo se o preço não voltar."></p>
-            <div id="mg-list"></div>
         </section>
     </div>
+
+    {% if assistant_enabled %}<!-- Resumo de ontem (IA, PR B): fatos por código, prosa do modelo; preenchido pelo assistant.js -->
+    <section class="card sec" id="report-card" aria-labelledby="report-h" hidden>
+        <header class="ch card-head"><h2 id="report-h">Resumo de ontem{{ info("O que aconteceu no dia anterior, em texto: quantas rodadas fecharam, o resultado e o que merece atenção. Os selos coloridos no topo são alertas calculados pelo sistema, como robô reiniciado muitas vezes ou dia fechado no prejuízo.") }}</h2><span class="cs" id="report-sub">—</span></header>
+        <!-- Alertas reais do dia (reinícios do robô, dia no prejuízo): selos calculados por código, acima da prosa -->
+        <div class="report-alerts" id="report-alerts" role="status" aria-label="Alertas do dia" hidden></div>
+        <div class="report-blocks" id="report-blocks"></div>
+        <p class="cs report-foot"><span id="report-foot">—</span>{% if user.role == 'admin' %} · <a href="#" id="report-regen">Regenerar</a>{% endif %}</p>
+    </section>{% endif %}
 
     <!-- 1. Linha de status: queda desde o pico, posições, distância até a liquidação, desde o início. O main.js move esta linha pra #ring-stats (abaixo dos KPIs). -->
     <section class="status" id="status" aria-label="Status">

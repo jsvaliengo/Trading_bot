@@ -205,9 +205,9 @@ details.card > summary .cs, details.card > summary .badge { margin-left:auto; }
 details.card > :not(summary):first-of-type { margin-top:10px; }
 
 /* Anel da alocação: uma fatia por par (∝ valor da posição) com canto arredondado e vão fino; legenda clicável embaixo.
-   Cores: 5 matizes em ordem fixa, validadas (daltonismo e visão normal) entre vizinhas e no fechamento do anel, nos dois temas. */
-:root { --ring-1:#9887ef; --ring-2:#e76624; --ring-3:#00a888; --ring-4:#d28e05; --ring-5:#e24d8b; --ring-rest:#5d627b; }
-:root[data-theme="light"] { --ring-1:#6a4ce2; --ring-2:#e8601c; --ring-3:#00997a; --ring-4:#d99000; --ring-5:#e0569b; --ring-rest:#b4b8cc; }
+   Cores: 5 matizes em ordem fixa, dessaturadas no tom da paleta (violeta, âmbar, verde-água, rosa, azul): vizinhas diferem em matiz e em luminosidade. */
+:root { --ring-1:#9a8cf0; --ring-2:#cf9f55; --ring-3:#4fb3a0; --ring-4:#d47a8f; --ring-5:#6f97d6; --ring-rest:#4a4e5c; }
+:root[data-theme="light"] { --ring-1:#6b56d6; --ring-2:#a8741f; --ring-3:#1f8a76; --ring-4:#b8506a; --ring-5:#3f6fb8; --ring-rest:#c9c5bb; }
 .ring-list { list-style:none; display:flex; flex-direction:column; gap:2px; margin-top:12px; font-size:13px; }
 .ring-list li { display:flex; align-items:center; gap:8px; } .ring-list i { width:10px; height:10px; border-radius:50%; background:var(--c); flex:none; }
 .ring-list li.rest { padding:6px 8px; }

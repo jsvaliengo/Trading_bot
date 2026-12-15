@@ -38,6 +38,10 @@
     // Conta demo: faixa fina em largura total no topo (ambiente vem do seletor de contas ou, com uma conta só, do body)
     if ((acctSel ? acctSel.selectedOptions[0].dataset.env : document.body.dataset.acctEnv) === 'demo' && $('demo-strip')) $('demo-strip').hidden = false;
     const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+    // Número que muda pisca de leve (só visual): a classe .tick reinicia uma transição curta no CSS; a 1ª carga não pisca.
+    const tickObs = new MutationObserver((ms) => new Set(ms.map(m => (m.target.nodeType === 1 ? m.target : m.target.parentElement).closest('[data-tick]'))).forEach(t => {
+        if (!t) return; const v = t.textContent; if (t._last !== undefined && t._last !== v) { t.classList.toggle('tick', false); void t.offsetWidth; t.classList.add('tick'); } t._last = v; }));
+    $$('.kpis-top .kpi-v, #ov-price, .risk-v .tv').forEach(el => { el.dataset.tick = ''; tickObs.observe(el, { childList: true, characterData: true, subtree: true }); });
     const cssv = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
     const isNum = (v) => v !== null && v !== undefined && !isNaN(v);
     const exchangeName = () => (state.live && state.live.summary && state.live.summary.exchange) || 'exchange';
@@ -99,7 +103,7 @@
     };
     const cls = (v) => { const z = sgn(v); return z > 0 ? 'pos' : z < 0 ? 'neg' : ''; };
     // avatar redondo da moeda: inicial sobre uma cor fixa por par (mesma paleta do anel)
-    const COIN_C = ['#a78bfa', '#34d399', '#2dd4bf', '#fb7185', '#fbbf24', '#60a5fa'];
+    const COIN_C = ['#9a8cf0', '#5bb98c', '#4fb3a0', '#d47a8f', '#cf9f55', '#6f97d6'];
     // Perna em atenção (amarelo) / em risco (vermelho): perda não realizada em % da equity OU degrau da escada.
     const LEG_FLAG = { warnPct: 1, warnLevel: 4, badPct: 3, badLevel: 6 };
     function legFlag(l, equity) {
@@ -1470,7 +1474,7 @@
     // linha da média de cada perna (qtd · P&L) e etiquetas no eixo pra alvo/degrau/stop (cores da régua).
     // Velas via /api/klines (exchange do bot) a cada 5s; as linhas acompanham o snapshot (chartSync em applyLive).
     const chart = $('chart-modal');
-    const EMAS = [5, 10, 20, 50], EMA_COLORS = ['#f6c343', '#f28b3c', '#c86bf2'];   // EMA 50 usa --accent
+    const EMAS = [5, 10, 20, 50], EMA_COLORS = ['#cf9f55', '#c47f5e', '#9a8cf0'];   // EMA 50 usa --accent
     let cg = null;   // { sym, api, candles, vol, emas: [series], lines: [priceLine], timer }
     const ema = (closes, n) => { const k = 2 / (n + 1); let v = null; return closes.map(c => (v = v === null ? c : c * k + v * (1 - k))); };
     // Um gráfico (modal 1m e aba Mercado usam o mesmo): velas + volume + EMAs; `scale` guarda os níveis das pernas
@@ -1479,11 +1483,13 @@
         const g = { lines: [], scale: [], loaded: false, dec: 5 };
         const api = g.api = LightweightCharts.createChart(box, {
             autoSize: true, localization: { locale: 'pt-BR', priceFormatter: (v) => fmt.num(v, g.dec) },
-            layout: { background: { type: 'solid', color: cssv('--bg-card') }, textColor: cssv('--text-dim'), fontSize: 12 },
-            grid: { vertLines: { color: cssv('--grid') }, horzLines: { color: cssv('--grid') } },
-            rightPriceScale: { borderColor: cssv('--border-strong'), scaleMargins: { top: 0.05, bottom: 0.22 } },
-            timeScale: { borderColor: cssv('--border-strong'), timeVisible: true, secondsVisible: false },
-            crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+            layout: { background: { type: 'solid', color: cssv('--bg-card') }, textColor: cssv('--text-muted'), fontSize: 12, fontFamily: MONO },
+            grid: { vertLines: { visible: false }, horzLines: { color: cssv('--grid') } },
+            rightPriceScale: { borderColor: cssv('--border'), scaleMargins: { top: 0.05, bottom: 0.22 } },
+            timeScale: { borderColor: cssv('--border'), timeVisible: true, secondsVisible: false },
+            crosshair: { mode: LightweightCharts.CrosshairMode.Normal,
+                vertLine: { color: cssv('--text-muted'), width: 1, style: 3, labelBackgroundColor: cssv('--bg-elevated') },
+                horzLine: { color: cssv('--text-muted'), width: 1, style: 3, labelBackgroundColor: cssv('--bg-elevated') } },
         });
         g.candles = api.addCandlestickSeries({ upColor: cssv('--good'), downColor: cssv('--bad'), borderVisible: false, wickUpColor: cssv('--good'), wickDownColor: cssv('--bad'), priceFormat: { type: 'price', precision: 5, minMove: 0.00001 },
             autoscaleInfoProvider: (orig) => { const r = orig(); if (!r || !r.priceRange || !g.scale.length) return r;
@@ -1499,7 +1505,7 @@
         const last = candles.length ? candles[candles.length - 1].c : 1, dec = priceDecimals(last);
         g.dec = dec; g.candles.applyOptions({ priceFormat: { type: 'price', precision: dec, minMove: 10 ** -dec } });
         g.candles.setData(candles.map(k => ({ time: k.t, open: k.o, high: k.h, low: k.l, close: k.c })));
-        g.vol.setData(candles.map(k => ({ time: k.t, value: k.v, color: hexa(k.c >= k.o ? cssv('--good') : cssv('--bad'), .45) })));
+        g.vol.setData(candles.map(k => ({ time: k.t, value: k.v, color: hexa(k.c >= k.o ? cssv('--good') : cssv('--bad'), .28) })));
         const closes = candles.map(k => k.c);
         g.emas.forEach((s, i) => s.setData(ema(closes, EMAS[i]).map((v, j) => ({ time: candles[j].t, value: v })).slice(EMAS[i])));
         g.loaded = true;
@@ -2272,6 +2278,7 @@
     // realizado do dia UTC (net por dia, 30d) e funding acumulado (com comissões) sobre o acumulado por dia.
     function renderKpis() {
         const s = state.live && state.live.summary; if (!s) return;
+        document.body.classList.add('loaded');   // tira os esqueletos de carregamento (CSS)
         const p = palette(), h = state.hist || {}, days = (h.daily_history || []).slice(-30), pos = (state.live.positions || []);
         const eq = s.last_balance, today = s.daily_pnl;
         // delta em pill ao lado do valor (ROI total; margem % da equity; não realizado, dia e funding como % da equity)
