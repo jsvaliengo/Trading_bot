@@ -132,7 +132,8 @@ _universe_cache: Dict[int, tuple] = {}   # id(exchange) -> (monotonic, bases)
 
 
 def strategy_universe(exchange, cfg=config) -> List[str]:
-    """Bases que o robô pode escolher: todo perpétuo USDT da exchange com volume 24h ≥ MARTINGALE_SCORE_MIN_VOLUME_USD
+    """Bases que o robô pode escolher: todo perpétuo USDT de cripto da exchange (sem RWA: ações/ETFs/commodities)
+    com volume 24h ≥ MARTINGALE_SCORE_MIN_VOLUME_USD
     (1 chamada de tickers, cache UNIVERSE_TTL_S), menos as vermelhas fixas da planilha, a PAIR_BLACKLIST e os
     missing_symbols da conta (40034 neste ambiente, relidos a cada chamada). Sem exchange, falha ou lista vazia →
     COINTECH2U_GREEN (fail-safe: o robô segue com as moedas da planilha)."""
@@ -145,9 +146,10 @@ def strategy_universe(exchange, cfg=config) -> List[str]:
             try:
                 tickers = exchange.get_all_tickers_24h() or {}
                 perps = exchange.available_symbols() if hasattr(exchange, "available_symbols") else None
+                rwa = exchange.rwa_symbols() if hasattr(exchange, "rwa_symbols") else set()   # só cripto (decisão 15/12/26)
                 floor = cfg.MARTINGALE_SCORE_MIN_VOLUME_USD
                 listed = sorted(sym[:-4] for sym, t in tickers.items()
-                                if sym.endswith("USDT") and (not perps or sym in perps)
+                                if sym.endswith("USDT") and (not perps or sym in perps) and sym not in rwa
                                 and float(t.get("quoteVolume") or 0) >= floor and sym[:-4] not in COINTECH2U_RED)
                 if not listed:
                     logger.warning("⚠️ Universo de moedas vazio (tickers sem volume); usando as moedas da planilha")

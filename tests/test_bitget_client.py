@@ -163,6 +163,12 @@ def test_all_tickers_24h_is_one_public_call_in_binance_shape(conn):
     assert conn.get_all_tickers_24h() == {}                               # erro: vazio, quem chama usa a planilha
 
 
+def test_rwa_symbols_come_from_the_contracts_cache(conn):
+    assert conn.rwa_symbols() == set()
+    conn._contracts["TSLAUSDT"] = {**ADA, "symbol": "TSLAUSDT", "isRwa": "YES"}
+    assert conn.rwa_symbols() == {"TSLAUSDT"} and sum(c["path"] == "/api/v2/mix/market/contracts" for c in conn.http.calls) == 1
+
+
 # ---- conta / posições ----
 def test_account_balance_and_info(conn):
     assert conn.get_account_balance() == 300.5 and conn.get_available_balance() == 250.25

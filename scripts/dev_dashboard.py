@@ -171,8 +171,7 @@ class FakeExchange:
         return {"rate_percent": 0.01, "next_funding_time": datetime.now(timezone.utc) + timedelta(hours=3)}
 
 
-FAKE_UNIVERSE_EXTRA = ("ALGO BTC ENA HYPE LINK MEME NEAR ONDO PEPE PUMP STRK TAO TRUMP WLD ZEC AAPL NVDA TSLA SPY QQQ XAU XAG "
-                       "CL PAXG MSTR COIN AMD GOOGL INTC ORCL MU SOXL").split()
+FAKE_UNIVERSE_EXTRA = "ALGO BTC ENA HYPE MEME ONDO PEPE PUMP STRK TAO TRUMP WLD ZEC".split()   # só cripto (sem RWA)
 
 
 STEP_S = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}

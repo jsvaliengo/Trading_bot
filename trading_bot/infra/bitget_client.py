@@ -192,6 +192,11 @@ class BitgetConnection:
         self._contract("BTCUSDT")
         return {self.from_bitget(sym) for sym in self._contracts}
 
+    def rwa_symbols(self) -> set:
+        """Perpétuos de ativo do mundo real (ações, ETFs, ouro, petróleo: isRwa=YES), do mesmo cache de contratos."""
+        self._contract("BTCUSDT")
+        return {self.from_bitget(sym) for sym, c in self._contracts.items() if c.get("isRwa") == "YES"}
+
     def get_symbol_info(self, symbol: str) -> Dict:
         try:
             c = self._contract(symbol)

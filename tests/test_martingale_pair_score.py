@@ -154,6 +154,9 @@ class _Tickers:
     def available_symbols(self):
         return self.perps or set()
 
+    def rwa_symbols(self):
+        return {"TSLAUSDT"}
+
 
 def test_strategy_universe_filters_volume_reds_perps_and_missing_and_caches(monkeypatch):
     monkeypatch.setattr(ps, "_universe_cache", {})
@@ -163,8 +166,9 @@ def test_strategy_universe_filters_volume_reds_perps_and_missing_and_caches(monk
         ("BTCUSDT", 3e9), ("ADAUSDT", floor), ("TINYUSDT", floor - 1),   # piso inclusivo; abaixo dele fica de fora
         ("DOGEUSDT", 1e9),                                              # vermelha fixa da planilha: nunca entra
         ("LTCUSDT", 1e8), ("AAVEUSDT", 1e8),                            # blacklist / missing (40034) da conta
-        ("BTCPERP", 1e9), ("ETHUSDT_250627", 1e9), ("XRPUSDT", 1e8)]}   # fora de USDT / fora dos perpétuos
-    perps = {"BTCUSDT", "ADAUSDT", "TINYUSDT", "DOGEUSDT", "LTCUSDT", "AAVEUSDT"}
+        ("BTCPERP", 1e9), ("ETHUSDT_250627", 1e9), ("XRPUSDT", 1e8),    # fora de USDT / fora dos perpétuos
+        ("TSLAUSDT", 1e9)]}                                             # RWA (ação): só cripto
+    perps = {"BTCUSDT", "ADAUSDT", "TINYUSDT", "DOGEUSDT", "LTCUSDT", "AAVEUSDT", "TSLAUSDT"}
     ex = _Tickers(tickers, perps, missing={"AAVEUSDT"})
     assert ps.strategy_universe(ex) == ["ADA", "BTC"]
     ex.missing_symbols.add("BTCUSDT")                                   # 40034 novo vale já, sem esperar o cache
