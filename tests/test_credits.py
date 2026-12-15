@@ -261,7 +261,8 @@ def test_demo_badges_in_js_and_html():
     assert "c.demo" in js and "$('demo-strip').hidden = false" in js and "$('demo-strip-x')" in js and "'kpi-demo'" not in js
     assert 'id="demo-strip" hidden' in html and "<b>Conta DEMO</b>, valores fictícios" in html and "data-acct-env=" in html
     assert 'id="demo-strip-x" hidden> · Créditos não são consumidos' in html and 'id="kpi-demo"' not in html
-    assert html.index('id="demo-strip"') < html.index('<div class="shell">')   # acima de tudo, fora do layout com menu
+    # Mesa: faixa em largura total logo abaixo da barra do topo, antes da manchete e dos KPIs
+    assert html.index('</header>') < html.index('id="demo-strip"') < html.index('class="headline"')
 
 
 def test_buy_credits_modal_markup():
