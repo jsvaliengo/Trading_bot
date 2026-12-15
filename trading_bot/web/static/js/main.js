@@ -1415,6 +1415,7 @@
     }
     let lastClosed = null;
     function applyLive(l) {
+        document.body.classList.add('loaded');   // qualquer resposta (com ou sem snapshot) tira o esqueleto
         if (!l || !l.summary) return;
         state.live = l;
         const hadFx = isNum(state.fx && state.fx.usd_brl); if (l.fx) state.fx = l.fx;
@@ -1604,6 +1605,7 @@
     const HISTORY_INTERVAL = 120 * 1000;
     let pollTimer = null, socket = null, conn = 'connecting';
     async function pollOnce() { try { const r = await fetch('/api/live', { credentials: 'include' }); if (!r.ok) throw new Error('HTTP ' + r.status); applyLive(await r.json()); } catch (e) { console.warn('Poll falhou:', e); setConn('down'); } }
+    setTimeout(() => document.body.classList.add('loaded'), 6000);   // sem resposta nenhuma: volta ao "—" em vez de brilhar para sempre
     function startPolling() { if (pollTimer) return; pollOnce(); pollTimer = setInterval(pollOnce, pollInterval); }
     function stopPolling() { if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
     const connLabel = () => conn === 'connected' ? 'Ao vivo' : conn === 'polling' ? 'polling' : conn === 'down' ? 'Sem resposta' : 'conectando';

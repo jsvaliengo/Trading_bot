@@ -958,3 +958,39 @@ body:not(.loaded) .kpis-top .kpi-v * { visibility:hidden; }
 #watch-table .cell-coin { display:inline-flex; vertical-align:middle; }
 #watch-table .cell-coin + .side { margin-left:8px; vertical-align:middle; }
 #watch-table td { padding-top:10px; padding-bottom:10px; }
+
+/* ───────── Orbe DS, 3ª camada ───────── */
+/* posições (compacto): nenhum valor cortado. Próx./Alvo ganham linha própria e quebram entre si, a % sempre ao lado;
+   a lista mede a própria largura: abaixo de 800px, uma perna por linha (LONG em cima, SHORT embaixo) */
+#mg-list { container-type:inline-size; }
+.leg.mini .leg-ladder { grid-template-columns:auto minmax(40px, 120px); row-gap:4px; }
+.leg.mini .leg-ladder span:last-child { grid-column:1 / -1; white-space:normal; overflow:visible; text-overflow:clip; color:var(--text-muted); }
+.leg.mini .leg-ladder span:last-child small { white-space:nowrap; }
+.leg.mini .leg-wait { white-space:normal; overflow:visible; flex-wrap:wrap; }
+.leg.mini .leg-wait small { overflow:visible; }
+.leg.mini .leg-id { flex-wrap:wrap; row-gap:4px; }
+@container (width < 800px) {
+    .leg-pair { grid-template-columns:1fr; }
+    #mg-list.compact .leg-pair > .leg.mini + .leg.mini { border-top:1px solid var(--border); }
+}
+@media (width <= 760px) { .leg.mini .leg-ladder small, .leg.mini .leg-wait small small { display:inline; } }
+
+/* alocação: anel menor centrado no espaço livre, legenda em duas colunas; o cartão acompanha o Desempenho sem buraco */
+#ring-card { display:flex; flex-direction:column; }
+#ring-card .ring-wrap { width:min(100%, 216px); margin:auto; }
+#ring-card .ring-list { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:2px 12px; margin-top:16px; }
+#ring-card .ring-split { margin-top:12px; }
+
+/* páginas internas: a faixa de saldos vira rótulo em cima, valor embaixo; o bloco principal é seção sem caixa */
+body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi-h { flex-direction:column; align-items:flex-start; justify-content:flex-start; gap:2px; padding:12px 16px; }
+body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi-v { font-size:18px; font-weight:600; }
+.page:is([data-page="pnl"], [data-page="sheet"], [data-page="coins"], [data-page="fills"], [data-page="sim"], [data-page="accounts"], [data-page="users"], [data-page="clients"], [data-page="credits"]) > .card {
+    background:transparent; border:0; border-top:1px solid var(--border); border-radius:0; box-shadow:none; padding:20px 0 0; }
+.page:is([data-page="pnl"], [data-page="sheet"], [data-page="coins"], [data-page="fills"], [data-page="sim"], [data-page="accounts"], [data-page="users"], [data-page="clients"], [data-page="credits"]) > details.card > summary { margin:0; padding:0 0 4px; }
+.page:not([data-page="overview"]) > .card > :is(.card-head, .ch, summary) h2 { font-size:18px; letter-spacing:-.015em; }
+/* moedas: lista em linhas (régua embaixo), não grade de caixinhas */
+.coin-list { gap:0 32px; grid-auto-rows:auto; }
+.coin-row label { min-height:56px; border:0; border-bottom:1px solid var(--border); border-radius:0; background:none; padding:10px 4px; }
+.coin-row label:hover { background:color-mix(in srgb, var(--bg-elevated) 60%, transparent); }
+.coin-row label:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:-2px; box-shadow:none; }
+.coin-row.off label { background:none; border-style:solid; }
