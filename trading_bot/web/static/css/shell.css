@@ -102,11 +102,30 @@
 @media (max-width: 600px) { .risk > .card-head { margin-bottom:12px; } .risk-grid { gap:12px; } .risk-i { padding:14px 16px; } .risk-v .tv { font-size:22px; } }
 .ring-card.status-row .status { grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); }   /* 4 a 6 tiles conforme a conta: todos na mesma linha quando cabem */
 .ring-kpi { padding:16px 18px 18px; min-height:0; }
-.ring-card .status { flex:none; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); grid-auto-rows:1fr; gap:14px; margin:0; overflow:visible; }   /* 2 linhas dividem a altura do anel */
+.ring-card .status { flex:none; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); grid-auto-rows:1fr; gap:14px; margin:0; overflow:visible; box-shadow:none; }   /* 2 linhas dividem a altura do anel; sem a sombra do .status (o realce inset de 1px vazava como linha reta por cima dos cantos arredondados) */
 .ring-card .tile { background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-card); padding:16px 18px; min-height:120px; box-shadow:var(--shadow-card); gap:2px; }
 .ring-card .tile .tv { order:-1; font-family:var(--font-mono); font-size:26px; font-weight:700; letter-spacing:-.02em; }
 .ring-card .tile .tl { font-size:12.5px; color:var(--text-dim); font-weight:500; white-space:nowrap; }
 .ring-card .tile .tf { white-space:normal; color:var(--text-dim); }
+/* Card Créditos no padrão dos KPIs do topo: ícone, rótulo em cima do valor, barra com as rodadas ao lado e, para o
+   dono da conta, o selo "Comprar créditos →" (o card inteiro é o botão). Estreito (linha do Donchian), quebra em linhas. */
+.ring-card .tile-credits { flex-direction:row; flex-wrap:wrap; align-items:center; gap:12px 18px; min-height:0; transition:border-color .15s ease, transform .15s ease; }
+.tile-credits .kpi-ic { flex:none; }
+.tile-credits .cr-head { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.ring-card .tile-credits .tv { order:0; font-size:24px; }
+.tile-credits .cr-meta { flex:1 1 260px; display:flex; flex-direction:column; min-width:0; }
+.tile-credits .cr-meta-t { display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px 12px; }
+.tile-credits .cr-meta-t .tf:first-child { color:var(--text); font-weight:600; }
+.tile-credits .kpi-bar { margin-top:8px; height:6px; }
+.cr-cta { margin-left:auto; display:inline-flex; align-items:center; gap:8px; padding:9px 16px; border-radius:999px; background:var(--accent-soft); color:var(--accent-text); font-size:13px; font-weight:600; white-space:nowrap; transition:background .15s ease, color .15s ease; }
+.cr-cta svg { width:15px; height:15px; transition:transform .15s ease; }
+.tile-credits.is-link { cursor:pointer; }
+.tile-credits.is-link:hover { border-color:var(--accent); transform:translateY(-1px); }
+.tile-credits.is-link:hover .cr-cta { background:var(--accent); color:var(--on-accent); }
+.tile-credits.is-link:hover .cr-cta svg { transform:translateX(3px); }
+.tile-credits.is-link:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.tile-credits.hot .cr-cta { background:var(--bad-soft); color:var(--bad); }   /* sem crédito: o selo chama atenção */
+.tile-credits.hot.is-link:hover .cr-cta { background:var(--bad); color:#fff; }
 @media (max-width: 760px) {
     .ruler-legend { grid-template-columns:repeat(2, minmax(0,1fr)); }
     .ring-card .status { grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; }
@@ -643,19 +662,22 @@ body[data-view="simple"] .page[data-page="overview"] > :not(#sum-card):not(#repo
 .coins-tools .chips { margin:0; }
 .coins-q { flex:1 1 220px; max-width:340px; min-height:38px; font:inherit; font-size:14px; color:var(--text); background:var(--bg-elevated); border:1px solid var(--border-strong); border-radius:999px; padding:8px 14px; color-scheme:inherit; }
 .coins-q:focus { outline:none; border-color:var(--accent-text); box-shadow:0 0 0 3px var(--accent-soft); }
-.coin-list { list-style:none; display:grid; grid-template-columns:repeat(auto-fill, minmax(310px, 1fr)); gap:8px; }
+/* todas as linhas da grade com a mesma altura (a do cartão mais alto) e o cartão preenchendo a célula: nenhum fica mais baixo que o vizinho */
+.coin-list { list-style:none; display:grid; grid-template-columns:repeat(auto-fill, minmax(310px, 1fr)); grid-auto-rows:1fr; gap:8px; }
 .coin-list > .empty { grid-column:1 / -1; }
-.coin-row label { display:flex; align-items:center; gap:10px; min-height:56px; padding:10px 12px; border:1px solid var(--border); border-radius:14px; background:var(--bg-elevated); cursor:pointer; transition:border-color .12s ease, box-shadow .12s ease; }
+.coin-row { display:flex; min-width:0; }
+.coin-row label { flex:1; min-width:0; display:flex; align-items:center; gap:10px; min-height:64px; padding:10px 12px; border:1px solid var(--border); border-radius:14px; background:var(--bg-elevated); cursor:pointer; transition:border-color .12s ease, box-shadow .12s ease; }
 .coin-row label:hover { border-color:var(--border-hover); }
 .coin-row label:has(input:focus-visible) { border-color:var(--accent-text); box-shadow:0 0 0 3px var(--accent-soft); }
 .coin-row label:has(input:disabled) { cursor:default; }
 .coin-row input { flex:none; width:18px; height:18px; accent-color:var(--accent); cursor:inherit; }
 .coin-row .coin { width:28px; height:28px; font-size:12px; }
-.coin-row-id { display:flex; flex-direction:column; min-width:0; margin-right:auto; line-height:1.25; }
+.coin-row-id { flex:1; display:flex; flex-direction:column; gap:2px; min-width:0; line-height:1.25; }
+.coin-row-top { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
 .coin-row-id b { font-weight:700; }
-.coin-row-id small { font-size:12px; color:var(--text-muted); overflow-wrap:anywhere; }
+.coin-row-id small { font-size:12px; color:var(--text-muted); overflow-wrap:break-word; }
 .coin-use { font-style:normal; font-weight:600; color:var(--warn); }
-.coin-row-tags { display:flex; flex:none; flex-direction:column; align-items:flex-end; gap:4px; }
+.coin-row-tags { display:flex; flex:none; align-items:center; gap:4px; }
 .coin-row-tags .side, .coin-row-tags .tag { white-space:nowrap; }
 .coin-off-tag { display:none; }
 .coin-row.off .coin-off-tag { display:inline; }
