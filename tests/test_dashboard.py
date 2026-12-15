@@ -758,8 +758,8 @@ def test_ring_card_badges_and_legs_list():
     assert 'class="ring-row" data-symbol="${esc(p.symbol)}" aria-pressed="false"' in js   # legenda clicavel (teclado incluso)
     assert "ring-badge" not in js and "ring-mk" not in js and "i % 5" not in js           # cor nunca repete em ciclo
     assert "$('ring-card').addEventListener('pointerover'" in js and "if (e.pointerType !== 'mouse') return;" in js
-    assert ":root { --ring-1:#9887ef; --ring-2:#e76624; --ring-3:#00a888; --ring-4:#d28e05; --ring-5:#e24d8b; --ring-rest:#5d627b; }" in css
-    assert ':root[data-theme="light"] { --ring-1:#6a4ce2;' in css and "#ring-segs.focus .ring-seg:not(.on) { opacity:.28; }" in css
+    assert ":root { --ring-1:#9a8cf0; --ring-2:#cf9f55; --ring-3:#4fb3a0; --ring-4:#d47a8f; --ring-5:#6f97d6; --ring-rest:#4a4e5c; }" in css
+    assert ':root[data-theme="light"] { --ring-1:#6b56d6;' in css and "#ring-segs.focus .ring-seg:not(.on) { opacity:.28; }" in css
     assert ".ring-seg { fill:var(--c); stroke:var(--c); stroke-width:8; stroke-linejoin:round;" in css and ".ring-seg.sel" not in css   # o par escolhido nao vira mais contorno tracejado
     assert '<circle class="ring-orbit" cx="160" cy="160" r="107"/>' in ring and "RING_RO = 147, RING_RI = 121" in js
 
@@ -1343,7 +1343,7 @@ def test_risk_panel_sits_right_below_the_balance_cards():
     html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
-    assert html.index('class="kpis kpis-top"') < html.index('id="risk-card"') < html.index('id="ring-stats"') < html.index('id="report-card"') < html.index('<div class="ov-grid">')
+    assert html.index('class="kpis kpis-top"') < html.index('id="risk-card"') < html.index('id="ring-stats"') < html.index('<div class="ov-grid">') < html.index('id="report-card"')   # resumo de ontem é leitura: abaixo da grade
     risk = html.split('id="risk-card"')[1].split("</section>")[0]
     assert [m for m in re.findall(r'<span class="tl">([^<{]+)\{\{ info\(', risk)] == ["Queda atual desde o pico", "Margem em uso", "Distância até a liquidação", "Stop de portfólio"]
     for i in ("st-dd", "st-dd-of", "st-dd-f", "st-dd-w", "rk-dd-m", "rk-margin", "rk-margin-f", "rk-margin-m", "st-liq", "st-liq-f", "rk-liq-m", "st-stop", "st-stop-f", "rk-stop-m"):
@@ -3749,8 +3749,9 @@ def test_overview_grid_cards_and_ids():
     ov = html.split('<div class="page" data-page="overview"')[1].split('<div class="page"')[0]
     assert ov.index('id="ring-stats"') < ov.index('<div class="ov-grid">')   # linha de KPIs (drawdown/posições/desde o início/stop) acima da grade
     grid = ov.split('<div class="ov-grid">')[1].split('id="status"')[0]
-    # atividade acima das posições (tabela ou escadas); resumo de ontem acima da grade; teste ao vivo e performance por último
-    order = ["eq-card", "ring-card", "ov-chart-card", "ctl-card", "watch-card", "gauge-card", "pulse-card", "act-card", "tact-card", "hold-card", "legs-card"]
+    # hierarquia: o que se age primeiro (posições + controle rápido + folga até o stop), depois carteira, mercado e
+    # atividade; moedas da estratégia por último, como referência; teste ao vivo e performance seguem fora da grade
+    order = ["hold-card", "legs-card", "ctl-card", "gauge-card", "eq-card", "ring-card", "ov-chart-card", "pulse-card", "act-card", "tact-card", "watch-card"]
     assert ov.index('id="ring-stats"') < ov.index('<div class="ov-grid">') < ov.index('id="status"') < ov.index('id="ft-card"') < ov.index('id="eqperf-row"')
     idx = [grid.index(f'id="{i}"') for i in order]
     assert idx == sorted(idx)
