@@ -406,10 +406,10 @@ class PlatformStore:
             raise KeyError(f"conta {account_id} não existe")
         return [c for c in str(rows[0]["blocked_coins"] or "").split(",") if c]
 
-    def set_account_blocked(self, account_id: int, coins) -> List[str]:
-        """Grava a lista já validada (pair_blocklist.normalize: só moedas da estratégia, até MAX_BLOCKED) e a devolve."""
+    def set_account_blocked(self, account_id: int, coins, universe=None) -> List[str]:
+        """Grava a lista já validada (pair_blocklist.normalize: só moedas de `universe`, até MAX_BLOCKED) e a devolve."""
         from ..services.pair_blocklist import normalize
-        clean = normalize(coins)
+        clean = normalize(coins, universe)
         with self._lock, self._conn:
             self._conn.execute("UPDATE accounts SET blocked_coins = ? WHERE id = ?", (",".join(clean), account_id))
         return clean

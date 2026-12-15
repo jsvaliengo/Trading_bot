@@ -153,6 +153,16 @@ def test_exchange_info_lists_only_perpetuals(conn):
     assert syms["ADAUSDT"]["baseAsset"] == "ADA"
 
 
+def test_all_tickers_24h_is_one_public_call_in_binance_shape(conn):
+    conn.http.routes[("GET", "/api/v2/mix/market/tickers")] = {"code": "00000", "data": [
+        {"symbol": "ADAUSDT", "usdtVolume": "12345678.9", "quoteVolume": "1"}, {"symbol": "BNBUSDT", "quoteVolume": "7"}]}
+    assert conn.get_all_tickers_24h() == {"ADAUSDT": {"quoteVolume": 12345678.9}, "BNBUSDT": {"quoteVolume": 7.0}}
+    call = conn.http.calls[-1]
+    assert call["query"] == {"productType": "USDT-FUTURES"} and "ACCESS-SIGN" not in call["headers"]
+    del conn.http.routes[("GET", "/api/v2/mix/market/tickers")]
+    assert conn.get_all_tickers_24h() == {}                               # erro: vazio, quem chama usa a planilha
+
+
 # ---- conta / posições ----
 def test_account_balance_and_info(conn):
     assert conn.get_account_balance() == 300.5 and conn.get_available_balance() == 250.25

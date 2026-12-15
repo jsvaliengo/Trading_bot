@@ -5,28 +5,32 @@ from types import SimpleNamespace
 
 import pytest
 
-from trading_bot.services.martingale_pair_score import COINTECH2U_RED, COINTECH2U_SHEET
-from trading_bot.services.pair_blocklist import MAX_BLOCKED, UNIVERSE, AccountBlocklist, normalize
+from trading_bot.services.martingale_pair_score import COINTECH2U_GREEN, COINTECH2U_RED, COINTECH2U_SHEET
+from trading_bot.services.pair_blocklist import MAX_BLOCKED, AccountBlocklist, normalize
+
+UNIVERSE = sorted(COINTECH2U_GREEN) + ["BTC", "PEPE"]   # universo dinâmico: qualquer perpétuo com volume
 
 
-def test_normalize_accepts_bases_and_symbols_dedupes_and_keeps_sheet_order():
+def test_normalize_accepts_bases_and_symbols_dedupes_and_sorts():
     assert normalize([]) == []
-    assert normalize(["trx", "ADAUSDT", " ada "]) == ["ADA", "TRX"]          # ordem da planilha, sem repetir
-    assert normalize(UNIVERSE[:MAX_BLOCKED]) == list(UNIVERSE[:MAX_BLOCKED])
+    assert normalize(["trx", "ADAUSDT", " ada "]) == ["ADA", "TRX"]          # alfabética, sem repetir
+    assert normalize(["btc", "pepeusdt"], UNIVERSE) == ["BTC", "PEPE"]       # fora da planilha, mas no universo
+    assert normalize(["BTC"]) == ["BTC"]                                     # sem universo (robô relendo): só o formato
 
 
-@pytest.mark.parametrize("bad", [["DOGE"], ["BTC"], [""], [None], ["ADA", "XYZ"], "ADA", None, 5])
+@pytest.mark.parametrize("bad", [["DOGE"], ["XYZ"], [""], [None], ["ADA", "XYZ"], ["AD-A"], "ADA", None, 5])
 def test_normalize_rejects_coins_outside_the_strategy_and_non_lists(bad):
-    # DOGE é vermelha fixa da planilha (o robô já não opera) e BTC nem está nela: nada disso é bloqueável
+    # DOGE é vermelha fixa da planilha (o robô já não opera) e XYZ não está no universo: nada disso é bloqueável
     with pytest.raises(ValueError):
-        normalize(bad)
+        normalize(bad, UNIVERSE)
 
 
 def test_normalize_caps_the_list_so_every_sheet_row_still_has_coins():
     with pytest.raises(ValueError, match=f"no máximo {MAX_BLOCKED}"):
-        normalize(UNIVERSE[:MAX_BLOCKED + 1])
-    assert len(UNIVERSE) - MAX_BLOCKED > max(row[8] for row in COINTECH2U_SHEET)   # sobra moeda pra maior faixa
-    assert not set(UNIVERSE) & set(COINTECH2U_RED)
+        normalize(UNIVERSE[:MAX_BLOCKED + 1], UNIVERSE)
+    # sobra moeda pra maior faixa mesmo no universo mínimo (fallback = verdes da planilha)
+    assert len(COINTECH2U_GREEN) - MAX_BLOCKED > max(row[8] for row in COINTECH2U_SHEET)
+    assert not set(COINTECH2U_GREEN) & set(COINTECH2U_RED)
 
 
 def test_account_blocklist_reads_with_ttl_and_keeps_last_list_on_failure(caplog):

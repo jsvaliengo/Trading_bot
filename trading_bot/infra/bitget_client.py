@@ -247,6 +247,16 @@ class BitgetConnection:
             logger.error(f"Erro ao obter preço de {symbol}: {e}")
             return {}
 
+    def get_all_tickers_24h(self) -> Dict[str, Dict]:
+        """Ticker 24h de todos os contratos numa chamada, no formato do binance_client ({símbolo: {quoteVolume}})."""
+        try:
+            data = self._request("GET", "/api/v2/mix/market/tickers", {"productType": self.product_type}, auth=False) or []
+            return {self.from_bitget(t["symbol"]): {"quoteVolume": _f(t.get("usdtVolume") or t.get("quoteVolume"))}
+                    for t in data if t.get("symbol")}
+        except Exception as e:
+            logger.error(f"Erro ao obter todos os tickers 24h: {e}")
+            return {}
+
     def get_symbol_price(self, symbol: str) -> float:
         return _f(self.get_symbol_ticker(symbol).get("price"))
 

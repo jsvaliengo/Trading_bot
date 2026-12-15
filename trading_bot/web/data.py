@@ -24,8 +24,8 @@ from ..core.donchian import r_multiple_now
 from ..core.equity import effective_equity, simulated_balance
 from ..core.martingale import STRATEGY_TYPE as MARTINGALE_STRATEGY
 from ..core.trade_store import pnl_since_ms, trading_day_start
-from ..services.martingale_pair_score import (COINTECH2U_GREEN, COINTECH2U_RED, COINTECH2U_SHEET, PairScoreCache,
-                                              rank_pairs, rank_score, sheet_coins, sheet_row_index)
+from ..services.martingale_pair_score import (COINTECH2U_GREEN, COINTECH2U_RED, COINTECH2U_SHEET, PairScoreCache, rank_pairs, rank_score,
+                                              sheet_coins, sheet_row_index, strategy_universe)
 from ..services.strategy_profiles import profile_tables
 from . import forward_test as ft
 from .fx import usd_brl
@@ -243,8 +243,10 @@ def collect_sheet(bot, equity: Optional[float], active: set, with_scores: bool) 
     ranking. Renderiza sempre, com ou sem runner do martingale; o score só é consultado com runner
     (sem ele não vale subir a thread de score)."""
     scores = _pair_scores(bot) if with_scores else {"scores": {}, "updated_at": None}
-    unavailable = _untradable_coins(getattr(bot, "exchange", None), COINTECH2U_GREEN + COINTECH2U_RED)
-    green = [c for c in sheet_coins(COINTECH2U_GREEN) if c not in unavailable]   # blacklist (BCH) não é listada
+    universe = strategy_universe(getattr(bot, "exchange", None))   # já sem blacklist e sem missing_symbols
+    unavailable = _untradable_coins(getattr(bot, "exchange", None),   # as da planilha também: a UI explica o sumiço
+                                    sorted(set(universe) | set(COINTECH2U_GREEN) | set(COINTECH2U_RED)))
+    green = [c for c in universe if c not in unavailable]
     red = [c for c in sheet_coins(COINTECH2U_RED) if c not in unavailable]
     full = {c + "USDT": scores["scores"].get(c + "USDT", {"color": "unknown"}) for c in green + red}
     ranking = [{"symbol": sym, "rank": i + 1, "color": full[sym]["color"], "score": rank_score(full[sym]),
@@ -305,15 +307,15 @@ _score_cache: Optional[PairScoreCache] = None
 
 
 def _pair_scores(bot) -> Dict[str, Any]:
-    """Score verde/amarelo/vermelho das 36 moedas da planilha (thread de fundo, 12h). O runner
+    """Score verde/amarelo/vermelho do universo de moedas + vermelhas da planilha (thread de fundo, 12h). O runner
     do martingale é o dono do cache quando a seleção automática está ligada; senão, um local."""
     global _score_cache
     runner_cache = getattr(getattr(bot, "martingale", None), "score_cache", None)
     if runner_cache is not None:
         return runner_cache.get()
     if _score_cache is None:
-        _score_cache = PairScoreCache(getattr(bot, "exchange", None),
-                                      [c + "USDT" for c in sheet_coins(COINTECH2U_GREEN + COINTECH2U_RED)],
+        ex = getattr(bot, "exchange", None)
+        _score_cache = PairScoreCache(ex, lambda: [c + "USDT" for c in strategy_universe(ex) + sheet_coins(COINTECH2U_RED)],
                                       config.MARTINGALE_SCORE_REFRESH_MINUTES)
     return _score_cache.get()
 

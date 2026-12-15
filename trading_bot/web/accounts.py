@@ -26,8 +26,8 @@ from ..core import control_file
 from ..core.bot_state_serde import BotStatePersistence
 from ..core.config import config
 from ..core.martingale import portfolio_stop_floor
-from ..services.martingale_pair_score import COINTECH2U_RED, rank_pairs, rank_score, sheet_coins
-from ..services.pair_blocklist import MAX_BLOCKED, UNIVERSE
+from ..services.martingale_pair_score import COINTECH2U_RED, rank_pairs, rank_score, strategy_universe
+from ..services.pair_blocklist import MAX_BLOCKED
 from ..services.strategy_profiles import PROFILES, default_profile_for, profile_row
 from . import auth, credits, fx, worker_supervisor
 from .data import collect_summary
@@ -297,19 +297,31 @@ def _process_scores() -> Dict[str, Any]:
     return {"scores": {}, "updated_at": None}
 
 
+def _process_universe():
+    """Universo de moedas (martingale_pair_score.strategy_universe) visto pela exchange de um bot deste processo; a
+    lista de contratos e o volume são públicos, iguais pra toda conta. Sem bot: as moedas da planilha."""
+    for bot in current_app.config["BOTS"].values():
+        if getattr(bot, "exchange", None) is not None:
+            return strategy_universe(bot.exchange)
+    return strategy_universe(None)
+
+
 def blocklist_payload(store, acc: Dict[str, Any]) -> Dict[str, Any]:
     """Página Moedas: as moedas que o robô pode escolher (com a avaliação e a posição no ranking, quando há score),
     quais o dono bloqueou e o teto de bloqueio. `avoided` = moedas que a estratégia já não opera (informativo): as
-    vermelhas fixas e as da PAIR_BLACKLIST da plataforma, que por isso também não aparecem como opção."""
+    vermelhas fixas e as da PAIR_BLACKLIST da plataforma, que por isso também não aparecem como opção. Moeda bloqueada
+    que saiu do universo (volume caiu) continua na lista, pra poder ser liberada."""
     sc = _process_scores()
-    coins = sheet_coins(UNIVERSE)
+    blocked = store.account_blocked(acc["id"])
+    coins = sorted(set(_process_universe()) | set(blocked))
     scores = {c: sc["scores"].get(c + "USDT") or {"color": "unknown"} for c in coins}
     order = [s[:-4] for s in rank_pairs({c + "USDT": scores[c] for c in coins})]
     rank = {c: i + 1 for i, c in enumerate(c for c in order if rank_score(scores[c]) is not None)}
-    return {"ok": True, "blocked": store.account_blocked(acc["id"]), "max_blocked": MAX_BLOCKED,
+    return {"ok": True, "blocked": blocked, "max_blocked": MAX_BLOCKED,
             "coins": [{"coin": c, "color": scores[c].get("color", "unknown"), "reasons": list(scores[c].get("reasons") or []),
                        "rank": rank.get(c)} for c in coins],
-            "avoided": [c for c in UNIVERSE if c not in coins] + list(COINTECH2U_RED), "scores_updated_at": sc["updated_at"],
+            "avoided": [p[:-4] for p in config.PAIR_BLACKLIST or [] if p.endswith("USDT")] + list(COINTECH2U_RED),
+            "scores_updated_at": sc["updated_at"],
             "has_bot": has_bot(acc["id"]), "can_edit": acc["user_id"] == auth.current_user()["id"]}
 
 
@@ -460,7 +472,8 @@ def register(app: Flask) -> None:
             if acc["user_id"] != auth.current_user()["id"]:
                 return _bad("só o dono da conta escolhe as moedas", 403)
             try:
-                clean = store.set_account_blocked(account_id, (request.get_json(silent=True) or {}).get("blocked"))
+                clean = store.set_account_blocked(account_id, (request.get_json(silent=True) or {}).get("blocked"),
+                                                  set(_process_universe()) | set(store.account_blocked(account_id)))
             except ValueError as exc:
                 return _bad(str(exc))
             logger.info(f"🚫 Conta {account_id}: moedas bloqueadas {clean or 'nenhuma'} por {auth.current_user()['username']!r}")

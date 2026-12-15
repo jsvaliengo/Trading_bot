@@ -159,11 +159,20 @@ class FakeExchange:
     def get_symbol_ticker(self, symbol):
         return {"symbol": symbol, "price": price_now(symbol) if symbol in PRICE else 0.0}
 
+    def get_all_tickers_24h(self):
+        """Universo fictício (strategy_universe): as verdes da planilha + perpétuos com volume da Bitget (dez/26)."""
+        from trading_bot.services.martingale_pair_score import COINTECH2U_GREEN
+        return {c + "USDT": {"quoteVolume": 5e7} for c in list(COINTECH2U_GREEN) + FAKE_UNIVERSE_EXTRA}
+
     def get_commission_rates(self, symbol=None):
         return {"maker_rate": 0.0002, "taker_rate": 0.0006}
 
     def get_funding_rate(self, symbol):
         return {"rate_percent": 0.01, "next_funding_time": datetime.now(timezone.utc) + timedelta(hours=3)}
+
+
+FAKE_UNIVERSE_EXTRA = ("ALGO BTC ENA HYPE LINK MEME NEAR ONDO PEPE PUMP STRK TAO TRUMP WLD ZEC AAPL NVDA TSLA SPY QQQ XAU XAG "
+                       "CL PAXG MSTR COIN AMD GOOGL INTC ORCL MU SOXL").split()
 
 
 STEP_S = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}
@@ -295,7 +304,7 @@ def main() -> None:
     srng, shape = random.Random(21), {"green": (2.6, 16.0, 7.0, []), "yellow": (5.4, 27.0, 13.0, ["vol 5,4% (>5,0%)"]),
                                       "red": (8.7, 39.0, 24.0, ["adx 39 (>35)", "movimento 30d 24,0% (>20,0%)"])}
     fake_scores = {}
-    for coin in COINTECH2U_GREEN + COINTECH2U_RED:
+    for coin in sorted(set(COINTECH2U_GREEN) | set(FAKE_UNIVERSE_EXTRA)) + COINTECH2U_RED:
         color = "red" if coin in COINTECH2U_RED else srng.choice(["green"] * 3 + ["yellow"] * 2 + ["red"])
         vol, adx, move, reasons = shape[color]
         fake_scores[coin + "USDT"] = {"color": color, "vol_pct": vol + srng.uniform(-0.6, 0.6), "adx": adx + srng.uniform(-3, 3),

@@ -2133,8 +2133,8 @@ def test_sheet_ranking_excludes_symbols_missing_on_the_account(monkeypatch):
     bot = _make_bot()
     bot.exchange = SimpleNamespace(missing_symbols={"AAVEUSDT", "ARBUSDT"})
     ranking = dashboard_data.collect_sheet(bot, 300.0, set(), with_scores=True)["ranking"]
-    assert len(ranking) == 33 and {r["symbol"] for r in ranking}.isdisjoint({"AAVEUSDT", "ARBUSDT"})
-    assert [r["rank"] for r in ranking] == list(range(1, 34))
+    assert len(ranking) == 34 and {r["symbol"] for r in ranking}.isdisjoint({"AAVEUSDT", "ARBUSDT"})
+    assert [r["rank"] for r in ranking] == list(range(1, 35))
 
 
 def test_sheet_coins_show_only_symbols_tradable_on_the_account(monkeypatch):
@@ -2142,11 +2142,12 @@ def test_sheet_coins_show_only_symbols_tradable_on_the_account(monkeypatch):
     # e a lista pública de contratos filtram as pills; as removidas vão em `unavailable` pra UI explicar o sumiço
     monkeypatch.setattr(dashboard_data, "_score_cache", SimpleNamespace(get=lambda: {"scores": {}, "updated_at": None}))
     bot = _make_bot()
-    listed = {c + "USDT" for c in dashboard_data.COINTECH2U_GREEN + dashboard_data.COINTECH2U_RED} - {"APTUSDT"}
+    from trading_bot.services.martingale_pair_score import COINTECH2U_GREEN
+    listed = {c + "USDT" for c in COINTECH2U_GREEN + dashboard_data.COINTECH2U_RED} - {"APTUSDT"}
     bot.exchange = SimpleNamespace(missing_symbols={"ARBUSDT"}, available_symbols=lambda: listed)
     sheet = dashboard_data.collect_sheet(bot, 300.0, set(), with_scores=True)
     assert sheet["unavailable"] == ["APT", "ARB"]
-    assert {"APT", "ARB"}.isdisjoint(sheet["green"] + sheet["red"]) and len(sheet["green"] + sheet["red"]) == 33   # 36 da planilha − BCH (PAIR_BLACKLIST) − 2 indisponíveis
+    assert {"APT", "ARB"}.isdisjoint(sheet["green"] + sheet["red"]) and len(sheet["green"] + sheet["red"]) == 34   # 36 da planilha (sem tickers: fallback) − 2 indisponíveis
     assert {r["symbol"] for r in sheet["ranking"]}.isdisjoint({"APTUSDT", "ARBUSDT"})
     # exchange sem available_symbols (Binance/OKX) ou lista vazia (falha de rede): só missing filtra
     bot.exchange = SimpleNamespace(missing_symbols={"ARBUSDT"})
@@ -2169,7 +2170,7 @@ def test_api_live_exposes_sheet_ranking(monkeypatch):
     bot.martingale = SimpleNamespace(ladder=lambda positions, eq: {"legs": [], "pairs": {"ADAUSDT": {}, "TRXUSDT": {}}})
     app, _ = create_app(bot)
     ranking = app.test_client().get("/api/live", headers=_basic_auth("admin", "secret")).get_json()["martingale"]["sheet"]["ranking"]
-    assert len(ranking) == 35 and [r["rank"] for r in ranking] == list(range(1, 36))   # 36 − BCH (blacklist)
+    assert len(ranking) == 36 and [r["rank"] for r in ranking] == list(range(1, 37))   # 36 da planilha (sem tickers: fallback)
     assert [r["symbol"] for r in ranking[:3]] == ["BNBUSDT", "TRXUSDT", "ADAUSDT"]
     assert ranking[0] == {"symbol": "BNBUSDT", "rank": 1, "color": "green", "score": pytest.approx(2 / 5 + 15 / 25 + 5 / 10.5),
                           "active": False, "sheet_red": False}
@@ -2184,7 +2185,8 @@ def test_pair_scores_builds_cache_once_from_bot_exchange(monkeypatch):
     bot.exchange = SimpleNamespace()  # sem get_klines_raw: nenhuma thread, scores vazios
     assert dashboard_data._pair_scores(bot) == {"scores": {}, "updated_at": None}
     cache = dashboard_data._score_cache
-    assert len(cache.symbols) == 35 and "1000PEPEUSDT" in cache.symbols and cache.symbols[0] == "ADAUSDT"
+    symbols = cache.symbols()   # universo relido a cada rodada; sem tickers = moedas da planilha
+    assert len(symbols) == 36 and "1000PEPEUSDT" in symbols and symbols[0] == "ADAUSDT"
     dashboard_data._pair_scores(bot)
     assert dashboard_data._score_cache is cache
 
@@ -3226,11 +3228,12 @@ def test_blocked_coins_column_migrates_old_db_validates_and_persists(tmp_path):
     con.close()
     store = PlatformStore(str(db), secret="s")
     assert store.account_blocked(aid) == []                                   # padrão: tudo liberado
-    assert store.set_account_blocked(aid, ["trx", "ADAUSDT"]) == ["ADA", "TRX"]
+    from trading_bot.services.martingale_pair_score import COINTECH2U_GREEN
+    assert store.set_account_blocked(aid, ["trx", "ADAUSDT"], COINTECH2U_GREEN) == ["ADA", "TRX"]
     assert PlatformStore(str(db), secret="s").account_blocked(aid) == ["ADA", "TRX"]
     for bad in (["DOGE"], ["BTC"], "ADA", None, ["ADA", "TRX", "ARB", "XRP", "APT", "FIL", "SUSHI", "ATOM", "CFX", "1INCH", "MASK"]):
         with pytest.raises(ValueError):
-            store.set_account_blocked(aid, bad)
+            store.set_account_blocked(aid, bad, COINTECH2U_GREEN)
     assert store.account_blocked(aid) == ["ADA", "TRX"]                       # recusa não apaga a lista
     assert store.set_account_blocked(aid, []) == [] and store.account_blocked(aid) == []
     assert "blocked_coins" not in store.account(aid)                          # sai só pela rota própria
@@ -3245,10 +3248,10 @@ def test_blocklist_route_owner_saves_observer_403_invalid_400_and_live_carries_i
     store = app.config["PLATFORM"]
     r = maria.get(f"/api/accounts/{aid}/blocklist")
     d = r.get_json()
-    assert r.status_code == 200 and d["blocked"] == [] and d["max_blocked"] == 10 and len(d["coins"]) == 27   # 28 da planilha − BCH (PAIR_BLACKLIST)
-    assert d["can_edit"] is True and d["has_bot"] is True and {"DOGE", "BCH"} <= set(d["avoided"]) and d["scores_updated_at"] is None
-    assert "BCH" not in [c["coin"] for c in d["coins"]]
-    assert d["coins"][0] == {"coin": "ADA", "color": "unknown", "reasons": [], "rank": None}   # sem runner: lista sem avaliação
+    assert r.status_code == 200 and d["blocked"] == [] and d["max_blocked"] == 10 and len(d["coins"]) == 28   # sem tickers: as 28 verdes da planilha
+    assert d["can_edit"] is True and d["has_bot"] is True and "DOGE" in d["avoided"] and d["scores_updated_at"] is None
+    assert "BCH" in [c["coin"] for c in d["coins"]]                                                        # blacklist vazia desde 15/12/26
+    assert d["coins"][0] == {"coin": "1INCH", "color": "unknown", "reasons": [], "rank": None}   # sem runner: sem avaliação, alfabética
     assert _post(maria, f"/api/accounts/{aid}/blocklist", {"blocked": ["DOGE"]}).status_code == 400        # a estratégia já não opera
     assert _post(maria, f"/api/accounts/{aid}/blocklist", {"blocked": "ADA"}).status_code == 400
     assert _post(maria, f"/api/accounts/{aid}/blocklist", {}).status_code == 400

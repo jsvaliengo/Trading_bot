@@ -68,11 +68,15 @@ Com o bot **pausado** (manual ou pelo stop): TPs ainda fecham pernas; nada abre 
 
 ## Score dinâmico dos pares — regras
 
-Classificação por regras (sem IA) das 36 moedas da planilha (verdes ∪ vermelhas), mostrada no card
+Classificação por regras (sem IA) do **universo de moedas** + vermelhas fixas da planilha, mostrada no card
 "Planilha CoinTech2u" do dashboard (`martingale.sheet.scores` em `/api/live`). **Só leitura**: não troca
 par, não pausa nada. Klines da fonte de sinal (mainnet), candles fechados, recalculado em thread de fundo
 a cada `TRADING_BOT_MARTINGALE_SCORE_REFRESH_MINUTES` (720). Falha de rede mantém o último resultado;
 sem resultado anterior a moeda fica cinza (`unknown`). Código: `services/martingale_pair_score.py`.
+
+**Universo** (`strategy_universe`, 15/12/26): todo perpétuo USDT-M da exchange com volume 24h ≥
+`MARTINGALE_SCORE_MIN_VOLUME_USD` (1 chamada de tickers, cache 1h), menos vermelhas fixas, `PAIR_BLACKLIST` e
+`missing_symbols` (40034); falha ou lista vazia → `COINTECH2U_GREEN`. Klines da rodada com pausa de 0,25 s por moeda.
 
 | critério | como | verde | vermelho | env `TRADING_BOT_MARTINGALE_SCORE_*` |
 |---|---|---|---|---|
@@ -109,7 +113,7 @@ mesmo sem dashboard aberto; o dashboard lê dele) e, a cada tick, antes de mexer
    faixa maior ocupa as vagas livres com os melhores candidatos; sem verde/amarelo elegível, a vaga livre vai pro
    **1º vermelho** do ranking (nunca as vermelhas fixas da planilha) — e esse par pode ser trocado por um verde
    depois do cooldown, como qualquer vermelho (regras 4 e 8).
-3. **Candidatos** = `COINTECH2U_GREEN` (28 moedas; as vermelhas fixas da planilha nunca entram) com cor verde ou
+3. **Candidatos** = o universo (`strategy_universe`; as vermelhas fixas da planilha nunca entram) com cor verde ou
    amarela, na ordem de `rank_pairs`, pulando quem já ocupa vaga, quem tem posição aberta na exchange (órfã) e
    quem tem `minNotional` acima da 1ª ordem (`level_notional(base, …, 0)`).
 4. **Troca**: par zerado **vermelho** → melhor candidato; par verde/amarelo fica (evita churn); sem score
@@ -148,7 +152,7 @@ de vez, tire da env). Um par drenando:
 - **não conta pra vaga da planilha**: `_rebalance` vê só os pares não drenados, então a vaga é reocupada pelo
   melhor candidato no mesmo tick, ainda com as pernas do par drenado abertas;
 - **nunca é candidato** enquanto estiver na lista;
-- `TRADING_BOT_PAIR_BLACKLIST` (default `BCHUSDT`, decisão 07/12/26) entra na drenagem de todas as contas e
+- `TRADING_BOT_PAIR_BLACKLIST` (default vazio desde 15/12/26; era `BCHUSDT`) entra na drenagem de todas as contas e
   ainda some do score/ranking/painel; `/undrain` e o botão do painel recusam tirar um par da blacklist.
 - com **ambas as pernas zeradas** sai de `self.pairs` (`🎰 Martingale: ADAUSDT drenado: ambas as pernas zeradas,
   par removido`, também no Telegram). Roda independente de `AUTO_PAIRS`.
@@ -169,9 +173,9 @@ bases da planilha: `ADA,BNB`). É só de **exclusão**: o ranking continua escol
   da vaga livre) e sai de `self.pairs` com ambas as pernas zeradas (`🎰 Martingale: ADAUSDT bloqueado pelo dono da
   conta: ambas as pernas zeradas, par removido`). Perna aberta segue até o TP (ou a saída no zero-a-zero da regra 8).
   Bloquear **não fecha** posição: sair antes é o botão Fechar posição.
-- **Universo e teto**: só as 28 moedas de `COINTECH2U_GREEN` são bloqueáveis (as vermelhas fixas já não operam; as da
-  `PAIR_BLACKLIST` da plataforma, hoje BCH, nem aparecem na página porque já estão fora para todas as contas) e no
-  máximo `MAX_BLOCKED = 10` por conta, para sempre sobrar moeda para as 12 vagas da maior faixa. Sem teto a lista
+- **Universo e teto**: são bloqueáveis as moedas do universo (`strategy_universe`, mais as já bloqueadas que saíram
+  dele; as vermelhas fixas já não operam e as da `PAIR_BLACKLIST` nem aparecem) e no máximo `MAX_BLOCKED = 10` por
+  conta, para sempre sobrar moeda para as 12 vagas da maior faixa mesmo no fallback de 28. Sem teto a lista
   viraria uma lista de escolha e empurraria a vaga livre para o 1º vermelho.
 - **Aplicação**: o runner relê o banco a cada 30 s (conta 1 no processo principal, workers pelo
   `TRADING_BOT_ACCOUNT_ID`); desbloquear devolve a moeda ao ranking na leitura seguinte. Falha de leitura mantém a
