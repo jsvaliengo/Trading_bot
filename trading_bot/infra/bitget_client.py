@@ -44,6 +44,7 @@ CANDLES_MAX = 1000
 PAGE = 100
 BILL_WINDOW_MS = 30 * 86_400_000  # /account/bill: startTime..endTime ≤ 30 dias; histórico total 90 dias
 CONTRACTS_TTL_S = 21_600.0
+DEMO_SYMBOLS_RETRY_S = 300.0   # lista do demo falhou: o dashboard pergunta a cada poll, não martela a API
 FUNDING_TYPE = "contract_settle_fee"
 MISSING_FILE = "missing_symbols.json"   # RUNTIME_DIR, {"demo": [...], "prod": [...]}: sobrevive ao restart
 
@@ -97,6 +98,8 @@ class BitgetConnection:
         self._lock = threading.Lock()
         self._contracts: Dict[str, Dict[str, Any]] = {}
         self._contracts_ts = float("-inf")  # 0.0 parece "fresco" se o host subiu há < TTL
+        self._demo_symbols: Optional[set] = None
+        self._demo_symbols_ts = float("-inf")
         # símbolos que a conta respondeu 40034 "does not exist": a lista pública de contratos é a do
         # mainnet (o header paptrading zera os endpoints públicos), e o demo não tem todos (AAVE, ARB...)
         self._missing_path = os.path.join(runtime_dir or config.RUNTIME_DIR, MISSING_FILE) if runtime_dir or not credentials else None
@@ -187,10 +190,28 @@ class BitgetConnection:
             return self._contracts.get(self.to_bitget(symbol))
 
     def available_symbols(self) -> set:
-        """Símbolos perpétuos da lista pública (cache de CONTRACTS_TTL_S; sem chamada se quente).
-        Em demo a lista é a do mainnet — lá o que vale é missing_symbols."""
+        """Símbolos perpétuos da lista pública (cache de CONTRACTS_TTL_S; sem chamada se quente). Em demo,
+        só os que o demo tem (demo_symbols); se essa lista falhar, a do mainnet (missing_symbols segue valendo)."""
         self._contract("BTCUSDT")
-        return {self.from_bitget(sym) for sym in self._contracts}
+        listed = {self.from_bitget(sym) for sym in self._contracts}
+        demo = self.demo_symbols() if self.demo else None
+        return listed & demo if demo else listed
+
+    def demo_symbols(self) -> Optional[set]:
+        """Contratos do DEMO: a mesma rota de contratos ASSINADA com paptrading devolve só os do simulador (45 de 925
+        em 15/12/26; CFG/SKYAI/AAVE fora). Só pra filtrar: specs e isRwa ficam do mainnet (no demo AAPL vem isRwa=NO).
+        Cache de CONTRACTS_TTL_S; None se falhar ou vier vazia (tenta de novo em DEMO_SYMBOLS_RETRY_S)."""
+        with self._lock:
+            now = time.monotonic()
+            if now - self._demo_symbols_ts > CONTRACTS_TTL_S:
+                try:
+                    data = self._request("GET", "/api/v2/mix/market/contracts", {"productType": self.product_type})
+                    self._demo_symbols = {self.from_bitget(c["symbol"]) for c in data or [] if c.get("symbolType") == "perpetual"} or None
+                except Exception as exc:
+                    logger.warning(f"⚠️ Lista de contratos do demo indisponível ({exc}); usando a do mainnet")
+                    self._demo_symbols = None
+                self._demo_symbols_ts = now if self._demo_symbols else now - CONTRACTS_TTL_S + DEMO_SYMBOLS_RETRY_S
+            return self._demo_symbols
 
     def rwa_symbols(self) -> set:
         """Perpétuos de ativo do mundo real (ações, ETFs, ouro, petróleo: isRwa=YES), do mesmo cache de contratos."""
