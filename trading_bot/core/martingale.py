@@ -360,6 +360,10 @@ class MartingaleRunner:
     def _add_pair(self, sym: str, info: Dict[str, Any], *, since: float) -> None:
         """Alavancagem + plano das duas pernas (hedge mode já é da conta, setado em start())."""
         self.bot.exchange.set_leverage(sym, config.MARTINGALE_LEVERAGE)
+        if sym in getattr(self.bot.exchange, "missing_symbols", ()):
+            # 40034 na margin-mode/alavancagem: nem ocupa a vaga (senão vira card "Aguardando entrada" até o tick seguinte)
+            logger.warning(f"⚠️ Martingale: {sym} não existe nesta exchange/ambiente (40034) — pulado")
+            return
         saved = self.saved_legs.get(sym) or {}
         self.pairs[sym] = PairPlan(sym, info, {
             side: Leg(sym, side, **{k: v for k, v in (saved.get(side) or {}).items() if k in LEG_STATE})
@@ -556,8 +560,9 @@ class MartingaleRunner:
                     del self.pairs[sym]
                     if sym in out:               # a vaga já foi reocupada quando saiu de operação
                         continue
-                    self._take(candidates, now)
-                    self._announce(f"trocando slot {sym} → {new} ({new[:-4]} {pos[new] + 1}º no ranking)")
+                    new = self._take(candidates, now)
+                    if new is not None:
+                        self._announce(f"trocando slot {sym} → {new} ({new[:-4]} {pos[new] + 1}º no ranking)")
         while active() < slots:
             new = self._take(candidates, now)
             if new is not None:
@@ -585,12 +590,13 @@ class MartingaleRunner:
         return None
 
     def _take(self, candidates: List[str], now: float) -> Optional[str]:
-        """Próximo candidato que cabe; já entra em self.pairs."""
-        sym = self._peek(candidates)
-        if sym is not None:
+        """Próximo candidato que cabe e existe na exchange; já entra em self.pairs."""
+        while (sym := self._peek(candidates)) is not None:
             candidates.pop(0)
             self._add_pair(sym, self.bot.exchange.get_symbol_info(sym) or {}, since=now)
-        return sym
+            if sym in self.pairs:
+                return sym
+        return None
 
     def _breaker_tick(self) -> None:
         """Amostra o BTC e, em trip/release, loga 1 linha, avisa no Telegram e salva o state (o worker expõe o

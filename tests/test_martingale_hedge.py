@@ -556,14 +556,15 @@ def test_symbol_missing_on_exchange_frees_slot_once_and_is_not_retried(_one_slot
     ex.set_leverage = MagicMock(side_effect=lambda s, _lev: ex.missing_symbols.add(s) if s == "BNBUSDT" else None)
     bot, r = _runner(ex)
     _scored(r, ADA="yellow", BNB="green", TRX="green")   # BNB 1º do ranking, mas não existe nesta conta
-    caplog.set_level("WARNING")
+    caplog.set_level("INFO")
     r.tick()
     assert "BNBUSDT" not in r.pairs and not [o for o in ex.orders if o["symbol"] == "BNBUSDT"]
     r.tick()
     r.tick()
     assert list(r.pairs) == ["ADAUSDT", "TRXUSDT"]
     assert not [o for o in ex.orders if o["symbol"] == "BNBUSDT"]
-    assert caplog.text.count("BNBUSDT não existe nesta exchange/ambiente (40034) — vaga liberada") == 1
+    assert caplog.text.count("BNBUSDT não existe nesta exchange/ambiente (40034) — pulado") == 1
+    assert "ocupando vaga livre com BNBUSDT" not in caplog.text   # nem ocupou: sem card fantasma "Aguardando entrada"
 
 
 def test_symbol_missing_loaded_at_boot_is_skipped_without_set_leverage(_one_slot_auto, caplog):
