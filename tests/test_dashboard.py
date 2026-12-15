@@ -758,8 +758,9 @@ def test_ring_card_badges_and_legs_list():
     assert 'class="ring-row" data-symbol="${esc(p.symbol)}" aria-pressed="false"' in js   # legenda clicavel (teclado incluso)
     assert "ring-badge" not in js and "ring-mk" not in js and "i % 5" not in js           # cor nunca repete em ciclo
     assert "$('ring-card').addEventListener('pointerover'" in js and "if (e.pointerType !== 'mouse') return;" in js
-    assert ":root { --ring-1:#9a8cf0; --ring-2:#cf9f55; --ring-3:#4fb3a0; --ring-4:#d47a8f; --ring-5:#6f97d6; --ring-rest:#4a4e5c; }" in css
-    assert ':root[data-theme="light"] { --ring-1:#6b56d6;' in css and "#ring-segs.focus .ring-seg:not(.on) { opacity:.28; }" in css
+    # Mesa: alocação monocromática (cor só em ganho/perda), rampa da tinta clara ao fundo; o claro inverte a rampa
+    assert ":root { --ring-1:#E8EEF6; --ring-2:#AEB8C6; --ring-3:#7E8A9B; --ring-4:#566273; --ring-5:#3A4452; --ring-rest:#262E3A; }" in css
+    assert ':root[data-theme="light"] { --ring-1:#121820;' in css and "#ring-segs.focus .ring-seg:not(.on) { opacity:.28; }" in css
     assert ".ring-seg { fill:var(--c); stroke:var(--c); stroke-width:8; stroke-linejoin:round;" in css and ".ring-seg.sel" not in css   # o par escolhido nao vira mais contorno tracejado
     assert '<circle class="ring-orbit" cx="160" cy="160" r="107"/>' in ring and "RING_RO = 147, RING_RI = 121" in js
 
@@ -791,8 +792,11 @@ def test_legs_compact_mode_ui_present():
         assert s in legs, s
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "function renderLegs(" in js and "const LEGS_MODE_KEY = " in js and "function setLegsMode(" in js
-    assert 'class="leg-row" role="button" tabindex="0" aria-expanded="false"' in js and 'aria-expanded="true"' in js
-    assert "legOpen === legKey(l) ? card(l, true) : mini(l)" in js and "const byRisk = " in js
+    # Mesa: o modo compacto é o livro espelhado (LONG | par | SHORT); a escada de cada lado é o botão que abre, numa linha
+    # embaixo do par, o card detalhado daquela perna (acordeão: legOpen); Detalhado abre todas
+    assert 'class="leg-row" role="button" tabindex="0" aria-expanded="${open}"' in js and 'aria-expanded="true"' in js
+    assert "legsMode === 'detailed' || legOpen === legKey(l)" in js and "card(l, legsMode !== 'detailed')" in js and "const byRisk = " in js
+    assert '<table class="book">' in js and "<th colspan=\"5\" class=\"l\">LONG</th>" in js
     assert "function liqCell(" in js and "dist > 100 ? '—'" in js and "liqCell(pos.liquidation_price, pos.mark_price)" in js
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
     assert ".leg.mini" in css and ".leg-pair" in css and "#mg-list.compact" in css and ".leg-pair > .leg.open" in css
@@ -894,15 +898,16 @@ def test_shell_sidebar_kpis_and_pages():
     _login(client)
     html = client.get("/").data.decode()
     assert 'id="sidebar"' in html and 'id="sidebar-toggle"' in html and 'id="sidebar-backdrop"' in html
-    assert 'id="sidebar-collapse"' not in html and 'nav-toggle' not in html   # rail fixa (wallet-rail.tsx): sem recolher nem accordion
+    assert 'id="sidebar-collapse" type="button" aria-controls="sidebar" aria-expanded="true"' in html and 'nav-toggle' not in html   # menu recolhível (desktop), sem accordion
+    assert "localStorage.getItem('orbe-side')" in html   # estado recolhido aplicado no <head>, antes do primeiro paint
     assert html.count('class="nav-item" href=') == 12 and html.count('title="') >= 13   # 12 itens (admin: + Clientes, Créditos, Usuários); nome no tooltip (rail só com ícones)
     assert 'href="#system" data-page="system" title="Sistema"' in html and 'href="#system/eng-card"' not in html   # Motor Donchian fica oculto fora do Donchian: um tile só
     pages = re.findall(r'<div class="page" data-page="([^"]+)"', html)
     assert pages == ["overview", "pnl", "sheet", "coins", "market", "fills", "sim", "accounts", "users", "clients", "credits", "system"]
     nav = html.split('<nav class="nav" id="nav">')[1].split("</nav>")[0]
     assert set(re.findall(r'data-page="([^"]+)"', nav)) == set(pages)
-    # um cartão por grupo (sempre visível), itens apontando para página/card existentes
-    assert re.findall(r'data-group="([^"]+)"', nav) == ["main", "trading", "market", "reports", "system", "platform"]
+    # três seções com rótulo (Painel, Mercado, Administração), itens apontando para página/card existentes
+    assert re.findall(r'data-group="([^"]+)"', nav) == ["main", "market", "admin"]
     for target in re.findall(r'data-target="([^"]+)"', nav):
         assert f'id="{target}"' in html, target
     assert html.count('class="page" data-page="overview"') == 1 and ' hidden' in re.findall(r'<div class="page" data-page="pnl"[^>]*>', html)[0]
@@ -2308,7 +2313,9 @@ def test_navigation_one_name_per_page_title_tabbar_and_compact_balance():
     assert "Dashboard</span>" not in html and "Par ativo" not in html and ">Geral<" not in html
     # as páginas que não cabem na barra abrem pelo "Mais" (a mesma gaveta do ☰), que fica marcado quando a página atual é uma delas
     assert '<button type="button" id="tab-more" aria-controls="sidebar" aria-expanded="false"' in tabbar and ">Mais</button>" in tabbar
-    assert "[$('sidebar-toggle'), $('tab-more')].forEach(b => b.addEventListener('click', () => setSidebar(!document.body.classList.contains('nav-open'))));" in js
+    # Mesa: o "Mais" abre a gaveta; o ☰ do topo também, exceto no desktop, onde recolhe/expande o trilho de ícones
+    assert "$('tab-more').addEventListener('click', () => setSidebar(!document.body.classList.contains('nav-open')));" in js
+    assert "$('sidebar-toggle').addEventListener('click', () => { if (sideDesk.matches) setFolded(!isFolded()); else setSidebar(!document.body.classList.contains('nav-open')); });" in js
     assert "$('tab-more').classList.toggle('on', !$$('.tabbar a').some(a => a.dataset.page === name));" in js
     assert ".tabbar a, .tabbar button { flex:1;" in mobile and ".tabbar a.on, .tabbar button.on {" in shell
     # "Posições" não é página: saiu do menu; o link direto para o card continua valendo e marca o item da página
@@ -2391,10 +2398,10 @@ def test_visual_consistency_fonts_live_test_limit_calendar_and_mobile_header():
     app_src = open("trading_bot/web/app.py", encoding="utf-8").read()
     # 1) o canvas só usa fontes que o site carrega: família inexistente cai na serifada do navegador
     families = set(re.findall(r"@font-face \{ font-family:'([^']+)'", css))
-    assert {"Plus Jakarta Sans", "JetBrains Mono"} <= families and "IBM Plex" not in js
-    assert """const MONO = "'JetBrains Mono', ui-monospace, monospace", SANS = "'Plus Jakarta Sans', system-ui, sans-serif";""" in js
+    assert {"IBM Plex Sans Condensed", "IBM Plex Mono"} <= families and "JetBrains" not in js and "Jakarta" not in js
+    assert """const MONO = "'IBM Plex Mono', ui-monospace, monospace", SANS = "'IBM Plex Sans Condensed', system-ui, sans-serif";""" in js
     assert "titleFont: { family: SANS, size: 11 }, bodyFont: { family: MONO, size: 11 } });" in js
-    assert """document.fonts.load("12px 'JetBrains Mono'").then(() => Object.values(charts).forEach(""" in js   # redesenha quando a fonte chega
+    assert """document.fonts.load("12px 'IBM Plex Mono'").then(() => Object.values(charts).forEach(""" in js   # redesenha quando a fonte chega
     # 2) "Teste ao vivo" usa o limite de queda real da conta (o mesmo do painel de risco)
     assert 'data["forward_test"] = forward_test.with_dd_limit(data.get("forward_test"), stop["limit_pct"], stop["floor_usd"])' in app_src
     assert 'a maior queda ficar abaixo de <span id="ft-lim">20%</span>.' in html

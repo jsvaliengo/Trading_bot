@@ -143,10 +143,10 @@
             dim: cssv('--text-dim'), mut: cssv('--text-muted'), grid: cssv('--grid'), el: cssv('--bg-elevated'), card: cssv('--bg-card') };
     }
     // fontes do canvas = as que o site carrega (style.css). Uma família que não existe cai na serifada do navegador.
-    const MONO = "'JetBrains Mono', ui-monospace, monospace", SANS = "'Plus Jakarta Sans', system-ui, sans-serif";
+    const MONO = "'IBM Plex Mono', ui-monospace, monospace", SANS = "'IBM Plex Sans Condensed', system-ui, sans-serif";
     const tickFont = { family: MONO, size: 12 };
     // gráfico desenhado antes de a fonte chegar fica com a de reserva: redesenha quando ela carregar
-    if (document.fonts && document.fonts.load) document.fonts.load("12px 'JetBrains Mono'").then(() => Object.values(charts).forEach(c => { try { c.update('none'); } catch (_) { /* gráfico ainda não criado */ } })).catch(() => {});
+    if (document.fonts && document.fonts.load) document.fonts.load("12px 'IBM Plex Mono'").then(() => Object.values(charts).forEach(c => { try { c.update('none'); } catch (_) { /* gráfico ainda não criado */ } })).catch(() => {});
     const hexa = (hex, a) => hex.length === 7 ? hex + Math.round(a * 255).toString(16).padStart(2, '0') : hex;
     // área sob a linha em gradiente vertical (cor → transparente); scriptable: o Chart.js chama a cada desenho
     const areaFill = (hex, a = 0.35) => (ctx) => {
@@ -334,6 +334,12 @@
         setTile('st-dd', fmt.pct(dd, 2, false), isNum(room) ? `Pico de ${fmt.money(ft.peak_equity)} · Faltam ${fmt.money(room)} até o limite` : 'Sem pico registrado',
             dd >= lim * 0.8 ? 'neg' : dd >= lim * 0.5 ? 'warn' : '');
         $('st-dd-of').textContent = `/ ${fmt.flat(lim)}% de limite`;
+        { const lv = dd >= lim * 0.8 ? 'hot' : dd >= lim * 0.5 ? 'warn' : '', l = $('kpi-risk-l'), bar = $('kpi-risk-bar'), k = isNum(dd) && lim > 0 ? Math.min(100, dd / lim * 100) : 0;   // célula de risco da faixa de KPIs
+          l.textContent = !isNum(dd) ? '—' : lv === 'hot' ? 'Perto do limite' : lv === 'warn' ? 'Atenção' : 'Dentro do esperado'; l.className = lv === 'hot' ? 'neg' : lv === 'warn' ? 'warn' : isNum(dd) ? 'pos' : '';
+          bar.className = 'rk-bar ' + lv; bar.firstElementChild.style.width = (k > 0 ? Math.max(1, k) : 0) + '%'; bar.setAttribute('aria-valuenow', String(Math.round(k)));
+          $('kpi-risk-dd').textContent = isNum(dd) ? fmt.pct(dd, 2, false) + (dd < 0.05 ? ' (no pico)' : '') : '—'; $('kpi-risk-lim').textContent = isNum(lim) ? fmt.pct(lim, 1, false) : '—';
+          $('kpi-risk-stop').textContent = stop && isNum(stop.floor_usd) ? fmt.money(stop.floor_usd) : (state.live && state.live.martingale && isNum(state.live.martingale.portfolio_stop_equity) ? fmt.money(state.live.martingale.portfolio_stop_equity) : '—');
+          $('kpi-risk-room').textContent = isNum(room) ? fmt.money(room) : '—'; }
         riskMeter('rk-dd-m', isNum(dd) ? dd / lim * 100 : null, dd >= lim * 0.8 ? 'hot' : dd >= lim * 0.5 ? 'warn' : '');
         const w = state.hist && state.hist.max_drawdown;   // pior drawdown flutuante desde o reset (histórico, 1×/min)
         $('st-dd-w').textContent = w ? `Pior queda: ${fmt.money(-w.usd, { signed: true })} (${fmt.pct(w.pct, 1, false)}) · ${fmt.dateTime(w.at)}` : 'Pior queda: —';
@@ -543,7 +549,8 @@
             let best = pts[0]; for (const q of pts) if (Math.abs(q.x - x) < Math.abs(best.x - x)) best = q;
             return { x, y: best.y, t };
         }).filter(Boolean);
-        const dsLine = { data: pts, borderColor: p.ac, backgroundColor: areaFill(p.ac), fill: true, borderWidth: 2, pointRadius: 0, tension: 0.15, order: 2 };
+        const lineC = pts.length > 1 && pts[pts.length - 1].y < pts[0].y ? p.bad : p.good;   // a cor diz se o período ganhou ou perdeu
+        const dsLine = { data: pts, borderColor: lineC, backgroundColor: areaFill(lineC), fill: true, borderWidth: 1.5, pointRadius: 0, tension: 0, order: 2 };
         const dsMarks = { type: 'scatter', data: marks, showLine: false, fill: false, pointRadius: 4.5, pointHoverRadius: 7, pointBackgroundColor: marks.map(m => m.t.pnl_net >= 0 ? p.good : p.bad), pointBorderColor: p.card, pointBorderWidth: 2, order: 1 };
         const evs = chartEvents(events, pts, p); eqEvents = evs;
         const dsEv = { type: 'scatter', data: evs, showLine: false, fill: false, pointStyle: evs.map(e => e.ev.k === 'restart' ? 'triangle' : 'rectRot'), pointRadius: 7, pointHoverRadius: 9,
@@ -695,12 +702,12 @@
     try { if (localStorage.getItem(LEGS_MODE_KEY) === 'detailed') legsMode = 'detailed'; } catch (e) { /* storage bloqueado */ }
     setLegsMode(legsMode);
     const legToggle = (e) => {   // acordeão: uma perna aberta por vez; botões internos (gráfico, Fechar) não alternam
-        const row = e.target.closest('.leg-row');
+        const row = e.target.closest('.leg-row, td[data-leg]');
         if (!row || !row.dataset.leg || !legsLast || e.target.closest('button, .pr-close')) return;
         if (e.type === 'keydown') { if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); }
         const k = row.dataset.leg; legOpen = legOpen === k ? null : k;
         renderLegs(...legsLast);
-        const el = $('mg-list').querySelector(`[data-leg="${k}"]`); if (el) el.focus();
+        const el = $('mg-list').querySelector(`.leg-row[data-leg="${k}"]`); if (el) el.focus();
     };
     $('mg-list').addEventListener('click', legToggle); $('mg-list').addEventListener('keydown', legToggle);
 
@@ -760,7 +767,6 @@
         const rank = (l) => { const f = posOf(l) ? legFlag(l, s.last_balance) : ''; return f === 'bad' ? 0 : f === 'warn' ? 1 : posOf(l) ? 2 : 3; };
         const pnl = (l) => isNum(l.unrealized_pnl_usd) ? l.unrealized_pnl_usd : 0;
         const byRisk = (a, b) => rank(a) - rank(b) || pnl(a) - pnl(b);   // atenção (vermelho, amarelo) → mais negativo → aguardando
-        const next = (l) => l.level >= l.max_levels ? 'Teto da escada' : `Próx. ${away(l.next_add_price, l.next_add_pct)}`;   // curto: cabe na linha compacta do celular
         const head = (l, pos, flag, toggle) => {
             const long = l.side === 'LONG', lev = pos && isNum(pos.leverage) ? `<span class="leg-lev">${pos.leverage}×</span>` : '';
             const flagBadge = flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}: ${l.level}ª entrada, ${fmt.money(l.unrealized_pnl_usd, { signed: true })}</span>` : '';
@@ -787,27 +793,46 @@
                 ${grid}
             </article>`;
         };
-        const mini = (l) => {
-            const pos = posOf(l), long = l.side === 'LONG', flag = pos ? legFlag(l, s.last_balance) : '';
-            const id = `<div class="leg-id"><b class="leg-sym">${esc(coinBase(l.symbol))}</b><span class="side ${long ? 'l' : 's'}">${esc(l.side)}</span>${outBadge(l.symbol)}${flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}</span>` : ''}${drainBtn(l)}</div>`;
-            if (!pos) return `<article class="leg mini wait"><div class="leg-row">${id}<p class="leg-wait">Aguardando entrada <small>· ${next(l)} · Alvo ${away(l.tp_price, l.tp_pct)}</small></p></div></article>`;
-            return `<article class="leg mini ${long ? 'long' : 'short'}${flag ? ` flag-${flag}` : ''}">
-                <div class="leg-row" role="button" tabindex="0" aria-expanded="false" data-leg="${esc(legKey(l))}" title="Toque para ver régua e detalhes">
-                    ${id}<div class="leg-pnl ${cls(l.unrealized_pnl_usd)}"><b>${fmt.money(l.unrealized_pnl_usd, { signed: true })}</b></div>
-                    <div class="leg-ladder"><span>Escada <b>${l.level}/${l.max_levels}</b></span><div class="meter"><i style="width:${(l.level / l.max_levels * 100).toFixed(0)}%"></i></div><span>${next(l)} · Alvo ${away(l.tp_price, l.tp_pct)}</span></div>
-                </div>${closeCell(pos)}
-            </article>`;
+        // Livro espelhado (Mesa): uma linha por par, LONG à esquerda e SHORT à direita do par (espelhados a partir do centro):
+        // ações | próx. degrau | alvo | escada | P&L || par, preço, líquido || P&L | escada | alvo | próx. degrau | ações.
+        // Tocar no lado (ou na escada, que é o botão de teclado) abre embaixo o card detalhado daquela perna (régua + grade);
+        // Detalhado = todas as pernas abertas. Fechar/Drenar ficam na ponta de cada lado.
+        const pctS = (v) => isNum(v) ? `<small>${fmt.pct(v)}</small>` : '';
+        const lad = (l, flag) => { let h = ''; for (let i = 1; i <= l.max_levels; i++) h += `<i${i <= l.level ? ` class="on${flag ? ' ' + flag : ''}"` : ''}></i>`; return `<span class="bk-lad" aria-hidden="true">${h}</span><em>${l.level}/${l.max_levels}</em>`; };
+        const half = (l, long) => {
+            const cells = (act, nx, tp, ld, pn, leg) => { const d = leg ? ` data-leg="${esc(leg)}"` : '', c = [`<td class="bk-act">${act}</td>`, `<td class="r bk-nx"${d}>${nx}</td>`, `<td class="r bk-tp"${d}>${tp}</td>`, `<td class="bk-ld"${d}>${ld}</td>`, `<td class="r bk-pnl"${d}>${pn}</td>`]; return (long ? c : c.reverse()).join(''); };
+            if (!l) return cells('', '', '', '<span class="dim">—</span>', '', '');
+            const pos = posOf(l), flag = pos ? legFlag(l, s.last_balance) : '', k = legKey(l), open = legsMode === 'detailed' || legOpen === k;
+            const nx = l.level >= l.max_levels ? '<span class="dim">teto</span>' : `${fmt.price(l.next_add_price)}${pctS(l.next_add_pct)}`, tp = `${fmt.price(l.tp_price)}${pctS(l.tp_pct)}`;
+            const fl = flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}</span>` : '';
+            if (!pos) return cells(drainBtn(l), nx, tp, `<span class="bk-wait">${lad(l, '')}</span>`, '<small class="dim">aguardando entrada</small>', '');
+            return cells(`${drainBtn(l)}${closeCell(pos)}`, nx, tp,
+                `<div class="leg-row" role="button" tabindex="0" aria-expanded="${open}" data-leg="${esc(k)}" title="${open ? 'Recolher' : 'Ver régua e detalhes de'} ${esc(coinBase(l.symbol))} ${esc(l.side)}" aria-label="${esc(coinBase(l.symbol))} ${esc(l.side)}: escada ${l.level} de ${l.max_levels}">${lad(l, flag)}</div>`,
+                `<b class="${cls(l.unrealized_pnl_usd)}">${fmt.money(l.unrealized_pnl_usd, { signed: true })}</b>${fl}`, k);
         };
         const legs = (m.legs || []).slice().sort(byRisk), list = $('mg-list');
         list.classList.toggle('compact', legsMode !== 'detailed');
-        let html;
-        if (legsMode === 'detailed') html = legs.map(l => card(l, false)).join('');
-        else {
-            const pairs = new Map();   // ordem dos pares = ordem da perna mais crítica (legs já vem ordenado)
-            for (const l of legs) (pairs.get(l.symbol) || pairs.set(l.symbol, []).get(l.symbol)).push(l);
-            html = [...pairs.values()].map(ls => `<div class="leg-pair">${ls.sort((a, b) => a.side === 'LONG' ? -1 : 1).map(l => legOpen === legKey(l) ? card(l, true) : mini(l)).join('')}</div>`).join('');
-        }
-        list.innerHTML = html || '<p class="empty">Nenhum par na escada (estratégia não iniciou ou nenhum par cabe na ordem base).</p>';
+        const pairs = new Map();   // ordem dos pares = ordem da perna mais crítica (legs já vem ordenado)
+        for (const l of legs) (pairs.get(l.symbol) || pairs.set(l.symbol, []).get(l.symbol)).push(l);
+        const tot = { LONG: 0, SHORT: 0 };
+        const rows = [...pairs.values()].map(ls => {
+            const L = ls.find(l => l.side === 'LONG'), S = ls.find(l => l.side === 'SHORT'), sym = ls[0].symbol;
+            const live = ls.filter(l => posOf(l)); live.forEach(l => { tot[l.side] += pnl(l); });
+            const net = live.length ? sum(live.map(pnl)) : null, mark = (ls.find(l => isNum(l.mark_price)) || {}).mark_price;
+            const flags = live.map(l => legFlag(l, s.last_balance)), worst = flags.includes('bad') ? 'bad' : flags.includes('warn') ? 'warn' : '';
+            const open = live.filter(l => legsMode === 'detailed' || legOpen === legKey(l));
+            return `<tr class="bk-row${worst ? ` flag-${worst}` : ''}${open.length ? ' open' : ''}">${half(L, true)}
+                <td class="bk-pair"><button type="button" class="sym-btn" data-chart="${esc(sym)}">${esc(coinBase(sym))}</button><small>${fmt.price(mark)}${isNum(net) ? ` <span class="${cls(net)}">${fmt.money(net, { signed: true })}</span>` : ''}</small>${outBadge(sym)}</td>
+                ${half(S, false)}</tr>`
+                + (open.length ? `<tr class="bk-det"><td colspan="11"><div class="leg-pair">${open.map(l => card(l, legsMode !== 'detailed')).join('')}</div></td></tr>` : '');
+        });
+        list.innerHTML = rows.length ? `<table class="book"><caption class="sr-only">Posições abertas: LONG à esquerda, SHORT à direita de cada par</caption>
+            <colgroup><col class="c-act"><col><col><col class="c-ld"><col class="c-pnl"><col class="c-pair"><col class="c-pnl"><col class="c-ld"><col><col><col class="c-act"></colgroup>
+            <thead><tr class="bk-side"><th colspan="5" class="l">LONG</th><th class="bk-pair">Par</th><th colspan="5" class="s">SHORT</th></tr>
+            <tr><th><span class="sr-only">Ações</span></th><th class="r">Próx. degrau</th><th class="r">Alvo</th><th>Escada</th><th class="r">P&amp;L</th><th class="bk-pair">Preço</th><th class="r">P&amp;L</th><th>Escada</th><th class="r">Alvo</th><th class="r">Próx. degrau</th><th><span class="sr-only">Ações</span></th></tr></thead>
+            <tbody>${rows.join('')}</tbody>
+            <tfoot><tr><td colspan="5" class="r">LONG <b class="${cls(tot.LONG)}">${fmt.money(tot.LONG, { signed: true })}</b></td><td class="bk-pair"></td><td colspan="5">SHORT <b class="${cls(tot.SHORT)}">${fmt.money(tot.SHORT, { signed: true })}</b></td></tr></tfoot></table>`
+            : '<p class="empty">Nenhum par na escada (estratégia não iniciou ou nenhum par cabe na ordem base).</p>';
     }
 
     // ───────── Anel da carteira ─────────
@@ -1701,6 +1726,7 @@
             : !s.running ? ['bad', 'Robô parado.']
             : brk ? ['warn', 'Robô em modo defensivo: mantém as posições abertas e não começa rodadas novas.']
             : ['ok', 'Robô funcionando' + (lastClose ? ` · Última operação fechada há ${fmt.ago((Date.now() - lastClose) / 1000)}` : '')];
+        $('top-last').textContent = lastClose ? `fechou há ${fmt.ago((Date.now() - lastClose) / 1000)}` : '';   // status do topo
         $('sum-robot').className = 'sum-robot ' + (stale ? 'off' : robot[0]); $('sum-robot-t').textContent = (stale && hasBot ? 'Última informação recebida: ' : '') + robot[1];
         // 2. risco: uma frase por item visível do painel de risco, com o nível da barra dele
         const lv = (id) => ({ hot: 2, warn: 1 }[riskLv[id]] || 0), items = [];
@@ -1874,12 +1900,14 @@
         if (m) { renderCtl(m, s, l.credits); renderGauge(m, l.forward_test || {}); }
         renderOvSyms(); renderWatch();
         const k = [...miniSyms(), ...watchSyms()].join(); if (ov.miniTimer && k !== ov.miniKey) { ov.miniKey = k; ovFetchMini(); }
+        tickerTick(false);
     }
     function renderOverviewHist(trades) { ov.trades = trades; renderActivity(); renderTact(); renderPulse(); }
     // seletor do gráfico: pares ativos (ou os com posição aberta). O gráfico faz parte do cockpit do martingale (ao lado do
     // Controle rápido, com os níveis da escada); na conta sem esse snapshot ele vive na página Mercado, com as moedas.
     function renderOvSyms() {
-        const syms = activePairs().length ? activePairs() : miniSyms(), sel = $('ov-sym');
+        const base = activePairs().length ? activePairs() : miniSyms(), sel = $('ov-sym');
+        const syms = base.length ? ['BTCUSDT', ...base.filter(x => x !== 'BTCUSDT')] : base;   // Mesa: BTC (o termômetro do mercado) primeiro, depois os pares
         if (syms.join() !== Array.from(sel.options).map(o => o.value).join()) sel.innerHTML = syms.map(x => `<option value="${esc(x)}">${esc(coinBase(x))}/USDT</option>`).join('');
         $('ov-chart-card').hidden = !syms.length || !(state.live && state.live.martingale);   // sem par não há o que desenhar: o card some em vez de ficar vazio
         if (!ov.sym || !syms.includes(ov.sym)) { ov.sym = syms[0] || null; if (ov.timer) ovFetchChart(); }
@@ -1915,7 +1943,7 @@
         try {
             const r = await fetch(`/api/market/mini?symbols=${encodeURIComponent(syms.join(','))}`, { credentials: 'include' });
             const d = await r.json(); if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
-            ov.mini = d.symbols || {}; renderMini(); renderWatch();
+            ov.mini = d.symbols || {}; renderMini(); renderWatch(); renderTicker();
         } catch (err) { console.warn('mini mercado falhou', err); }
     }
     function ovVisible(on) {
@@ -1924,6 +1952,22 @@
         renderOvSyms(); ovFetchChart(); ovFetchMini();
         ov.timer = setInterval(ovFetchChart, 15000); ov.miniTimer = setInterval(ovFetchMini, 60000); ov.rotTimer = setInterval(ovRotateTick, OV_ROTATE_MS);
     }
+    // Faixa de cotações do topo (todas as páginas): os mesmos pares e dados do /api/market/mini (posições, moedas da
+    // estratégia e BTC). Duas cópias da lista para o letreiro rodar sem emenda; a 2ª é aria-hidden.
+    function renderTicker() {
+        const syms = [...new Set([...miniSyms(), ...watchSyms(), ...mk.pairs])].filter(x => ov.mini[x] && isNum(ov.mini[x].last));
+        $('ticker').hidden = !syms.length; if (!syms.length) return;
+        const run = syms.map(x => { const ch = ov.mini[x].change_24h_pct; return `<span class="tk"><b>${esc(coinBase(x))}</b> ${esc(fmt.price(ov.mini[x].last))} <span class="${cls(ch)}">${esc(fmt.pct(ch))}</span></span>`; }).join('');
+        $('ticker-track').innerHTML = `<span class="tk-run">${run}</span><span class="tk-run" aria-hidden="true">${run}</span>`;
+    }
+    // fora do Início e do Mercado (que têm timer próprio) o topo ainda precisa das cotações: 1 busca por minuto, e já na
+    // primeira leitura da conta ou quando a lista de pares muda
+    let tickKey = '';
+    function tickerTick(force) {
+        if (ov.miniTimer || mk.miniTimer || !state.live) return;
+        const k = [...miniSyms(), ...watchSyms(), ...mk.pairs].join(); if (force || k !== tickKey) { tickKey = k; ovFetchMini(); }
+    }
+    setInterval(() => tickerTick(true), 60000);
     const dropCharts = (prefix) => Object.keys(charts).filter(k => k.startsWith(prefix)).forEach(k => { charts[k].destroy(); delete charts[k]; });
     const spark24 = (sym) => ((ov.mini[sym] || {}).spark || []).slice(-6);   // velas 4h: 6 pontos = 24h
     // Cartões de moeda da página Mercado: um botão por par (mk.pairs), o selecionado marcado; clicar troca o par da página
@@ -1948,7 +1992,7 @@
     function renderCtl(m, s, credits) {
         const prm = m.params || {}, sheet = m.sheet || {}, row = sheet.rows && sheet.current != null ? sheet.rows[sheet.current] : null;
         const cycles = !s.paused && !(credits && credits.exhausted) && !((state.live && state.live.breaker) || {}).active;
-        $('ctl-cycles').textContent = cycles ? 'ON' : 'OFF'; $('ctl-cycles').className = cycles ? 'pos' : 'neg';
+        $('ctl-cycles').innerHTML = `<i class="tg${cycles ? ' on' : ''}" aria-hidden="true"></i>${cycles ? 'ligado' : 'desligado'}`; $('ctl-cycles').className = cycles ? 'pos' : 'neg';
         $('ctl-lev').textContent = isNum(prm.leverage) ? `${prm.leverage}×` : '—';
         $('ctl-pair').textContent = activePairs().map(coinBase).join(', ') || '—';
         $('ctl-first').textContent = isNum(prm.first_order_usdt) ? `$${fmt.num(prm.first_order_usdt, 0)}${prm.double_first ? ' ×2' : ''}` : '—';
@@ -1968,16 +2012,21 @@
     }
     const dayKey = (iso) => { const d = fmt._tz(iso); return d ? d.toISOString().slice(0, 10) : null; };
     const lastDays = (n) => { const out = []; for (let i = n - 1; i >= 0; i--) { const d = fmt._tz(new Date(Date.now() - i * 864e5).toISOString()); out.push(d.toISOString().slice(0, 10)); } return out; };
-    // Pulso: P&L líquido por dia (7) × par (até 6), intensidade ∝ |P&L| relativo ao maior do período
+    // Pulso: P&L líquido por dia (7) × par (até 12) em tabela; fundo da célula ∝ |P&L| (verde/vermelho), linha de total.
     function renderPulse() {
         const days = lastDays(7), byPair = {};
         for (const t of ov.trades) { const k = dayKey(t.exit_time); if (!k || !days.includes(k)) continue; const b = byPair[t.symbol] || (byPair[t.symbol] = {}); b[k] = (b[k] || 0) + (t.pnl_net || 0); }
-        const pairs = [...new Set([...activePairs(), ...Object.keys(byPair)])].slice(0, 6);
+        const pairs = [...new Set([...activePairs(), ...Object.keys(byPair)])].slice(0, 12);
         const mx = Math.max(0.01, ...pairs.flatMap(p => days.map(d => Math.abs((byPair[p] || {})[d] || 0))));
-        const wd = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
-        $('pulse').innerHTML = pairs.length ? pairs.map(p => `<span class="pl">${esc(coinBase(p))}</span>` + days.map(d => { const v = (byPair[p] || {})[d]; const has = isNum(v) && Math.abs(v) >= 0.005;
-            return `<i class="${has ? cls(v) : ''}" style="--k:${has ? (0.25 + 0.75 * Math.abs(v) / mx).toFixed(2) : 0}" title="${esc(coinBase(p))} ${fmt.day(d)}: ${has ? fmt.money(v, { signed: true }) : 'sem operação'}"></i>`; }).join('')).join('')
-            + '<span></span>' + days.map(d => `<span class="pd">${wd[new Date(d + 'T12:00:00Z').getUTCDay()]}</span>`).join('') : '<span class="empty">Sem operações nos últimos 7 dias.</span>';
+        const sn = (v) => (sgn(v, 2) < 0 ? '−' : sgn(v, 2) > 0 ? '+' : '') + fmt.num(Math.abs(v), 2);   // valor em US$ sem o símbolo (cabe na célula)
+        const cell = (v, tip) => { const has = isNum(v) && Math.abs(v) >= 0.005;
+            return `<td class="${has ? cls(v) : 'z'}" style="--k:${has ? (0.12 + 0.6 * Math.abs(v) / mx).toFixed(2) : 0}" title="${esc(tip)}: ${has ? fmt.money(v, { signed: true }) : 'sem operação'}">${has ? sn(v) : '0,00'}</td>`; };
+        const head = days.map((d, i) => `<th scope="col">${i === days.length - 1 ? 'Hoje' : esc(fmt.day(d).slice(0, 5))}</th>`).join('');
+        const body = pairs.map(p => `<tr><th scope="row">${esc(coinBase(p))}</th>${days.map(d => cell((byPair[p] || {})[d], `${coinBase(p)} ${fmt.day(d)}`)).join('')}</tr>`).join('');
+        const tot = days.map(d => sum(pairs.map(p => (byPair[p] || {})[d] || 0)));
+        $('pulse').innerHTML = pairs.length ? `<table class="pulse-t"><thead><tr><th><span class="sr-only">Par</span></th>${head}</tr></thead><tbody>${body}</tbody>
+            <tfoot><tr><th scope="row">Total</th>${tot.map(v => `<td class="${cls(v)}">${sn(v)}</td>`).join('')}</tr></tfoot></table>`
+            : '<span class="empty">Sem operações nos últimos 7 dias.</span>';
     }
     // Posições (conta sem snapshot do martingale): UM lugar só, uma linha por PAR. LONG e SHORT do mesmo par viram
     // "hedge" com o resultado líquido; o clique abre as pernas alinhadas às mesmas colunas, com contratos, entrada, marca
@@ -2065,12 +2114,13 @@
     });
     // Atividade recente: 6 últimos eventos entre trades fechados, cobranças de crédito e PIX em aberto (recarga fica no extrato)
     function renderActivity() {
-        const ev = ov.trades.filter(t => t.exit_time).map(t => ({ ts: t.exit_time, ic: sgn(t.pnl_net) < 0 ? '↘' : '↗', k: cls(t.pnl_net), title: `Fechou ${coinBase(t.symbol)} ${t.side}`, sub: fmt.dateTime(t.exit_time), v: fmt.money(t.pnl_net, { signed: true }), vk: cls(t.pnl_net), pill: ['ok', 'Concluído'] }));
+        const ev = ov.trades.filter(t => t.exit_time).map(t => ({ ts: t.exit_time, ic: sgn(t.pnl_net) < 0 ? '↘' : '↗', k: cls(t.pnl_net), title: `Fechou ${coinBase(t.symbol)} ${t.side}`, sym: coinBase(t.symbol), side: t.side, sub: fmt.dateTime(t.exit_time), v: fmt.money(t.pnl_net, { signed: true }), vk: cls(t.pnl_net), pill: ['ok', 'Concluído'] }));
         const cr = (state.live && state.live.credits) || {};
         for (const e of cr.ledger || []) if (e.kind !== 'topup') ev.push({ ts: e.ts, ic: '$', k: 'ac', title: 'Cobrança de créditos', sub: fmt.dateTime(e.ts), v: `−${fmt._usd(Math.abs(e.amount || 0))}`, vk: '', pill: ['ok', 'Concluído'] });
         for (const c of cr.pending_charges || []) ev.push({ ts: c.ts, ic: '$', k: 'ac', title: 'PIX aguardando pagamento', sub: fmt.dateTime(c.ts), v: fmtBrl(c.amount_brl || 0), vk: '', pill: ['pend', 'Pendente'] });
         ev.sort((a, b) => new Date(b.ts) - new Date(a.ts));
-        $('act-list').innerHTML = ev.slice(0, 6).map(e => `<li><span class="act-ic ${e.k}">${esc(e.ic)}</span><span class="act-t"><b>${esc(e.title)}</b><small>${esc(e.sub)}</small></span><span class="act-v"><b class="${e.vk}">${esc(e.v)}</b><span class="spill ${e.pill[0]}">${e.pill[1]}</span></span></li>`).join('') || '<li class="empty">Nada ainda.</li>';
+        // fita (Mesa): há quanto tempo | par (ou o evento) | lado | valor; o título completo e a data ficam no title da linha
+        $('act-list').innerHTML = ev.slice(0, 8).map(e => `<li title="${esc(e.title)} · ${esc(e.sub)}${e.pill[0] === 'pend' ? ' · ' + e.pill[1] : ''}"><time class="act-ago" datetime="${esc(e.ts)}">há ${esc(fmt.ago((Date.now() - new Date(e.ts).getTime()) / 1000))}</time><span class="act-t"><b>${esc(e.sym || e.title)}</b>${e.side ? `<span class="side ${e.side === 'LONG' ? 'l' : 's'}">${esc(e.side)}</span>` : ''}<span class="sr-only">${esc(e.title)}, ${esc(e.sub)}</span></span><span class="act-v"><b class="${e.vk}">${esc(e.v)}</b>${e.pill[0] === 'pend' ? `<span class="spill ${e.pill[0]}">${e.pill[1]}</span>` : ''}</span></li>`).join('') || '<li class="empty">Nada ainda.</li>';
     }
     // Atividade de trading: valor negociado por dia (qty × entrada), LONG × SHORT empilhados; legenda com totais + financiamento
     function renderTact() {
@@ -2078,10 +2128,10 @@
         for (const t of ov.trades) { const k = dayKey(t.exit_time || t.timestamp); if (!k || !days.includes(k)) continue; const v = (Number(t.qty) || 0) * (t.entry_price || 0); (t.side === 'SHORT' ? S : L)[k] = ((t.side === 'SHORT' ? S : L)[k] || 0) + v; }
         const dl = days.map(d => L[d] || 0), ds = days.map(d => S[d] || 0), labels = days.map(d => fmt.day(d).slice(0, 5));
         const s = (state.live && state.live.summary) || {};
-        $('tact-legend').innerHTML = `<i class="sw" style="background:${p.ac}"></i> LONG ${esc(fmt.money(sum(dl)))} <i class="sw" style="background:${p.good}"></i> SHORT ${esc(fmt.money(sum(ds)))}`;
+        $('tact-legend').innerHTML = `<i class="sw" style="background:${p.good}"></i> LONG ${esc(fmt.money(sum(dl)))} <i class="sw" style="background:${p.bad}"></i> SHORT ${esc(fmt.money(sum(ds)))}`;
         if (charts.tact) { charts.tact.data.labels = labels; charts.tact.data.datasets[0].data = dl; charts.tact.data.datasets[1].data = ds; charts.tact.update('none'); return; }
         if (!$('tact-chart') || typeof Chart === 'undefined') return;
-        charts.tact = new Chart($('tact-chart'), { type: 'bar', data: { labels, datasets: [{ label: 'LONG', data: dl, backgroundColor: p.ac, borderRadius: 4, maxBarThickness: 26 }, { label: 'SHORT', data: ds, backgroundColor: p.good, borderRadius: 4, maxBarThickness: 26 }] },
+        charts.tact = new Chart($('tact-chart'), { type: 'bar', data: { labels, datasets: [{ label: 'LONG', data: dl, backgroundColor: p.good, borderRadius: 0, maxBarThickness: 26 }, { label: 'SHORT', data: ds, backgroundColor: p.bad, borderRadius: 0, maxBarThickness: 26 }] },
             options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: false }, tooltip: { ...baseTooltip(p), callbacks: { label: (it) => `${it.dataset.label} ${fmt.money(it.parsed.y)}` } } },
                 scales: { x: { stacked: true, ticks: { color: p.mut, font: tickFont, maxTicksLimit: 8 }, grid: { display: false } }, y: { stacked: true, ticks: { color: p.mut, font: tickFont, maxTicksLimit: 5, callback: v => '$' + fmt.num(v, 0) }, grid: { color: p.grid } } } } });
     }
@@ -2309,6 +2359,7 @@
         const bar = $('kpi-margin-bar'); bar.firstElementChild.style.width = `${Math.min(100, Math.max(0, pct || 0))}%`; bar.setAttribute('aria-valuenow', String(Math.round(pct || 0))); bar.classList.toggle('hot', isNum(pct) && pct >= 70);
         const legs = [...pos].sort((a, b) => Math.abs(b.unrealized_pnl_usd || 0) - Math.abs(a.unrealized_pnl_usd || 0));
         const ofEq = (v) => isNum(v) && isNum(eq) && eq > 0 ? v / eq * 100 : null;
+        $('kpi-unreal').closest('.kpi').hidden = false;   // Mesa: não realizado é célula da faixa de KPIs
         $('kpi-unreal').innerHTML = esc(fmt.money(s.unrealized_pnl, { signed: true })) + brlTag(s.unrealized_pnl); $('kpi-unreal').className = 'kpi-v ' + cls(s.unrealized_pnl); delta('kpi-unreal-d', ofEq(s.unrealized_pnl));
         $('kpi-unreal-s').textContent = pos.length ? `${pl(pos.length, 'posição', 'posições')} · Valor ${fmt.money(sum(pos.map(q => q.notional).filter(isNum)))}` : 'Nenhuma posição aberta';
         $('kpi-unreal-legs').innerHTML = legs.slice(0, 6).map(q => `<span class="${cls(q.unrealized_pnl_usd)}">${esc(String(q.symbol || '').replace(/USDT$/, ''))} ${esc(q.side)} ${esc(fmt.money(q.unrealized_pnl_usd, { signed: true }))}${isNum(q.roe_percent) ? ` (${esc(fmt.pct(q.roe_percent, 1))})` : ''}</span>`).join('');
@@ -2880,8 +2931,39 @@
     // gaveta do menu: aberta pelo ☰ do topo e pelo "Mais" da barra inferior (os dois anunciam o mesmo estado)
     function setSidebar(open) { document.body.classList.toggle('nav-open', open); $('sidebar-backdrop').hidden = !open; [$('sidebar-toggle'), $('tab-more')].forEach(b => b.setAttribute('aria-expanded', String(open))); }
     function closeSidebar() { setSidebar(false); }
-    [$('sidebar-toggle'), $('tab-more')].forEach(b => b.addEventListener('click', () => setSidebar(!document.body.classList.contains('nav-open'))));
+    $('tab-more').addEventListener('click', () => setSidebar(!document.body.classList.contains('nav-open')));
+    $('sidebar-toggle').addEventListener('click', () => { if (sideDesk.matches) setFolded(!isFolded()); else setSidebar(!document.body.classList.contains('nav-open')); });   // desktop: ☰ recolhe/expande o trilho
     $('sidebar-backdrop').addEventListener('click', closeSidebar);
+    // menu recolhido (desktop): o <head> aplica data-side antes do paint; aqui o botão, o Ctrl/Cmd+B e a dica com o nome do item
+    const sideFold = $('sidebar-collapse'), sideDesk = matchMedia('(min-width: 1101px)');
+    const isFolded = () => document.documentElement.dataset.side === 'folded';
+    function setFolded(folded) {
+        if (folded) document.documentElement.dataset.side = 'folded'; else delete document.documentElement.dataset.side;
+        sideFold.setAttribute('aria-expanded', String(!folded));
+        sideFold.querySelector('span').textContent = folded ? 'Expandir menu' : 'Recolher menu';
+        if (sideDesk.matches) { const bg = $('sidebar-toggle'); bg.setAttribute('aria-label', folded ? 'Expandir menu' : 'Recolher menu'); bg.setAttribute('aria-expanded', String(!folded)); }
+        try { localStorage.setItem('orbe-side', folded ? 'folded' : 'open'); } catch (e) { /* storage bloqueado */ }
+        sideTip.hidden = true;
+    }
+    const sideTip = document.createElement('div'); sideTip.className = 'side-tip'; sideTip.hidden = true; sideTip.setAttribute('aria-hidden', 'true'); document.body.appendChild(sideTip);
+    $$('#sidebar .nav-item[title], #sidebar .nav-exit[title]').forEach(a => a.removeAttribute('title'));   // a dica abaixo substitui o title nativo (sem dica dupla)
+    function sideTipShow(e) {
+        const el = isFolded() && sideDesk.matches && e.target.closest && e.target.closest('#sidebar :is(.nav-item, .side-fold, .side-acct)');
+        if (!el || (e.type === 'focusin' && !el.matches(':focus-visible'))) { sideTip.hidden = true; return; }
+        sideTip.textContent = el.matches('.side-acct') ? Array.from(el.querySelectorAll('.side-id > *'), x => x.textContent).join(' · ') : el.querySelector('span').textContent;
+        const r = el.getBoundingClientRect(); sideTip.hidden = false;
+        sideTip.style.left = (r.right + 10) + 'px'; sideTip.style.top = (r.top + r.height / 2 - sideTip.offsetHeight / 2) + 'px';
+    }
+    ['mouseover', 'focusin'].forEach(t => $('sidebar').addEventListener(t, sideTipShow));
+    ['mouseleave', 'focusout'].forEach(t => $('sidebar').addEventListener(t, () => { sideTip.hidden = true; }));
+    $('nav').addEventListener('scroll', () => { sideTip.hidden = true; }, { passive: true });
+    sideFold.addEventListener('click', () => setFolded(!isFolded()));
+    setFolded(isFolded());
+    document.addEventListener('keydown', (e) => {
+        if (e.key.toLowerCase() !== 'b' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || !sideDesk.matches) return;
+        if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+        e.preventDefault(); setFolded(!isFolded());
+    });
     window.addEventListener('hashchange', () => showPage(location.hash.slice(1)));
     showPage(location.hash.slice(1));
     // Tema: grava em localStorage (o <head> aplica antes do primeiro paint). Os gráficos leem as cores ao nascer: destrói e redesenha.
@@ -2919,4 +3001,40 @@
         ['regime_changed', 'balance_update'].forEach(ev => socket.on(ev, () => reqRefresh()));
     } else { setConn('polling'); startPolling(); }
     setTimeout(() => { if (!state.live) { setConn('polling'); startPolling(); } }, 1500);
+
+    // Início no desktop: duas pilhas independentes (livro → Desempenho|Pulso → … à esquerda; Controle → velas → Risco → …
+    // à direita) numa grade de linhas de 4px; cada cartão ocupa as linhas da própria altura, então o livro curto não
+    // deixa vazio embaixo e o comprido não estica o Controle. A ordem e as colunas vêm do mesa.css (.ov-mason).
+    const ovPage = document.querySelector('.page[data-page="overview"]'), ovWide = window.matchMedia('(min-width: 1181px)');
+    const ovItems = (el) => [...el.children].flatMap(c => getComputedStyle(c).display === 'contents' ? ovItems(c) : [c]);
+    let ovRaf = 0;
+    const ovLayout = () => {
+        ovRaf = 0;
+        const on = ovWide.matches;
+        ovPage.classList.toggle('ov-mason', on);
+        const items = ovItems(ovPage);
+        items.forEach(el => { el.style.gridRowEnd = ''; el.style.minHeight = ''; });
+        if (!on) return;
+        const pair = [$('eq-card'), $('pulse-card')].filter(el => el && el.getClientRects().length);
+        const tall = Math.max(0, ...pair.map(el => el.getBoundingClientRect().height));
+        if (pair.length === 2) pair.forEach(el => { el.style.minHeight = tall + 'px'; });   // lado a lado: mesma altura
+        const span = (el) => { const h = el.getBoundingClientRect().height; if (h) el.style.gridRowEnd = `span ${Math.ceil((h + 1) / 4)}`; };
+        items.forEach(span);
+        // pilhas de alturas diferentes: o gráfico da pilha mais curta (Atividade de trading à esquerda, velas à direita)
+        // cresce até igualar, com teto de 400px; o resto do vazio, se houver, fica no fim da pilha
+        const side = (el) => { const c = getComputedStyle(el); return c.gridColumnEnd === '-1' ? '' : c.gridColumnStart === '3' ? 'r' : 'l'; };
+        const bottom = (k) => Math.max(0, ...items.filter(el => el.getClientRects().length && side(el) === k).map(el => el.getBoundingClientRect().bottom));
+        const diff = bottom('r') - bottom('l'), grow = diff > 0 ? $('tact-card') : $('ov-chart-card');
+        if (grow && grow.getClientRects().length && side(grow) === (diff > 0 ? 'l' : 'r') && Math.abs(diff) > 8) {
+            grow.style.minHeight = (grow.getBoundingClientRect().height + Math.min(400, Math.abs(diff))) + 'px';
+            span(grow);
+        }
+    };
+    const ovQueue = () => { if (!ovRaf) ovRaf = requestAnimationFrame(ovLayout); };
+    if (ovPage && window.ResizeObserver) {
+        const ro = new ResizeObserver(ovQueue);
+        ovItems(ovPage).forEach(el => ro.observe(el));
+        ovWide.addEventListener('change', ovQueue);
+        ovQueue();
+    }
 })();
