@@ -758,7 +758,7 @@ body::before { display:none; }
 .sidebar-backdrop { background:rgba(0,0,0,.5); backdrop-filter:none; -webkit-backdrop-filter:none; }
 
 /* 5. topo */
-.top { min-height:56px; padding:8px 16px; }
+.top { min-height:56px; padding:8px 16px; background:var(--bg-card); }   /* sólido: sem vidro, o conteúdo rolado não aparece por trás */
 .avatar { background:var(--bg-elevated); color:var(--text); border:1px solid var(--border-strong); font-weight:600; }
 .acct-sel { border-radius:var(--radius-sm); }
 
@@ -888,7 +888,7 @@ body[data-page-now="overview"] .kpis-top .kpi:first-child .kpi-v { font-size:32p
 
 /* grade: sem buraco quando a coluna ao lado some; colunas laterais esticam até a altura do vizinho */
 .ov-grid { align-items:stretch; }
-.ov-grid > #legs-card:has(+ .ov-col:not(:has(> :not([hidden])))), .ov-grid > #ov-chart-card:has(+ .ov-col:not(:has(> :not([hidden])))) { grid-column:span 12; }
+.ov-grid > #ov-chart-card:has(+ .ov-col:not(:has(> :not([hidden])))) { grid-column:span 12; }
 .ov-grid > #ov-chart-card[hidden] + .ov-col { grid-column:span 12; }
 .ov-col > .card { display:flex; flex-direction:column; }
 
@@ -994,11 +994,22 @@ body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi-v { font-size
 .coin-row label:hover { background:color-mix(in srgb, var(--bg-elevated) 60%, transparent); }
 .coin-row label:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:-2px; box-shadow:none; }
 .coin-row.off label { background:none; border-style:solid; }
-/* coluna do controle rápido + saúde da banca: alinhada ao topo, cada cartão na altura do próprio conteúdo
-   (sobra espaço abaixo da coluna, nunca dentro dos cartões); a coluna do pulso segue esticando junto do gráfico */
-.ov-col:has(> #ctl-card) { align-self:start; }
-.ov-col:has(> #ctl-card) > .card { flex:none; }
-.ov-col:has(> #ctl-card) #gauge-card .g-legend { margin-top:16px; padding-top:0; }
+/* faixa controle rápido + saúde da banca (acima das posições): lado a lado, mesma altura; o controle é mais largo e
+   mostra os parâmetros em 3 colunas, a saúde põe medidor e legenda lado a lado. Abaixo de 1100px empilham. */
+.ov-strip { flex-direction:row; }
+.ov-strip > #ctl-card { flex:3 1 0; min-width:0; }
+.ov-strip > #gauge-card { flex:2 1 0; min-width:0; display:grid; grid-template-columns:minmax(0, 180px) minmax(0, 1fr); grid-template-rows:auto 1fr; column-gap:24px; align-items:center; }
+.ov-strip > #gauge-card > .card-head { grid-column:1 / -1; align-self:start; }
+.ov-strip #gauge-card .gauge { margin:0; }
+.ov-strip #gauge-card .g-legend { margin:0; padding:0; }
+.ov-strip .ctl-kv { grid-template-columns:repeat(3, minmax(0,1fr)); }
+@media (width <= 1100px) { .ov-strip { flex-direction:column; } .ov-strip > .card { flex:none; } }
+@media (width <= 760px) { .ov-strip .ctl-kv { grid-template-columns:1fr; } }
+@media (width <= 480px) {
+    .ov-strip > #gauge-card { grid-template-columns:1fr; }
+    .ov-strip #gauge-card .gauge { margin:0 auto; }
+    .ov-strip #gauge-card .g-legend { margin-top:16px; }
+}
 /* posições "Detalhado": com o cartão estreito (ao lado da coluna lateral), uma perna por linha; valores quebram em vez de "…" */
 #legs-card { container-type:inline-size; }
 @container (width < 860px) {

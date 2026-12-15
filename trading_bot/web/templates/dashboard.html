@@ -193,35 +193,8 @@
     <!-- Grade da visão geral (12 colunas; no celular empilha na mesma ordem). Cada card lê /api/live, /api/history,
          credits e /api/market/*; as seções detalhadas (escadas, resumo, performance) vêm depois da grade. -->
     <div class="ov-grid">
-        <!-- 1. O que se age: posições abertas (tabela ou escadas do martingale) ao lado do controle rápido e da folga até o stop -->
-        <!-- 6. Posições abertas: o único lugar das posições em conta sem snapshot do martingale. Uma linha por par (LONG e
-             SHORT do mesmo par = hedge, com o resultado líquido); o clique abre as pernas com contratos, entrada, marca e margem. -->
-        <section class="card c12" id="hold-card" aria-labelledby="hold-h">
-            <header class="card-head"><h2 id="hold-h">Posições abertas{{ info("Uma linha por par com posição aberta. Comprado (LONG) e vendido (SHORT) no mesmo par se compensam, por isso a linha mostra o resultado líquido dos dois. Clique na linha para ver cada lado com contratos, preço de entrada e garantia.") }}</h2><span class="cs"><span id="hold-count">—</span><span id="hold-total-w"> · Resultado em aberto <b id="hold-total">—</b></span></span></header>
-            <p class="hold-note" id="hold-note" hidden></p>
-            <div class="tfilt" id="hold-filters"><div class="chips"><button type="button" class="chip on" data-f="">Todos</button><button type="button" class="chip" data-f="LONG">LONG</button><button type="button" class="chip" data-f="SHORT">SHORT</button></div><input type="search" class="tsearch" id="hold-q" placeholder="Buscar ativo" aria-label="Buscar ativo nas posições" autocomplete="off"></div>
-            <div class="table-scroll"><table class="table hold-table" id="hold-table">
-                <thead><tr><th scope="col" data-sort="symbol"><button type="button">Par</button></th><th scope="col">Posição</th><th scope="col" class="r" data-sort="pnl" title="Resultado em aberto (não realizado) da posição, em dólares"><button type="button">Resultado</button></th><th scope="col" class="r" data-sort="roe" title="Retorno sobre a margem (ROE): resultado dividido pela garantia da posição, já multiplicado pela alavancagem. A variação do preço aparece nos detalhes de cada lado."><button type="button">Retorno <small>sobre a margem</small></button></th><th scope="col" class="r" data-sort="notional" aria-sort="descending" title="Valor da posição: contratos × preço de marca"><button type="button">Valor</button></th><th scope="col" title="Parte deste par no valor de todas as posições">Alocação</th><th scope="col" class="r" data-sort="age"><button type="button">Aberta há</button></th><th scope="col" class="r"><span class="sr-only">Detalhes</span></th></tr></thead>
-                <tbody><tr><td colspan="8" class="empty sans">Sem posições abertas.</td></tr></tbody>
-            </table></div>
-            <div class="pager" id="hold-pager" hidden><button type="button" class="pg-btn" id="hold-prev" aria-label="Página anterior">‹</button><span class="pg-info" id="hold-page">—</span><button type="button" class="pg-btn" id="hold-next" aria-label="Próxima página">›</button></div>
-        </section>
-        <!-- 0b. Posições abertas (pernas da escada) + ações (só no martingale) -->
-        <section class="card c8" id="legs-card" aria-labelledby="legs-h" hidden>
-            <header class="ch card-head"><h2 id="legs-h">Posições abertas{{ info("Cada posição aberta pelo robô, com o resultado de agora. A escada mostra quantas entradas ele já fez: quando o preço vai contra, o robô aumenta a posição para melhorar o preço médio. A régua indica o preço da próxima entrada e o do alvo de saída.") }}</h2><span class="cs" id="legs-sum">—</span></header>
-            <div class="pills">
-                <button class="btn" id="btn-pause" data-action="pause" title="Pausar novas entradas">Pausar</button>
-                <button class="btn" id="btn-resume" data-action="resume" title="Retomar entradas">Retomar</button>
-                <button class="btn btn-danger" id="btn-close-all" data-action="close_all" title="Fechar todas as posições a mercado">Fechar tudo</button>
-            </div>
-            <div class="chips legs-mode" role="group" aria-label="Densidade das posições">
-                <button type="button" class="chip on" data-legs-mode="compact" aria-pressed="true" title="Uma linha por par; toque numa perna para ver régua e detalhes">Compacto</button>
-                <button type="button" class="chip" data-legs-mode="detailed" aria-pressed="false" title="Todos os cards abertos, com régua de saída e métricas">Detalhado</button>
-            </div>
-            <p class="legs-flag" id="legs-flag" hidden title="Amarelo: a perna já perde 1% ou mais do seu saldo, ou está na 4ª entrada da escada. Vermelho: perde 3% ou mais, ou está na 6ª entrada. Quanto mais fundo na escada, maior a próxima ordem e o prejuízo se o preço não voltar."></p>
-            <div id="mg-list"></div>
-        </section>
-        <div class="c4 ov-col">
+        <!-- 1. O que se age: faixa com controle rápido e folga até o stop (lado a lado), depois as posições abertas na largura toda -->
+        <div class="c12 ov-col ov-strip">
         <!-- 4b. Controle rápido: pausar/retomar, ciclos novos, parâmetros da faixa (só leitura) e Fechar tudo (ações existentes) -->
         <section class="card c4 mg-only" id="ctl-card" aria-labelledby="ctl-h" hidden>
             <header class="card-head"><h2 id="ctl-h">Controle rápido{{ info("Comandos do robô. Pausar: ele não abre operações novas, mas as posições abertas continuam. Retomar: volta a operar. Modo defensivo: mantém as posições e não começa rodadas novas. Fechar tudo encerra todas as posições pelo preço de mercado.") }}</h2></header>
@@ -250,6 +223,33 @@
                 <ul class="g-legend" id="gauge-legend"></ul>
             </section>
         </div>
+        <!-- 6. Posições abertas: o único lugar das posições em conta sem snapshot do martingale. Uma linha por par (LONG e
+             SHORT do mesmo par = hedge, com o resultado líquido); o clique abre as pernas com contratos, entrada, marca e margem. -->
+        <section class="card c12" id="hold-card" aria-labelledby="hold-h">
+            <header class="card-head"><h2 id="hold-h">Posições abertas{{ info("Uma linha por par com posição aberta. Comprado (LONG) e vendido (SHORT) no mesmo par se compensam, por isso a linha mostra o resultado líquido dos dois. Clique na linha para ver cada lado com contratos, preço de entrada e garantia.") }}</h2><span class="cs"><span id="hold-count">—</span><span id="hold-total-w"> · Resultado em aberto <b id="hold-total">—</b></span></span></header>
+            <p class="hold-note" id="hold-note" hidden></p>
+            <div class="tfilt" id="hold-filters"><div class="chips"><button type="button" class="chip on" data-f="">Todos</button><button type="button" class="chip" data-f="LONG">LONG</button><button type="button" class="chip" data-f="SHORT">SHORT</button></div><input type="search" class="tsearch" id="hold-q" placeholder="Buscar ativo" aria-label="Buscar ativo nas posições" autocomplete="off"></div>
+            <div class="table-scroll"><table class="table hold-table" id="hold-table">
+                <thead><tr><th scope="col" data-sort="symbol"><button type="button">Par</button></th><th scope="col">Posição</th><th scope="col" class="r" data-sort="pnl" title="Resultado em aberto (não realizado) da posição, em dólares"><button type="button">Resultado</button></th><th scope="col" class="r" data-sort="roe" title="Retorno sobre a margem (ROE): resultado dividido pela garantia da posição, já multiplicado pela alavancagem. A variação do preço aparece nos detalhes de cada lado."><button type="button">Retorno <small>sobre a margem</small></button></th><th scope="col" class="r" data-sort="notional" aria-sort="descending" title="Valor da posição: contratos × preço de marca"><button type="button">Valor</button></th><th scope="col" title="Parte deste par no valor de todas as posições">Alocação</th><th scope="col" class="r" data-sort="age"><button type="button">Aberta há</button></th><th scope="col" class="r"><span class="sr-only">Detalhes</span></th></tr></thead>
+                <tbody><tr><td colspan="8" class="empty sans">Sem posições abertas.</td></tr></tbody>
+            </table></div>
+            <div class="pager" id="hold-pager" hidden><button type="button" class="pg-btn" id="hold-prev" aria-label="Página anterior">‹</button><span class="pg-info" id="hold-page">—</span><button type="button" class="pg-btn" id="hold-next" aria-label="Próxima página">›</button></div>
+        </section>
+        <!-- 0b. Posições abertas (pernas da escada) + ações (só no martingale) -->
+        <section class="card c12" id="legs-card" aria-labelledby="legs-h" hidden>
+            <header class="ch card-head"><h2 id="legs-h">Posições abertas{{ info("Cada posição aberta pelo robô, com o resultado de agora. A escada mostra quantas entradas ele já fez: quando o preço vai contra, o robô aumenta a posição para melhorar o preço médio. A régua indica o preço da próxima entrada e o do alvo de saída.") }}</h2><span class="cs" id="legs-sum">—</span></header>
+            <div class="pills">
+                <button class="btn" id="btn-pause" data-action="pause" title="Pausar novas entradas">Pausar</button>
+                <button class="btn" id="btn-resume" data-action="resume" title="Retomar entradas">Retomar</button>
+                <button class="btn btn-danger" id="btn-close-all" data-action="close_all" title="Fechar todas as posições a mercado">Fechar tudo</button>
+            </div>
+            <div class="chips legs-mode" role="group" aria-label="Densidade das posições">
+                <button type="button" class="chip on" data-legs-mode="compact" aria-pressed="true" title="Uma linha por par; toque numa perna para ver régua e detalhes">Compacto</button>
+                <button type="button" class="chip" data-legs-mode="detailed" aria-pressed="false" title="Todos os cards abertos, com régua de saída e métricas">Detalhado</button>
+            </div>
+            <p class="legs-flag" id="legs-flag" hidden title="Amarelo: a perna já perde 1% ou mais do seu saldo, ou está na 4ª entrada da escada. Vermelho: perde 3% ou mais, ou está na 6ª entrada. Quanto mais fundo na escada, maior a próxima ordem e o prejuízo se o preço não voltar."></p>
+            <div id="mg-list"></div>
+        </section>
         <!-- 2. Como a carteira anda: curva do saldo e alocação -->
         <!-- 2a. Desempenho da carteira: curva do saldo total + queda desde o pico (sempre visível). O número grande é a
              variação no período escolhido (o saldo em si fica só no card "Saldo total"); a decoração são as órbitas da marca. -->
