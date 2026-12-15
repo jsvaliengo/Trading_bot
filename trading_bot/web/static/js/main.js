@@ -143,10 +143,10 @@
             dim: cssv('--text-dim'), mut: cssv('--text-muted'), grid: cssv('--grid'), el: cssv('--bg-elevated'), card: cssv('--bg-card') };
     }
     // fontes do canvas = as que o site carrega (style.css). Uma família que não existe cai na serifada do navegador.
-    const MONO = "'JetBrains Mono', ui-monospace, monospace", SANS = "'Plus Jakarta Sans', system-ui, sans-serif";
+    const MONO = "'IBM Plex Mono', ui-monospace, monospace", SANS = "'IBM Plex Sans Condensed', system-ui, sans-serif";
     const tickFont = { family: MONO, size: 12 };
     // gráfico desenhado antes de a fonte chegar fica com a de reserva: redesenha quando ela carregar
-    if (document.fonts && document.fonts.load) document.fonts.load("12px 'JetBrains Mono'").then(() => Object.values(charts).forEach(c => { try { c.update('none'); } catch (_) { /* gráfico ainda não criado */ } })).catch(() => {});
+    if (document.fonts && document.fonts.load) document.fonts.load("12px 'IBM Plex Mono'").then(() => Object.values(charts).forEach(c => { try { c.update('none'); } catch (_) { /* gráfico ainda não criado */ } })).catch(() => {});
     const hexa = (hex, a) => hex.length === 7 ? hex + Math.round(a * 255).toString(16).padStart(2, '0') : hex;
     // área sob a linha em gradiente vertical (cor → transparente); scriptable: o Chart.js chama a cada desenho
     const areaFill = (hex, a = 0.35) => (ctx) => {
@@ -334,6 +334,12 @@
         setTile('st-dd', fmt.pct(dd, 2, false), isNum(room) ? `Pico de ${fmt.money(ft.peak_equity)} · Faltam ${fmt.money(room)} até o limite` : 'Sem pico registrado',
             dd >= lim * 0.8 ? 'neg' : dd >= lim * 0.5 ? 'warn' : '');
         $('st-dd-of').textContent = `/ ${fmt.flat(lim)}% de limite`;
+        { const lv = dd >= lim * 0.8 ? 'hot' : dd >= lim * 0.5 ? 'warn' : '', l = $('kpi-risk-l'), bar = $('kpi-risk-bar'), k = isNum(dd) && lim > 0 ? Math.min(100, dd / lim * 100) : 0;   // célula de risco da faixa de KPIs
+          l.textContent = !isNum(dd) ? '—' : lv === 'hot' ? 'Perto do limite' : lv === 'warn' ? 'Atenção' : 'Dentro do esperado'; l.className = lv === 'hot' ? 'neg' : lv === 'warn' ? 'warn' : isNum(dd) ? 'pos' : '';
+          bar.className = 'rk-bar ' + lv; bar.firstElementChild.style.width = (k > 0 ? Math.max(1, k) : 0) + '%'; bar.setAttribute('aria-valuenow', String(Math.round(k)));
+          $('kpi-risk-dd').textContent = isNum(dd) ? fmt.pct(dd, 2, false) + (dd < 0.05 ? ' (no pico)' : '') : '—'; $('kpi-risk-lim').textContent = isNum(lim) ? fmt.pct(lim, 1, false) : '—';
+          $('kpi-risk-stop').textContent = stop && isNum(stop.floor_usd) ? fmt.money(stop.floor_usd) : (state.live && state.live.martingale && isNum(state.live.martingale.portfolio_stop_equity) ? fmt.money(state.live.martingale.portfolio_stop_equity) : '—');
+          $('kpi-risk-room').textContent = isNum(room) ? fmt.money(room) : '—'; }
         riskMeter('rk-dd-m', isNum(dd) ? dd / lim * 100 : null, dd >= lim * 0.8 ? 'hot' : dd >= lim * 0.5 ? 'warn' : '');
         const w = state.hist && state.hist.max_drawdown;   // pior drawdown flutuante desde o reset (histórico, 1×/min)
         $('st-dd-w').textContent = w ? `Pior queda: ${fmt.money(-w.usd, { signed: true })} (${fmt.pct(w.pct, 1, false)}) · ${fmt.dateTime(w.at)}` : 'Pior queda: —';
@@ -1701,6 +1707,7 @@
             : !s.running ? ['bad', 'Robô parado.']
             : brk ? ['warn', 'Robô em modo defensivo: mantém as posições abertas e não começa rodadas novas.']
             : ['ok', 'Robô funcionando' + (lastClose ? ` · Última operação fechada há ${fmt.ago((Date.now() - lastClose) / 1000)}` : '')];
+        $('top-last').textContent = lastClose ? `fechou há ${fmt.ago((Date.now() - lastClose) / 1000)}` : '';   // status do topo
         $('sum-robot').className = 'sum-robot ' + (stale ? 'off' : robot[0]); $('sum-robot-t').textContent = (stale && hasBot ? 'Última informação recebida: ' : '') + robot[1];
         // 2. risco: uma frase por item visível do painel de risco, com o nível da barra dele
         const lv = (id) => ({ hot: 2, warn: 1 }[riskLv[id]] || 0), items = [];
@@ -1874,6 +1881,7 @@
         if (m) { renderCtl(m, s, l.credits); renderGauge(m, l.forward_test || {}); }
         renderOvSyms(); renderWatch();
         const k = [...miniSyms(), ...watchSyms()].join(); if (ov.miniTimer && k !== ov.miniKey) { ov.miniKey = k; ovFetchMini(); }
+        tickerTick(false);
     }
     function renderOverviewHist(trades) { ov.trades = trades; renderActivity(); renderTact(); renderPulse(); }
     // seletor do gráfico: pares ativos (ou os com posição aberta). O gráfico faz parte do cockpit do martingale (ao lado do
@@ -1915,7 +1923,7 @@
         try {
             const r = await fetch(`/api/market/mini?symbols=${encodeURIComponent(syms.join(','))}`, { credentials: 'include' });
             const d = await r.json(); if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
-            ov.mini = d.symbols || {}; renderMini(); renderWatch();
+            ov.mini = d.symbols || {}; renderMini(); renderWatch(); renderTicker();
         } catch (err) { console.warn('mini mercado falhou', err); }
     }
     function ovVisible(on) {
@@ -1924,6 +1932,22 @@
         renderOvSyms(); ovFetchChart(); ovFetchMini();
         ov.timer = setInterval(ovFetchChart, 15000); ov.miniTimer = setInterval(ovFetchMini, 60000); ov.rotTimer = setInterval(ovRotateTick, OV_ROTATE_MS);
     }
+    // Faixa de cotações do topo (todas as páginas): os mesmos pares e dados do /api/market/mini (posições, moedas da
+    // estratégia e BTC). Duas cópias da lista para o letreiro rodar sem emenda; a 2ª é aria-hidden.
+    function renderTicker() {
+        const syms = [...new Set([...miniSyms(), ...watchSyms(), ...mk.pairs])].filter(x => ov.mini[x] && isNum(ov.mini[x].last));
+        $('ticker').hidden = !syms.length; if (!syms.length) return;
+        const run = syms.map(x => { const ch = ov.mini[x].change_24h_pct; return `<span class="tk"><b>${esc(coinBase(x))}</b> ${esc(fmt.price(ov.mini[x].last))} <span class="${cls(ch)}">${esc(fmt.pct(ch))}</span></span>`; }).join('');
+        $('ticker-track').innerHTML = `<span class="tk-run">${run}</span><span class="tk-run" aria-hidden="true">${run}</span>`;
+    }
+    // fora do Início e do Mercado (que têm timer próprio) o topo ainda precisa das cotações: 1 busca por minuto, e já na
+    // primeira leitura da conta ou quando a lista de pares muda
+    let tickKey = '';
+    function tickerTick(force) {
+        if (ov.miniTimer || mk.miniTimer || !state.live) return;
+        const k = [...miniSyms(), ...watchSyms(), ...mk.pairs].join(); if (force || k !== tickKey) { tickKey = k; ovFetchMini(); }
+    }
+    setInterval(() => tickerTick(true), 60000);
     const dropCharts = (prefix) => Object.keys(charts).filter(k => k.startsWith(prefix)).forEach(k => { charts[k].destroy(); delete charts[k]; });
     const spark24 = (sym) => ((ov.mini[sym] || {}).spark || []).slice(-6);   // velas 4h: 6 pontos = 24h
     // Cartões de moeda da página Mercado: um botão por par (mk.pairs), o selecionado marcado; clicar troca o par da página
@@ -2309,6 +2333,7 @@
         const bar = $('kpi-margin-bar'); bar.firstElementChild.style.width = `${Math.min(100, Math.max(0, pct || 0))}%`; bar.setAttribute('aria-valuenow', String(Math.round(pct || 0))); bar.classList.toggle('hot', isNum(pct) && pct >= 70);
         const legs = [...pos].sort((a, b) => Math.abs(b.unrealized_pnl_usd || 0) - Math.abs(a.unrealized_pnl_usd || 0));
         const ofEq = (v) => isNum(v) && isNum(eq) && eq > 0 ? v / eq * 100 : null;
+        $('kpi-unreal').closest('.kpi').hidden = false;   // Mesa: não realizado é célula da faixa de KPIs
         $('kpi-unreal').innerHTML = esc(fmt.money(s.unrealized_pnl, { signed: true })) + brlTag(s.unrealized_pnl); $('kpi-unreal').className = 'kpi-v ' + cls(s.unrealized_pnl); delta('kpi-unreal-d', ofEq(s.unrealized_pnl));
         $('kpi-unreal-s').textContent = pos.length ? `${pl(pos.length, 'posição', 'posições')} · Valor ${fmt.money(sum(pos.map(q => q.notional).filter(isNum)))}` : 'Nenhuma posição aberta';
         $('kpi-unreal-legs').innerHTML = legs.slice(0, 6).map(q => `<span class="${cls(q.unrealized_pnl_usd)}">${esc(String(q.symbol || '').replace(/USDT$/, ''))} ${esc(q.side)} ${esc(fmt.money(q.unrealized_pnl_usd, { signed: true }))}${isNum(q.roe_percent) ? ` (${esc(fmt.pct(q.roe_percent, 1))})` : ''}</span>`).join('');
@@ -2880,7 +2905,8 @@
     // gaveta do menu: aberta pelo ☰ do topo e pelo "Mais" da barra inferior (os dois anunciam o mesmo estado)
     function setSidebar(open) { document.body.classList.toggle('nav-open', open); $('sidebar-backdrop').hidden = !open; [$('sidebar-toggle'), $('tab-more')].forEach(b => b.setAttribute('aria-expanded', String(open))); }
     function closeSidebar() { setSidebar(false); }
-    [$('sidebar-toggle'), $('tab-more')].forEach(b => b.addEventListener('click', () => setSidebar(!document.body.classList.contains('nav-open'))));
+    $('tab-more').addEventListener('click', () => setSidebar(!document.body.classList.contains('nav-open')));
+    $('sidebar-toggle').addEventListener('click', () => { if (sideDesk.matches) setFolded(!isFolded()); else setSidebar(!document.body.classList.contains('nav-open')); });   // desktop: ☰ recolhe/expande o trilho
     $('sidebar-backdrop').addEventListener('click', closeSidebar);
     // menu recolhido (desktop): o <head> aplica data-side antes do paint; aqui o botão, o Ctrl/Cmd+B e a dica com o nome do item
     const sideFold = $('sidebar-collapse'), sideDesk = matchMedia('(min-width: 1101px)');
@@ -2889,6 +2915,7 @@
         if (folded) document.documentElement.dataset.side = 'folded'; else delete document.documentElement.dataset.side;
         sideFold.setAttribute('aria-expanded', String(!folded));
         sideFold.querySelector('span').textContent = folded ? 'Expandir menu' : 'Recolher menu';
+        if (sideDesk.matches) { const bg = $('sidebar-toggle'); bg.setAttribute('aria-label', folded ? 'Expandir menu' : 'Recolher menu'); bg.setAttribute('aria-expanded', String(!folded)); }
         try { localStorage.setItem('orbe-side', folded ? 'folded' : 'open'); } catch (e) { /* storage bloqueado */ }
         sideTip.hidden = true;
     }

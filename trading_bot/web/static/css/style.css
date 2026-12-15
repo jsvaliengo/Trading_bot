@@ -1,57 +1,59 @@
-/* Dashboard — Orbe DS: tema escuro "Ébano" (padrão) e claro "Estuque", fontes auto-hospedadas em static/fonts (OFL).
-   Superfícies sólidas em 3 degraus (app, cartão, elevado) com borda de 1px; sem vidro, brilho ou sombra (só popover/modal).
-   Primária violeta nos preenchimentos com texto escuro (--on-accent); --accent-text onde a violeta é texto/ícone (AA).
-   Ganho/perda/atenção dessaturados e AA sobre o cartão. Uma família (Plus Jakarta Sans) com numerais tabulares no body;
-   Space Grotesk só no nome da marca; JetBrains Mono só nos eixos dos gráficos (main.js). Refinos de componente no fim do shell.css.
-   Tokens lidos pelo main.js: --accent --good --bad --warn --text-dim --text-muted
+/* Dashboard — Orbe "Mesa" (terminal pro): grafite escuro (padrão) e claro equivalente, fontes auto-hospedadas em static/fonts (OFL).
+   Grade rígida com divisórias de 1px no lugar de cartões arredondados; raio 0 (só pontos são redondos). Cor só nos dados:
+   ganho (--good), perda (--bad), atenção (--warn); o resto da interface é monocromático (--accent = tinta quase branca no
+   escuro, tinta escura no claro). IBM Plex Sans Condensed no texto, IBM Plex Mono nos números (tabulares).
+   Componentes no mesa.css (carrega por último). Tokens lidos pelo main.js: --accent --good --bad --warn --text-dim --text-muted
    --border --border-strong --bg-elevated --bg-card --grid (não renomear; --accent/--good/--bad precisam ser hex #rrggbb). */
 
-@font-face { font-family:'Plus Jakarta Sans'; src:url('../fonts/PlusJakartaSans-Variable.woff2') format('woff2'); font-weight:200 800; font-display:swap; }
-@font-face { font-family:'JetBrains Mono'; src:url('../fonts/JetBrainsMono-Variable.woff2') format('woff2'); font-weight:100 800; font-display:swap; }
-@font-face { font-family:'Space Grotesk'; src:url('../fonts/SpaceGrotesk-Variable.woff2') format('woff2'); font-weight:300 700; font-display:swap; }
+@font-face { font-family:'IBM Plex Sans Condensed'; src:url('../fonts/IBMPlexSansCondensed-400.woff2') format('woff2'); font-weight:400; font-display:swap; }
+@font-face { font-family:'IBM Plex Sans Condensed'; src:url('../fonts/IBMPlexSansCondensed-500.woff2') format('woff2'); font-weight:500; font-display:swap; }
+@font-face { font-family:'IBM Plex Sans Condensed'; src:url('../fonts/IBMPlexSansCondensed-600.woff2') format('woff2'); font-weight:600; font-display:swap; }
+@font-face { font-family:'IBM Plex Sans Condensed'; src:url('../fonts/IBMPlexSansCondensed-700.woff2') format('woff2'); font-weight:700 800; font-display:swap; }
+@font-face { font-family:'IBM Plex Mono'; src:url('../fonts/IBMPlexMono-400.woff2') format('woff2'); font-weight:400; font-display:swap; }
+@font-face { font-family:'IBM Plex Mono'; src:url('../fonts/IBMPlexMono-500.woff2') format('woff2'); font-weight:500; font-display:swap; }
+@font-face { font-family:'IBM Plex Mono'; src:url('../fonts/IBMPlexMono-600.woff2') format('woff2'); font-weight:600 800; font-display:swap; }
 
 :root {
     color-scheme: dark;
-    --font-sans:'Plus Jakarta Sans',system-ui,sans-serif;
-    /* valores numéricos usam a mesma família da interface com numerais tabulares (body); JetBrains Mono fica só nos gráficos */
-    --font-mono:var(--font-sans);
+    --font-sans:'IBM Plex Sans Condensed',system-ui,sans-serif;
+    --font-mono:'IBM Plex Mono',ui-monospace,monospace;
     --font-display:var(--font-sans);
-    --font-brand:'Space Grotesk',var(--font-sans);
-    /* Ébano: superfícies sólidas em 3 degraus, bordas finas no lugar de sombra */
-    --bg-app:#0c0d12; --bg-solid:#14151b; --bg-card:#14151b; --bg-elevated:#1c1d25;
-    --border:#25262f; --border-strong:#33353f; --border-hover:#3a3c47; --grid:rgba(255,255,255,.06);
-    --text:#ecedf2; --text-dim:#a6a9b8; --text-muted:#8b8fa1;
-    --accent:#a08ff4; --accent-dark:#8f7cee; --accent-soft:rgba(160,143,244,.14); --accent-text:#b7abf8; --on-accent:#120d2a;
-    --good:#5bb98c; --good-soft:rgba(91,185,140,.12);
-    --warn:#d4a54f; --warn-soft:rgba(212,165,79,.12);
-    --bad:#e27a83; --bad-soft:rgba(226,122,131,.12);
-    --focus:#b7abf8;
+    --font-brand:var(--font-sans);
+    /* Mesa: fundo, painel e painel elevado; linhas de 1px em dois pesos */
+    --bg-app:#0C1016; --bg-solid:#11161E; --bg-card:#11161E; --bg-elevated:#161C26;
+    --border:#1F2733; --border-strong:#2A3442; --border-hover:#3A4656; --grid:rgba(220,227,236,.06);
+    --text:#DCE3EC; --text-dim:#A3AEBD; --text-muted:#7A8596; --text-faint:#4A5464;
+    --accent:#e8eef6; --accent-dark:#c9d2de; --accent-soft:rgba(232,238,246,.08); --accent-text:#E8EEF6; --on-accent:#0C1016;
+    --good:#2fd08a; --good-soft:rgba(47,208,138,.12);
+    --warn:#F2B13C; --warn-soft:rgba(242,177,60,.12);
+    --bad:#ff5c61; --bad-soft:rgba(255,92,97,.12);
+    --focus:#E8EEF6;
     --glass:var(--bg-card); --glass-border:var(--border);
     --glow-a:transparent; --glow-b:transparent;
     --shadow-card:none;
     --shadow-nav:none;
-    --shadow-pop:0 12px 32px rgba(0,0,0,.45);
+    --shadow-pop:0 12px 32px rgba(0,0,0,.55);
     --shadow-brand:none;
     --brand-gradient:var(--accent);
-    /* escala: espaço 4/8 (4 8 12 16 24 32), raio 6/10, tipo 12/13/14/16/20/28 */
+    /* escala: espaço 4/8 (4 8 12 16 24 32); raio 0 em tudo que não é ponto */
     --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px;
-    --radius-sm:6px; --radius-card:10px; --radius-panel:10px;
+    --radius-sm:0px; --radius-card:0px; --radius-panel:0px;
 }
 :root[data-theme="light"] {
     color-scheme: light;
-    /* Estuque: papel quente, superfícies brancas, mesma lógica de bordas */
-    --bg-app:#f5f4f0; --bg-solid:#ffffff; --bg-card:#ffffff; --bg-elevated:#f0eee9;
-    --border:#e3e1da; --border-strong:#d2cfc6; --border-hover:#c4c0b6; --grid:rgba(23,24,30,.07);
-    --text:#17181e; --text-dim:#4c4e5c; --text-muted:#62657a;
-    --accent:#6b56d6; --accent-dark:#5a45c7; --accent-soft:rgba(107,86,214,.10); --accent-text:#5a45c7; --on-accent:#ffffff;
-    --good:#1a7a51; --good-soft:rgba(26,122,81,.10);
-    --warn:#855609; --warn-soft:rgba(133,86,9,.10);
-    --bad:#c23a48; --bad-soft:rgba(194,58,72,.09);
-    --focus:#5a45c7;
+    /* Mesa clara: papel frio, painel branco, mesma lógica (tinta escura no lugar da quase branca) */
+    --bg-app:#EEF1F5; --bg-solid:#FFFFFF; --bg-card:#FFFFFF; --bg-elevated:#F5F7FA;
+    --border:#DDE2E9; --border-strong:#C9D0DA; --border-hover:#AEB7C4; --grid:rgba(18,24,32,.07);
+    --text:#121820; --text-dim:#3E4857; --text-muted:#5B6575; --text-faint:#AEB7C4;
+    --accent:#121820; --accent-dark:#2a3442; --accent-soft:rgba(18,24,32,.06); --accent-text:#121820; --on-accent:#FFFFFF;
+    --good:#0b7a4b; --good-soft:rgba(11,122,75,.10);
+    --warn:#8A5A00; --warn-soft:rgba(138,90,0,.10);
+    --bad:#c8283a; --bad-soft:rgba(200,40,58,.09);
+    --focus:#121820;
     --glow-a:transparent; --glow-b:transparent;
     --shadow-card:none;
     --shadow-nav:none;
-    --shadow-pop:0 12px 28px rgba(23,24,30,.12);
+    --shadow-pop:0 12px 28px rgba(18,24,32,.14);
     --shadow-brand:none;
     --brand-gradient:var(--accent);
 }
@@ -206,8 +208,8 @@ details.card > :not(summary):first-of-type { margin-top:10px; }
 
 /* Anel da alocação: uma fatia por par (∝ valor da posição) com canto arredondado e vão fino; legenda clicável embaixo.
    Cores: 5 matizes em ordem fixa, dessaturadas no tom da paleta (violeta, âmbar, verde-água, rosa, azul): vizinhas diferem em matiz e em luminosidade. */
-:root { --ring-1:#9a8cf0; --ring-2:#cf9f55; --ring-3:#4fb3a0; --ring-4:#d47a8f; --ring-5:#6f97d6; --ring-rest:#4a4e5c; }
-:root[data-theme="light"] { --ring-1:#6b56d6; --ring-2:#a8741f; --ring-3:#1f8a76; --ring-4:#b8506a; --ring-5:#3f6fb8; --ring-rest:#c9c5bb; }
+:root { --ring-1:#E8EEF6; --ring-2:#AEB8C6; --ring-3:#7E8A9B; --ring-4:#566273; --ring-5:#3A4452; --ring-rest:#262E3A; }
+:root[data-theme="light"] { --ring-1:#121820; --ring-2:#3E4857; --ring-3:#6B7686; --ring-4:#98A2B0; --ring-5:#BCC4CF; --ring-rest:#DDE2E9; }
 .ring-list { list-style:none; display:flex; flex-direction:column; gap:2px; margin-top:12px; font-size:13px; }
 .ring-list li { display:flex; align-items:center; gap:8px; } .ring-list i { width:10px; height:10px; border-radius:50%; background:var(--c); flex:none; }
 .ring-list li.rest { padding:6px 8px; }

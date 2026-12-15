@@ -758,8 +758,9 @@ def test_ring_card_badges_and_legs_list():
     assert 'class="ring-row" data-symbol="${esc(p.symbol)}" aria-pressed="false"' in js   # legenda clicavel (teclado incluso)
     assert "ring-badge" not in js and "ring-mk" not in js and "i % 5" not in js           # cor nunca repete em ciclo
     assert "$('ring-card').addEventListener('pointerover'" in js and "if (e.pointerType !== 'mouse') return;" in js
-    assert ":root { --ring-1:#9a8cf0; --ring-2:#cf9f55; --ring-3:#4fb3a0; --ring-4:#d47a8f; --ring-5:#6f97d6; --ring-rest:#4a4e5c; }" in css
-    assert ':root[data-theme="light"] { --ring-1:#6b56d6;' in css and "#ring-segs.focus .ring-seg:not(.on) { opacity:.28; }" in css
+    # Mesa: alocação monocromática (cor só em ganho/perda), rampa da tinta clara ao fundo; o claro inverte a rampa
+    assert ":root { --ring-1:#E8EEF6; --ring-2:#AEB8C6; --ring-3:#7E8A9B; --ring-4:#566273; --ring-5:#3A4452; --ring-rest:#262E3A; }" in css
+    assert ':root[data-theme="light"] { --ring-1:#121820;' in css and "#ring-segs.focus .ring-seg:not(.on) { opacity:.28; }" in css
     assert ".ring-seg { fill:var(--c); stroke:var(--c); stroke-width:8; stroke-linejoin:round;" in css and ".ring-seg.sel" not in css   # o par escolhido nao vira mais contorno tracejado
     assert '<circle class="ring-orbit" cx="160" cy="160" r="107"/>' in ring and "RING_RO = 147, RING_RI = 121" in js
 
@@ -2309,7 +2310,9 @@ def test_navigation_one_name_per_page_title_tabbar_and_compact_balance():
     assert "Dashboard</span>" not in html and "Par ativo" not in html and ">Geral<" not in html
     # as páginas que não cabem na barra abrem pelo "Mais" (a mesma gaveta do ☰), que fica marcado quando a página atual é uma delas
     assert '<button type="button" id="tab-more" aria-controls="sidebar" aria-expanded="false"' in tabbar and ">Mais</button>" in tabbar
-    assert "[$('sidebar-toggle'), $('tab-more')].forEach(b => b.addEventListener('click', () => setSidebar(!document.body.classList.contains('nav-open'))));" in js
+    # Mesa: o "Mais" abre a gaveta; o ☰ do topo também, exceto no desktop, onde recolhe/expande o trilho de ícones
+    assert "$('tab-more').addEventListener('click', () => setSidebar(!document.body.classList.contains('nav-open')));" in js
+    assert "$('sidebar-toggle').addEventListener('click', () => { if (sideDesk.matches) setFolded(!isFolded()); else setSidebar(!document.body.classList.contains('nav-open')); });" in js
     assert "$('tab-more').classList.toggle('on', !$$('.tabbar a').some(a => a.dataset.page === name));" in js
     assert ".tabbar a, .tabbar button { flex:1;" in mobile and ".tabbar a.on, .tabbar button.on {" in shell
     # "Posições" não é página: saiu do menu; o link direto para o card continua valendo e marca o item da página
@@ -2392,10 +2395,10 @@ def test_visual_consistency_fonts_live_test_limit_calendar_and_mobile_header():
     app_src = open("trading_bot/web/app.py", encoding="utf-8").read()
     # 1) o canvas só usa fontes que o site carrega: família inexistente cai na serifada do navegador
     families = set(re.findall(r"@font-face \{ font-family:'([^']+)'", css))
-    assert {"Plus Jakarta Sans", "JetBrains Mono"} <= families and "IBM Plex" not in js
-    assert """const MONO = "'JetBrains Mono', ui-monospace, monospace", SANS = "'Plus Jakarta Sans', system-ui, sans-serif";""" in js
+    assert {"IBM Plex Sans Condensed", "IBM Plex Mono"} <= families and "JetBrains" not in js and "Jakarta" not in js
+    assert """const MONO = "'IBM Plex Mono', ui-monospace, monospace", SANS = "'IBM Plex Sans Condensed', system-ui, sans-serif";""" in js
     assert "titleFont: { family: SANS, size: 11 }, bodyFont: { family: MONO, size: 11 } });" in js
-    assert """document.fonts.load("12px 'JetBrains Mono'").then(() => Object.values(charts).forEach(""" in js   # redesenha quando a fonte chega
+    assert """document.fonts.load("12px 'IBM Plex Mono'").then(() => Object.values(charts).forEach(""" in js   # redesenha quando a fonte chega
     # 2) "Teste ao vivo" usa o limite de queda real da conta (o mesmo do painel de risco)
     assert 'data["forward_test"] = forward_test.with_dd_limit(data.get("forward_test"), stop["limit_pct"], stop["floor_usd"])' in app_src
     assert 'a maior queda ficar abaixo de <span id="ft-lim">20%</span>.' in html
