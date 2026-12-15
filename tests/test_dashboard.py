@@ -1711,6 +1711,24 @@ def test_collect_forward_test_martingale_soma_todos_os_trades_do_store(monkeypat
     assert out["restart"] is None
 
 
+def test_drawdown_card_uses_the_martingale_stop_peak_not_the_legacy_one(monkeypatch):
+    """Conta 1 em 15/12: bot.peak_equity legado $11.243,71 (nunca zerado) vs pico do stop $9.278,20 (zerado no stop):
+    a queda atual e o banner de Risco têm de falar do mesmo pico do card do stop, senão "17,8%" falso contra 15,2% de folga."""
+    monkeypatch.setattr(global_config, "STRATEGY", "martingale_hedge", raising=False)
+    monkeypatch.setattr(global_config, "FORWARD_TEST_RESTART_AT", "", raising=False)
+    rows = [{"strategy_type": "martingale_hedge", "symbol": "ADAUSDT", "exit_at": "2026-12-01T10:00:00+00:00", "pnl_net": 1900.0},
+            {"strategy_type": "martingale_hedge", "symbol": "ADAUSDT", "exit_at": "2026-12-10T10:00:00+00:00", "pnl_net": -2100.0}]
+    summary = {"last_balance": 9240.0, "unrealized_pnl": 0.0}
+    bot = SimpleNamespace(trade_store=_fake_store(rows), peak_equity=11243.71, martingale=SimpleNamespace(peak=9278.20))
+    out = dashboard_data.collect_forward_test(bot, summary)
+    assert out["peak_equity"] == pytest.approx(9278.20)                  # nem o legado nem o topo da curva realizada
+    assert out["drawdown_pct"] == pytest.approx((9278.20 - 9240.0) / 9278.20 * 100)
+    worker = SimpleNamespace(trade_store=_fake_store(rows), peak_equity=11243.71, _state={"martingale_peak_equity": 9278.20})
+    assert dashboard_data.collect_forward_test(worker, summary)["peak_equity"] == pytest.approx(9278.20)
+    legacy = SimpleNamespace(trade_store=_fake_store(rows), peak_equity=11243.71)   # fora do martingale: como antes
+    assert dashboard_data.collect_forward_test(legacy, summary)["peak_equity"] == pytest.approx(11340.0)   # topo da curva realizada (9.440 + 1.900)
+
+
 def test_collect_forward_test_donchian_mantem_filtro_de_estrategia_e_janela(monkeypatch):
     monkeypatch.setattr(global_config, "STRATEGY", "donchian_4h", raising=False)
     monkeypatch.setattr(global_config, "FORWARD_TEST_RESTART_AT", "", raising=False)

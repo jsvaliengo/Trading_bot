@@ -197,7 +197,8 @@ def collect_forward_test(bot, summary: Optional[Dict[str, Any]] = None) -> Dict[
     restart = _forward_test_restart() if donchian else None
     start_iso = ft.START_ISO if donchian or not rows else str(rows[0].get("exit_at"))
     summary = summary or {}
-    peak = _safe_float(getattr(bot, "peak_equity", 0.0) or 0.0)
+    mart_peak = _martingale_peak(bot)
+    peak = mart_peak or _safe_float(getattr(bot, "peak_equity", 0.0) or 0.0)
     equity = summary.get("last_balance")
     base = None
     if equity is not None:
@@ -212,10 +213,20 @@ def collect_forward_test(bot, summary: Optional[Dict[str, Any]] = None) -> Dict[
         base_equity=base,
         equity_now=_safe_float(equity) if equity is not None else None,
         peak_equity=peak or None,
+        peak_fixed=bool(mart_peak),
         start_iso=start_iso,
         restart_iso=restart,
         dd_limit_pct=_safe_float(getattr(config, "DONCHIAN_MAX_DRAWDOWN_PERCENT", ft.DD_LIMIT_PCT), ft.DD_LIMIT_PCT),
     )
+
+
+def _martingale_peak(bot) -> float:
+    """Pico do stop de portfólio do martingale (o mesmo do card do stop; o stop o zera), 0 fora do martingale.
+    bot.peak_equity do processo é o pico legado do drawdown, nunca zerado: com ele a queda atual saía falsa."""
+    runner = getattr(bot, "martingale", None)
+    if runner is not None and getattr(runner, "peak", None) is not None:
+        return _safe_float(runner.peak)
+    return _safe_float((getattr(bot, "_state", None) or {}).get("martingale_peak_equity"))   # WorkerAccount
 
 
 def _forward_test_restart() -> Optional[str]:
@@ -379,7 +390,7 @@ def collect_health(bot, summary: Optional[Dict[str, Any]] = None) -> Dict[str, A
     paused = bool(summary.get("paused", getattr(bot, "paused", False)))
     reason = None
     if paused:
-        peak = _safe_float(getattr(bot, "peak_equity", 0.0))
+        peak = _martingale_peak(bot) or _safe_float(getattr(bot, "peak_equity", 0.0))
         eq = getattr(bot, "last_drawdown_equity", None)
         limit = _safe_float(getattr(config, "DONCHIAN_MAX_DRAWDOWN_PERCENT", 20.0), 20.0)
         if eq is not None and peak > 0 and (peak - _safe_float(eq)) / peak * 100.0 >= limit:
