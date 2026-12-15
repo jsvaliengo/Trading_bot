@@ -994,3 +994,15 @@ body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi-v { font-size
 .coin-row label:hover { background:color-mix(in srgb, var(--bg-elevated) 60%, transparent); }
 .coin-row label:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:-2px; box-shadow:none; }
 .coin-row.off label { background:none; border-style:solid; }
+/* coluna do controle rápido + saúde da banca: alinhada ao topo, cada cartão na altura do próprio conteúdo
+   (sobra espaço abaixo da coluna, nunca dentro dos cartões); a coluna do pulso segue esticando junto do gráfico */
+.ov-col:has(> #ctl-card) { align-self:start; }
+.ov-col:has(> #ctl-card) > .card { flex:none; }
+.ov-col:has(> #ctl-card) #gauge-card .g-legend { margin-top:16px; padding-top:0; }
+/* posições "Detalhado": com o cartão estreito (ao lado da coluna lateral), uma perna por linha; valores quebram em vez de "…" */
+#legs-card { container-type:inline-size; }
+@container (width < 860px) {
+    #mg-list:not(.compact) { grid-template-columns:1fr; }
+    #mg-list:not(.compact) > :last-child:nth-child(odd) { grid-column:auto; }
+}
+.leg-grid dd { white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:anywhere; }
