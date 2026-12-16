@@ -1563,10 +1563,11 @@
     const EMAS = [5, 10, 20, 50], EMA_COLORS = ['#cf9f55', '#c47f5e', '#9a8cf0'];   // EMA 50 usa --accent
     let cg = null;   // { sym, api, candles, vol, emas: [series], lines: [priceLine], timer }
     const ema = (closes, n) => { const k = 2 / (n + 1); let v = null; return closes.map(c => (v = v === null ? c : c * k + v * (1 - k))); };
-    // Um gráfico (modal 1m e aba Mercado usam o mesmo): velas + volume + EMAs; `scale` guarda os níveis das pernas
-    // pra escala incluí-los (linhas de preço não entram no autoscale por padrão).
+    // Um gráfico (modal 1m, aba Mercado e Visão geral usam o mesmo): velas + volume + EMAs. A escala segue só as velas
+    // (linhas de preço não entram no autoscale); o detalhe das pernas e níveis fica na legenda HTML do canto.
     function buildChart(box) {
-        const g = { lines: [], scale: [], loaded: false, dec: 5 };
+        const g = { lines: [], loaded: false, dec: 5 };
+        g.legend = box.appendChild(document.createElement('div')); g.legend.className = 'ch-legend'; g.legend.hidden = true;
         const api = g.api = LightweightCharts.createChart(box, {
             autoSize: true, localization: { locale: 'pt-BR', priceFormatter: (v) => fmt.num(v, g.dec) },
             layout: { background: { type: 'solid', color: cssv('--bg-card') }, textColor: cssv('--text-muted'), fontSize: 12, fontFamily: MONO },
@@ -1577,9 +1578,7 @@
                 vertLine: { color: cssv('--text-muted'), width: 1, style: 3, labelBackgroundColor: cssv('--bg-elevated') },
                 horzLine: { color: cssv('--text-muted'), width: 1, style: 3, labelBackgroundColor: cssv('--bg-elevated') } },
         });
-        g.candles = api.addCandlestickSeries({ upColor: cssv('--good'), downColor: cssv('--bad'), borderVisible: false, wickUpColor: cssv('--good'), wickDownColor: cssv('--bad'), priceFormat: { type: 'price', precision: 5, minMove: 0.00001 },
-            autoscaleInfoProvider: (orig) => { const r = orig(); if (!r || !r.priceRange || !g.scale.length) return r;
-                return { ...r, priceRange: { minValue: Math.min(r.priceRange.minValue, ...g.scale), maxValue: Math.max(r.priceRange.maxValue, ...g.scale) } }; } });
+        g.candles = api.addCandlestickSeries({ upColor: cssv('--good'), downColor: cssv('--bad'), borderVisible: false, wickUpColor: cssv('--good'), wickDownColor: cssv('--bad'), priceFormat: { type: 'price', precision: 5, minMove: 0.00001 } });
         g.vol = api.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: 'vol', lastValueVisible: false, priceLineVisible: false });
         api.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 }, visible: false });
         g.emas = EMAS.map((n, i) => api.addLineSeries({ color: EMA_COLORS[i] || cssv('--accent'), lineWidth: 1, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false }));
@@ -1597,26 +1596,35 @@
         g.loaded = true;
         if (firstView) g.api.timeScale().setVisibleLogicalRange({ from: candles.length - 90, to: candles.length + 6 });
     }
-    // Linhas das pernas do par: média (qtd · P&L), alvo, degrau seguinte e stop (cores da régua); o empate fica só na régua.
-    function chartLevels(g, sym) {
-        if (!g || !g.loaded) return;
-        g.lines.forEach(l => g.candles.removePriceLine(l)); g.lines = []; g.scale = [];
-        const legs = ((state.live && state.live.martingale && state.live.martingale.legs) || []).filter(l => l.symbol === sym && isNum(l.avg_price));
-        const positions = (state.live && state.live.positions) || [];
-        const LS = LightweightCharts.LineStyle, add = (price, color, title, style, width, offscale) => {
-            if (!isNum(price)) return;
-            g.lines.push(g.candles.createPriceLine({ price, color, title, lineWidth: width || 1, lineStyle: style, axisLabelVisible: true }));
-            if (!offscale) g.scale.push(price);
-        };
+    // Legenda do gráfico: uma linha por perna (lado, qtd, P&L, entrada) e depois alvo/degrau/stop do maior preço pro menor.
+    const chartLegendRows = (legs, positions) => {
+        const sg = (v) => (v >= 0 ? '+' : '−'), rows = [], lv = [];
         for (const l of legs) {
             const long = l.side === 'LONG', pos = positions.find(p => p.symbol === l.symbol && p.side === l.side) || {};
-            const pnl = isNum(l.unrealized_pnl_usd) ? ` ${l.unrealized_pnl_usd >= 0 ? '+' : '−'}${fmt.num(Math.abs(l.unrealized_pnl_usd), 4)} USDT${isNum(pos.unrealized_pnl_percent) ? ` (${pos.unrealized_pnl_percent >= 0 ? '+' : '−'}${fmt.num(Math.abs(pos.unrealized_pnl_percent), 2)}%)` : ''}` : '';
-            add(l.avg_price, long ? cssv('--good') : cssv('--bad'), `${long ? '' : '−'}${fmt.price(l.quantity)}${pnl}`, LS.Solid, 2);
-            add(l.tp_price, cssv('--good'), `Alvo ${l.side}`, LS.Dashed);
-            add(l.next_add_price, cssv('--warn'), `Degrau ${l.level + 1} ${l.side}`, LS.Dashed);
-            add(l.stop_price, cssv('--bad'), `Stop ${l.side}`, LS.LargeDashed, 1, true);   // stop pode estar longe: não estica a escala
+            const pnl = isNum(l.unrealized_pnl_usd) ? ` · ${sg(l.unrealized_pnl_usd)}${fmt.num(Math.abs(l.unrealized_pnl_usd), 4)} USDT${isNum(pos.unrealized_pnl_percent) ? ` (${sg(pos.unrealized_pnl_percent)}${fmt.num(Math.abs(pos.unrealized_pnl_percent), 2)}%)` : ''}` : '';
+            rows.push({ cls: long ? 'pos' : 'neg', text: `${l.side} ${fmt.price(l.quantity)}${pnl} @ ${fmt.price(l.avg_price)}` });
+            if (isNum(l.tp_price)) lv.push({ cls: 'pos lvl', price: l.tp_price, text: `Alvo ${l.side}` });
+            if (isNum(l.next_add_price)) lv.push({ cls: 'warn lvl', price: l.next_add_price, text: `Degrau ${l.level + 1} ${l.side}` });
+            if (isNum(l.stop_price)) lv.push({ cls: 'neg lvl', price: l.stop_price, text: `Stop ${l.side}` });
         }
-        g.candles.applyOptions({ autoscaleInfoProvider: g.candles.options().autoscaleInfoProvider });   // reavalia a escala com os níveis novos
+        return rows.concat(lv.sort((a, b) => b.price - a.price).map(x => ({ cls: x.cls, text: `${x.text} ${fmt.price(x.price)}` })));
+    };
+    // Linhas das pernas do par (média, alvo, degrau seguinte e stop; cores da régua) só com a etiqueta de preço no eixo.
+    function chartLevels(g, sym) {
+        if (!g || !g.loaded) return;
+        g.lines.forEach(l => g.candles.removePriceLine(l)); g.lines = [];
+        const legs = ((state.live && state.live.martingale && state.live.martingale.legs) || []).filter(l => l.symbol === sym && isNum(l.avg_price));
+        const LS = LightweightCharts.LineStyle, add = (price, color, style) => {
+            if (isNum(price)) g.lines.push(g.candles.createPriceLine({ price, color, title: '', lineWidth: 1, lineStyle: style, axisLabelVisible: true }));
+        };
+        for (const l of legs) {
+            add(l.avg_price, l.side === 'LONG' ? cssv('--good') : cssv('--bad'), LS.Solid);
+            add(l.tp_price, cssv('--good'), LS.Dashed);
+            add(l.next_add_price, cssv('--warn'), LS.Dashed);
+            add(l.stop_price, cssv('--bad'), LS.LargeDashed);
+        }
+        const rows = chartLegendRows(legs, (state.live && state.live.positions) || []);
+        g.legend.innerHTML = rows.map(r => `<div class="${r.cls}">${esc(r.text)}</div>`).join(''); g.legend.hidden = !rows.length;
     }
     async function chartLoad() {
         if (!cg) return;
