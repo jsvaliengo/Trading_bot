@@ -2068,6 +2068,8 @@
             return `<tr><td class="idx">${i + 1}</td><td class="sans">${coinCell(sym, `USDT perp`)} <span class="side mini ${cl[sc.color] || 'u'}" title="score da estratégia">${esc(sc.color === 'green' ? 'verde' : sc.color === 'yellow' ? 'amarelo' : sc.color === 'red' ? 'vermelho' : '—')}</span></td><td class="r">${fmt.price(q.last)}</td><td class="r ${cls(ch)}">${fmt.pct(ch)}</td><td><span class="wspark"><canvas id="watch-spark-${esc(coinBase(sym))}"></canvas></span></td><td class="r"><span class="star${act.includes(sym) ? ' on' : ''}" title="${act.includes(sym) ? 'par ativo no robô' : 'fora do robô'}">${act.includes(sym) ? '★' : '☆'}</span></td></tr>`; }).join('');
         syms.forEach(sym => { const sp = (ov.mini[sym] || {}).spark || []; sparkline(`watch-spark-${coinBase(sym)}`, sp, sp.length > 1 && sp[sp.length - 1] < sp[0] ? p.bad : p.good); });
     }
+    // valor redondo da faixa (1ª ordem, stop) na moeda principal: "$24" ou "R$ 130"
+    const money0 = (v) => (fmt.curSym() === 'R$' ? 'R$ ' : '$') + fmt.num(fmt.cur(v), 0);
     // Controle rápido: estado dos botões (os handlers são os mesmos data-action), ciclos novos e parâmetros da faixa
     function renderCtl(m, s, credits) {
         const prm = m.params || {}, sheet = m.sheet || {}, row = sheet.rows && sheet.current != null ? sheet.rows[sheet.current] : null;
@@ -2075,8 +2077,8 @@
         $('ctl-cycles').innerHTML = `<i class="tg${cycles ? ' on' : ''}" aria-hidden="true"></i>${cycles ? 'ligado' : 'desligado'}`; $('ctl-cycles').className = cycles ? 'pos' : 'neg';
         $('ctl-lev').textContent = isNum(prm.leverage) ? `${prm.leverage}×` : '—';
         $('ctl-pair').textContent = activePairs().map(coinBase).join(', ') || '—';
-        $('ctl-first').textContent = isNum(prm.first_order_usdt) ? `$${fmt.num(prm.first_order_usdt, 0)}${prm.double_first ? ' ×2' : ''}` : '—';
-        $('ctl-stop').textContent = isNum(prm.stop_loss_usdt) && prm.stop_loss_usdt > 0 ? `$${fmt.num(prm.stop_loss_usdt, 0)}` : (isNum(m.portfolio_stop_equity) ? fmt.money(m.portfolio_stop_equity) : '—');
+        $('ctl-first').textContent = isNum(prm.first_order_usdt) ? `${money0(prm.first_order_usdt)}${prm.double_first ? ' ×2' : ''}` : '—';
+        $('ctl-stop').textContent = isNum(prm.stop_loss_usdt) && prm.stop_loss_usdt > 0 ? money0(prm.stop_loss_usdt) : (isNum(m.portfolio_stop_equity) ? fmt.money(m.portfolio_stop_equity) : '—');
         $('ctl-band').textContent = row ? `${fmt.flat(row[1])} USDT` : 'Abaixo da 1ª';
         $('ctl-close').disabled = !(state.live && (state.live.positions || []).length);
     }
