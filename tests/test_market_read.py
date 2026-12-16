@@ -33,7 +33,7 @@ def test_parse_rss_and_headlines_window_limit_and_feed_failure():
     assert mr.parse_rss(b"<rss><channel><item><title>sem data</title></item></channel></rss>", "X") == []
 
     def fetch(url):
-        if "cointelegraph" in url:
+        if "coindesk" not in url:
             raise TimeoutError("fora do ar")
         return xml
     got = mr.headlines(now=NOW, fetch=fetch)

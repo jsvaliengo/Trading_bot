@@ -27,7 +27,8 @@ from . import pricing
 
 logger = logging.getLogger(__name__)
 
-FEEDS = (("CoinDesk", "https://www.coindesk.com/arc/outboundfeeds/rss/"), ("Cointelegraph", "https://cointelegraph.com/rss"))
+FEEDS = (("CoinDesk", "https://www.coindesk.com/arc/outboundfeeds/rss/"), ("Cointelegraph", "https://cointelegraph.com/rss"),
+         ("Decrypt", "https://decrypt.co/feed"))
 FEED_TIMEOUT_S = 5.0
 MAX_HEADLINES, HEADLINE_HOURS, HEADLINE_CHARS = 15, 6, 160
 RESUMO_CHARS = 140
