@@ -123,9 +123,9 @@ h1, h2, h3, .card-head h2, .headline-t { font-family:var(--font-display); font-w
 .top { display:flex; align-items:center; flex-wrap:nowrap; }
 .top > * { flex:none; }
 .top > .hero { display:none; }
-.top-id { gap:6px; }
+.top-id { flex:0 1 auto; min-width:0; gap:6px; }   /* encolhe (corta) em vez de empurrar o topo para fora da tela */
 .top-id:not(:has(> :not([hidden]):not(.top-title))) { display:none; }
-.ticker { flex:1 1 auto; min-width:0; overflow:hidden; border-radius:999px; background:var(--bg-card); box-shadow:inset 0 1px 0 var(--hl); height:38px; display:flex; align-items:center;
+.ticker { flex:1 1 0; min-width:0; overflow:hidden; border-radius:999px; background:var(--bg-card); box-shadow:inset 0 1px 0 var(--hl); height:38px; display:flex; align-items:center;
     -webkit-mask-image:linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image:linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
 .ticker[hidden] { display:none; }
 .ticker-track { display:flex; width:max-content; animation:orb-tk 70s linear infinite; }
@@ -239,6 +239,12 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-gauge { display:none; }
 
 /* o lado direito do herói: a faixa de KPIs vira saldo enorme + 3 números + linha de risco */
 .orb-hero .kpis-top { background:none; border:0; border-radius:0; box-shadow:none; display:grid; grid-template-columns:1.3fr 1fr 1fr 1fr; grid-template-areas:"eq eq eq eq" "pnl net av un" "rk rk rk rk"; gap:0; padding:28px 32px 24px; align-content:start; }
+/* herói estreito (menu aberto em tela média): KPIs em 2 colunas, como abaixo de 1180px; 4 colunas não cabem e o herói corta */
+.orb-hero { container-type:inline-size; }
+@container (width < 1100px) {
+    .orb-hero .kpis-top { grid-template-columns:repeat(2, minmax(0,1fr)); grid-template-areas:"eq eq" "pnl net" "av un" "rk rk"; }
+    .orb-hero .kpis-top > .kpi:has(#kpi-avail) { border-left:0 !important; } .orb-hero .kpis-top > .kpi:has(#kpi-avail) .kpi-h { padding-left:0; }
+}
 .orb-hero .kpis-top .kpi { min-height:0; background:none; box-shadow:none; border-radius:0; overflow:visible; }
 .orb-hero .kpis-top > .kpi:has(#kpi-equity) { grid-area:eq; }
 .orb-hero .kpis-top > .kpi:has(#kpi-pnl) { grid-area:pnl; }

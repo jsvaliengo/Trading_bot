@@ -75,13 +75,13 @@ b, strong { font-weight:600; }
 .top .acct:hover, .top .acct:focus-within { border:0; }
 .top .acct .acct-sel { font-size:13px; font-weight:600; padding:4px 22px 4px 0; max-width:220px; background-color:transparent; }
 .top .acct .acct-sel:hover { color:var(--text); }
-.top-id { flex:none; gap:6px; padding:0 10px; overflow:visible; }
+.top-id { flex:0 1 auto; min-width:0; gap:6px; padding:0 10px; }   /* encolhe (corta) em vez de empurrar o topo para fora da tela */
 .top-id:not(:has(> :not([hidden]):not(.top-title))) { display:none; }
 .top .chip, .top .tag { height:22px; padding:0 7px; font-size:12px; font-weight:500; border-radius:0; line-height:1; }
 .top .chip { border:1px solid var(--border-strong); background:transparent; color:var(--text-dim); }
 .tag, .badge, .spill, .verdict, .env, .side, .kpi-d { border-radius:0; }
 /* letreiro de cotações: duas cópias rodando em 60s; para no mouse/foco e com movimento reduzido */
-.ticker { flex:1 1 auto; min-width:0; overflow:hidden; border-left:1px solid var(--border); -webkit-mask-image:linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); mask-image:linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
+.ticker { flex:1 1 0; min-width:0; overflow:hidden; border-left:1px solid var(--border); -webkit-mask-image:linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); mask-image:linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
 .ticker-track { display:flex; width:max-content; animation:mesa-tk 60s linear infinite; }
 .ticker:hover .ticker-track { animation-play-state:paused; }
 .tk-run { display:flex; gap:22px; padding:0 22px 0 14px; }
