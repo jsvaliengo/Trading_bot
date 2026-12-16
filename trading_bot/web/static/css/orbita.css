@@ -355,7 +355,8 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 #legs-card .pills .btn:not(.btn-danger) { background:var(--bg-s3); border:0; box-shadow:inset 0 1px 0 var(--hl2); color:var(--text); }
 #legs-card .pills .btn:disabled { opacity:.4; }
 #mg-list { display:block; margin-top:8px; }
-.orb-pos { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(300px,1fr); border-top:1px solid var(--border); }
+/* 780px = 6 anéis de ~119px (o máximo é 12 pares = 2 linhas); o resto vai para o detalhe. 62% = a proporção antiga em telas menores */
+.orb-pos { display:grid; grid-template-columns:minmax(0, min(780px, 62%)) minmax(300px,1fr);border-top:1px solid var(--border); }
 .orb-grid-w { min-width:0; padding:14px 18px 18px; display:flex; flex-direction:column; }
 .orbs { display:grid; grid-template-columns:repeat(auto-fill, minmax(112px, 1fr)); gap:6px; }
 .orb { position:relative; display:flex; flex-direction:column; align-items:center; padding:10px 4px 12px; border:0; border-radius:var(--radius-in); background:transparent; color:var(--text); font:inherit; cursor:pointer; }
