@@ -73,6 +73,9 @@
         _brl(usd, signed) { const b = usd * fxRate(), s = sgn(b), sign = s < 0 ? '−' : (signed && s > 0 ? '+' : ''); return sign + Math.abs(b).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); },
         // valor em USD formatado na moeda principal escolhida
         money(v, o = {}) { if (!isNum(v)) return '—'; return inBrl() ? fmt._brl(v, o.signed) : fmt._usd(v, o.signed); },
+        // valor em USD convertido p/ a moeda principal, sem símbolo (células compactas, eixos)
+        cur(v) { return inBrl() ? v * fxRate() : v; },
+        curSym() { return inBrl() ? 'R$' : 'US$'; },
         // o mesmo valor na outra moeda ("≈ ..."); '' sem cotação, aí o texto some
         moneyAlt(v) { if (!isNum(v) || fxRate() === null) return ''; return '≈ ' + (inBrl() ? fmt._usd(v) : fmt._brl(v)); },
         pct(v, d = 2, signed = true) { if (!isNum(v)) return '—'; const z = sgn(v, d), s = z < 0 ? '−' : (signed && z > 0 ? '+' : ''); return s + Math.abs(Number(v)).toFixed(d).replace('.', ',') + '%'; },
@@ -580,7 +583,7 @@
                     title: (items) => fmt.dateTime(items[0].parsed.x),
                     label: (it) => it.raw.ev ? evLabel(it.raw.ev, it.parsed.y) : it.raw.t ? `${it.raw.t.symbol} ${it.raw.t.side} ${fmt.money(it.raw.t.pnl_net, { signed: true })} (${fmt.r(it.raw.t.r_multiple)})` : `saldo total ${fmt.money(it.parsed.y)}`,
                 } } },
-                scales: { x: { ...timeScale(p, false), ...xb }, y: { position: 'right', ticks: { color: p.mut, font: tickFont, maxTicksLimit: 5, callback: v => '$' + fmt.num(v, 0) }, grid: { color: p.grid } } } },
+                scales: { x: { ...timeScale(p, false), ...xb }, y: { position: 'right', ticks: { color: p.mut, font: tickFont, maxTicksLimit: 5, callback: v => (inBrl() ? 'R$ ' : '$') + fmt.num(fmt.cur(v), 0) }, grid: { color: p.grid } } } },
         });
         charts.dd = new Chart(elD, {
             type: 'line', data: { datasets: [dsDD] }, plugins: [evLines],
@@ -1230,7 +1233,8 @@
         try {
             const r = await fetch('/api/pnl_report' + pnlQuery(), { credentials: 'include' }); if (!r.ok) throw new Error('HTTP ' + r.status);
             state.pnl = await r.json();
-            if (state.pnl.fx) state.fx = state.pnl.fx;
+            const hadFx = fxRate() !== null; if (state.pnl.fx) state.fx = state.pnl.fx;
+            if (!hadFx) histOnFx();
             try { renderPnl(state.pnl); } catch (err) { console.error('render do P&L falhou', err); }
             if (!accountHasBot()) renderRoPnl(state.pnl);
         } catch (err) { console.warn('P&L falhou:', err); $('pnl-sub').textContent = 'sem resposta do servidor'; }
@@ -1505,6 +1509,7 @@
         state.live = l;
         const hadFx = isNum(state.fx && state.fx.usd_brl); if (l.fx) state.fx = l.fx;
         if (!hadFx && isNum(state.fx && state.fx.usd_brl) && state.pnl) try { renderPnl(state.pnl); } catch (err) { console.error('render do P&L falhou', err); }
+        if (!hadFx) histOnFx();
         try { renderLive(l); } catch (err) { console.error('render falhou', err); }
         try { renderCredits(l.credits); } catch (err) { console.error('render dos créditos falhou', err); }
         try { coinsLive(); } catch (err) { console.error('render das moedas falhou', err); }
@@ -1517,6 +1522,8 @@
         if (lastClosed !== null && closed !== lastClosed) fetchHistory();
         lastClosed = closed;
     }
+    // 1ª cotação chegou depois do histórico (Pulso, Atividade, Desempenho): redesenha na moeda escolhida
+    function histOnFx() { if (fxRate() !== null && state.hist && inBrl()) try { renderHistory(state.hist); } catch (err) { console.error('render do histórico falhou', err); } }
     async function fetchHistory() {
         try {
             const r = await fetch('/api/history', { credentials: 'include' }); if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -1535,6 +1542,7 @@
         if (state.pnl) renderPnl(state.pnl);
         if (state.sim) renderSim(state.sim);
         if (state.plan) renderPlan(state.plan);
+        chartSync();   // legenda das pernas no gráfico do par
     });
     function initChips() {
         $$('.chips .chip').forEach(b => b.addEventListener('click', () => {
@@ -1601,7 +1609,7 @@
         const sg = (v) => (v >= 0 ? '+' : '−'), rows = [], lv = [];
         for (const l of legs) {
             const long = l.side === 'LONG', pos = positions.find(p => p.symbol === l.symbol && p.side === l.side) || {};
-            const pnl = isNum(l.unrealized_pnl_usd) ? ` · ${sg(l.unrealized_pnl_usd)}${fmt.num(Math.abs(l.unrealized_pnl_usd), 4)} USDT${isNum(pos.unrealized_pnl_percent) ? ` (${sg(pos.unrealized_pnl_percent)}${fmt.num(Math.abs(pos.unrealized_pnl_percent), 2)}%)` : ''}` : '';
+            const pnl = isNum(l.unrealized_pnl_usd) ? ` · ${inBrl() ? fmt._brl(l.unrealized_pnl_usd, true) : `${sg(l.unrealized_pnl_usd)}${fmt.num(Math.abs(l.unrealized_pnl_usd), 4)} USDT`}${isNum(pos.unrealized_pnl_percent) ? ` (${sg(pos.unrealized_pnl_percent)}${fmt.num(Math.abs(pos.unrealized_pnl_percent), 2)}%)` : ''}` : '';
             rows.push({ cls: long ? 'pos' : 'neg', text: `${l.side} ${fmt.price(l.quantity)}${pnl} @ ${fmt.price(l.avg_price)}` });
             if (isNum(l.tp_price)) lv.push({ cls: 'pos lvl', price: l.tp_price, text: `Alvo ${l.side}` });
             if (isNum(l.next_add_price)) lv.push({ cls: 'warn lvl', price: l.next_add_price, text: `Degrau ${l.level + 1} ${l.side}` });
@@ -2100,21 +2108,23 @@
     }
     const dayKey = (iso) => { const d = fmt._tz(iso); return d ? d.toISOString().slice(0, 10) : null; };
     const lastDays = (n) => { const out = []; for (let i = n - 1; i >= 0; i--) { const d = fmt._tz(new Date(Date.now() - i * 864e5).toISOString()); out.push(d.toISOString().slice(0, 10)); } return out; };
+    // valor da célula do Pulso na moeda principal, sem o símbolo (cabe na célula; a moeda vai no subtítulo)
+    const pulseNum = (v) => { const c = fmt.cur(v), z = sgn(c, 2); return (z < 0 ? '−' : z > 0 ? '+' : '') + fmt.num(Math.abs(c), 2); };
     // Pulso: P&L líquido por dia (7) × par (até 12) em tabela; fundo da célula ∝ |P&L| (verde/vermelho), linha de total.
     function renderPulse() {
         const days = lastDays(7), byPair = {};
         for (const t of ov.trades) { const k = dayKey(t.exit_time); if (!k || !days.includes(k)) continue; const b = byPair[t.symbol] || (byPair[t.symbol] = {}); b[k] = (b[k] || 0) + (t.pnl_net || 0); }
         const pairs = [...new Set([...activePairs(), ...Object.keys(byPair)])].slice(0, 12);
         const mx = Math.max(0.01, ...pairs.flatMap(p => days.map(d => Math.abs((byPair[p] || {})[d] || 0))));
-        const sn = (v) => (sgn(v, 2) < 0 ? '−' : sgn(v, 2) > 0 ? '+' : '') + fmt.num(Math.abs(v), 2);   // valor em US$ sem o símbolo (cabe na célula)
-        const cell = (v, tip) => { const has = isNum(v) && Math.abs(v) >= 0.005;
-            return `<td class="${has ? cls(v) : 'z'}" style="--k:${has ? (0.12 + 0.6 * Math.abs(v) / mx).toFixed(2) : 0}" title="${esc(tip)}: ${has ? fmt.money(v, { signed: true }) : 'sem operação'}">${has ? sn(v) : '0,00'}</td>`; };
+        const cell = (v, tip) => { const has = isNum(v) && sgn(fmt.cur(v), 2) !== 0;
+            return `<td class="${has ? cls(v) : 'z'}" style="--k:${has ? (0.12 + 0.6 * Math.abs(v) / mx).toFixed(2) : 0}" title="${esc(tip)}: ${has ? fmt.money(v, { signed: true }) : 'sem operação'}">${has ? pulseNum(v) : '0,00'}</td>`; };
         const head = days.map((d, i) => `<th scope="col">${i === days.length - 1 ? 'Hoje' : esc(fmt.day(d).slice(0, 5))}</th>`).join('');
         const body = pairs.map(p => `<tr><th scope="row">${esc(coinBase(p))}</th>${days.map(d => cell((byPair[p] || {})[d], `${coinBase(p)} ${fmt.day(d)}`)).join('')}</tr>`).join('');
         const tot = days.map(d => sum(pairs.map(p => (byPair[p] || {})[d] || 0)));
         $('pulse').innerHTML = pairs.length ? `<table class="pulse-t"><thead><tr><th><span class="sr-only">Par</span></th>${head}</tr></thead><tbody>${body}</tbody>
-            <tfoot><tr><th scope="row">Total</th>${tot.map(v => `<td class="${cls(v)}">${sn(v)}</td>`).join('')}</tr></tfoot></table>`
+            <tfoot><tr><th scope="row">Total</th>${tot.map(v => `<td class="${cls(v)}">${pulseNum(v)}</td>`).join('')}</tr></tfoot></table>`
             : '<span class="empty">Sem operações nos últimos 7 dias.</span>';
+        $('pulse-cs').textContent = `P&L por dia e par, em ${fmt.curSym()}`;
     }
     // Posições (conta sem snapshot do martingale): UM lugar só, uma linha por PAR. LONG e SHORT do mesmo par viram
     // "hedge" com o resultado líquido; o clique abre as pernas alinhadas às mesmas colunas, com contratos, entrada, marca

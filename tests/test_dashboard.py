@@ -1367,7 +1367,8 @@ def test_charts_and_loose_numbers_use_brazilian_format():
     """Eixos dos gráficos (Chart.js e velas), rótulos das linhas de preço e valores da planilha saíam em formato
     americano ("$10000", "0.44800", "15.31 ciclos/dia") ao lado do resto em pt-BR."""
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
-    assert js.count("callback: v => '$' + fmt.num(v, 0) }") == 2 and "Number(v).toFixed(0) }" not in js
+    assert js.count("callback: v => '$' + fmt.num(v, 0) }") == 1 and "Number(v).toFixed(0) }" not in js
+    assert "callback: v => (inBrl() ? 'R$ ' : '$') + fmt.num(fmt.cur(v), 0) }" in js   # eixo do saldo segue o toggle R$
     assert "localization: { locale: 'pt-BR', priceFormatter: (v) => fmt.num(v, g.dec) }" in js and "g.dec = dec;" in js
     assert ".toFixed(4)} USDT" not in js and "fmt.num(Math.abs(l.unrealized_pnl_usd), 4)} USDT" in js
     assert "flat(v) {" in js and "$${r.stop}" not in js and "$${pj.next_bank}" not in js and "$${nxt[1]}" not in js
