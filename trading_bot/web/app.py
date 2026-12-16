@@ -425,10 +425,17 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
     @login_required
     def market_mini():
         """Preço, variação 24h e sparkline (velas 4h) de vários pares de uma vez — visão geral."""
+        from ..ai import market_read
         from . import market
         syms = [x for x in str(request.args.get("symbols") or "").split(",") if x]
         try:
-            return jsonify({"ok": True, "symbols": market.fetch_mini(syms), "btc_trend": market.fetch_btc_trend()})
+            trend = market.fetch_btc_trend()
+            try:
+                read = market_read.current(trend)
+            except Exception as exc:   # leitura da IA é enfeite: nunca derruba as cotações
+                logger.warning(f"Leitura do mercado indisponível: {exc}")
+                read = None
+            return jsonify({"ok": True, "symbols": market.fetch_mini(syms), "btc_trend": trend, "market_read": read})
         except Exception as exc:
             logger.warning(f"Mercado (mini) indisponível: {exc}")
             return jsonify({"ok": False, "error": "Bitget não respondeu"}), 502

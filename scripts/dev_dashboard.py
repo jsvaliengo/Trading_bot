@@ -222,6 +222,12 @@ def fake_btc_trend():
     return {"trend": classify_trend(ch1, ch24), "change_1h_pct": ch1, "change_24h_pct": ch24}
 
 
+def fake_market_read(trend):
+    at = (datetime.now(timezone.utc) - timedelta(minutes=7)).isoformat()
+    return {"bias": "neutro", "resumo": "ETFs seguem com entradas, mas a cautela antes da decisão de juros nos EUA segura o BTC perto da estabilidade.",
+            "at": at, "model": "preview"}
+
+
 def fill_store(path: str, ex: FakeExchange, capital: float):
     """trades.db com um trade fechado por REALIZED_PNL do extrato e um snapshot de equity a cada 2 h."""
     from trading_bot.core.trade_store import TradeStore
@@ -278,6 +284,8 @@ def main() -> None:
         return {"usd_brl": 5.4321, "source": "preview", "pair": "USDT/BRL", "fetched_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat()}
     fx_mod.usd_brl = data_mod.usd_brl = fx
     market_mod.fetch_market, market_mod.fetch_mini, market_mod.fetch_btc_trend = fake_market, fake_mini, fake_btc_trend
+    from trading_bot.ai import market_read as read_mod
+    read_mod.current = fake_market_read   # sem RSS nem Anthropic no preview
 
     # ── conta 1 (admin "demo"): bot deste processo com runner do martingale ──
     from trading_bot.core.martingale import Leg, MartingaleRunner, PairPlan

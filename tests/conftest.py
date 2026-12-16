@@ -40,3 +40,13 @@ def _fx_offline(monkeypatch):
     monkeypatch.setattr(fx.requests, "get", offline)
     monkeypatch.setitem(fx._cache, "next_at", 0.0)
     monkeypatch.setitem(fx._cache, "data", dict(fx.EMPTY))
+
+
+@pytest.fixture(autouse=True)
+def _market_read_off(monkeypatch):
+    """Leitura do mercado por IA nunca chama RSS/Anthropic nos testes (o .env local pode ter a chave)."""
+    from trading_bot.ai import market_read
+    from trading_bot.core.config import config
+
+    monkeypatch.setattr(config, "MARKET_READ_ENABLED", False)
+    monkeypatch.setattr(market_read, "_state", {"tried": 0.0, "good_at": 0.0, "data": None})
