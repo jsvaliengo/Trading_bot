@@ -758,8 +758,9 @@ def test_ring_card_badges_and_legs_list():
     assert 'class="ring-row" data-symbol="${esc(p.symbol)}" aria-pressed="false"' in js   # legenda clicavel (teclado incluso)
     assert "ring-badge" not in js and "ring-mk" not in js and "i % 5" not in js           # cor nunca repete em ciclo
     assert "$('ring-card').addEventListener('pointerover'" in js and "if (e.pointerType !== 'mouse') return;" in js
-    assert ":root { --ring-1:#9887ef; --ring-2:#e76624; --ring-3:#00a888; --ring-4:#d28e05; --ring-5:#e24d8b; --ring-rest:#5d627b; }" in css
-    assert ':root[data-theme="light"] { --ring-1:#6a4ce2;' in css and "#ring-segs.focus .ring-seg:not(.on) { opacity:.28; }" in css
+    # Mesa: alocação monocromática (cor só em ganho/perda), rampa da tinta clara ao fundo; o claro inverte a rampa
+    assert ":root { --ring-1:#E8EEF6; --ring-2:#AEB8C6; --ring-3:#7E8A9B; --ring-4:#566273; --ring-5:#3A4452; --ring-rest:#262E3A; }" in css
+    assert ':root[data-theme="light"] { --ring-1:#121820;' in css and "#ring-segs.focus .ring-seg:not(.on) { opacity:.28; }" in css
     assert ".ring-seg { fill:var(--c); stroke:var(--c); stroke-width:8; stroke-linejoin:round;" in css and ".ring-seg.sel" not in css   # o par escolhido nao vira mais contorno tracejado
     assert '<circle class="ring-orbit" cx="160" cy="160" r="107"/>' in ring and "RING_RO = 147, RING_RI = 121" in js
 
@@ -791,8 +792,11 @@ def test_legs_compact_mode_ui_present():
         assert s in legs, s
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "function renderLegs(" in js and "const LEGS_MODE_KEY = " in js and "function setLegsMode(" in js
-    assert 'class="leg-row" role="button" tabindex="0" aria-expanded="false"' in js and 'aria-expanded="true"' in js
-    assert "legOpen === legKey(l) ? card(l, true) : mini(l)" in js and "const byRisk = " in js
+    # Mesa: o modo compacto é o livro espelhado (LONG | par | SHORT); a escada de cada lado é o botão que abre, numa linha
+    # embaixo do par, o card detalhado daquela perna (acordeão: legOpen); Detalhado abre todas
+    assert 'class="leg-row" role="button" tabindex="0" aria-expanded="${open}"' in js and 'aria-expanded="true"' in js
+    assert "legsMode === 'detailed' || legOpen === legKey(l)" in js and "card(l, legsMode !== 'detailed')" in js and "const byRisk = " in js
+    assert '<table class="book">' in js and "<th colspan=\"5\" class=\"l\">LONG</th>" in js
     assert "function liqCell(" in js and "dist > 100 ? '—'" in js and "liqCell(pos.liquidation_price, pos.mark_price)" in js
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
     assert ".leg.mini" in css and ".leg-pair" in css and "#mg-list.compact" in css and ".leg-pair > .leg.open" in css
@@ -894,15 +898,16 @@ def test_shell_sidebar_kpis_and_pages():
     _login(client)
     html = client.get("/").data.decode()
     assert 'id="sidebar"' in html and 'id="sidebar-toggle"' in html and 'id="sidebar-backdrop"' in html
-    assert 'id="sidebar-collapse"' not in html and 'nav-toggle' not in html   # rail fixa (wallet-rail.tsx): sem recolher nem accordion
+    assert 'id="sidebar-collapse" type="button" aria-controls="sidebar" aria-expanded="true"' in html and 'nav-toggle' not in html   # menu recolhível (desktop), sem accordion
+    assert "localStorage.getItem('orbe-side')" in html   # estado recolhido aplicado no <head>, antes do primeiro paint
     assert html.count('class="nav-item" href=') == 12 and html.count('title="') >= 13   # 12 itens (admin: + Clientes, Créditos, Usuários); nome no tooltip (rail só com ícones)
     assert 'href="#system" data-page="system" title="Sistema"' in html and 'href="#system/eng-card"' not in html   # Motor Donchian fica oculto fora do Donchian: um tile só
     pages = re.findall(r'<div class="page" data-page="([^"]+)"', html)
     assert pages == ["overview", "pnl", "sheet", "coins", "market", "fills", "sim", "accounts", "users", "clients", "credits", "system"]
     nav = html.split('<nav class="nav" id="nav">')[1].split("</nav>")[0]
     assert set(re.findall(r'data-page="([^"]+)"', nav)) == set(pages)
-    # um cartão por grupo (sempre visível), itens apontando para página/card existentes
-    assert re.findall(r'data-group="([^"]+)"', nav) == ["main", "trading", "market", "reports", "system", "platform"]
+    # três seções com rótulo (Painel, Mercado, Administração), itens apontando para página/card existentes
+    assert re.findall(r'data-group="([^"]+)"', nav) == ["main", "market", "admin"]
     for target in re.findall(r'data-target="([^"]+)"', nav):
         assert f'id="{target}"' in html, target
     assert html.count('class="page" data-page="overview"') == 1 and ' hidden' in re.findall(r'<div class="page" data-page="pnl"[^>]*>', html)[0]
@@ -1343,7 +1348,7 @@ def test_risk_panel_sits_right_below_the_balance_cards():
     html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
-    assert html.index('class="kpis kpis-top"') < html.index('id="risk-card"') < html.index('id="ring-stats"') < html.index('id="report-card"') < html.index('<div class="ov-grid">')
+    assert html.index('class="kpis kpis-top"') < html.index('id="risk-card"') < html.index('id="ring-stats"') < html.index('<div class="ov-grid">') < html.index('id="report-card"')   # resumo de ontem é leitura: abaixo da grade
     risk = html.split('id="risk-card"')[1].split("</section>")[0]
     assert [m for m in re.findall(r'<span class="tl">([^<{]+)\{\{ info\(', risk)] == ["Queda atual desde o pico", "Margem em uso", "Distância até a liquidação", "Stop de portfólio"]
     for i in ("st-dd", "st-dd-of", "st-dd-f", "st-dd-w", "rk-dd-m", "rk-margin", "rk-margin-f", "rk-margin-m", "st-liq", "st-liq-f", "rk-liq-m", "st-stop", "st-stop-f", "rk-stop-m"):
@@ -1362,7 +1367,8 @@ def test_charts_and_loose_numbers_use_brazilian_format():
     """Eixos dos gráficos (Chart.js e velas), rótulos das linhas de preço e valores da planilha saíam em formato
     americano ("$10000", "0.44800", "15.31 ciclos/dia") ao lado do resto em pt-BR."""
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
-    assert js.count("callback: v => '$' + fmt.num(v, 0) }") == 2 and "Number(v).toFixed(0) }" not in js
+    assert js.count("callback: v => '$' + fmt.num(v, 0) }") == 1 and "Number(v).toFixed(0) }" not in js
+    assert "callback: v => (inBrl() ? 'R$ ' : '$') + fmt.num(fmt.cur(v), 0) }" in js   # eixo do saldo segue o toggle R$
     assert "localization: { locale: 'pt-BR', priceFormatter: (v) => fmt.num(v, g.dec) }" in js and "g.dec = dec;" in js
     assert ".toFixed(4)} USDT" not in js and "fmt.num(Math.abs(l.unrealized_pnl_usd), 4)} USDT" in js
     assert "flat(v) {" in js and "$${r.stop}" not in js and "$${pj.next_bank}" not in js and "$${nxt[1]}" not in js
@@ -1405,7 +1411,7 @@ def test_panel_copy_is_portuguese_and_each_number_has_one_place():
     for term in ("trade(s)", "win rate", "dia(s) com snapshot", "fees da corretora", "IC 95%", "(bootstrap)", "% notional", "equity bruto"):
         assert term not in js, term
     # um lugar por número
-    assert "`partindo de ${fmt.money(first.y)} em ${fmt.dateTime(first.x)}" in js and "a ${fmt.money(last.y)} (" not in js
+    assert "`Partindo de ${fmt.money(first.y)} em ${fmt.dateTime(first.x)}" in js and "a ${fmt.money(last.y)} (" not in js
     assert "$('tile-pos').hidden = !max;" in js and 'id="tile-pos" hidden' in html
     assert "'dividida por par'" in js and "operações fechadas · taxas" not in js and "financiamento acumulado ${" not in js
     assert "$('hold-total-w').hidden = !pos.length;" in js and 'id="hold-total-w"' in html
@@ -1709,6 +1715,24 @@ def test_collect_forward_test_martingale_soma_todos_os_trades_do_store(monkeypat
     assert out["funding_usd"] == pytest.approx(0.04)
     assert out["start"] == "2026-06-01T10:00:00+00:00"
     assert out["restart"] is None
+
+
+def test_drawdown_card_uses_the_martingale_stop_peak_not_the_legacy_one(monkeypatch):
+    """Conta 1 em 15/12: bot.peak_equity legado $11.243,71 (nunca zerado) vs pico do stop $9.278,20 (zerado no stop):
+    a queda atual e o banner de Risco têm de falar do mesmo pico do card do stop, senão "17,8%" falso contra 15,2% de folga."""
+    monkeypatch.setattr(global_config, "STRATEGY", "martingale_hedge", raising=False)
+    monkeypatch.setattr(global_config, "FORWARD_TEST_RESTART_AT", "", raising=False)
+    rows = [{"strategy_type": "martingale_hedge", "symbol": "ADAUSDT", "exit_at": "2026-12-01T10:00:00+00:00", "pnl_net": 1900.0},
+            {"strategy_type": "martingale_hedge", "symbol": "ADAUSDT", "exit_at": "2026-12-10T10:00:00+00:00", "pnl_net": -2100.0}]
+    summary = {"last_balance": 9240.0, "unrealized_pnl": 0.0}
+    bot = SimpleNamespace(trade_store=_fake_store(rows), peak_equity=11243.71, martingale=SimpleNamespace(peak=9278.20))
+    out = dashboard_data.collect_forward_test(bot, summary)
+    assert out["peak_equity"] == pytest.approx(9278.20)                  # nem o legado nem o topo da curva realizada
+    assert out["drawdown_pct"] == pytest.approx((9278.20 - 9240.0) / 9278.20 * 100)
+    worker = SimpleNamespace(trade_store=_fake_store(rows), peak_equity=11243.71, _state={"martingale_peak_equity": 9278.20})
+    assert dashboard_data.collect_forward_test(worker, summary)["peak_equity"] == pytest.approx(9278.20)
+    legacy = SimpleNamespace(trade_store=_fake_store(rows), peak_equity=11243.71)   # fora do martingale: como antes
+    assert dashboard_data.collect_forward_test(legacy, summary)["peak_equity"] == pytest.approx(11340.0)   # topo da curva realizada (9.440 + 1.900)
 
 
 def test_collect_forward_test_donchian_mantem_filtro_de_estrategia_e_janela(monkeypatch):
@@ -2133,8 +2157,8 @@ def test_sheet_ranking_excludes_symbols_missing_on_the_account(monkeypatch):
     bot = _make_bot()
     bot.exchange = SimpleNamespace(missing_symbols={"AAVEUSDT", "ARBUSDT"})
     ranking = dashboard_data.collect_sheet(bot, 300.0, set(), with_scores=True)["ranking"]
-    assert len(ranking) == 33 and {r["symbol"] for r in ranking}.isdisjoint({"AAVEUSDT", "ARBUSDT"})
-    assert [r["rank"] for r in ranking] == list(range(1, 34))
+    assert len(ranking) == 34 and {r["symbol"] for r in ranking}.isdisjoint({"AAVEUSDT", "ARBUSDT"})
+    assert [r["rank"] for r in ranking] == list(range(1, 35))
 
 
 def test_sheet_coins_show_only_symbols_tradable_on_the_account(monkeypatch):
@@ -2142,11 +2166,12 @@ def test_sheet_coins_show_only_symbols_tradable_on_the_account(monkeypatch):
     # e a lista pública de contratos filtram as pills; as removidas vão em `unavailable` pra UI explicar o sumiço
     monkeypatch.setattr(dashboard_data, "_score_cache", SimpleNamespace(get=lambda: {"scores": {}, "updated_at": None}))
     bot = _make_bot()
-    listed = {c + "USDT" for c in dashboard_data.COINTECH2U_GREEN + dashboard_data.COINTECH2U_RED} - {"APTUSDT"}
+    from trading_bot.services.martingale_pair_score import COINTECH2U_GREEN
+    listed = {c + "USDT" for c in COINTECH2U_GREEN + dashboard_data.COINTECH2U_RED} - {"APTUSDT"}
     bot.exchange = SimpleNamespace(missing_symbols={"ARBUSDT"}, available_symbols=lambda: listed)
     sheet = dashboard_data.collect_sheet(bot, 300.0, set(), with_scores=True)
     assert sheet["unavailable"] == ["APT", "ARB"]
-    assert {"APT", "ARB"}.isdisjoint(sheet["green"] + sheet["red"]) and len(sheet["green"] + sheet["red"]) == 33   # 36 da planilha − BCH (PAIR_BLACKLIST) − 2 indisponíveis
+    assert {"APT", "ARB"}.isdisjoint(sheet["green"] + sheet["red"]) and len(sheet["green"] + sheet["red"]) == 34   # 36 da planilha (sem tickers: fallback) − 2 indisponíveis
     assert {r["symbol"] for r in sheet["ranking"]}.isdisjoint({"APTUSDT", "ARBUSDT"})
     # exchange sem available_symbols (Binance/OKX) ou lista vazia (falha de rede): só missing filtra
     bot.exchange = SimpleNamespace(missing_symbols={"ARBUSDT"})
@@ -2169,7 +2194,7 @@ def test_api_live_exposes_sheet_ranking(monkeypatch):
     bot.martingale = SimpleNamespace(ladder=lambda positions, eq: {"legs": [], "pairs": {"ADAUSDT": {}, "TRXUSDT": {}}})
     app, _ = create_app(bot)
     ranking = app.test_client().get("/api/live", headers=_basic_auth("admin", "secret")).get_json()["martingale"]["sheet"]["ranking"]
-    assert len(ranking) == 35 and [r["rank"] for r in ranking] == list(range(1, 36))   # 36 − BCH (blacklist)
+    assert len(ranking) == 36 and [r["rank"] for r in ranking] == list(range(1, 37))   # 36 da planilha (sem tickers: fallback)
     assert [r["symbol"] for r in ranking[:3]] == ["BNBUSDT", "TRXUSDT", "ADAUSDT"]
     assert ranking[0] == {"symbol": "BNBUSDT", "rank": 1, "color": "green", "score": pytest.approx(2 / 5 + 15 / 25 + 5 / 10.5),
                           "active": False, "sheet_red": False}
@@ -2184,7 +2209,8 @@ def test_pair_scores_builds_cache_once_from_bot_exchange(monkeypatch):
     bot.exchange = SimpleNamespace()  # sem get_klines_raw: nenhuma thread, scores vazios
     assert dashboard_data._pair_scores(bot) == {"scores": {}, "updated_at": None}
     cache = dashboard_data._score_cache
-    assert len(cache.symbols) == 35 and "1000PEPEUSDT" in cache.symbols and cache.symbols[0] == "ADAUSDT"
+    symbols = cache.symbols()   # universo relido a cada rodada; sem tickers = moedas da planilha
+    assert len(symbols) == 36 and "1000PEPEUSDT" in symbols and symbols[0] == "ADAUSDT"
     dashboard_data._pair_scores(bot)
     assert dashboard_data._score_cache is cache
 
@@ -2288,7 +2314,9 @@ def test_navigation_one_name_per_page_title_tabbar_and_compact_balance():
     assert "Dashboard</span>" not in html and "Par ativo" not in html and ">Geral<" not in html
     # as páginas que não cabem na barra abrem pelo "Mais" (a mesma gaveta do ☰), que fica marcado quando a página atual é uma delas
     assert '<button type="button" id="tab-more" aria-controls="sidebar" aria-expanded="false"' in tabbar and ">Mais</button>" in tabbar
-    assert "[$('sidebar-toggle'), $('tab-more')].forEach(b => b.addEventListener('click', () => setSidebar(!document.body.classList.contains('nav-open'))));" in js
+    # Mesa: o "Mais" abre a gaveta; o ☰ do topo também, exceto no desktop, onde recolhe/expande o trilho de ícones
+    assert "$('tab-more').addEventListener('click', () => setSidebar(!document.body.classList.contains('nav-open')));" in js
+    assert "$('sidebar-toggle').addEventListener('click', () => { if (sideDesk.matches) setFolded(!isFolded()); else setSidebar(!document.body.classList.contains('nav-open')); });" in js
     assert "$('tab-more').classList.toggle('on', !$$('.tabbar a').some(a => a.dataset.page === name));" in js
     assert ".tabbar a, .tabbar button { flex:1;" in mobile and ".tabbar a.on, .tabbar button.on {" in shell
     # "Posições" não é página: saiu do menu; o link direto para o card continua valendo e marca o item da página
@@ -2341,7 +2369,7 @@ def test_components_mobile_cards_empty_columns_legend_calendar_and_wording():
     assert "borderColor: p.dim, backgroundColor: p.dim, borderWidth: 1.5, borderDash: [6, 4]" in sim
     assert '<p class="legend" id="sim-legend"></p>' in html and "$('sim-legend').innerHTML = " in sim and ".sw-dash {" in css
     # prazos em anos e meses, nunca "~1892 dias"
-    assert "const dz = (n) => n === 0 ? 'já alcançado' : isNum(n) ? span(n) : 'não alcança';" in sim
+    assert "const dz = (n) => n === 0 ? 'Já alcançado' : isNum(n) ? span(n) : 'Não alcança';" in sim
     assert "} dias`" not in sim and "kpi('4. Tempo reinvestindo até lá (sem depositar)', dz(req.days_to_target)," in sim and "${span(eta)} no ritmo atual" in sim
     # progresso neutro não usa o amarelo de "atenção"
     assert ".sim-goal:not(.ok) .kpi-bar i" not in shell and ".kpi-bar i { display:block; height:100%; width:0; border-radius:4px; background:var(--brand-gradient);" in shell
@@ -2371,10 +2399,13 @@ def test_visual_consistency_fonts_live_test_limit_calendar_and_mobile_header():
     app_src = open("trading_bot/web/app.py", encoding="utf-8").read()
     # 1) o canvas só usa fontes que o site carrega: família inexistente cai na serifada do navegador
     families = set(re.findall(r"@font-face \{ font-family:'([^']+)'", css))
-    assert {"Plus Jakarta Sans", "JetBrains Mono"} <= families and "IBM Plex" not in js
-    assert """const MONO = "'JetBrains Mono', ui-monospace, monospace", SANS = "'Plus Jakarta Sans', system-ui, sans-serif";""" in js
+    assert {"IBM Plex Sans Condensed", "IBM Plex Mono"} <= families and "JetBrains" not in js and "Jakarta" not in js
+    # Mesa usa IBM Plex; Órbita só carrega Hanken Grotesk (orbita.css): o canvas segue o layout do <html>
+    orbita_css = open("trading_bot/web/static/css/orbita.css", encoding="utf-8").read()
+    assert "Hanken Grotesk" in set(re.findall(r"@font-face \{ font-family:'([^']+)'", orbita_css))
+    assert """const MONO = ORBITA ? "'Hanken Grotesk', system-ui, sans-serif" : "'IBM Plex Mono', ui-monospace, monospace", SANS = ORBITA ? MONO : "'IBM Plex Sans Condensed', system-ui, sans-serif";""" in js
     assert "titleFont: { family: SANS, size: 11 }, bodyFont: { family: MONO, size: 11 } });" in js
-    assert """document.fonts.load("12px 'JetBrains Mono'").then(() => Object.values(charts).forEach(""" in js   # redesenha quando a fonte chega
+    assert """document.fonts.load(`12px ${MONO.split(',')[0]}`).then(() => Object.values(charts).forEach(""" in js   # redesenha quando a fonte chega
     # 2) "Teste ao vivo" usa o limite de queda real da conta (o mesmo do painel de risco)
     assert 'data["forward_test"] = forward_test.with_dd_limit(data.get("forward_test"), stop["limit_pct"], stop["floor_usd"])' in app_src
     assert 'a maior queda ficar abaixo de <span id="ft-lim">20%</span>.' in html
@@ -2495,8 +2526,8 @@ def test_summary_block_uses_the_real_stop_and_the_risk_panel_levels(tmp_path):
     assert "const dd = ft.drawdown_pct, lim = stop ? stop.limit_pct : (ft.dd_limit_pct || 20);" in js
     assert "riskLv[id] = level || '';" in js and "const lv = (id) => ({ hot: 2, warn: 1 }[riskLv[id]] || 0), items = [];" in js
     assert "items.sort((a, b) => b[0] - a[0]);" in js                    # vale o pior
-    assert "const level = stale ? ['off', 'sem atualização', '?'] : SUM_LEVELS[worst];" in js   # dado velho: cinza, nunca verde
-    assert "['ok', 'dentro do esperado', '✓']" in js and "seguro" not in js.split("function renderSummary()")[1].split("setInterval(")[0]
+    assert "const level = stale ? ['off', 'Sem atualização', '?'] : SUM_LEVELS[worst];" in js   # dado velho: cinza, nunca verde
+    assert "['ok', 'Dentro do esperado', '✓']" in js and "seguro" not in js.split("function renderSummary()")[1].split("setInterval(")[0]
     assert "o saldo fica em cerca de ${fmt.money(stop.floor_usd)}" in js and "w.hidden = stale || !floorTxt;" in js
     assert "<p>Nada a fazer agora.</p>" in js and "Seus créditos acabaram e o robô não abre rodadas novas." in js
     # seletor: preferência por usuário; cliente começa no Simples, admin no Completo; card pedido pelo menu abre no Completo
@@ -2551,8 +2582,8 @@ def test_chart_events_mark_restarts_and_closing_bursts(tmp_path, monkeypatch):
     assert "charts.eq.data.datasets = [dsEv, dsMarks, dsLine];" in js and "near = (t1 - t0) / 40" in js
     assert "`robô reiniciou ${e.n}×${when}`" in js and "`${e.n} operações fechadas de uma vez${when}`" in js
     legend = html.split('id="drawdown-chart"')[1].split("</p>")[0]
-    assert '<span id="lg-restart" hidden><i class="sw sw-tri"></i>robô reiniciou</span>' in legend
-    assert '<span id="lg-burst" hidden><i class="sw sw-dia"></i>muitos fechamentos de uma vez</span>' in legend
+    assert '<span id="lg-restart" hidden><i class="sw sw-tri"></i>Robô reiniciou</span>' in legend
+    assert '<span id="lg-burst" hidden><i class="sw sw-dia"></i>Muitos fechamentos de uma vez</span>' in legend
     assert '<span id="lg-trade" hidden>' in legend and "$('lg-restart').hidden = !evs.some(e => e.ev.k === 'restart');" in js
     assert ".sw-tri {" in css and ".sw-dia {" in css
 
@@ -3022,7 +3053,7 @@ def test_simulation_route_requires_store_and_returns_scenarios(tmp_path, monkeyp
                 'id="sim-sheet"', "Faixa da estratégia para a meta", "fora do plano da estratégia", "pl(sh.steps_up, 'faixa', 'faixas')} acima"):
         assert txt in js, txt
     assert "Precisa ganhar por dia" in html and "Tempo reinvestindo</th>" in html
-    assert 'title="folga acima do capital necessário, protege a banca"' in html and "com reserva de segurança" in js and "reserve_pct: d.reserve_pct" in js
+    assert 'title="Folga acima do capital necessário, protege a banca"' in html and "com reserva de segurança" in js and "reserve_pct: d.reserve_pct" in js
     assert d["reserve_pct"] == 20.0 and d["required"]["reserve_floor"] == pytest.approx(10000 * 1.2 + 1680, rel=1e-3)
     assert client.get("/api/simulation?target_brl=6000&fx=6&capital=320&reserve=0").get_json()["required"]["reserve_floor"] == pytest.approx(11680, rel=1e-3)
 
@@ -3226,11 +3257,12 @@ def test_blocked_coins_column_migrates_old_db_validates_and_persists(tmp_path):
     con.close()
     store = PlatformStore(str(db), secret="s")
     assert store.account_blocked(aid) == []                                   # padrão: tudo liberado
-    assert store.set_account_blocked(aid, ["trx", "ADAUSDT"]) == ["ADA", "TRX"]
+    from trading_bot.services.martingale_pair_score import COINTECH2U_GREEN
+    assert store.set_account_blocked(aid, ["trx", "ADAUSDT"], COINTECH2U_GREEN) == ["ADA", "TRX"]
     assert PlatformStore(str(db), secret="s").account_blocked(aid) == ["ADA", "TRX"]
     for bad in (["DOGE"], ["BTC"], "ADA", None, ["ADA", "TRX", "ARB", "XRP", "APT", "FIL", "SUSHI", "ATOM", "CFX", "1INCH", "MASK"]):
         with pytest.raises(ValueError):
-            store.set_account_blocked(aid, bad)
+            store.set_account_blocked(aid, bad, COINTECH2U_GREEN)
     assert store.account_blocked(aid) == ["ADA", "TRX"]                       # recusa não apaga a lista
     assert store.set_account_blocked(aid, []) == [] and store.account_blocked(aid) == []
     assert "blocked_coins" not in store.account(aid)                          # sai só pela rota própria
@@ -3245,10 +3277,10 @@ def test_blocklist_route_owner_saves_observer_403_invalid_400_and_live_carries_i
     store = app.config["PLATFORM"]
     r = maria.get(f"/api/accounts/{aid}/blocklist")
     d = r.get_json()
-    assert r.status_code == 200 and d["blocked"] == [] and d["max_blocked"] == 10 and len(d["coins"]) == 27   # 28 da planilha − BCH (PAIR_BLACKLIST)
-    assert d["can_edit"] is True and d["has_bot"] is True and {"DOGE", "BCH"} <= set(d["avoided"]) and d["scores_updated_at"] is None
-    assert "BCH" not in [c["coin"] for c in d["coins"]]
-    assert d["coins"][0] == {"coin": "ADA", "color": "unknown", "reasons": [], "rank": None}   # sem runner: lista sem avaliação
+    assert r.status_code == 200 and d["blocked"] == [] and d["max_blocked"] == 10 and len(d["coins"]) == 28   # sem tickers: as 28 verdes da planilha
+    assert d["can_edit"] is True and d["has_bot"] is True and "DOGE" in d["avoided"] and d["scores_updated_at"] is None
+    assert "BCH" in [c["coin"] for c in d["coins"]]                                                        # blacklist vazia desde 15/12/26
+    assert d["coins"][0] == {"coin": "1INCH", "color": "unknown", "reasons": [], "rank": None}   # sem runner: sem avaliação, alfabética
     assert _post(maria, f"/api/accounts/{aid}/blocklist", {"blocked": ["DOGE"]}).status_code == 400        # a estratégia já não opera
     assert _post(maria, f"/api/accounts/{aid}/blocklist", {"blocked": "ADA"}).status_code == 400
     assert _post(maria, f"/api/accounts/{aid}/blocklist", {}).status_code == 400
@@ -3346,7 +3378,7 @@ def test_plan_ui_elements_present():
     assert "Criar plano com esta simulação" in html and "Cancelar plano" in html and "Meu plano" in html
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     for txt in ("function fetchPlan(", "function renderPlan(", "/api/plan/withdraw", "apiPost('/api/plan', null, 'DELETE')", "Registrar saque",
-                "Pronto para sacar", 'href="#sim/plan-card">Ver plano', "Reserva atingida em", "Reserva: capital", "Próximo saque", "Saque liberado", "ritmo atual não permite estimar",
+                "Pronto para sacar", 'href="#sim/plan-card">Ver plano', "Reserva atingida em", "Reserva: capital", "Próximo saque", "Saque liberado", "Ritmo atual não permite estimar",
                 "o excedente pode ser sacado a qualquer momento", "Rumo ao capital necessário", "sim-plan-btn"):
         assert txt in js, txt
 
@@ -3427,7 +3459,7 @@ def test_fees_tab_in_template_fetches_on_open_and_every_5min_while_visible():
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "const FEES_MS = 300000;" in js and "if (pnlState.tab === 'fees' && !document.hidden) fetchFees();" in js
     assert "if (pnlState.tab === 'fees') fetchFees();" in js and "await fetch('/api/fees', { credentials: 'include' })" in js
-    assert "FEE_SOURCE = { conta: ['l', 'efetiva da conta'], contrato: ['u', 'padrão do contrato'] }" in js
+    assert "FEE_SOURCE = { conta: ['l', 'Efetiva da conta'], contrato: ['u', 'Padrão do contrato'] }" in js
 
 
 # ---------- Fase 3: WorkerAccount (conta com runtime/accounts/N) ----------
@@ -3630,7 +3662,7 @@ def test_admin_observes_other_users_account_but_controls_are_403(monkeypatch, tm
     assert '<option value="1" data-has-bot="1" data-proc="1" data-owner="1"' in html and "com worker (maria)" in html
     assert 'data-page="clients"' not in maria.get("/").data.decode()   # usuário comum: sem Clientes
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
-    assert "/api/admin/clients" in js and "Somente visualização · conta de" in js and "accountIsProc()" in js
+    assert "/api/admin/clients" in js and "Somente visualização · Conta de" in js and "accountIsProc()" in js
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
     assert "body.observer [data-action]" in css and "body.observer #buy-credits-btn" in css
 
@@ -3728,8 +3760,9 @@ def test_overview_grid_cards_and_ids():
     ov = html.split('<div class="page" data-page="overview"')[1].split('<div class="page"')[0]
     assert ov.index('id="ring-stats"') < ov.index('<div class="ov-grid">')   # linha de KPIs (drawdown/posições/desde o início/stop) acima da grade
     grid = ov.split('<div class="ov-grid">')[1].split('id="status"')[0]
-    # posições (tabela ou escadas) antes de atividade; resumo de ontem acima da grade; teste ao vivo e performance por último
-    order = ["eq-card", "ring-card", "ov-chart-card", "ctl-card", "watch-card", "gauge-card", "pulse-card", "hold-card", "legs-card", "act-card", "tact-card"]
+    # hierarquia: o que se age primeiro (faixa controle rápido + folga até o stop, depois as posições), depois carteira, mercado e
+    # atividade; moedas da estratégia por último, como referência; teste ao vivo e performance seguem fora da grade
+    order = ["ctl-card", "gauge-card", "hold-card", "legs-card", "eq-card", "ring-card", "ov-chart-card", "pulse-card", "act-card", "tact-card", "watch-card"]
     assert ov.index('id="ring-stats"') < ov.index('<div class="ov-grid">') < ov.index('id="status"') < ov.index('id="ft-card"') < ov.index('id="eqperf-row"')
     idx = [grid.index(f'id="{i}"') for i in order]
     assert idx == sorted(idx)

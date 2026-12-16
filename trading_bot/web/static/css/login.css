@@ -1,35 +1,51 @@
-/* Tela de login: sempre no tema escuro padrão (glass) — os brilhos vêm do body::before do style.css; título em
-   Space Grotesk. Mobile-first (375–440px); as cores vêm das variáveis de style.css. */
-.login-body { display:flex; align-items:center; justify-content:center; padding:16px; position:relative; overflow:hidden; }
+/* Telas de entrada (login, 2FA): mesma linguagem "Mesa" do painel (tokens do style.css, componentes do mesa.css).
+   Painel sólido de raio 0 sobre a grade fina do terminal, traço claro no topo; campos e botão com 44px (alvo de toque).
+   Mobile-first (375–440px). Campo em 16px para o iOS não dar zoom ao focar. */
+.login-body { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px 16px;
+    background:linear-gradient(color-mix(in srgb, var(--border) 55%, transparent) 1px, transparent 1px) 0 0 / 48px 48px, linear-gradient(90deg, color-mix(in srgb, var(--border) 55%, transparent) 1px, transparent 1px) 0 0 / 48px 48px, var(--bg-app); }
+.login-body::before { display:none; }
 .login-card {
-    width:100%; max-width:420px; background:var(--bg-card); border:1px solid var(--border);
-    border-radius:var(--radius-panel); padding:28px 24px; box-shadow:var(--shadow-card);
+    width:100%; max-width:400px; background:var(--bg-solid); border:1px solid var(--border-strong); border-top:2px solid var(--accent);
+    border-radius:0; padding:24px;
 }
-.login-brand { display:flex; align-items:center; gap:12px; margin-bottom:20px; }
-.login-logo {
-    width:44px; height:44px; display:grid; place-items:center; flex:none;
-}
+.login-brand { display:flex; align-items:center; gap:12px; padding-bottom:20px; margin-bottom:20px; border-bottom:1px solid var(--border); }
+.login-logo { width:36px; height:36px; display:grid; place-items:center; flex:none; }
 .login-logo svg { width:100%; height:100%; }
-.login-title { font-family:var(--font-display); font-size:28px; font-weight:700; letter-spacing:-.02em; margin-bottom:4px; line-height:1.1; }
+.login-brand > div { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.login-title { font-family:var(--font-sans); font-size:20px; font-weight:600; letter-spacing:.01em; line-height:1.2; }
+.login-brand .env { border-radius:0; padding:0 6px; line-height:18px; font-family:var(--font-mono); font-size:12px; font-weight:500; text-transform:uppercase; background:transparent; border:1px solid var(--border-strong); }
 .login-error {
-    background:var(--bad-soft); color:var(--bad); border:1px solid color-mix(in srgb, var(--bad) 40%, transparent); border-radius:13px;
-    padding:8px 10px; font-size:12.5px; margin-bottom:14px;
+    background:var(--bad-soft); color:var(--bad); border:1px solid color-mix(in srgb, var(--bad) 35%, transparent);
+    border-radius:var(--radius-sm); padding:8px 12px; font-size:13px; margin-bottom:16px;
 }
-.login-form { display:flex; flex-direction:column; gap:14px; }
-.login-field { display:flex; flex-direction:column; gap:6px; font-size:13px; font-weight:600; color:var(--text); }
+.login-form { display:flex; flex-direction:column; gap:16px; }
+.login-field { display:flex; flex-direction:column; gap:6px; font-size:12px; font-weight:500; color:var(--text-muted); letter-spacing:.02em; }
 .login-field input {
-    font:inherit; font-size:16px; font-weight:400; color:var(--text); background:var(--bg-elevated);
-    border:1px solid var(--border-strong); border-radius:13px; padding:10px 14px; width:100%; min-height:50px;
+    font:inherit; font-size:16px; font-weight:400; color:var(--text); background:var(--bg-app);
+    border:1px solid var(--border-strong); border-radius:var(--radius-sm); padding:8px 12px; width:100%; min-height:44px;
 }
-.login-field input:focus { outline:none; border-color:var(--accent-text); box-shadow:0 0 0 3px var(--accent-soft); }
-.login-remember { display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--text-dim); cursor:pointer; }
+.login-field input:hover { border-color:var(--border-hover); }
+.login-field input:focus { outline:2px solid var(--focus); outline-offset:-1px; border-color:var(--border-strong); box-shadow:none; }
+.login-remember { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--text-dim); cursor:pointer; }
 .login-remember input { accent-color:var(--accent); width:16px; height:16px; }
-.login-submit { min-height:50px;
-    margin-top:4px; width:100%; padding:11px; font-size:15px; font-weight:700; cursor:pointer;
-    background:var(--accent); border:1px solid transparent; color:var(--on-accent); border-radius:13px; box-shadow:var(--shadow-brand);
+.login-submit {
+    min-height:44px; margin-top:8px; width:100%; padding:10px 16px; font-size:14px; font-weight:600; letter-spacing:.02em; cursor:pointer;
+    background:var(--accent); border:1px solid var(--accent); color:var(--on-accent); border-radius:var(--radius-sm);
 }
-.login-submit:hover { background:var(--accent-dark); }
-.login-submit, .login-field input, .login-error { border-radius:999px; }
-@media (min-width: 600px) { .login-card { padding:34px 32px; } }
-.login-hint { font-size:12.5px; color:var(--text-dim); margin:0; line-height:1.45; }
-.login-back { margin-top:12px; text-align:center; }
+.login-submit:hover { background:var(--accent-dark); border-color:var(--accent-dark); }
+@media (min-width: 600px) { .login-card { padding:32px; } }
+.login-hint { font-size:13px; color:var(--text-muted); margin:0; line-height:1.5; }
+.login-back { margin-top:16px; text-align:center; }
+.login-back .btn { border-radius:var(--radius-sm); min-height:36px; padding:6px 14px; background:transparent; border-color:var(--border-strong); color:var(--text-dim); }
+.login-back .btn:hover { color:var(--text); background:var(--bg-elevated); }
+
+/* Órbita (layout escolhido no painel; antes do login vem do cookie orbe-layout): cartão com raio e luz no topo, sem grade */
+[data-layout="orbita"] .login-body { background:radial-gradient(900px 520px at 50% -10%, #171C2E 0%, transparent 65%), var(--bg-app); }
+[data-layout="orbita"][data-theme="light"] .login-body { background:radial-gradient(900px 520px at 50% -10%, #FFFFFF 0%, transparent 65%), var(--bg-app); }
+[data-layout="orbita"] .login-card { border:0; border-radius:var(--radius-card); background:var(--card-bg); box-shadow:var(--shadow-card); }
+[data-layout="orbita"] .login-title { font-family:var(--font-display); font-weight:500; letter-spacing:-.02em; }
+[data-layout="orbita"] .login-brand .env { border-radius:7px; font-family:var(--font-sans); font-weight:700; }
+[data-layout="orbita"] .login-field input { background:var(--bg-app); border:0; box-shadow:inset 0 0 0 1px var(--border-strong); border-radius:12px; }
+[data-layout="orbita"] .login-submit { border-radius:12px; border:0; }
+[data-layout="orbita"] .login-logo circle:nth-of-type(2) { stroke:var(--accent); }
+[data-layout="orbita"] .login-logo circle:nth-of-type(3) { fill:var(--accent); }

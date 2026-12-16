@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-layout="{{ layout }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="dark light">
-    <meta name="theme-color" content="#070912">
+    <meta name="theme-color" content="{{ '#090B12' if layout == 'orbita' else '#0C1016' }}">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,30 +13,48 @@
     <link rel="apple-touch-icon" href="{{ static_url('icon-180.png') }}">
     <link rel="manifest" href="{{ static_url('manifest.webmanifest') }}">
     <title>Orbe · {{ environment|upper }}</title>
-    <link rel="preload" href="{{ static_url('fonts/PlusJakartaSans-Variable.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ static_url('css/style.css') }}">
     <link rel="stylesheet" href="{{ static_url('css/mobile.css') }}">
     <link rel="stylesheet" href="{{ static_url('css/shell.css') }}">
-    <!-- tema antes do primeiro paint (sem flash); o botão do topo grava a escolha -->
-    <script>try{var t=localStorage.getItem('tradingbot-theme');if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
+    {# layout do usuário (Meu perfil › Layout, salvo no servidor): Mesa = terminal pro; Órbita = premium escuro, com as fontes só nela #}
+    {% if layout == 'orbita' %}<link rel="preload" href="{{ static_url('fonts/Unbounded-Variable.woff2') }}" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="{{ static_url('fonts/HankenGrotesk-Variable.woff2') }}" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="{{ static_url('css/orbita.css') }}">{% else %}<link rel="stylesheet" href="{{ static_url('css/mesa.css') }}">{% endif %}
+    <!-- tema e menu recolhido antes do primeiro paint (sem flash); o botão do topo e o "Recolher menu" gravam a escolha.
+         Mesa nasce recolhida (trilho de ícones), Órbita nasce aberta -->
+    <script>try{var t=localStorage.getItem('tradingbot-theme');if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;var sd=localStorage.getItem('{{ 'orbe-side-orbita' if layout == 'orbita' else 'orbe-side' }}');if({{ 'sd==="folded"'|safe if layout == 'orbita' else 'sd!=="open"'|safe }})document.documentElement.dataset.side="folded";}catch(e){}</script>
 </head>
 <body data-environment="{{ environment }}" data-acct-env="{{ accounts[0].environment if accounts else '' }}" data-account-id="{{ accounts[0].id if accounts else '' }}" data-profile="{{ accounts[0].strategy_profile if accounts else 'aggressive' }}" data-profile-auto="{{ '1' if accounts and accounts[0].strategy_profile_auto else '0' }}" data-poll-interval="{{ poll_interval }}" data-strategy="{{ strategy }}" data-csrf="{{ csrf_token }}" data-push-key="{{ push_key }}" data-user-id="{{ user.id }}" data-role="{{ user.role }}" data-2fa="{{ '1' if user.totp_enabled else '0' }}" data-has-bot="{{ '1' if accounts and accounts[0].id in bots else '0' }}" data-proc="{{ '1' if accounts and accounts[0].id in proc else '0' }}">
 {# Botão "i" de informação: abre um balão com a explicação no mouse, no foco do teclado e no toque/clique (main.js: infoPop). O texto vai em data-info; nada de title nativo. #}
 {% macro info(text) %}<button type="button" class="info" aria-label="Mais informações" aria-expanded="false" data-info="{{ text }}">i</button>{% endmacro %}
+{% macro gauge_card() %}{% if layout == 'orbita' %}
+<section class="card mg-only orb-gauge" id="gauge-card" aria-labelledby="gauge-h" hidden>
+    <h2 class="orb-gauge-h" id="gauge-h">Saúde da banca{{ info("O anel é o caminho do pico do saldo até o stop de portfólio, o ponto em que o robô fecha todas as posições. O ponto verde marca onde o saldo está; o arco preenchido é a queda desde o pico. Fica em atenção quando a queda passa da metade do caminho até o stop e perto do limite a partir de 80%.") }}</h2>
+    <div class="gauge orb-ring">
+        <svg viewBox="0 0 340 340" aria-hidden="true"><path class="g-track" d="M63.9 276.1A150 150 0 1 1 276.1 276.1"/><path class="g-ticks" d="M75.2 264.8L82.3 257.7M60.2 246.9L65.1 243.4M48.6 226.6L54.0 224.1M40.6 204.7L50.2 202.1M36.5 181.7L42.5 181.2M36.5 158.3L42.5 158.8M40.6 135.3L50.2 137.9M48.6 113.4L54.0 115.9M60.2 93.1L65.1 96.6M75.2 75.2L82.3 82.3M93.1 60.2L96.6 65.1M113.4 48.6L115.9 54.0M135.3 40.6L137.9 50.2M158.3 36.5L158.8 42.5M181.7 36.5L181.2 42.5M204.7 40.6L202.1 50.2M226.6 48.6L224.1 54.0M246.9 60.2L243.4 65.1M264.8 75.2L257.7 82.3M279.8 93.1L274.9 96.6M291.4 113.4L286.0 115.9M299.4 135.3L289.8 137.9M303.5 158.3L297.5 158.8M303.5 181.7L297.5 181.2M299.4 204.7L289.8 202.1M291.4 226.6L286.0 224.1M279.8 246.9L274.9 243.4M264.8 264.8L257.7 257.7"/><path class="g-val" id="gauge-arc" d=""/><circle class="orb-sat-h" id="orb-sat-h" cx="63.9" cy="276.1" r="15"/><circle class="orb-sat" id="orb-sat" cx="63.9" cy="276.1" r="7"/></svg>
+        <div class="g-center"><p class="orb-robot" id="orb-robot-p"><i aria-hidden="true"></i><span id="orb-robot">—</span></p><b id="gauge-v">—</b><small>de folga até o stop</small><span id="gauge-l">—</span><small id="orb-last"></small></div>
+        <span class="orb-end l">Pico</span><span class="orb-end r" id="orb-stop">Stop —</span>
+    </div>
+    <ul class="g-legend" id="gauge-legend"></ul>
+</section>{% else %}
+<section class="card mg-only" id="gauge-card" aria-labelledby="gauge-h" hidden>
+    <header class="card-head"><h2 id="gauge-h">Saúde da banca{{ info("Quanto o saldo ainda pode cair antes do stop de portfólio, o ponto em que o robô fecha todas as posições. Quanto mais cheio o medidor, maior a folga; abaixo de 20% fica em atenção e abaixo de 5%, em perigo.") }}</h2></header>
+    <div class="gauge">
+        <svg viewBox="0 0 200 110" aria-hidden="true"><path class="g-track" d="M20 100 A80 80 0 0 1 180 100"/><path class="g-val" id="gauge-arc" d="M20 100 A80 80 0 0 1 180 100"/></svg>
+        <div class="g-center"><b id="gauge-v">—</b><span id="gauge-l">—</span></div>
+    </div>
+    <ul class="g-legend" id="gauge-legend"></ul>
+</section>{% endif %}{% endmacro %}
 
-<!-- Conta DEMO: faixa fina em largura total (o main.js mostra pelo ambiente da conta exibida) -->
-<div class="demo-strip" id="demo-strip" hidden role="note"><b>Conta DEMO</b>, valores fictícios<span id="demo-strip-x" hidden> · créditos não são consumidos</span></div>
 <div class="shell">
-<!-- Menu lateral igual ao wallet-rail.tsx do AdityveCRM: no desktop é uma rail de ícones (um cartão por grupo, tiles de 42px,
-     nome no tooltip, Sair no último cartão), sem botão de recolher; no celular o MESMO DOM vira a gaveta do mobile-nav.tsx
-     (marca no topo, grupos com título, itens com rótulo) aberta pelo ☰ do topo. Cada item é uma página; "#pagina/id-do-card" continua valendo como link direto para um card. -->
+<!-- Menu lateral: no desktop é uma barra fixa de altura total colada à esquerda (marca no topo, itens em seções com rótulo,
+     bloco da conta + Sair preso no fim), recolhível para uma barra só de ícones ("Recolher menu" ou Ctrl/Cmd+B, lembrado em localStorage); no celular o MESMO DOM vira a gaveta aberta pelo ☰ do topo / "Mais".
+     Cada item é uma página; "#pagina/id-do-card" continua valendo como link direto para um card. -->
 <aside class="sidebar" id="sidebar" aria-label="Menu">
     <div class="brand-row"><a class="brand" href="#overview" data-page="overview"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 72 72"><defs><linearGradient id="orbe-g" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs><circle cx="36" cy="36" r="24" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="9"/><circle cx="36" cy="36" r="24" fill="none" stroke="url(#orbe-g)" stroke-width="9" stroke-linecap="round" stroke-dasharray="113 151" transform="rotate(-90 36 36)"/><circle cx="36" cy="36" r="6" fill="#a78bfa"/></svg></span><span class="brand-name">Orbe</span></a></div>
     <nav class="nav" id="nav">
-        <div class="nav-group" data-group="main" aria-label="Principal"><p class="nav-h">Principal</p>
+        <div class="nav-group" data-group="main" aria-label="Painel"><p class="nav-h">Painel</p>
             <a class="nav-item" href="#overview" data-page="overview" title="Início"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>Início</span></a>
-        </div>
-        <div class="nav-group" data-group="trading" aria-label="Trading"><p class="nav-h">Trading</p>
             <a class="nav-item" href="#pnl" data-page="pnl" title="P&amp;L"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 4 5-7 4 4"/></svg><span>P&amp;L</span></a>
             <a class="nav-item" href="#sheet" data-page="sheet" title="Estratégia"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M15 10v10"/></svg><span>Estratégia</span></a>
             <a class="nav-item" href="#coins" data-page="coins" title="Moedas"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16 9.5"/></svg><span>Moedas</span></a>
@@ -44,35 +62,41 @@
         </div>
         <div class="nav-group" data-group="market" aria-label="Mercado"><p class="nav-h">Mercado</p>
             <a class="nav-item" href="#market" data-page="market" title="Mercado"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M17 4v16M4 8h6M4 14h6M14 7h6M14 15h6"/></svg><span>Mercado</span></a>
-        </div>
-        <div class="nav-group" data-group="reports" aria-label="Relatórios"><p class="nav-h">Relatórios</p>
             <a class="nav-item" href="#fills" data-page="fills" title="Histórico de execuções"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>Execuções</span></a>
         </div>
-        <div class="nav-group" data-group="system" aria-label="Sistema"><p class="nav-h">Sistema</p>
-            <a class="nav-item" href="#system" data-page="system" title="Sistema"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg><span>Sistema</span></a>
-        </div>
-        <div class="nav-group" data-group="platform" aria-label="Plataforma"><p class="nav-h">Plataforma</p>
+        {% set admin_label = 'Administração' if user.role == 'admin' else 'Configurações' %}
+        <div class="nav-group" data-group="admin" aria-label="{{ admin_label }}"><p class="nav-h">{{ admin_label }}</p>
             <a class="nav-item" href="#accounts" data-page="accounts" title="Contas"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M16 15h2"/></svg><span>Contas</span></a>
             {% if user.role == 'admin' %}<a class="nav-item" href="#clients" data-page="clients" title="Clientes"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 13h3M8 17h6"/></svg><span>Clientes</span></a>
             <a class="nav-item" href="#credits" data-page="credits" title="Créditos"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5h3.75a1.75 1.75 0 0 1 0 3.5H9.5h4a1.75 1.75 0 0 1 0 3.5H9"/></svg><span>Créditos</span></a>
             <a class="nav-item" href="#users" data-page="users" title="Usuários"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg><span>Usuários</span></a>{% endif %}
+            <a class="nav-item" href="#system" data-page="system" title="Sistema"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg><span>Sistema</span></a>
         </div>
     </nav>
-    <div class="sidebar-foot"><span class="env env-{{ environment }}">{{ exchange_label }}</span><form class="user-menu" action="/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="nav-item nav-exit" type="submit" title="Sair"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg><span>Sair</span></button></form></div>
+    <div class="side-fold-row"><button class="side-fold" id="sidebar-collapse" type="button" aria-controls="sidebar" aria-expanded="true" aria-keyshortcuts="Control+B Meta+B"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path class="fold-chev" d="M16 10l-2 2 2 2"/></svg><span>Recolher menu</span></button></div>
+    <div class="sidebar-foot">
+        <div class="side-acct"><span class="side-av" aria-hidden="true">{{ (user.display_name or user.username or '?')[:1]|upper }}</span><span class="side-id"><b>{{ user.display_name or user.username }}</b><span class="env env-{{ environment }}">{{ exchange_label }}</span></span></div>
+        <form class="user-menu" action="/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="nav-item nav-exit" type="submit" title="Sair"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg><span>Sair</span></button></form>
+    </div>
 </aside>
 <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
 
 <div class="main">
 <header class="top" role="banner">
-    <button class="burger" id="sidebar-toggle" type="button" aria-label="Abrir menu" aria-controls="sidebar" aria-expanded="false">☰</button>
+    <button class="burger" id="sidebar-toggle" type="button" aria-label="Abrir menu" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <!-- Mesa: conta | etiquetas | faixa de cotações (ov.mini, /api/market/mini) | status do robô; o h1 fica para leitor de tela -->
+    <div class="top-acct">
+        {% if accounts|length > 1 %}<span class="acct" id="acct"><select class="acct-sel" id="acct-sel" aria-label="Conta" title="Conta exibida no painel">{% for a in accounts %}<option value="{{ a.id }}" data-has-bot="{{ '1' if a.id in bots else '0' }}" data-proc="{{ '1' if a.id in proc else '0' }}" data-owner="{{ a.user_id }}" data-owner-name="{{ a.owner }}" data-profile="{{ a.strategy_profile }}" data-profile-auto="{{ '1' if a.strategy_profile_auto else '0' }}" data-env="{{ a.environment }}">{{ a.label }}{{ ' (' ~ a.owner ~ ')' if a.user_id != user.id else '' }}</option>{% endfor %}</select><span class="tag" id="acct-env" title="Ambiente da conta exibida"></span></span>{% else %}<span class="acct-static"><span class="acct-k">Conta</span> <b>{{ exchange_label }}</b></span>{% endif %}
+    </div>
     <div class="top-id">
         <h1 class="top-title" id="top-title">Orbe</h1>
-        <span class="chip ctx" id="ctx-chip"><span class="env env-{{ environment }}">{{ exchange_label }}</span><span class="state" id="state-pill" aria-live="polite">carregando</span></span>
         <a class="chip" id="profile-tag" href="#sheet" data-page="sheet" hidden title="Perfil de estratégia desta conta (trocar na página Estratégia)"></a>
-        <span class="tag warn" id="ro-tag" hidden title="Conta sem bot neste processo: saldo e posições lidos da corretora; sem Pausar/Retomar/Fechar">só leitura</span>
+        <span class="tag warn" id="ro-tag" hidden title="Conta sem bot neste processo: saldo e posições lidos da corretora; sem Pausar/Retomar/Fechar">Só leitura</span>
         <span class="tag warn" id="observer-tag" hidden title="Conta de outro usuário: o painel mostra tudo, mas Pausar/Retomar/Fechar/Drenar e créditos ficam com o dono"></span>
         <span class="tag" id="credits-tag" hidden title="Créditos pré-pagos: 20% do lucro líquido de cada ciclo positivo; sem saldo o martingale não abre ciclo novo"></span>
     </div>
+    <div class="ticker" id="ticker" aria-label="Cotações das moedas (24h)" hidden><div class="ticker-track" id="ticker-track"></div></div>
+    <span class="chip ctx" id="ctx-chip"><span class="env env-{{ environment }}">{{ exchange_label }}</span><span class="state" id="state-pill" aria-live="polite">Carregando</span><small class="ctx-last" id="top-last"></small></span>
     <div class="hero" aria-label="Resumo">
         <span><span class="tl">Saldo</span><b class="tv" id="hd-equity">—</b></span>
         <span><span class="tl">Hoje</span><b class="tv" id="hd-today">—</b></span>
@@ -80,15 +104,18 @@
     <!-- câmbio + tema: no celular o main.js move este bloco para dentro do menu do avatar -->
     <div class="top-tools" id="top-tools">
         <span class="chip fx" id="fx-badge" hidden><b id="fx-rate"></b><button class="fx-toggle" id="fx-toggle" type="button" aria-label="Trocar moeda principal">R$</button></span>
-        <button class="icon-btn" id="theme-toggle" type="button" aria-label="Alternar tema claro/escuro" title="Tema">◐</button>
+        <button class="icon-btn" id="theme-toggle" type="button" aria-label="Alternar tema claro/escuro" title="Tema"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/></svg></button>
     </div>
     <time class="clock" id="clock" aria-label="Hora em São Paulo">--:--:--</time>
-    {% if accounts|length > 1 %}<span class="acct" id="acct"><select class="acct-sel" id="acct-sel" aria-label="Conta" title="Conta exibida no painel">{% for a in accounts %}<option value="{{ a.id }}" data-has-bot="{{ '1' if a.id in bots else '0' }}" data-proc="{{ '1' if a.id in proc else '0' }}" data-owner="{{ a.user_id }}" data-owner-name="{{ a.owner }}" data-profile="{{ a.strategy_profile }}" data-profile-auto="{{ '1' if a.strategy_profile_auto else '0' }}" data-env="{{ a.environment }}">{{ a.label }}{{ ' (' ~ a.owner ~ ')' if a.user_id != user.id else '' }}</option>{% endfor %}</select><span class="tag" id="acct-env" title="Ambiente da conta exibida"></span></span>{% endif %}
     <div class="profile" id="profile">
         <button class="profile-btn" id="profile-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="user-menu" title="Meu perfil"><span class="avatar" aria-hidden="true">{{ (user.display_name or user.username or '?')[:1]|upper }}</span><span class="sr-only">Meu perfil</span></button>
         <div class="user-menu" id="user-menu" hidden>
             <div class="um-head"><b>{{ user.display_name or user.username }}</b><small>{{ 'admin · ' if user.role == 'admin' else '' }}{{ accounts|length }} {{ 'conta' if accounts|length == 1 else 'contas' }}</small></div>
             <div class="um-tools" id="um-tools"></div>
+            <!-- layout do painel: salvo no usuário (POST /api/me/layout) e aplicado pelo servidor; trocar recarrega a página -->
+            <div class="um-layout" role="radiogroup" aria-labelledby="um-layout-l"><span id="um-layout-l">Layout</span>
+                {% for key, label, tip in (('mesa', 'Mesa', 'Terminal: grade densa, números em mono'), ('orbita', 'Órbita', 'Premium escuro: anéis e cartões amplos')) %}<button type="button" class="um-lay" role="radio" aria-checked="{{ 'true' if layout == key else 'false' }}" data-layout-set="{{ key }}" title="{{ tip }}">{{ label }}</button>{% endfor %}
+            </div>
             <button class="um-item" type="button" id="password-btn">Trocar a senha</button>
             <button class="um-item" type="button" id="twofa-btn" title="Verificação em duas etapas com app autenticador">Segurança: 2FA {{ 'ativo' if user.totp_enabled else 'inativo' }}</button>
             {% if push_key %}<button class="um-item" type="button" id="push-btn" title="Notificação do navegador/celular a cada operação fechada">Ativar notificações</button><small class="um-note" id="push-state"></small>{% endif %}
@@ -97,6 +124,8 @@
         </div>
     </div>
 </header>
+<!-- Conta DEMO: faixa fina listrada logo abaixo do topo (o main.js mostra pelo ambiente da conta exibida) -->
+<div class="demo-strip" id="demo-strip" hidden role="note"><b>Conta DEMO</b>, valores fictícios<span id="demo-strip-x" hidden> · Créditos não são consumidos</span></div>
 
 <div class="banner" id="pause-banner" hidden role="status"></div>
 {% if require_2fa_admin and user.role == 'admin' and not user.totp_enabled %}
@@ -120,15 +149,21 @@
          em R$ numa linha própria e uma frase que diz o que é o número (quebra em 2 linhas, nunca corta). Margem em uso
          aparece no painel de risco logo abaixo; ela, não realizado e financiamento ficam no DOM (ocultos): o JS e os
          testes usam os ids. -->
+    {% if layout == 'orbita' %}<!-- Órbita: herói = anel da Saúde da banca (folga até o stop) + saldo enorme e KPIs ao lado -->
+    <div class="orb-hero">{{ gauge_card() }}{% endif %}
     <section class="kpis kpis-top" aria-label="Resumo da conta de futuros">
         <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-equity">—</b><span class="kpi-d" id="kpi-equity-d" hidden></span></div><span class="kpi-l">Saldo total{{ info("Quanto a conta vale agora: saldo em carteira mais o resultado das posições abertas. O percentual é o resultado desde o início sobre o capital inicial.") }}</span><small class="kpi-s" id="kpi-equity-s">—</small></div><div class="kpi-cv"><canvas id="kpi-equity-spark" role="img" aria-label="Saldo total recente"></canvas></div></article>
-        <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-pnl">—</b><span class="kpi-d" id="kpi-pnl-d" hidden></span></div><span class="kpi-l">Resultado de hoje{{ info("Resultado realizado hoje, já descontadas taxas e financiamento · dia UTC (extrato da corretora). O percentual é sobre o saldo do início do dia.") }}</span><small class="kpi-s" id="kpi-pnl-s">—</small></div><div class="kpi-cv"><canvas id="kpi-pnl-spark" role="img" aria-label="P&amp;L realizado por dia, últimos 30 dias"></canvas></div></article>
+        <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-pnl">—</b><span class="kpi-d" id="kpi-pnl-d" hidden></span></div><span class="kpi-l">Resultado de hoje{{ info("Resultado realizado hoje, já descontadas taxas e financiamento · Dia UTC (extrato da corretora). O percentual é sobre o saldo do início do dia.") }}</span><small class="kpi-s" id="kpi-pnl-s">—</small></div><div class="kpi-cv"><canvas id="kpi-pnl-spark" role="img" aria-label="P&amp;L realizado por dia, últimos 30 dias"></canvas></div></article>
         <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V4M4 4h12l-2 4 2 4H4"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-net">—</b></div><span class="kpi-l">Desde o início{{ info("Resultado líquido pelo extrato da corretora desde o início da conta: realizado + taxas + financiamento (dia UTC).") }}</span><small class="kpi-s" id="kpi-net-s">—</small></div></article>
         <article class="kpi" hidden><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6 3"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-margin">—</b><span class="kpi-d" id="kpi-margin-d" hidden></span></div><span class="kpi-l">Margem em uso{{ info("Garantia presa nas posições abertas. O percentual é a margem sobre o saldo total.") }}</span><small class="kpi-s" id="kpi-margin-s">—</small></div><div class="kpi-bar" role="progressbar" aria-label="Margem em uso sobre o saldo total" aria-valuemin="0" aria-valuemax="100" id="kpi-margin-bar"><i></i></div></article>
         <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-avail">—</b><span class="kpi-d" id="kpi-avail-d" hidden></span></div><span class="kpi-l">Disponível{{ info("Saldo livre para o robô abrir novas ordens. O percentual é sobre o saldo em carteira (sem contar o resultado das posições abertas).") }}</span><small class="kpi-s" id="kpi-avail-s">—</small></div></article>
         <article class="kpi" hidden><div class="kpi-h"><div class="kpi-row"><b class="kpi-v" id="kpi-unreal">—</b><span class="kpi-d" id="kpi-unreal-d" hidden></span></div><span class="kpi-l">Resultado em aberto{{ info("Ganho ou perda das posições que ainda estão abertas, calculado pelo preço de agora. Só vira resultado de verdade quando a posição fecha.") }}</span><small class="kpi-s" id="kpi-unreal-s">—</small></div><div class="kpi-legs" id="kpi-unreal-legs"></div></article>
         <article class="kpi" hidden><div class="kpi-h"><div class="kpi-row"><b class="kpi-v" id="kpi-funding">—</b><span class="kpi-d" id="kpi-funding-d" hidden></span></div><span class="kpi-l">Financiamento acumulado{{ info("Soma das taxas de financiamento pagas e recebidas desde o início. Financiamento é a taxa que comprados e vendidos trocam em intervalos fixos nos contratos perpétuos.") }}</span><small class="kpi-s" id="kpi-funding-s">—</small></div><div class="kpi-cv"><canvas id="kpi-funding-spark" role="img" aria-label="Resultado acumulado, últimos 30 dias"></canvas></div></article>
+        <!-- risco em uma célula: nível, queda contra o limite (barra com o limite marcado), stop e quanto falta (renderStatus) -->
+        <div class="kpi kpi-risk" id="kpi-risk"><span class="kpi-l">Risco{{ info("A queda do saldo desde o pico comparada ao limite da conta. O traço vermelho na barra é o limite; ao lado, o stop de portfólio e quanto falta até ele.") }}<b id="kpi-risk-l">—</b></span><div class="rk-bar" id="kpi-risk-bar" role="progressbar" aria-label="Queda desde o pico sobre o limite" aria-valuemin="0" aria-valuemax="100"><i></i><em></em></div>
+            <dl class="rk-rows"><div><dt>queda</dt><dd id="kpi-risk-dd">—</dd></div><div><dt>stop</dt><dd id="kpi-risk-stop">—</dd></div><div><dt>limite</dt><dd id="kpi-risk-lim">—</dd></div><div><dt>faltam</dt><dd id="kpi-risk-room">—</dd></div></dl></div>
     </section>
+    {% if layout == 'orbita' %}</div>{% endif %}
 
     <div class="page" data-page="overview">
         <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>
@@ -156,15 +191,15 @@
          liquidação da CONTA: numa estratégia alavancada com várias entradas é o que o usuário mais precisa ver. O
          stop de portfólio entra como 4º item quando há martingale neste processo. As barras enchem conforme o risco
          sobe (cor: normal, atenção, crítico). Cada um desses números mora só aqui. -->
-    <section class="card risk" id="risk-card" aria-labelledby="risk-h">
-        <header class="card-head"><h2 id="risk-h">Risco da conta{{ info("O quanto a conta está exposta agora: a queda do saldo desde o pico comparada ao limite, a garantia presa nas posições e a distância até a liquidação. Cada barra enche e muda de cor (normal, atenção, crítico) conforme o risco sobe.") }}</h2><span class="cs">as barras enchem conforme o risco sobe</span></header>
+    <section class="card sec risk" id="risk-card" aria-labelledby="risk-h">
+        <header class="card-head"><h2 id="risk-h">Risco da conta{{ info("O quanto a conta está exposta agora: a queda do saldo desde o pico comparada ao limite, a garantia presa nas posições e a distância até a liquidação. Cada barra enche e muda de cor (normal, atenção, crítico) conforme o risco sobe.") }}</h2><span class="cs">As barras enchem conforme o risco sobe</span></header>
         <div class="risk-grid">
             <div class="risk-i">
                 <span class="tl">Queda atual desde o pico{{ info("Quanto o saldo total está, agora, abaixo do maior valor que já atingiu (drawdown), comparado ao limite de queda da estratégia.") }}</span>
                 <div class="risk-v"><b class="tv" id="st-dd">—</b><span class="risk-of" id="st-dd-of"></span></div>
                 <div class="meter" id="rk-dd-m" role="progressbar" aria-label="Queda atual sobre o limite de queda" aria-valuemin="0" aria-valuemax="100"><i></i></div>
                 <span class="tf" id="st-dd-f">—</span>
-                <span class="tf" id="st-dd-w">pior: —</span>
+                <span class="tf" id="st-dd-w">Pior: —</span>
             </div>
             <div class="risk-i">
                 <span class="tl">Margem em uso{{ info("Garantia presa nas posições abertas, como parte do saldo total. Quanto maior, menos folga a conta tem para novas entradas.") }}</span>
@@ -190,75 +225,18 @@
     <!-- Linha de tiles que sobram por tipo de conta (posições e barras do motor Donchian, créditos) logo abaixo: o
          main.js move #status pra cá em qualquer conta; sem nenhum tile visível a linha some -->
     <div class="ring-card status-row" id="ring-stats"></div>
-    {% if assistant_enabled %}<!-- Resumo de ontem (IA, PR B): fatos por código, prosa do modelo; preenchido pelo assistant.js -->
-    <section class="card" id="report-card" aria-labelledby="report-h" hidden>
-        <header class="ch card-head"><h2 id="report-h">Resumo de ontem{{ info("O que aconteceu no dia anterior, em texto: quantas rodadas fecharam, o resultado e o que merece atenção. Os selos coloridos no topo são alertas calculados pelo sistema, como robô reiniciado muitas vezes ou dia fechado no prejuízo.") }}</h2><span class="cs" id="report-sub">—</span></header>
-        <!-- Alertas reais do dia (reinícios do robô, dia no prejuízo): selos calculados por código, acima da prosa -->
-        <div class="report-alerts" id="report-alerts" role="status" aria-label="Alertas do dia" hidden></div>
-        <div class="report-blocks" id="report-blocks"></div>
-        <p class="cs report-foot"><span id="report-foot">—</span>{% if user.role == 'admin' %} · <a href="#" id="report-regen">regenerar</a>{% endif %}</p>
-    </section>{% endif %}
     <!-- Grade da visão geral (12 colunas; no celular empilha na mesma ordem). Cada card lê /api/live, /api/history,
          credits e /api/market/*; as seções detalhadas (escadas, resumo, performance) vêm depois da grade. -->
     <div class="ov-grid">
-        <!-- 2a. Desempenho da carteira: curva do saldo total + queda desde o pico (sempre visível). O número grande é a
-             variação no período escolhido (o saldo em si fica só no card "Saldo total"); a decoração são as órbitas da marca. -->
-        <section class="card c8 ov-perf" id="eq-card" aria-labelledby="eq-h">
-            <svg class="ov-deco" viewBox="0 0 240 240" aria-hidden="true"><defs><linearGradient id="dg" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs><circle cx="120" cy="120" r="112" fill="none" stroke="url(#dg)" stroke-width="1.5" opacity=".45"/><circle cx="120" cy="120" r="80" fill="none" stroke="url(#dg)" stroke-width="1.5" stroke-dasharray="3 8" opacity=".6"/><circle cx="120" cy="120" r="48" fill="none" stroke="url(#dg)" stroke-width="9" stroke-linecap="round" stroke-dasharray="190 112" transform="rotate(120 120 120)" opacity=".5"/><circle cx="41" cy="199" r="5" fill="#a78bfa"/><circle cx="63" cy="63" r="3.5" fill="#34d399"/></svg>
-            <header class="card-head"><h2 id="eq-h">Desempenho da carteira{{ info("A linha é o saldo total ao longo do tempo e o número grande é quanto ele variou no período escolhido (1D, 7D, 1M...). A faixa vermelha embaixo mostra a queda em relação ao maior saldo já atingido. Triângulos marcam quando o robô reiniciou; losangos, quando muitas operações fecharam de uma vez.") }}</h2></header>
-            <div class="big-v"><b id="eq-big">—</b><span class="big-d" id="eq-delta">—</span></div>
-            <p class="cs" id="eq-sub">—</p>
-            <div class="chips" role="tablist" aria-label="Janela do gráfico">
-                <button class="chip" role="tab" data-range="24h">1D</button>
-                <button class="chip" role="tab" data-range="7d">7D</button>
-                <button class="chip" role="tab" data-range="30d">1M</button>
-                <button class="chip" role="tab" data-range="90d">3M</button>
-                <button class="chip" role="tab" data-range="365d">1A</button>
-                <button class="chip on" role="tab" data-range="all" aria-selected="true">Tudo</button>
-            </div>
-            <div class="cv cv-eq"><canvas id="equity-chart" role="img" aria-label="Curva do saldo total"></canvas></div>
-            <div class="cv cv-dd"><canvas id="drawdown-chart" role="img" aria-label="Queda do saldo total desde o pico"></canvas></div>
-            <!-- cada item num <span>: marca e rótulo não se separam na quebra; as três últimas só aparecem quando há a marca no período -->
-            <p class="legend"><span><i class="sw sw-line"></i>saldo total</span><span><i class="sw sw-area"></i>queda desde o pico</span><span id="lg-trade" hidden><i class="sw sw-dot"></i>operação fechada</span><span id="lg-restart" hidden><i class="sw sw-tri"></i>robô reiniciou</span><span id="lg-burst" hidden><i class="sw sw-dia"></i>muitos fechamentos de uma vez</span></p>
-        </section>
-        <!-- 2b. Alocação: anel por par (∝ valor da posição), 100% no centro, lista bolinha + par + % e a divisão
-             LONG × SHORT. Qualquer conta com posição aberta; sem posição o card some e o desempenho ocupa a linha. -->
-        <section class="card c4 donut-card" id="ring-card" aria-label="Alocação da carteira" hidden>
-            <header class="card-head"><h2>Alocação{{ info("Como o valor das posições abertas está dividido entre os pares: cada fatia é um par e o tamanho é a parte dele no total. Passe o mouse ou toque numa fatia para ver o resultado daquele par. A barra embaixo compara o valor comprado (LONG) com o vendido (SHORT).") }}</h2><span class="ring-state" id="ring-state">—</span></header>
-            <small class="cs" id="ring-stop">—</small>
-            <div class="ring-wrap">
-                <!-- fatias desenhadas pelo main.js (renderRing); o trilho só aparece quando não há posição -->
-                <svg class="ring" viewBox="0 0 320 320" aria-hidden="true">
-                    <circle class="ring-orbit" cx="160" cy="160" r="107"/>
-                    <circle class="ring-track" cx="160" cy="160" r="134"/>
-                    <g id="ring-segs"></g>
-                </svg>
-                <div class="ring-center" id="ring-center" title="Voltar ao total"></div>
-            </div>
-            <ul class="ring-list" id="ring-list" aria-label="Alocação por par"></ul>
-            <div class="ring-split" id="ring-split" hidden title="Quanto do valor das posições está comprado (LONG) e quanto está vendido (SHORT)"></div>
-        </section>
-        <!-- 4a. Gráfico de preço do par (velas, lightweight-charts) com os níveis da escada -->
-        <section class="card c8" id="ov-chart-card" aria-labelledby="ov-chart-h" hidden>
-            <header class="card-head ov-chart-head">
-                <div class="ov-sym"><span class="coin" id="ov-coin" aria-hidden="true">·</span><label class="ov-sym-l" for="ov-sym">Par</label><select class="acct-sel" id="ov-sym" title="Par mostrado no gráfico"></select><div class="chips"><button class="chip on" id="ov-rotate" type="button" aria-pressed="true" title="Trocar o par do gráfico sozinho a cada 30 s">auto 30s</button></div></div>
-                <div class="chips" role="tablist" aria-label="Timeframe" id="ov-tf">
-                    <button class="chip on" role="tab" data-tf="1m" aria-selected="true">1m</button><button class="chip" role="tab" data-tf="15m">15m</button><button class="chip" role="tab" data-tf="1h">1H</button><button class="chip" role="tab" data-tf="4h">4H</button><button class="chip" role="tab" data-tf="1d">1D</button>
-                </div>
-                <button class="icon-btn" id="ov-expand" type="button" title="Abrir o gráfico 1m em tela grande" aria-label="Expandir gráfico">⤢</button>
-            </header>
-            <h2 id="ov-chart-h" class="sr-only">Gráfico do par</h2>
-            <div class="big-v ov-price"><b id="ov-price">—</b><span class="big-d" id="ov-chg">—</span></div>
-            <div class="mk-chart ov-chart" id="ov-chart" role="img" aria-label="Velas do par selecionado"></div>
-            <p class="empty" id="ov-chart-error" hidden></p>
-        </section>
+        <!-- 1. O que se age: faixa com controle rápido e folga até o stop (lado a lado), depois as posições abertas na largura toda -->
+        <div class="c12 ov-col ov-strip">
         <!-- 4b. Controle rápido: pausar/retomar, ciclos novos, parâmetros da faixa (só leitura) e Fechar tudo (ações existentes) -->
         <section class="card c4 mg-only" id="ctl-card" aria-labelledby="ctl-h" hidden>
             <header class="card-head"><h2 id="ctl-h">Controle rápido{{ info("Comandos do robô. Pausar: ele não abre operações novas, mas as posições abertas continuam. Retomar: volta a operar. Modo defensivo: mantém as posições e não começa rodadas novas. Fechar tudo encerra todas as posições pelo preço de mercado.") }}</h2></header>
             <div class="seg" role="group" aria-label="Entradas">
                 <button class="seg-b" id="ctl-pause" data-action="pause" type="button">Pausar</button>
-                <button class="seg-b" id="ctl-resume" data-action="resume" type="button">Retomar</button>
-                <button class="seg-b defensive" id="ctl-defensive" data-action="defensive" type="button" title="Freio de mercado: sem rodadas novas; escadas abertas seguem">Modo defensivo</button>
+                <button class="seg-b" id="ctl-resume" data-action="resume" type="button"{% if layout == 'orbita' %} title="Retomar: volta a abrir operações"{% endif %}>{{ 'Funcionando' if layout == 'orbita' else 'Retomar' }}</button>
+                <button class="seg-b defensive" id="ctl-defensive" data-action="defensive" type="button" title="Freio de mercado: sem rodadas novas; escadas abertas seguem">{{ 'Defensivo' if layout == 'orbita' else 'Modo defensivo' }}</button>
             </div>
             <dl class="ctl-kv">
                 <div title="Ligado quando o robô não está pausado e há crédito; sem botão: depende do crédito e da pausa"><dt>Novos ciclos</dt><dd id="ctl-cycles">—</dd></div>
@@ -270,35 +248,13 @@
             </dl>
             <button class="btn pill-btn ctl-close" id="ctl-close" data-action="close_all" type="button" title="Fechar todas as posições a mercado (pede confirmação)">Fechar tudo</button>
         </section>
-        <!-- 5a. Watchlist: moedas da planilha com score, preço/24h/7d (mini) e estrela nos pares ativos -->
-        <section class="card c8 mg-only" id="watch-card" aria-labelledby="watch-h" hidden>
-            <header class="card-head"><h2 id="watch-h">Moedas da estratégia{{ info("As moedas que a estratégia pode operar, com preço, variação e a nota de cada uma (verde, amarelo ou vermelho). A estrela marca os pares em que o robô está operando agora.") }}</h2><a href="#sheet">Ver estratégia →</a></header>
-            <div class="tfilt" id="watch-filters"><div class="chips"><button type="button" class="chip on" data-f="">Todas</button><button type="button" class="chip" data-f="active">Ativas</button><button type="button" class="chip" data-f="green">Verde</button><button type="button" class="chip" data-f="yellow">Amarelo</button><button type="button" class="chip" data-f="red">Vermelho</button></div><input type="search" class="tsearch" id="watch-q" placeholder="Buscar ativo" aria-label="Buscar entre as moedas da estratégia" autocomplete="off"></div>
-            <div class="table-scroll"><table class="table" id="watch-table">
-                <thead><tr><th scope="col" class="idx">#</th><th scope="col" data-sort="symbol"><button type="button">Ativo</button></th><th scope="col" class="r" data-sort="last"><button type="button">Preço</button></th><th scope="col" class="r" data-sort="change"><button type="button">24h</button></th><th scope="col">Tendência 7d</th><th scope="col" class="r" data-sort="star" aria-label="Ativo no robô"><button type="button">★</button></th></tr></thead>
-                <tbody><tr><td colspan="6" class="empty sans">Carregando…</td></tr></tbody>
-            </table></div>
-        </section>
-        <div class="c4 ov-col">
-            <!-- 5b. Saúde da banca: folga até o stop de portfólio (gauge) + drawdown -->
-            <section class="card mg-only" id="gauge-card" aria-labelledby="gauge-h" hidden>
-                <header class="card-head"><h2 id="gauge-h">Saúde da banca{{ info("Quanto o saldo ainda pode cair antes do stop de portfólio, o ponto em que o robô fecha todas as posições. Quanto mais cheio o medidor, maior a folga; abaixo de 20% fica em atenção e abaixo de 5%, em perigo.") }}</h2></header>
-                <div class="gauge">
-                    <svg viewBox="0 0 200 110" aria-hidden="true"><path class="g-track" d="M20 100 A80 80 0 0 1 180 100"/><path class="g-val" id="gauge-arc" d="M20 100 A80 80 0 0 1 180 100"/></svg>
-                    <div class="g-center"><b id="gauge-v">—</b><span id="gauge-l">—</span></div>
-                </div>
-                <ul class="g-legend" id="gauge-legend"></ul>
-            </section>
-            <!-- 5c. Pulso: P&L por dia × par nos últimos 7 dias -->
-            <section class="card mg-only" id="pulse-card" aria-labelledby="pulse-h" hidden>
-                <header class="card-head"><h2 id="pulse-h">Pulso{{ info("O resultado de cada par em cada um dos últimos 7 dias. Verde é ganho, vermelho é perda, e a cor mais forte indica valor maior.") }}</h2><span class="cs">P&amp;L por dia e par</span></header>
-                <div class="pulse" id="pulse"></div>
-            </section>
+            <!-- 5b. Saúde da banca: folga até o stop de portfólio (gauge) + drawdown; na Órbita vira o anel do herói -->
+            {% if layout != 'orbita' %}{{ gauge_card() }}{% endif %}
         </div>
         <!-- 6. Posições abertas: o único lugar das posições em conta sem snapshot do martingale. Uma linha por par (LONG e
              SHORT do mesmo par = hedge, com o resultado líquido); o clique abre as pernas com contratos, entrada, marca e margem. -->
         <section class="card c12" id="hold-card" aria-labelledby="hold-h">
-            <header class="card-head"><h2 id="hold-h">Posições abertas{{ info("Uma linha por par com posição aberta. Comprado (LONG) e vendido (SHORT) no mesmo par se compensam, por isso a linha mostra o resultado líquido dos dois. Clique na linha para ver cada lado com contratos, preço de entrada e garantia.") }}</h2><span class="cs"><span id="hold-count">—</span><span id="hold-total-w"> · resultado em aberto <b id="hold-total">—</b></span></span></header>
+            <header class="card-head"><h2 id="hold-h">Posições abertas{{ info("Uma linha por par com posição aberta. Comprado (LONG) e vendido (SHORT) no mesmo par se compensam, por isso a linha mostra o resultado líquido dos dois. Clique na linha para ver cada lado com contratos, preço de entrada e garantia.") }}</h2><span class="cs"><span id="hold-count">—</span><span id="hold-total-w"> · Resultado em aberto <b id="hold-total">—</b></span></span></header>
             <p class="hold-note" id="hold-note" hidden></p>
             <div class="tfilt" id="hold-filters"><div class="chips"><button type="button" class="chip on" data-f="">Todos</button><button type="button" class="chip" data-f="LONG">LONG</button><button type="button" class="chip" data-f="SHORT">SHORT</button></div><input type="search" class="tsearch" id="hold-q" placeholder="Buscar ativo" aria-label="Buscar ativo nas posições" autocomplete="off"></div>
             <div class="table-scroll"><table class="table hold-table" id="hold-table">
@@ -322,6 +278,65 @@
             <p class="legs-flag" id="legs-flag" hidden title="Amarelo: a perna já perde 1% ou mais do seu saldo, ou está na 4ª entrada da escada. Vermelho: perde 3% ou mais, ou está na 6ª entrada. Quanto mais fundo na escada, maior a próxima ordem e o prejuízo se o preço não voltar."></p>
             <div id="mg-list"></div>
         </section>
+        <!-- 2. Como a carteira anda: curva do saldo e alocação -->
+        <!-- 2a. Desempenho da carteira: curva do saldo total + queda desde o pico (sempre visível). O número grande é a
+             variação no período escolhido (o saldo em si fica só no card "Saldo total"); a decoração são as órbitas da marca. -->
+        <section class="card c8 ov-perf" id="eq-card" aria-labelledby="eq-h">
+            <header class="card-head"><h2 id="eq-h">Desempenho da carteira{{ info("A linha é o saldo total ao longo do tempo e o número grande é quanto ele variou no período escolhido (1D, 7D, 1M...). A faixa vermelha embaixo mostra a queda em relação ao maior saldo já atingido. Triângulos marcam quando o robô reiniciou; losangos, quando muitas operações fecharam de uma vez.") }}</h2></header>
+            <div class="big-v"><b id="eq-big">—</b><span class="big-d" id="eq-delta">—</span></div>
+            <p class="cs" id="eq-sub">—</p>
+            <div class="chips" role="tablist" aria-label="Janela do gráfico">
+                <button class="chip" role="tab" data-range="24h">1D</button>
+                <button class="chip" role="tab" data-range="7d">7D</button>
+                <button class="chip" role="tab" data-range="30d">1M</button>
+                <button class="chip" role="tab" data-range="90d">3M</button>
+                <button class="chip" role="tab" data-range="365d">1A</button>
+                <button class="chip on" role="tab" data-range="all" aria-selected="true">Tudo</button>
+            </div>
+            <div class="cv cv-eq"><canvas id="equity-chart" role="img" aria-label="Curva do saldo total"></canvas></div>
+            <div class="cv cv-dd"><canvas id="drawdown-chart" role="img" aria-label="Queda do saldo total desde o pico"></canvas></div>
+            <!-- cada item num <span>: marca e rótulo não se separam na quebra; as três últimas só aparecem quando há a marca no período -->
+            <p class="legend"><span><i class="sw sw-line"></i>Saldo total</span><span><i class="sw sw-area"></i>Queda desde o pico</span><span id="lg-trade" hidden><i class="sw sw-dot"></i>Operação fechada</span><span id="lg-restart" hidden><i class="sw sw-tri"></i>Robô reiniciou</span><span id="lg-burst" hidden><i class="sw sw-dia"></i>Muitos fechamentos de uma vez</span></p>
+        </section>
+        <!-- 2b. Alocação: anel por par (∝ valor da posição), 100% no centro, lista bolinha + par + % e a divisão
+             LONG × SHORT. Qualquer conta com posição aberta; sem posição o card some e o desempenho ocupa a linha. -->
+        <section class="card c4 donut-card" id="ring-card" aria-label="Alocação da carteira" hidden>
+            <header class="card-head"><h2>Alocação{{ info("Como o valor das posições abertas está dividido entre os pares: cada fatia é um par e o tamanho é a parte dele no total. Passe o mouse ou toque numa fatia para ver o resultado daquele par. A barra embaixo compara o valor comprado (LONG) com o vendido (SHORT).") }}</h2><span class="ring-state" id="ring-state">—</span></header>
+            <small class="cs" id="ring-stop">—</small>
+            <div class="ring-wrap">
+                <!-- fatias desenhadas pelo main.js (renderRing); o trilho só aparece quando não há posição -->
+                <svg class="ring" viewBox="0 0 320 320" aria-hidden="true">
+                    <circle class="ring-orbit" cx="160" cy="160" r="107"/>
+                    <circle class="ring-track" cx="160" cy="160" r="134"/>
+                    <g id="ring-segs"></g>
+                </svg>
+                <div class="ring-center" id="ring-center" title="Voltar ao total"></div>
+            </div>
+            <ul class="ring-list" id="ring-list" aria-label="Alocação por par"></ul>
+            <div class="ring-split" id="ring-split" hidden title="Quanto do valor das posições está comprado (LONG) e quanto está vendido (SHORT)"></div>
+        </section>
+        <!-- 3. Mercado: velas do par com os níveis da escada, ao lado do pulso por par -->
+        <!-- 4a. Gráfico de preço do par (velas, lightweight-charts) com os níveis da escada -->
+        <section class="card c8" id="ov-chart-card" aria-labelledby="ov-chart-h" hidden>
+            <header class="card-head ov-chart-head">
+                <div class="ov-sym"><span class="coin" id="ov-coin" aria-hidden="true">·</span><label class="ov-sym-l" for="ov-sym">Par</label><select class="acct-sel" id="ov-sym" title="Par mostrado no gráfico"></select><div class="chips"><button class="chip on" id="ov-rotate" type="button" aria-pressed="true" title="Trocar o par do gráfico sozinho a cada 30 s">Auto 30s</button></div></div>
+                <div class="chips" role="tablist" aria-label="Timeframe" id="ov-tf">
+                    <button class="chip on" role="tab" data-tf="1m" aria-selected="true">1m</button><button class="chip" role="tab" data-tf="15m">15m</button><button class="chip" role="tab" data-tf="1h">1H</button><button class="chip" role="tab" data-tf="4h">4H</button><button class="chip" role="tab" data-tf="1d">1D</button>
+                </div>
+                <button class="icon-btn" id="ov-expand" type="button" title="Abrir o gráfico 1m em tela grande" aria-label="Expandir gráfico"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg></button>
+            </header>
+            <h2 id="ov-chart-h" class="sr-only">Gráfico do par</h2>
+            <div class="big-v ov-price"><b id="ov-price">—</b><span class="big-d" id="ov-chg">—</span></div>
+            <div class="mk-chart ov-chart" id="ov-chart" role="img" aria-label="Velas do par selecionado"></div>
+            <p class="empty" id="ov-chart-error" hidden></p>
+        </section>
+        <div class="c4 ov-col">
+            <!-- 5c. Pulso: P&L por dia × par nos últimos 7 dias -->
+            <section class="card mg-only" id="pulse-card" aria-labelledby="pulse-h" hidden>
+                <header class="card-head"><h2 id="pulse-h">Pulso{{ info("O resultado de cada par em cada um dos últimos 7 dias. Verde é ganho, vermelho é perda, e a cor mais forte indica valor maior.") }}</h2><span class="cs" id="pulse-cs">P&amp;L por dia e par</span></header>
+                <div class="pulse" id="pulse"></div>
+            </section>
+        </div>
         <!-- 7a. Atividade recente: trades fechados + créditos (cobrança/PIX pendente; recarga só no extrato) -->
         <section class="card c6" id="act-card" aria-labelledby="act-h">
             <header class="card-head"><h2 id="act-h">Atividade recente{{ info("As últimas operações fechadas e as cobranças de crédito, da mais recente para a mais antiga.") }}</h2><a href="#fills">Ver execuções →</a></header>
@@ -333,7 +348,26 @@
             <div class="cv cv-pnl"><canvas id="tact-chart" role="img" aria-label="Valor negociado por dia, LONG e SHORT"></canvas></div>
             <p class="legend" id="tact-legend"></p>
         </section>
+        <!-- 4. Referência, mais leve (seção sem caixa) -->
+        <!-- 5a. Watchlist: moedas da planilha com score, preço/24h/7d (mini) e estrela nos pares ativos -->
+        <section class="card c12 sec mg-only" id="watch-card" aria-labelledby="watch-h" hidden>
+            <header class="card-head"><h2 id="watch-h">Moedas da estratégia{{ info("As moedas que a estratégia pode operar, com preço, variação e a nota de cada uma (verde, amarelo ou vermelho). A estrela marca os pares em que o robô está operando agora.") }}</h2><a href="#sheet">Ver estratégia →</a></header>
+            <div class="tfilt" id="watch-filters"><div class="chips"><button type="button" class="chip on" data-f="">Todas</button><button type="button" class="chip" data-f="active">Ativas</button><button type="button" class="chip" data-f="green">Verde</button><button type="button" class="chip" data-f="yellow">Amarelo</button><button type="button" class="chip" data-f="red">Vermelho</button></div><input type="search" class="tsearch" id="watch-q" placeholder="Buscar ativo" aria-label="Buscar entre as moedas da estratégia" autocomplete="off"></div>
+            <div class="table-scroll"><table class="table" id="watch-table">
+                <thead><tr><th scope="col" class="idx">#</th><th scope="col" data-sort="symbol"><button type="button">Ativo</button></th><th scope="col" class="r" data-sort="last"><button type="button">Preço</button></th><th scope="col" class="r" data-sort="change"><button type="button">24h</button></th><th scope="col">Tendência 7d</th><th scope="col" class="r" data-sort="star" aria-label="Ativo no robô"><button type="button">★</button></th></tr></thead>
+                <tbody><tr><td colspan="6" class="empty sans">Carregando…</td></tr></tbody>
+            </table></div>
+        </section>
     </div>
+
+    {% if assistant_enabled %}<!-- Resumo de ontem (IA, PR B): fatos por código, prosa do modelo; preenchido pelo assistant.js -->
+    <section class="card sec" id="report-card" aria-labelledby="report-h" hidden>
+        <header class="ch card-head"><h2 id="report-h">Resumo de ontem{{ info("O que aconteceu no dia anterior, em texto: quantas rodadas fecharam, o resultado e o que merece atenção. Os selos coloridos no topo são alertas calculados pelo sistema, como robô reiniciado muitas vezes ou dia fechado no prejuízo.") }}</h2><span class="cs" id="report-sub">—</span></header>
+        <!-- Alertas reais do dia (reinícios do robô, dia no prejuízo): selos calculados por código, acima da prosa -->
+        <div class="report-alerts" id="report-alerts" role="status" aria-label="Alertas do dia" hidden></div>
+        <div class="report-blocks" id="report-blocks"></div>
+        <p class="cs report-foot"><span id="report-foot">—</span>{% if user.role == 'admin' %} · <a href="#" id="report-regen">Regenerar</a>{% endif %}</p>
+    </section>{% endif %}
 
     <!-- 1. Linha de status: queda desde o pico, posições, distância até a liquidação, desde o início. O main.js move esta linha pra #ring-stats (abaixo dos KPIs). -->
     <section class="status" id="status" aria-label="Status">
@@ -362,24 +396,30 @@
             <b class="tv" id="st-unreal">—</b>
             <span class="tf" id="st-unreal-f">—</span>
         </div>
-        <div class="tile" id="tile-today" title="líquido de taxas e financiamento · dia UTC (extrato da corretora)">
+        <div class="tile" id="tile-today" title="Líquido de taxas e financiamento · Dia UTC (extrato da corretora)">
             <span class="tl">Realizado hoje</span>
             <b class="tv" id="st-today">—</b>
             <span class="tf" id="st-today-f">—</span>
         </div>
-        <!-- Créditos (conta com worker): saldo, rodadas restantes e semáforo pela fração da última recarga (15% amarelo, 10% vermelho) -->
-        <div class="tile" id="tile-credits" hidden title="Créditos pré-pagos: 20% do líquido de cada rodada positiva">
-            <span class="tl">Créditos</span>
-            <b class="tv" id="st-credits">—</b>
-            <span class="tf" id="st-credits-r">—</span>
-            <span class="tf" id="st-credits-f">—</span>
-            <div class="kpi-bar" id="st-credits-bar" role="progressbar" aria-label="Saldo sobre a última recarga" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+        <!-- Créditos (conta com worker): saldo, rodadas restantes e semáforo pela fração da última recarga (15% amarelo, 10% vermelho).
+             Para o dono da conta o card inteiro abre "Comprar créditos" (o main.js liga .is-link, role=button e o selo da direita). -->
+        <div class="tile tile-credits" id="tile-credits" hidden title="Créditos pré-pagos: 20% do líquido de cada rodada positiva">
+            <span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg></span>
+            <div class="cr-head">
+                <span class="tl">Créditos</span>
+                <b class="tv" id="st-credits">—</b>
+            </div>
+            <div class="cr-meta">
+                <div class="cr-meta-t"><span class="tf" id="st-credits-r">—</span><span class="tf" id="st-credits-f">—</span></div>
+                <div class="kpi-bar" id="st-credits-bar" role="progressbar" aria-label="Saldo sobre a última recarga" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+            </div>
+            <span class="cr-cta" id="st-credits-cta" hidden>Comprar créditos<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
         </div>
     </section>
 
     <!-- Conta sem bot: resumo do P&L pelo extrato da corretora (o card completo fica em P&L › Análise do P&L) -->
     <section class="card" id="ro-pnl-card" aria-labelledby="ro-pnl-h" hidden>
-        <header class="ch card-head"><h2 id="ro-pnl-h">P&amp;L da conta{{ info("Lucros e perdas da conta pelo extrato da corretora: resultado das operações fechadas, menos taxas e financiamento. Os dias seguem o horário UTC, 3 horas à frente de Brasília.") }}</h2><span class="cs" id="ro-pnl-sub">extrato da corretora: realizado + taxas + financiamento · dia UTC · <a href="#pnl/pnl-card">análise completa</a></span></header>
+        <header class="ch card-head"><h2 id="ro-pnl-h">P&amp;L da conta{{ info("Lucros e perdas da conta pelo extrato da corretora: resultado das operações fechadas, menos taxas e financiamento. Os dias seguem o horário UTC, 3 horas à frente de Brasília.") }}</h2><span class="cs" id="ro-pnl-sub">Extrato da corretora: realizado + taxas + financiamento · Dia UTC · <a href="#pnl/pnl-card">Análise completa</a></span></header>
         <div class="pnl-wins">
             <div><span class="tl">P&amp;L de hoje</span><b id="ro-pnl-today">—</b><small id="ro-pnl-today-pct">—</small></div>
             <div><span class="tl">P&amp;L em 7 dias</span><b id="ro-pnl-7d">—</b><small id="ro-pnl-7d-pct">—</small></div>
@@ -444,7 +484,7 @@
                 </tbody>
             </table>
             <figure class="ci" aria-describedby="ci-cap">
-                <svg class="ci-plot" id="ci-plot" viewBox="0 0 600 110" preserveAspectRatio="none" role="img" aria-label="Intervalo de confiança do resultado esperado por operação"></svg>
+                <svg class="ci-plot" id="ci-plot" viewBox="0 0 600 96" role="img" aria-label="Intervalo de confiança do resultado esperado por operação"></svg>
                 <figcaption class="cs" id="ci-cap">—</figcaption>
             </figure>
         </details>
@@ -563,7 +603,7 @@
                     <button class="chip" role="tab" data-type="FUNDING_FEE">Funding</button>
                     <button class="chip" role="tab" data-type="TRANSFER">Transferência</button>
                 </div>
-                <label>Par <select id="pnl-income-sym"><option value="all">todos</option></select></label>
+                <label>Par <select id="pnl-income-sym"><option value="all">Todos</option></select></label>
             </div>
             <div class="tr-stats" id="pnl-income-totals"></div>
             <div class="table-scroll">
@@ -596,9 +636,9 @@
     <details class="card" id="trades-card">
         <summary class="card-head"><h2>Operações{{ info("A lista das operações fechadas pelo robô, com entrada, saída, resultado já descontadas as taxas e o motivo do fechamento.") }}</h2><span class="cs" id="tr-sub">—</span></summary>
         <div class="filters" id="filters">
-            <label>Estratégia <select id="f-strategy"><option value="donchian_4h">Donchian 4h</option><option value="all">todas</option><option value="other">outras</option></select></label>
-            <label>Lado <select id="f-side"><option value="all">ambos</option><option value="LONG">LONG</option><option value="SHORT">SHORT</option></select></label>
-            <label>Saída <select id="f-reason"><option value="all">todas</option><option value="stop">stop</option><option value="channel">canal</option><option value="other">outra</option></select></label>
+            <label>Estratégia <select id="f-strategy"><option value="donchian_4h">Donchian 4h</option><option value="all">Todas</option><option value="other">Outras</option></select></label>
+            <label>Lado <select id="f-side"><option value="all">Ambos</option><option value="LONG">LONG</option><option value="SHORT">SHORT</option></select></label>
+            <label>Saída <select id="f-reason"><option value="all">Todas</option><option value="stop">Stop</option><option value="channel">Canal</option><option value="other">Outra</option></select></label>
         </div>
         <div class="tr-stats" id="tr-stats"></div>
         <div class="table-scroll">
@@ -640,7 +680,7 @@
         </details>
         <details class="card" id="cal-card">
             <summary class="card-head"><h2>Calendário{{ info("O resultado de cada dia: verde para dia de ganho, vermelho para dia de perda, cinza para dia sem operação.") }}</h2><span class="badge" id="cal-sum">—</span></summary>
-            <p class="cs" id="cal-sub">dia UTC (como na corretora)</p>
+            <p class="cs" id="cal-sub">Dia UTC (como na corretora)</p>
             <!-- mapa de dias à esquerda, totais por semana/mês ao lado (quebra para baixo quando o card é estreito) -->
             <div class="cal-body">
                 <div class="cal-side">
@@ -685,7 +725,7 @@
     <div class="page" data-page="coins" hidden>
         <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>
         <section class="card" id="coins-card" aria-labelledby="coins-h">
-            <header class="ch card-head"><div><h2 id="coins-h">Moedas{{ info("Aqui você escolhe em quais moedas o robô pode operar nesta conta. Todas começam liberadas. Desmarque as que você não quer: o robô deixa de abrir operações nelas e usa outra moeda no lugar. A escolha é só desta conta.") }}</h2><p class="cs" id="coins-sub">marcada = o robô pode operar · desmarcada = o robô não opera · a escolha vale só para esta conta</p></div>
+            <header class="ch card-head"><div><h2 id="coins-h">Moedas{{ info("Aqui você escolhe em quais moedas o robô pode operar nesta conta. Todas começam liberadas. Desmarque as que você não quer: o robô deixa de abrir operações nelas e usa outra moeda no lugar. A escolha é só desta conta.") }}</h2><p class="cs" id="coins-sub">Marcada = o robô pode operar · Desmarcada = o robô não opera · A escolha vale só para esta conta</p></div>
                 <span class="tag" id="coins-count" aria-live="polite">—</span></header>
             <p class="cs coins-info" id="coins-info" hidden></p>
             <div class="coins-tools">
@@ -710,14 +750,14 @@
         <!-- Moedas da conta (preço, 24h, mini-gráfico: /api/market/mini). Tocar numa moeda troca o par da página inteira. -->
         <div class="asset-row mk-pairs" role="tablist" aria-label="Par: preço agora e variação em 24 horas" id="mk-pairs"></div>
         <section class="kpis mk-kpis" aria-label="Perpétuo selecionado">
-            <article class="kpi"><div class="kpi-h"><b class="kpi-v" id="mk-last">—</b><span class="kpi-l" id="mk-last-l">último</span><small class="kpi-s" id="mk-last-s">—</small></div><div class="kpi-legs" id="mk-range"></div></article>
+            <article class="kpi"><div class="kpi-h"><b class="kpi-v" id="mk-last">—</b><span class="kpi-l" id="mk-last-l">Último</span><small class="kpi-s" id="mk-last-s">—</small></div><div class="kpi-legs" id="mk-range"></div></article>
             <article class="kpi"><div class="kpi-h"><b class="kpi-v" id="mk-mark">—</b><span class="kpi-l">Marca × índice{{ info("Preço de marca é o que a corretora usa para calcular o resultado e a liquidação; índice é a média do preço à vista em várias corretoras. O prêmio é a diferença entre os dois.") }}</span><small class="kpi-s" id="mk-mark-s">—</small></div></article>
             <article class="kpi"><div class="kpi-h"><b class="kpi-v" id="mk-funding">—</b><span class="kpi-l">Financiamento atual{{ info("A taxa de financiamento em vigor neste contrato. Positiva: quem está comprado paga quem está vendido; negativa: o contrário. A cobrança acontece em intervalos fixos.") }}</span><small class="kpi-s" id="mk-funding-s">—</small></div><div class="kpi-bar" id="mk-funding-bar" aria-hidden="true"><i></i></div></article>
             <article class="kpi"><div class="kpi-h"><b class="kpi-v" id="mk-oi">—</b><span class="kpi-l">Contratos em aberto{{ info("O valor total dos contratos em aberto neste par na corretora (open interest). Quanto maior, mais dinheiro está posicionado nesse mercado.") }}</span><small class="kpi-s" id="mk-oi-s">—</small></div></article>
             <article class="kpi"><div class="kpi-h"><b class="kpi-v" id="mk-ls">—</b><span class="kpi-l">Long / short (contas){{ info("A parte das contas da corretora que está comprada (long) e a parte que está vendida (short) neste contrato.") }}</span><small class="kpi-s" id="mk-ls-s">—</small></div><div class="kpi-bar ls-bar" id="mk-ls-bar" aria-hidden="true"><i></i></div></article>
         </section>
         <section class="card" id="mk-chart-card" aria-labelledby="mk-h">
-            <header class="ch card-head"><div><h2 id="mk-h">Perpétuo{{ info("Gráfico de preço do contrato perpétuo escolhido, direto da corretora. Perpétuo é um contrato futuro sem data de vencimento.") }}</h2><p class="cs" id="mk-sub">Bitget USDT-M · velas do timeframe escolhido · atualiza a cada 15 s</p></div>
+            <header class="ch card-head"><div><h2 id="mk-h">Perpétuo{{ info("Gráfico de preço do contrato perpétuo escolhido, direto da corretora. Perpétuo é um contrato futuro sem data de vencimento.") }}</h2><p class="cs" id="mk-sub">Bitget USDT-M · Velas do timeframe escolhido · Atualiza a cada 15 s</p></div>
                 <div class="chips" role="tablist" aria-label="Timeframe" id="mk-tf">
                     <button class="chip" role="tab" data-tf="1m">1m</button><button class="chip" role="tab" data-tf="5m">5m</button><button class="chip" role="tab" data-tf="15m">15m</button>
                     <button class="chip on" role="tab" data-tf="1h" aria-selected="true">1h</button><button class="chip" role="tab" data-tf="4h">4h</button><button class="chip" role="tab" data-tf="1d">1D</button>
@@ -741,11 +781,11 @@
     <div class="page" data-page="fills" hidden>
         <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>
         <section class="card" id="fills-card" aria-labelledby="fills-h">
-            <header class="ch card-head"><div><h2 id="fills-h">Histórico de execuções da conta{{ info("Cada ordem executada na corretora, com preço, quantidade, taxa e resultado. A marca bot indica a execução que corresponde a uma operação do robô.") }}</h2><p class="cs" id="fills-sub">cada ordem executada na corretora (abertura/fechamento por lado, taxa e resultado realizado) · "bot" = execução que bate com uma operação do robô</p></div>
+            <header class="ch card-head"><div><h2 id="fills-h">Histórico de execuções da conta{{ info("Cada ordem executada na corretora, com preço, quantidade, taxa e resultado. A marca bot indica a execução que corresponde a uma operação do robô.") }}</h2><p class="cs" id="fills-sub">Cada ordem executada na corretora (abertura/fechamento por lado, taxa e resultado realizado) · "bot" = execução que bate com uma operação do robô</p></div>
                 <a class="btn btn-quiet btn-xs" id="fills-csv" href="/api/fills?format=csv" download>Exportar CSV</a></header>
             <form class="filters fills-filters" id="fills-filters">
-                <label>Par <select id="fl-symbol"><option value="">todos</option></select></label>
-                <label>Lado <select id="fl-side"><option value="">ambos</option><option value="LONG">LONG</option><option value="SHORT">SHORT</option></select></label>
+                <label>Par <select id="fl-symbol"><option value="">Todos</option></select></label>
+                <label>Lado <select id="fl-side"><option value="">Ambos</option><option value="LONG">LONG</option><option value="SHORT">SHORT</option></select></label>
                 <label>de <input type="date" id="fl-from"></label>
                 <label>até <input type="date" id="fl-to"></label>
                 <button class="btn btn-quiet btn-xs" type="submit">Aplicar</button>
@@ -772,14 +812,14 @@
             <p class="cs" id="plan-withdrawals"></p>
         </section>
         <section class="card" id="sim-card" aria-labelledby="sim-h">
-            <header class="ch card-head"><div><h2 id="sim-h">Simulações de renda{{ info("Calcula quanto capital é preciso para tirar a renda mensal desejada e em quanto tempo se chega lá no ritmo atual do robô. É uma projeção feita sobre o histórico, não uma garantia de resultado.") }}</h2><p class="cs" id="sim-sub">responde em passos: quanto precisa ganhar por dia para sacar a meta, quanto o bot ganha hoje, quanto capital falta e em quantos dias se chega lá reinvestindo (sem depositar) · líquido das taxas da corretora; impostos não incluídos · simulação, não recomendação</p></div></header>
+            <header class="ch card-head"><div><h2 id="sim-h">Simulações de renda{{ info("Calcula quanto capital é preciso para tirar a renda mensal desejada e em quanto tempo se chega lá no ritmo atual do robô. É uma projeção feita sobre o histórico, não uma garantia de resultado.") }}</h2><p class="cs" id="sim-sub">Responde em passos: quanto precisa ganhar por dia para sacar a meta, quanto o bot ganha hoje, quanto capital falta e em quantos dias se chega lá reinvestindo (sem depositar) · Líquido das taxas da corretora; impostos não incluídos · Simulação, não recomendação</p></div></header>
             <form class="filters sim-form" id="sim-form">
                 <div class="sim-fields">
                     <label>Meta mensal (R$) <input type="number" id="sim-brl" value="6000" min="0" step="100" inputmode="decimal"></label>
                     <label>Câmbio USD/BRL <input type="number" id="sim-fx" min="0.01" step="0.01" inputmode="decimal" placeholder="—"></label>
                     <label>Dias/mês <select id="sim-days"><option value="30">30 corridos</option><option value="22">22 úteis</option></select></label>
-                    <label>Capital (US$) <input type="number" id="sim-capital" min="0" step="1" inputmode="decimal" placeholder="saldo atual"></label>
-                    <label title="folga acima do capital necessário, protege a banca">Reserva de segurança (%) <input type="number" id="sim-reserve" value="20" min="0" max="100" step="1" inputmode="numeric"></label>
+                    <label>Capital (US$) <input type="number" id="sim-capital" min="0" step="1" inputmode="decimal" placeholder="Saldo atual"></label>
+                    <label title="Folga acima do capital necessário, protege a banca">Reserva de segurança (%) <input type="number" id="sim-reserve" value="20" min="0" max="100" step="1" inputmode="numeric"></label>
                 </div>
                 <div class="sim-actions" id="sim-actions">
                     <span class="sim-derived">Precisa ganhar por dia <b id="sim-target">—</b></span>
@@ -809,7 +849,7 @@
     <!-- Plataforma › Contas: contas de exchange do usuário (admin vê todas). Chaves cifradas; nunca voltam ao browser. -->
     <div class="page" data-page="accounts" hidden>
         <section class="card" id="accounts-card" aria-labelledby="accounts-h">
-            <header class="ch card-head"><div><h2 id="accounts-h">Contas{{ info("As contas de corretora ligadas ao painel. Conta com chaves válidas pode ter robô; sem robô ela é só de leitura. As chaves ficam cifradas e nunca voltam ao navegador.") }}</h2><p class="cs">contas de exchange ligadas ao painel · conta com chaves válidas ganha o próprio <b>bot</b> (nasce pausado; "Ligar/Desligar bot" é do admin); sem bot é <b>só leitura</b> (saldo, posições e execuções direto da corretora) · secret e passphrase nunca são exibidos</p></div>
+            <header class="ch card-head"><div><h2 id="accounts-h">Contas{{ info("As contas de corretora ligadas ao painel. Conta com chaves válidas pode ter robô; sem robô ela é só de leitura. As chaves ficam cifradas e nunca voltam ao navegador.") }}</h2><p class="cs">Contas de exchange ligadas ao painel · Conta com chaves válidas ganha o próprio <b>bot</b> (nasce pausado; "Ligar/Desligar bot" é do admin); sem bot é <b>Só leitura</b> (saldo, posições e execuções direto da corretora) · Secret e passphrase nunca são exibidos</p></div>
                 <button class="btn pill-btn" id="accounts-new" type="button">+ Nova conta</button></header>
             <div class="table-scroll">
                 <table class="table" id="accounts-table">
@@ -825,7 +865,7 @@
     <!-- Plataforma › Usuários (só admin): quem entra no painel. Ações por linha; senha gerada aparece uma vez. -->
     <div class="page" data-page="users" hidden>
         <section class="card" id="users-card" aria-labelledby="users-h">
-            <header class="ch card-head"><div><h2 id="users-h">Usuários{{ info("Quem pode entrar no painel e com qual papel: admin gerencia usuários e todas as contas; user vê só as próprias contas.") }}</h2><p class="cs">quem entra no painel · <b>admin</b> gerencia usuários e todas as contas; <b>user</b> vê só as próprias contas · desativado não entra (nada é apagado)</p></div>
+            <header class="ch card-head"><div><h2 id="users-h">Usuários{{ info("Quem pode entrar no painel e com qual papel: admin gerencia usuários e todas as contas; user vê só as próprias contas.") }}</h2><p class="cs">Quem entra no painel · <b>admin</b> gerencia usuários e todas as contas; <b>user</b> vê só as próprias contas · Desativado não entra (nada é apagado)</p></div>
                 <button class="btn pill-btn" id="users-new" type="button">+ Novo usuário</button></header>
             <div class="table-scroll">
                 <table class="table" id="users-table">
@@ -839,7 +879,7 @@
         <!-- Plataforma › Clientes (só admin): uma linha por conta, números do painel; clicar seleciona a conta (observador se não for dele). -->
     <div class="page" data-page="clients" hidden>
         <section class="card" id="clients-card" aria-labelledby="clients-h">
-            <header class="ch card-head"><div><h2 id="clients-h">Clientes{{ info("Uma linha por conta de cliente, com saldo e resultado. Clique numa linha para abrir a conta no painel em modo de visualização.") }}</h2><p class="cs">todas as contas ativas · saldo = equity com não realizado · Hoje, 7 dias e Desde o início = extrato da corretora (líquido de taxas e funding, dia UTC; extrato da Bitget cobre 90 dias) · clique na linha para abrir a conta no painel (<b>somente visualização</b> quando não é sua) · <span id="clients-at">—</span> · <b id="clients-cap"></b></p></div></header>
+            <header class="ch card-head"><div><h2 id="clients-h">Clientes{{ info("Uma linha por conta de cliente, com saldo e resultado. Clique numa linha para abrir a conta no painel em modo de visualização.") }}</h2><p class="cs">Todas as contas ativas · Saldo = equity com não realizado · Hoje, 7 dias e Desde o início = extrato da corretora (líquido de taxas e funding, dia UTC; extrato da Bitget cobre 90 dias) · Clique na linha para abrir a conta no painel (<b>Somente visualização</b> quando não é sua) · <span id="clients-at">—</span> · <b id="clients-cap"></b></p></div></header>
             <div class="table-scroll">
                 <table class="table" id="clients-table">
                     <thead><tr><th scope="col">Conta</th><th scope="col">Ambiente</th><th scope="col">Status</th><th scope="col" class="r">Saldo</th><th scope="col" class="r">Hoje</th><th scope="col" class="r">7 dias</th><th scope="col" class="r">Desde o início</th><th scope="col" class="r">Drawdown</th><th scope="col" class="r">Pares</th><th scope="col" class="r">Nível máx.</th><th scope="col" class="r">Créditos</th><th scope="col">Freio <span class="pills"><button class="btn" type="button" id="clients-def-all" data-all="1" title="Modo defensivo em todas as contas">Defensivo em todas</button><button class="btn" type="button" id="clients-def-none" data-all="0" title="Desligar o modo defensivo manual em todas as contas">Liberar todas</button></span></th></tr></thead>
@@ -852,7 +892,7 @@
         <!-- Plataforma › Créditos (só admin): uso da ferramenta por cliente (/api/admin/credits); clicar na conta abre o extrato. -->
     <div class="page" data-page="credits" hidden>
         <section class="card" id="credits-card" aria-labelledby="credits-h">
-            <header class="ch card-head"><div><h2 id="credits-h">Créditos{{ info("O uso de créditos por cliente: saldo, consumo e por quantos dias o saldo dura no ritmo atual. Clique na conta para ver o extrato.") }}</h2><p class="cs">contas de clientes que pagam crédito (isentas ficam fora; <b>DEMO · sem consumo</b> aparece sem cobrança) · consumo = % combinado do lucro líquido por rodada positiva + chat da IA · dias restantes = saldo ÷ consumo médio diário dos últimos 7 dias · clique na conta para ver o extrato · <span id="credits-at">—</span></p></div>
+            <header class="ch card-head"><div><h2 id="credits-h">Créditos{{ info("O uso de créditos por cliente: saldo, consumo e por quantos dias o saldo dura no ritmo atual. Clique na conta para ver o extrato.") }}</h2><p class="cs">Contas de clientes que pagam crédito (isentas ficam fora; <b>DEMO · Sem consumo</b> aparece sem cobrança) · Consumo = % combinado do lucro líquido por rodada positiva + chat da IA · Dias restantes = saldo ÷ consumo médio diário dos últimos 7 dias · Clique na conta para ver o extrato · <span id="credits-at">—</span></p></div>
                 <label class="chk"><input type="checkbox" id="credits-attn"> só em atenção</label></header>
             <div class="ctot" id="credits-totals"></div>
             <div class="table-scroll">
@@ -939,7 +979,7 @@
 
 <div class="modal" id="chart-modal" role="dialog" aria-modal="true" aria-labelledby="chart-title" hidden>
     <div class="modal-card chart-card">
-        <div class="chart-head"><h3 id="chart-title"></h3><small class="dim">1m</small><button type="button" class="btn btn-quiet btn-xs" id="chart-close" aria-label="Fechar">✕</button></div>
+        <div class="chart-head"><h3 id="chart-title"></h3><small class="dim">1m</small><button type="button" class="btn btn-quiet btn-xs" id="chart-close" aria-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
         <div id="chart-box" aria-label="Gráfico 1m"></div>
     </div>
 </div>

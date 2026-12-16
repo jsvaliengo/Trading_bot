@@ -24,8 +24,8 @@ from ..core.donchian import r_multiple_now
 from ..core.equity import effective_equity, simulated_balance
 from ..core.martingale import STRATEGY_TYPE as MARTINGALE_STRATEGY
 from ..core.trade_store import pnl_since_ms, trading_day_start
-from ..services.martingale_pair_score import (COINTECH2U_GREEN, COINTECH2U_RED, COINTECH2U_SHEET, PairScoreCache,
-                                              rank_pairs, rank_score, sheet_coins, sheet_row_index)
+from ..services.martingale_pair_score import (COINTECH2U_GREEN, COINTECH2U_RED, COINTECH2U_SHEET, PairScoreCache, rank_pairs, rank_score,
+                                              sheet_coins, sheet_row_index, strategy_universe)
 from ..services.strategy_profiles import profile_tables
 from . import forward_test as ft
 from .fx import usd_brl
@@ -197,7 +197,8 @@ def collect_forward_test(bot, summary: Optional[Dict[str, Any]] = None) -> Dict[
     restart = _forward_test_restart() if donchian else None
     start_iso = ft.START_ISO if donchian or not rows else str(rows[0].get("exit_at"))
     summary = summary or {}
-    peak = _safe_float(getattr(bot, "peak_equity", 0.0) or 0.0)
+    mart_peak = _martingale_peak(bot)
+    peak = mart_peak or _safe_float(getattr(bot, "peak_equity", 0.0) or 0.0)
     equity = summary.get("last_balance")
     base = None
     if equity is not None:
@@ -212,10 +213,20 @@ def collect_forward_test(bot, summary: Optional[Dict[str, Any]] = None) -> Dict[
         base_equity=base,
         equity_now=_safe_float(equity) if equity is not None else None,
         peak_equity=peak or None,
+        peak_fixed=bool(mart_peak),
         start_iso=start_iso,
         restart_iso=restart,
         dd_limit_pct=_safe_float(getattr(config, "DONCHIAN_MAX_DRAWDOWN_PERCENT", ft.DD_LIMIT_PCT), ft.DD_LIMIT_PCT),
     )
+
+
+def _martingale_peak(bot) -> float:
+    """Pico do stop de portfólio do martingale (o mesmo do card do stop; o stop o zera), 0 fora do martingale.
+    bot.peak_equity do processo é o pico legado do drawdown, nunca zerado: com ele a queda atual saía falsa."""
+    runner = getattr(bot, "martingale", None)
+    if runner is not None and getattr(runner, "peak", None) is not None:
+        return _safe_float(runner.peak)
+    return _safe_float((getattr(bot, "_state", None) or {}).get("martingale_peak_equity"))   # WorkerAccount
 
 
 def _forward_test_restart() -> Optional[str]:
@@ -243,8 +254,10 @@ def collect_sheet(bot, equity: Optional[float], active: set, with_scores: bool) 
     ranking. Renderiza sempre, com ou sem runner do martingale; o score só é consultado com runner
     (sem ele não vale subir a thread de score)."""
     scores = _pair_scores(bot) if with_scores else {"scores": {}, "updated_at": None}
-    unavailable = _untradable_coins(getattr(bot, "exchange", None), COINTECH2U_GREEN + COINTECH2U_RED)
-    green = [c for c in sheet_coins(COINTECH2U_GREEN) if c not in unavailable]   # blacklist (BCH) não é listada
+    universe = strategy_universe(getattr(bot, "exchange", None))   # já sem blacklist e sem missing_symbols
+    unavailable = _untradable_coins(getattr(bot, "exchange", None),   # as da planilha também: a UI explica o sumiço
+                                    sorted(set(universe) | set(COINTECH2U_GREEN) | set(COINTECH2U_RED)))
+    green = [c for c in universe if c not in unavailable]
     red = [c for c in sheet_coins(COINTECH2U_RED) if c not in unavailable]
     full = {c + "USDT": scores["scores"].get(c + "USDT", {"color": "unknown"}) for c in green + red}
     ranking = [{"symbol": sym, "rank": i + 1, "color": full[sym]["color"], "score": rank_score(full[sym]),
@@ -305,15 +318,15 @@ _score_cache: Optional[PairScoreCache] = None
 
 
 def _pair_scores(bot) -> Dict[str, Any]:
-    """Score verde/amarelo/vermelho das 36 moedas da planilha (thread de fundo, 12h). O runner
+    """Score verde/amarelo/vermelho do universo de moedas + vermelhas da planilha (thread de fundo, 12h). O runner
     do martingale é o dono do cache quando a seleção automática está ligada; senão, um local."""
     global _score_cache
     runner_cache = getattr(getattr(bot, "martingale", None), "score_cache", None)
     if runner_cache is not None:
         return runner_cache.get()
     if _score_cache is None:
-        _score_cache = PairScoreCache(getattr(bot, "exchange", None),
-                                      [c + "USDT" for c in sheet_coins(COINTECH2U_GREEN + COINTECH2U_RED)],
+        ex = getattr(bot, "exchange", None)
+        _score_cache = PairScoreCache(ex, lambda: [c + "USDT" for c in strategy_universe(ex) + sheet_coins(COINTECH2U_RED)],
                                       config.MARTINGALE_SCORE_REFRESH_MINUTES)
     return _score_cache.get()
 
@@ -377,7 +390,7 @@ def collect_health(bot, summary: Optional[Dict[str, Any]] = None) -> Dict[str, A
     paused = bool(summary.get("paused", getattr(bot, "paused", False)))
     reason = None
     if paused:
-        peak = _safe_float(getattr(bot, "peak_equity", 0.0))
+        peak = _martingale_peak(bot) or _safe_float(getattr(bot, "peak_equity", 0.0))
         eq = getattr(bot, "last_drawdown_equity", None)
         limit = _safe_float(getattr(config, "DONCHIAN_MAX_DRAWDOWN_PERCENT", 20.0), 20.0)
         if eq is not None and peak > 0 and (peak - _safe_float(eq)) / peak * 100.0 >= limit:

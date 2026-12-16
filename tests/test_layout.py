@@ -1,0 +1,102 @@
+"""Layout do painel por usuário (Mesa | Órbita): coluna no PlatformStore, POST /api/me/layout e render no servidor."""
+
+from __future__ import annotations
+
+import os
+import re
+import sqlite3
+
+import pytest
+from werkzeug.security import generate_password_hash
+
+from test_dashboard import _csrf, _dashboard_config, _login, _make_bot, _post  # noqa: F401  (fixture autouse + helpers)
+
+
+def test_layout_column_migrates_idempotently_with_mesa_default(tmp_path):
+    """Banco antigo (sem a coluna) ganha `layout` = mesa no boot; valor fora de mesa|orbita é recusado no store."""
+    from trading_bot.web.platform import PlatformStore
+    db = tmp_path / "p.db"
+    con = sqlite3.connect(db)
+    con.executescript("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,"
+                      " display_name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);")
+    con.execute("INSERT INTO users VALUES (1, 'admin', ?, 'admin', '2026-01-01')", (generate_password_hash("secret"),))
+    con.commit()
+    con.close()
+    store = PlatformStore(str(db), secret="s")
+    assert store.user(1)["layout"] == "mesa"
+    store.set_layout(1, "orbita")
+    with pytest.raises(ValueError):
+        store.set_layout(1, "<script>")
+    assert PlatformStore(str(db), secret="s").user(1)["layout"] == "orbita"   # 2º boot: migração não apaga a escolha
+
+
+def test_layout_api_validates_value_csrf_and_is_per_user():
+    from trading_bot.web.app import create_app
+    app, _ = create_app(_make_bot())
+    store = app.config["PLATFORM"]
+    store.create_user("maria", "senha-forte")
+    admin, maria = app.test_client(), app.test_client()
+    _login(admin)
+    _login(maria, user="maria", pw="senha-forte")
+    admin.get("/")
+    assert admin.post("/api/me/layout", json={"layout": "orbita"}).status_code == 400   # sem X-CSRF-Token
+    assert admin.post("/api/me/layout", json={"layout": "orbita"}, headers={"X-CSRF-Token": "errado"}).status_code == 400
+    assert _post(admin, "/api/me/layout", {"layout": "neon"}).status_code == 400
+    assert _post(admin, "/api/me/layout", {}).status_code == 400
+    assert _post(admin, "/api/me/layout", {"layout": ["orbita"]}).status_code == 400
+    anon = app.test_client()
+    anon.get("/login")
+    assert anon.post("/api/me/layout", json={"layout": "orbita"}, headers={"X-CSRF-Token": _csrf(anon)}).status_code == 401
+    assert store.user(1)["layout"] == "mesa"
+    # usuário comum (cliente) escolhe para si e não mexe no de outro
+    r = _post(maria, "/api/me/layout", {"layout": "orbita"})
+    assert r.status_code == 200 and r.get_json() == {"ok": True, "layout": "orbita"}
+    cookie = r.headers["Set-Cookie"]
+    assert "orbe-layout=orbita" in cookie and "SameSite=Lax" in cookie
+    assert store.user_by_name("maria")["layout"] == "orbita" and store.user(1)["layout"] == "mesa"
+    assert _post(maria, "/api/me/layout", {"layout": "mesa"}).status_code == 200
+    assert store.user_by_name("maria")["layout"] == "mesa"
+
+
+def test_dashboard_renders_each_layout_server_side():
+    """O servidor marca <html data-layout> e escolhe a folha de estilo; fontes da Órbita só nela; seletor no menu do perfil."""
+    from trading_bot.web.app import create_app
+    app, _ = create_app(_make_bot())
+    client = app.test_client()
+    _login(client)
+    html = client.get("/").data.decode()
+    assert '<html lang="pt-BR" data-layout="mesa">' in html and "css/mesa.css" in html and "css/orbita.css" not in html
+    assert "Unbounded" not in html and 'class="orb-hero"' not in html and ">Modo defensivo<" in html and ">Retomar<" in html
+    assert re.search(r'aria-checked="true" data-layout-set="mesa"', html) and 'data-layout-set="orbita"' in html
+    assert _post(client, "/api/me/layout", {"layout": "orbita"}).status_code == 200
+    html = client.get("/").data.decode()
+    assert '<html lang="pt-BR" data-layout="orbita">' in html and "css/orbita.css" in html and "css/mesa.css" not in html
+    assert "fonts/Unbounded-Variable.woff2" in html and "fonts/HankenGrotesk-Variable.woff2" in html
+    assert re.search(r'aria-checked="true" data-layout-set="orbita"', html)
+    # um só main.js: os mesmos ids existem uma vez em cada layout (a Saúde da banca vira o anel do herói, sem duplicar)
+    for el in ("gauge-card", "gauge-arc", "gauge-v", "gauge-legend", "ctl-pause", "ctl-resume", "ctl-defensive", "ctl-close",
+               "btn-pause", "btn-resume", "btn-close-all", "mg-list", "legs-flag", "hold-table", "sum-card", "risk-card", "tact-card",
+               "act-list", "kpi-risk", "kpi-equity"):
+        assert html.count(f'id="{el}"') == 1, el
+    assert 'class="orb-hero"' in html and 'data-legs-mode="compact"' in html and 'data-legs-mode="detailed"' in html
+
+
+def test_login_page_follows_layout_cookie():
+    """Antes de autenticar não há usuário: o cookie não sensível do último layout escolhe a folha; valor estranho cai na Mesa."""
+    from trading_bot.web.app import create_app
+    app, _ = create_app(_make_bot())
+    client = app.test_client()
+    assert "css/mesa.css" in client.get("/login").data.decode()
+    client.set_cookie("orbe-layout", "orbita")
+    assert "css/orbita.css" in client.get("/login").data.decode()
+    client.set_cookie("orbe-layout", "x\"><script>")
+    page = client.get("/login").data.decode()
+    assert "css/mesa.css" in page and "<script>" not in page.split("<body")[0].split("</title>")[1]
+
+
+def test_orbita_assets_exist_with_license():
+    base = "trading_bot/web/static"
+    for f in ("css/orbita.css", "fonts/Unbounded-Variable.woff2", "fonts/HankenGrotesk-Variable.woff2", "fonts/Orbita-OFL.txt"):
+        assert os.path.getsize(os.path.join(base, f)) > 1000, f
+    lic = open(os.path.join(base, "fonts/Orbita-OFL.txt"), encoding="utf-8").read()
+    assert "SIL Open Font License" in lic and "Unbounded" in lic and "Hanken Grotesk" in lic

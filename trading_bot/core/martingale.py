@@ -22,8 +22,8 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 from ..execution.engine import _fill_price, _round_qty_for_min_notional
 from ..services.market_breaker import SYMBOL as BREAKER_SYMBOL
 from ..services.market_breaker import BreakerConfig, MarketBreaker
-from ..services.martingale_pair_score import (COINTECH2U_GREEN, COINTECH2U_RED, COINTECH2U_SHEET, PairScoreCache,
-                                              rank_pairs, sheet_coins, sheet_row_index)
+from ..services.martingale_pair_score import (COINTECH2U_RED, COINTECH2U_SHEET, PairScoreCache, rank_pairs, sheet_coins,
+                                              sheet_row_index, strategy_universe)
 from ..services.pair_blocklist import AccountBlocklist
 from ..services.strategy_profiles import AccountProfile, profile_row
 from .config import config
@@ -348,8 +348,10 @@ class MartingaleRunner:
             self._refuse(f"nenhum par cabe na ordem base ${self.base:.2f} com capital ${self.capital:.2f}")
             return False
         if c.MARTINGALE_AUTO_PAIRS:
-            self.score_cache = PairScoreCache(ex, [b + "USDT" for b in sheet_coins(COINTECH2U_GREEN + COINTECH2U_RED)],
-                                              c.MARTINGALE_SCORE_REFRESH_MINUTES)
+            # universo relido a cada rodada; os pares ativos entram sempre (vermelho em vaga precisa de score pra trocar)
+            self.score_cache = PairScoreCache(
+                ex, lambda: sorted({b + "USDT" for b in strategy_universe(ex) + sheet_coins(COINTECH2U_RED)} | set(self.pairs)),
+                c.MARTINGALE_SCORE_REFRESH_MINUTES)
         self.enabled = True
         logger.info(f"🎰 Martingale: capital ${self.capital:.2f}, ordem base ${self.base:.2f}, "
                     f"pares {list(self.pairs)}, pico ${self.peak:.2f}")
@@ -358,6 +360,10 @@ class MartingaleRunner:
     def _add_pair(self, sym: str, info: Dict[str, Any], *, since: float) -> None:
         """Alavancagem + plano das duas pernas (hedge mode já é da conta, setado em start())."""
         self.bot.exchange.set_leverage(sym, config.MARTINGALE_LEVERAGE)
+        if sym in getattr(self.bot.exchange, "missing_symbols", ()):
+            # 40034 na margin-mode/alavancagem: nem ocupa a vaga (senão vira card "Aguardando entrada" até o tick seguinte)
+            logger.warning(f"⚠️ Martingale: {sym} não existe nesta exchange/ambiente (40034) — pulado")
+            return
         saved = self.saved_legs.get(sym) or {}
         self.pairs[sym] = PairPlan(sym, info, {
             side: Leg(sym, side, **{k: v for k, v in (saved.get(side) or {}).items() if k in LEG_STATE})
@@ -502,7 +508,7 @@ class MartingaleRunner:
         row = sheet_row_index(equity)
         slots = COINTECH2U_SHEET[row][8] if row is not None else active()
         busy = {k.rsplit("_", 1)[0] for k in by_key}                      # símbolo com posição na exchange
-        order = rank_pairs({b + "USDT": scores.get(b + "USDT", {"color": "unknown"}) for b in sheet_coins(COINTECH2U_GREEN)})
+        order = rank_pairs({b + "USDT": scores.get(b + "USDT", {"color": "unknown"}) for b in strategy_universe(self.bot.exchange)})
         pos = {s: i for i, s in enumerate(order)}
         color = lambda s: scores.get(s, {}).get("color", "unknown")  # noqa: E731
         missing = getattr(self.bot.exchange, "missing_symbols", ())   # contrato inexistente neste ambiente (40034)
@@ -554,8 +560,9 @@ class MartingaleRunner:
                     del self.pairs[sym]
                     if sym in out:               # a vaga já foi reocupada quando saiu de operação
                         continue
-                    self._take(candidates, now)
-                    self._announce(f"trocando slot {sym} → {new} ({new[:-4]} {pos[new] + 1}º no ranking)")
+                    new = self._take(candidates, now)
+                    if new is not None:
+                        self._announce(f"trocando slot {sym} → {new} ({new[:-4]} {pos[new] + 1}º no ranking)")
         while active() < slots:
             new = self._take(candidates, now)
             if new is not None:
@@ -583,12 +590,13 @@ class MartingaleRunner:
         return None
 
     def _take(self, candidates: List[str], now: float) -> Optional[str]:
-        """Próximo candidato que cabe; já entra em self.pairs."""
-        sym = self._peek(candidates)
-        if sym is not None:
+        """Próximo candidato que cabe e existe na exchange; já entra em self.pairs."""
+        while (sym := self._peek(candidates)) is not None:
             candidates.pop(0)
             self._add_pair(sym, self.bot.exchange.get_symbol_info(sym) or {}, since=now)
-        return sym
+            if sym in self.pairs:
+                return sym
+        return None
 
     def _breaker_tick(self) -> None:
         """Amostra o BTC e, em trip/release, loga 1 linha, avisa no Telegram e salva o state (o worker expõe o

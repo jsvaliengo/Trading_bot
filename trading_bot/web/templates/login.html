@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-layout="{{ layout }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="dark">
-    <meta name="theme-color" content="#070912">
+    <meta name="theme-color" content="{{ '#090B12' if layout == 'orbita' else '#0C1016' }}">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,6 +14,7 @@
     <link rel="manifest" href="{{ static_url('manifest.webmanifest') }}">
     <title>Entrar · Orbe</title>
     <link rel="stylesheet" href="{{ static_url('css/style.css') }}">
+    {% if layout == 'orbita' %}<link rel="stylesheet" href="{{ static_url('css/orbita.css') }}">{% else %}<link rel="stylesheet" href="{{ static_url('css/mesa.css') }}">{% endif %}
     <link rel="stylesheet" href="{{ static_url('css/login.css') }}">
 </head>
 <body class="login-body">

@@ -24,6 +24,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 logger = logging.getLogger(__name__)
 
 ENVIRONMENTS = ("demo", "prod")
+LAYOUTS = ("mesa", "orbita")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -36,7 +37,8 @@ CREATE TABLE IF NOT EXISTS users (
     active INTEGER NOT NULL DEFAULT 1,
     totp_secret_enc TEXT,
     totp_enabled INTEGER NOT NULL DEFAULT 0,
-    totp_recovery_enc TEXT
+    totp_recovery_enc TEXT,
+    layout TEXT NOT NULL DEFAULT 'mesa'
 );
 CREATE TABLE IF NOT EXISTS accounts (
     id INTEGER PRIMARY KEY,
@@ -200,7 +202,7 @@ class PlatformStore:
             if "active" not in cols:
                 self._conn.execute("ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1")
             for col, ddl in (("totp_secret_enc", "TEXT"), ("totp_enabled", "INTEGER NOT NULL DEFAULT 0"),
-                             ("totp_recovery_enc", "TEXT")):
+                             ("totp_recovery_enc", "TEXT"), ("layout", "TEXT NOT NULL DEFAULT 'mesa'")):
                 if col not in cols:
                     self._conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
             self._conn.execute("UPDATE users SET role = 'admin' WHERE id = 1")
@@ -269,7 +271,7 @@ class PlatformStore:
 
     def user(self, user_id: int) -> Optional[Dict[str, Any]]:
         """Usuário sem o hash; None se não existe."""
-        rows = self._select("SELECT id, username, display_name, created_at, role, active, totp_enabled FROM users WHERE id = ?",
+        rows = self._select("SELECT id, username, display_name, created_at, role, active, totp_enabled, layout FROM users WHERE id = ?",
                             (user_id,))
         return dict(rows[0]) if rows else None
 
@@ -303,6 +305,13 @@ class PlatformStore:
             raise ValueError("papel precisa ser admin ou user")
         with self._lock, self._conn:
             self._conn.execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
+
+    def set_layout(self, user_id: int, layout: str) -> None:
+        """Layout do painel escolhido pelo usuário (Mesa ou Órbita); vale em qualquer navegador dele."""
+        if layout not in LAYOUTS:
+            raise ValueError("layout precisa ser mesa ou orbita")
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE users SET layout = ? WHERE id = ?", (layout, user_id))
 
     # ---- 2FA (TOTP) ----
     @staticmethod
@@ -429,10 +438,10 @@ class PlatformStore:
             raise KeyError(f"conta {account_id} não existe")
         return [c for c in str(rows[0]["blocked_coins"] or "").split(",") if c]
 
-    def set_account_blocked(self, account_id: int, coins) -> List[str]:
-        """Grava a lista já validada (pair_blocklist.normalize: só moedas da estratégia, até MAX_BLOCKED) e a devolve."""
+    def set_account_blocked(self, account_id: int, coins, universe=None) -> List[str]:
+        """Grava a lista já validada (pair_blocklist.normalize: só moedas de `universe`, até MAX_BLOCKED) e a devolve."""
         from ..services.pair_blocklist import normalize
-        clean = normalize(coins)
+        clean = normalize(coins, universe)
         with self._lock, self._conn:
             self._conn.execute("UPDATE accounts SET blocked_coins = ? WHERE id = ?", (",".join(clean), account_id))
         return clean

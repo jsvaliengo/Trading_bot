@@ -260,8 +260,9 @@ def test_demo_badges_in_js_and_html():
     html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
     assert "c.demo" in js and "$('demo-strip').hidden = false" in js and "$('demo-strip-x')" in js and "'kpi-demo'" not in js
     assert 'id="demo-strip" hidden' in html and "<b>Conta DEMO</b>, valores fictícios" in html and "data-acct-env=" in html
-    assert 'id="demo-strip-x" hidden> · créditos não são consumidos' in html and 'id="kpi-demo"' not in html
-    assert html.index('id="demo-strip"') < html.index('<div class="shell">')   # acima de tudo, fora do layout com menu
+    assert 'id="demo-strip-x" hidden> · Créditos não são consumidos' in html and 'id="kpi-demo"' not in html
+    # Mesa: faixa em largura total logo abaixo da barra do topo, antes da manchete e dos KPIs
+    assert html.index('</header>') < html.index('id="demo-strip"') < html.index('class="headline"')
 
 
 def test_buy_credits_modal_markup():
@@ -318,12 +319,19 @@ def test_credits_kpi_card_in_overview_html_and_js():
         assert marker in status, marker
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     for marker in ("function renderCreditsTile(c)", "renderCreditsTile(c);", "`≈ ${c.cycles_left} rodadas`", "consumo médio ${fmt.money(c.avg_cycle_cost)}/rodada",
-                   "'sem rodadas cobradas ainda'", "'sem crédito: o robô não abre rodada nova'", "t.hidden = !c || c.level === 'exempt'; if (t.hidden) return;",
+                   "'sem rodadas cobradas ainda'", "'Sem crédito: o robô não abre rodada nova'", "t.hidden = !c || c.level === 'exempt'; if (t.hidden) return;",
                    "c.level === 'bad' ? 'neg' : c.level === 'warn' ? 'warn' : ''", "if (c && c.level !== 'exempt') buyCredits();"):
         assert marker in js, marker
     assert "'conta isenta de créditos'" not in js   # isento = card oculto, sem texto
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
     assert ".kpi-bar.warn i { background:var(--warn); }" in css and ".tile .kpi-bar {" in css
+    # card clicável: selo "Comprar créditos →" só para o dono, papel de botão e teclado; a linha de tiles não tem a sombra
+    # do .status (o realce inset vazava como uma linha reta por cima dos cantos arredondados)
+    assert 'id="st-credits-cta" hidden>Comprar créditos' in status
+    assert "t.classList.toggle('is-link', !observer)" in js and "$('st-credits-cta').hidden = observer;" in js
+    assert "el.setAttribute('role', 'button'); el.tabIndex = 0;" in js and "e.key === 'Enter' || e.key === ' '" in js
+    assert ".tile-credits.is-link:hover { border-color:var(--accent);" in css and ".tile-credits.is-link:focus-visible {" in css
+    assert "gap:14px; margin:0; overflow:visible; box-shadow:none; }" in css
 
 
 # ---------- página Créditos (admin): /api/admin/credits, alerta push, markup ----------
@@ -410,5 +418,5 @@ def test_admin_credits_page_markup_and_js():
     assert 'href="#credits" data-page="credits" title="Créditos"' in html and 'class="page" data-page="credits"' in html
     assert 'id="credits-table"' in html and 'id="credits-attn"' in html and 'id="credits-totals"' in html and 'data-sort="days_left"' in html
     assert "fetch('/api/admin/credits'" in js and "function renderCredits(" in js and "async function creditsTopup(" in js
-    assert js.count("creditsTopup(") == 3 and "data-ledger=" in js and "Extrato de ${name}" in js and "DEMO · sem consumo" in js
+    assert js.count("creditsTopup(") == 3 and "data-ledger=" in js and "Extrato de ${name}" in js and "DEMO · Sem consumo" in js
     assert "creditsVisible(name === 'credits')" in js and "lvl-${esc(c.level)}" in js

@@ -204,6 +204,7 @@ def summarize(
     base_equity: Optional[float] = None,
     equity_now: Optional[float] = None,
     peak_equity: Optional[float] = None,
+    peak_fixed: bool = False,
     dd_limit_pct: float = DD_LIMIT_PCT,
     target_trades: int = TARGET_TRADES,
     target_days: int = TARGET_DAYS,
@@ -213,6 +214,8 @@ def summarize(
     `equity_now`/`peak_equity` vêm do bot (mesma equity do drawdown: cap + realizado
     + não-realizado); sem eles, a curva realizada (base + Σ pnl_net) é usada.
     `base_equity` é a equity no início do teste (cap + realizado pré-teste); default cap.
+    `peak_fixed`: `peak_equity` é o pico do stop de portfólio do martingale (zerado no stop) e vale sozinho, sem o
+    máximo da curva realizada, que guardaria o pico de antes do stop.
     """
     base = float(base_equity if base_equity is not None else sim_balance)
     now = now or datetime.now(timezone.utc)
@@ -242,7 +245,7 @@ def summarize(
         realized += p
         curve.append(base + realized)
     max_dd, peak_realized = max_drawdown(curve, start_peak=base)
-    peak = max(float(peak_equity or 0.0), peak_realized)
+    peak = float(peak_equity) if peak_fixed and peak_equity else max(float(peak_equity or 0.0), peak_realized)
     eq = equity_now if equity_now is not None else (curve[-1] if curve else base)
     dd_now = (peak - eq) / peak * 100.0 if peak > 0 else 0.0
     dd_now = max(0.0, dd_now)

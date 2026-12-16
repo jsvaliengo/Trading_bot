@@ -153,6 +153,50 @@ def test_exchange_info_lists_only_perpetuals(conn):
     assert syms["ADAUSDT"]["baseAsset"] == "ADA"
 
 
+def test_all_tickers_24h_is_one_public_call_in_binance_shape(conn):
+    conn.http.routes[("GET", "/api/v2/mix/market/tickers")] = {"code": "00000", "data": [
+        {"symbol": "ADAUSDT", "usdtVolume": "12345678.9", "quoteVolume": "1"}, {"symbol": "BNBUSDT", "quoteVolume": "7"}]}
+    assert conn.get_all_tickers_24h() == {"ADAUSDT": {"quoteVolume": 12345678.9}, "BNBUSDT": {"quoteVolume": 7.0}}
+    call = conn.http.calls[-1]
+    assert call["query"] == {"productType": "USDT-FUTURES"} and "ACCESS-SIGN" not in call["headers"]
+    del conn.http.routes[("GET", "/api/v2/mix/market/tickers")]
+    assert conn.get_all_tickers_24h() == {}                               # erro: vazio, quem chama usa a planilha
+
+
+def test_rwa_symbols_come_from_the_contracts_cache(conn):
+    assert conn.rwa_symbols() == set()
+    conn._contracts["TSLAUSDT"] = {**ADA, "symbol": "TSLAUSDT", "isRwa": "YES"}
+    assert conn.rwa_symbols() == {"TSLAUSDT"} and sum(c["path"] == "/api/v2/mix/market/contracts" for c in conn.http.calls) == 1
+
+
+def test_demo_available_symbols_is_the_signed_demo_contract_list(monkeypatch, tmp_path):
+    """Demo: a rota de contratos assinada (paptrading) lista só os contratos do simulador; specs seguem do mainnet."""
+    c = _make(monkeypatch, demo=True, runtime_dir=tmp_path)
+    mainnet = {"code": "00000", "data": [ADA, BNB, DELIVERY]}
+    c.http.routes[("GET", "/api/v2/mix/market/contracts")] = (
+        lambda q, b: {"code": "00000", "data": [ADA]} if "ACCESS-SIGN" in c.http.calls[-1]["headers"] else mainnet)
+    assert c.available_symbols() == {"ADAUSDT"} and c.get_symbol_info("BNBUSDT")["minQty"] == 0.01
+    signed = [x for x in c.http.calls if x["path"].endswith("/contracts") and "ACCESS-SIGN" in x["headers"]]
+    assert len(signed) == 1 and signed[0]["headers"]["paptrading"] == "1"
+    c.available_symbols()
+    assert sum(x["path"].endswith("/contracts") for x in c.http.calls) == 2   # as duas listas em cache
+
+
+def test_demo_contract_list_failure_falls_back_to_mainnet_and_backs_off(monkeypatch, tmp_path):
+    c = _make(monkeypatch, demo=True, runtime_dir=tmp_path)
+    mainnet = {"code": "00000", "data": [ADA, BNB]}
+    c.http.routes[("GET", "/api/v2/mix/market/contracts")] = (
+        lambda q, b: {"code": "40009", "msg": "sign error"} if "ACCESS-SIGN" in c.http.calls[-1]["headers"] else mainnet)
+    assert c.available_symbols() == {"ADAUSDT", "BNBUSDT"}                 # como antes: lista do mainnet
+    c.available_symbols()
+    assert sum("ACCESS-SIGN" in x["headers"] for x in c.http.calls if x["path"].endswith("/contracts")) == 1   # não martela
+
+
+def test_mainnet_available_symbols_never_asks_the_demo_list(conn):
+    assert conn.available_symbols() == {"ADAUSDT", "BNBUSDT"}
+    assert not any("ACCESS-SIGN" in x["headers"] for x in conn.http.calls if x["path"].endswith("/contracts"))
+
+
 # ---- conta / posições ----
 def test_account_balance_and_info(conn):
     assert conn.get_account_balance() == 300.5 and conn.get_available_balance() == 250.25
