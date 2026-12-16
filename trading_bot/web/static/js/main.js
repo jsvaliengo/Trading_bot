@@ -7,6 +7,9 @@
  */
 (function () {
     'use strict';
+    // Layout do usuário (o servidor grava em <html data-layout>): os dados e handlers são os mesmos; só a Órbita troca os
+    // renderizadores onde a estrutura muda (anéis das posições, órbita do herói) e dispensa a grade em pilhas da Mesa.
+    const ORBITA = document.documentElement.dataset.layout === 'orbita';
 
     // Conta exibida: o seletor do topo (só com >1 conta) define o ?account=N de toda rota de dados.
     // Lembrada em localStorage; sem seletor, o servidor usa a 1ª conta do usuário.
@@ -143,10 +146,11 @@
             dim: cssv('--text-dim'), mut: cssv('--text-muted'), grid: cssv('--grid'), el: cssv('--bg-elevated'), card: cssv('--bg-card') };
     }
     // fontes do canvas = as que o site carrega (style.css). Uma família que não existe cai na serifada do navegador.
-    const MONO = "'IBM Plex Mono', ui-monospace, monospace", SANS = "'IBM Plex Sans Condensed', system-ui, sans-serif";
+    // (a Órbita só carrega Hanken Grotesk: números tabulares da mesma família, sem mono)
+    const MONO = ORBITA ? "'Hanken Grotesk', system-ui, sans-serif" : "'IBM Plex Mono', ui-monospace, monospace", SANS = ORBITA ? MONO : "'IBM Plex Sans Condensed', system-ui, sans-serif";
     const tickFont = { family: MONO, size: 12 };
     // gráfico desenhado antes de a fonte chegar fica com a de reserva: redesenha quando ela carregar
-    if (document.fonts && document.fonts.load) document.fonts.load("12px 'IBM Plex Mono'").then(() => Object.values(charts).forEach(c => { try { c.update('none'); } catch (_) { /* gráfico ainda não criado */ } })).catch(() => {});
+    if (document.fonts && document.fonts.load) document.fonts.load(`12px ${MONO.split(',')[0]}`).then(() => Object.values(charts).forEach(c => { try { c.update('none'); } catch (_) { /* gráfico ainda não criado */ } })).catch(() => {});
     const hexa = (hex, a) => hex.length === 7 ? hex + Math.round(a * 255).toString(16).padStart(2, '0') : hex;
     // área sob a linha em gradiente vertical (cor → transparente); scriptable: o Chart.js chama a cada desenho
     const areaFill = (hex, a = 0.35) => (ctx) => {
@@ -690,7 +694,7 @@
     // Pernas: Compacto (padrão) = uma linha por par com LONG | SHORT, toque abre o card detalhado de UMA perna;
     // Detalhado = todos os cards abertos (comportamento antigo). Modo lembrado em localStorage.
     const LEGS_MODE_KEY = 'tradingbot-legs-mode';
-    let legsMode = 'compact', legOpen = null, legsLast = null;
+    let legsMode = 'compact', legOpen = null, legsLast = null, orbSel = null;   // orbSel: par aberto no detalhe da Órbita
     const legKey = (l) => `${l.symbol}_${l.side}`;
     function setLegsMode(mode) {
         legsMode = mode; legOpen = null;
@@ -710,6 +714,11 @@
         const el = $('mg-list').querySelector(`.leg-row[data-leg="${k}"]`); if (el) el.focus();
     };
     $('mg-list').addEventListener('click', legToggle); $('mg-list').addEventListener('keydown', legToggle);
+    $('mg-list').addEventListener('click', (e) => {   // Órbita: tocar num anel abre aquele par no painel de detalhe
+        const b = e.target.closest('[data-orb]'); if (!b || !legsLast || e.target.closest('[data-drain], .pr-close, [data-chart]')) return;
+        orbSel = b.dataset.orb; renderLegs(...legsLast);
+        const again = $('mg-list').querySelector(`[data-orb="${CSS.escape(orbSel)}"]`); if (again) again.focus();
+    });
 
     function renderLegs(m, s, positions) {
         const away = (px, pct) => isNum(px) ? `<b>${fmt.price(px)}</b>${isNum(pct) ? ` <small>(${fmt.pct(pct)})</small>` : ''}` : '<b>—</b>';
@@ -798,6 +807,56 @@
         // Tocar no lado (ou na escada, que é o botão de teclado) abre embaixo o card detalhado daquela perna (régua + grade);
         // Detalhado = todas as pernas abertas. Fechar/Drenar ficam na ponta de cada lado.
         const pctS = (v) => isNum(v) ? `<small>${fmt.pct(v)}</small>` : '';
+        // Órbita: grade de anéis (um por par; metade esquerda enche com a escada LONG de baixo para cima, a direita com a
+        // SHORT; degrau 3+ em dourado) + painel do par escolhido com as duas pernas, Drenar e Fechar. Compacto = resumo de
+        // cada perna; Detalhado = o card completo (régua de saída e grade) das duas. Mesmos botões/handlers da Mesa.
+        function orbitLegs(groups) {
+            if (!groups.length) return '<p class="empty">Nenhum par na escada (estratégia não iniciou ou nenhum par cabe na ordem base).</p>';
+            if (!groups.some(ls => ls[0].symbol === orbSel)) orbSel = groups[0][0].symbol;   // padrão: o par mais crítico (ordem byRisk)
+            const pt = (a, r) => `${(60 + r * Math.sin(a * Math.PI / 180)).toFixed(2)} ${(60 - r * Math.cos(a * Math.PI / 180)).toFixed(2)}`;
+            const seg = (a0, a1) => `M${pt(a0, 48)}A48 48 0 0 1 ${pt(a1, 48)}`;
+            const ring = (L, S) => {
+                let h = '';
+                for (const [l, side, dir] of [[L, 'long', 1], [S, 'short', -1]]) {
+                    const n = l ? l.max_levels || 9 : 9, step = 180 / n, lvl = l && posOf(l) ? l.level : 0;
+                    for (let i = 0; i < n; i++) {
+                        const a = 180 + dir * (i * step + 2), b = 180 + dir * ((i + 1) * step - 2);
+                        h += `<path d="${dir > 0 ? seg(a, b) : seg(b, a)}" class="ms ${i < lvl ? (lvl >= 3 ? 'hot' : side) : 'off'}"/>`;
+                    }
+                }
+                return `<svg viewBox="0 0 120 120" class="orb-mini" aria-hidden="true">${h}</svg>`;
+            };
+            const tot = { LONG: 0, SHORT: 0 };
+            const pnlOf = (l) => l && posOf(l) ? `<i class="${cls(pnl(l))}">${fmt.money(pnl(l), { signed: true })}</i>` : '<i class="dim">—</i>';
+            const orbs = groups.map(ls => {
+                const L = ls.find(l => l.side === 'LONG'), S = ls.find(l => l.side === 'SHORT'), sym = ls[0].symbol;
+                const live = ls.filter(l => posOf(l)); live.forEach(l => { tot[l.side] += pnl(l); });
+                const net = live.length ? sum(live.map(pnl)) : null, flags = live.map(l => legFlag(l, s.last_balance));
+                const worst = flags.includes('bad') ? 'bad' : flags.includes('warn') ? 'warn' : '', on = sym === orbSel;
+                const say = `${coinBase(sym)}: ${isNum(net) ? fmt.money(net, { signed: true }) : 'aguardando entrada'}; LONG degrau ${L ? L.level : 0}, SHORT degrau ${S ? S.level : 0}${worst ? `; ${worst === 'bad' ? 'risco' : 'atenção'}` : ''}`;
+                return `<button type="button" class="orb${on ? ' sel' : ''}${worst ? ` flag-${worst}` : ''}" data-orb="${esc(sym)}" aria-pressed="${on}" aria-label="${esc(say)}">${ring(L, S)}
+                    <span class="oc"><b>${esc(coinBase(sym))}</b><span class="${cls(net)}">${isNum(net) ? fmt.money(net, { signed: true }) : '—'}</span></span>
+                    <span class="ol"><span>L ${pnlOf(L)}</span><span>S ${pnlOf(S)}</span></span>${worst ? `<span class="badge leg-flag ${worst}">${worst === 'bad' ? 'risco' : 'atenção'}</span>` : ''}${outBadge(sym)}</button>`;
+            }).join('');
+            const ls = groups.find(g => g[0].symbol === orbSel), sym = orbSel, live = ls.filter(l => posOf(l));
+            const net = live.length ? sum(live.map(pnl)) : null, mark = (ls.find(l => isNum(l.mark_price)) || {}).mark_price;
+            const legBox = (l) => {
+                if (legsMode === 'detailed' && posOf(l)) return card(l, false);
+                const pos = posOf(l), flag = pos ? legFlag(l, s.last_balance) : '', long = l.side === 'LONG';
+                const nx = l.level >= l.max_levels ? '<span class="dim">teto da escada</span>' : `${fmt.price(l.next_add_price)} ${pctS(l.next_add_pct)}`;
+                return `<div class="orb-leg ${long ? 'long' : 'short'}${flag ? ` flag-${flag}` : ''}">
+                    <div class="lh"><span class="tag">${long ? 'Long' : 'Short'}</span>${pos ? `<b class="${cls(pnl(l))}">${fmt.money(pnl(l), { signed: true })}</b>` : '<small class="dim">aguardando entrada</small>'}${flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}: ${l.level}ª entrada</span>` : ''}<span class="stp">Degrau ${l.level} de ${l.max_levels}</span></div>
+                    <div class="lb" role="img" aria-label="Escada ${l.level} de ${l.max_levels}"><i style="width:${(l.level / l.max_levels * 100).toFixed(1)}%"></i></div>
+                    <dl><div><dt>Próx. degrau</dt><dd>${nx}</dd></div><div><dt>Alvo</dt><dd>${fmt.price(l.tp_price)} ${pctS(l.tp_pct)}</dd></div>${pos && isNum(pos.leverage) ? `<div><dt>Alavancagem</dt><dd>${pos.leverage}×</dd></div>` : ''}</dl>
+                    ${pos ? `<div class="la">${closeCell(pos)}</div>` : ''}</div>`;
+            };
+            const drain = ls.map(drainBtn).join('');
+            const det = `<aside class="orb-det" aria-label="Detalhe de ${esc(coinBase(sym))}">
+                <div class="dh"><h3><button type="button" class="sym-btn" data-chart="${esc(sym)}" title="Abrir o gráfico de ${esc(coinBase(sym))}">${esc(coinBase(sym))}</button></h3><span class="dim">${fmt.price(mark)}</span>${outBadge(sym)}<span class="sp"></span>${drain}<b class="${cls(net)}">${isNum(net) ? fmt.money(net, { signed: true }) : '—'}</b></div>
+                ${['LONG', 'SHORT'].map(sd => ls.find(l => l.side === sd)).filter(Boolean).map(legBox).join('')}</aside>`;
+            return `<div class="orb-pos"><div class="orb-grid-w"><div class="orbs">${orbs}</div>
+                <p class="orb-key"><span><i class="k-long"></i>Degraus Long</span><span><i class="k-short"></i>Degraus Short</span><span><i class="k-hot"></i>3 degraus ou mais</span><span class="sp"></span><span>LONG <b class="${cls(tot.LONG)}">${fmt.money(tot.LONG, { signed: true })}</b></span><span>SHORT <b class="${cls(tot.SHORT)}">${fmt.money(tot.SHORT, { signed: true })}</b></span></p></div>${det}</div>`;
+        }
         const lad = (l, flag) => { let h = ''; for (let i = 1; i <= l.max_levels; i++) h += `<i${i <= l.level ? ` class="on${flag ? ' ' + flag : ''}"` : ''}></i>`; return `<span class="bk-lad" aria-hidden="true">${h}</span><em>${l.level}/${l.max_levels}</em>`; };
         const half = (l, long) => {
             const cells = (act, nx, tp, ld, pn, leg) => { const d = leg ? ` data-leg="${esc(leg)}"` : '', c = [`<td class="bk-act">${act}</td>`, `<td class="r bk-nx"${d}>${nx}</td>`, `<td class="r bk-tp"${d}>${tp}</td>`, `<td class="bk-ld"${d}>${ld}</td>`, `<td class="r bk-pnl"${d}>${pn}</td>`]; return (long ? c : c.reverse()).join(''); };
@@ -814,6 +873,7 @@
         list.classList.toggle('compact', legsMode !== 'detailed');
         const pairs = new Map();   // ordem dos pares = ordem da perna mais crítica (legs já vem ordenado)
         for (const l of legs) (pairs.get(l.symbol) || pairs.set(l.symbol, []).get(l.symbol)).push(l);
+        if (ORBITA) { list.innerHTML = orbitLegs([...pairs.values()]); return; }
         const tot = { LONG: 0, SHORT: 0 };
         const rows = [...pairs.values()].map(ls => {
             const L = ls.find(l => l.side === 'LONG'), S = ls.find(l => l.side === 'SHORT'), sym = ls[0].symbol;
@@ -1728,6 +1788,10 @@
             : ['ok', 'Robô funcionando' + (lastClose ? ` · Última operação fechada há ${fmt.ago((Date.now() - lastClose) / 1000)}` : '')];
         $('top-last').textContent = lastClose ? `fechou há ${fmt.ago((Date.now() - lastClose) / 1000)}` : '';   // status do topo
         $('sum-robot').className = 'sum-robot ' + (stale ? 'off' : robot[0]); $('sum-robot-t').textContent = (stale && hasBot ? 'Última informação recebida: ' : '') + robot[1];
+        if (ORBITA) {   // centro do anel do herói: o estado do robô em poucas palavras e há quanto tempo fechou a última operação
+            $('orb-robot-p').className = 'orb-robot ' + (stale ? 'off' : robot[0]); $('orb-robot').textContent = robot[1].split(/[:·]/)[0].trim();
+            $('orb-last').textContent = lastClose ? `fechou uma operação há ${fmt.ago((Date.now() - lastClose) / 1000)}` : '';
+        }
         // 2. risco: uma frase por item visível do painel de risco, com o nível da barra dele
         const lv = (id) => ({ hot: 2, warn: 1 }[riskLv[id]] || 0), items = [];
         const dd = ft.drawdown_pct, limReal = !!stop || !!l.engine, lim = stop ? stop.limit_pct : ft.dd_limit_pct;
@@ -2004,11 +2068,24 @@
     function renderGauge(m, ft) {
         const room = m.portfolio_stop_room_pct, k = isNum(room) ? Math.max(0, Math.min(1, room / 50)) : 0;
         const st = !isNum(room) ? '' : room < 5 ? 'bad' : room < 20 ? 'warn' : '';
-        $('gauge-arc').style.strokeDashoffset = String(251.3 * (1 - k)); $('gauge-arc').className.baseVal = 'g-val ' + st;
+        if (ORBITA) orbitGauge(m, ft); else $('gauge-arc').style.strokeDashoffset = String(251.3 * (1 - k));
+        $('gauge-arc').className.baseVal = 'g-val ' + st;
         $('gauge-v').textContent = isNum(room) ? fmt.pct(room, 1, false) : '—';
         $('gauge-l').textContent = !isNum(room) ? 'sem stop' : st === 'bad' ? 'Perigo' : st === 'warn' ? 'Atenção' : 'Segura'; $('gauge-l').className = st;
         $('gauge-legend').innerHTML = [['var(--good)', 'Folga até o stop', isNum(room) ? fmt.pct(room, 1, false) : '—'], ['var(--accent)', 'Queda desde o pico', isNum(ft.drawdown_pct) ? fmt.pct(ft.drawdown_pct, 2, false) : '—'], ['var(--bad)', 'Stop de portfólio', fmt.money(m.portfolio_stop_equity)]]
             .map(([c, l, v]) => `<li><i style="--c:${c}"></i>${l}<b>${esc(v)}</b></li>`).join('');
+    }
+    // Órbita: o anel do herói vai de -135° (pico) a +135° (stop de portfólio); o satélite marca o saldo de agora no caminho
+    // pico → stop e o arco dourado é a folga que sobra até o stop.
+    const ORB_C = 170, ORB_R = 150;
+    const orbPt = (a) => [ORB_C + ORB_R * Math.sin(a * Math.PI / 180), ORB_C - ORB_R * Math.cos(a * Math.PI / 180)];
+    function orbitGauge(m, ft) {
+        const peak = ft.peak_equity, stop = m.portfolio_stop_equity, eq = ((state.live && state.live.summary) || {}).last_balance;
+        const f = [peak, stop, eq].every(isNum) && peak > stop ? Math.max(0, Math.min(1, (peak - eq) / (peak - stop))) : 0;
+        const a = -135 + 270 * f, [x0, y0] = orbPt(a), [x1, y1] = orbPt(135);
+        $('gauge-arc').setAttribute('d', f >= 1 ? '' : `M${x0.toFixed(1)} ${y0.toFixed(1)}A${ORB_R} ${ORB_R} 0 ${135 - a > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`);
+        ['orb-sat', 'orb-sat-h'].forEach(id => { $(id).setAttribute('cx', x0.toFixed(1)); $(id).setAttribute('cy', y0.toFixed(1)); });
+        $('orb-stop').textContent = `Stop ${fmt.money(stop)}`;
     }
     const dayKey = (iso) => { const d = fmt._tz(iso); return d ? d.toISOString().slice(0, 10) : null; };
     const lastDays = (n) => { const out = []; for (let i = n - 1; i >= 0; i--) { const d = fmt._tz(new Date(Date.now() - i * 864e5).toISOString()); out.push(d.toISOString().slice(0, 10)); } return out; };
@@ -2445,6 +2522,13 @@
     { const mq = matchMedia('(max-width: 760px)'), tools = $('top-tools');
       const place = () => (mq.matches ? $('um-tools') : $('clock').parentNode).insertBefore(tools, mq.matches ? null : $('clock'));
       place(); mq.addEventListener('change', place); }
+    // Layout (Mesa | Órbita): grava no usuário e recarrega, porque o servidor escolhe a folha de estilo e a marcação
+    $$('[data-layout-set]').forEach(b => b.addEventListener('click', async () => {
+        if (b.getAttribute('aria-checked') === 'true') return;
+        $$('[data-layout-set]').forEach(x => { x.disabled = true; });
+        try { await apiPost('/api/me/layout', { layout: b.dataset.layoutSet }); location.reload(); }
+        catch (err) { $$('[data-layout-set]').forEach(x => { x.disabled = false; }); menuOpen(false); formModal({ title: 'Não deu para trocar o layout', hint: esc(err.message) }); }
+    }));
     $('password-btn').addEventListener('click', async () => {
         menuOpen(false);
         const ok = await formModal({ title: 'Meu perfil', hint: 'Trocar a senha de acesso ao painel.', submit: 'Trocar senha',
@@ -2942,7 +3026,7 @@
         sideFold.setAttribute('aria-expanded', String(!folded));
         sideFold.querySelector('span').textContent = folded ? 'Expandir menu' : 'Recolher menu';
         if (sideDesk.matches) { const bg = $('sidebar-toggle'); bg.setAttribute('aria-label', folded ? 'Expandir menu' : 'Recolher menu'); bg.setAttribute('aria-expanded', String(!folded)); }
-        try { localStorage.setItem('orbe-side', folded ? 'folded' : 'open'); } catch (e) { /* storage bloqueado */ }
+        try { localStorage.setItem(ORBITA ? 'orbe-side-orbita' : 'orbe-side', folded ? 'folded' : 'open'); } catch (e) { /* storage bloqueado */ }
         sideTip.hidden = true;
     }
     const sideTip = document.createElement('div'); sideTip.className = 'side-tip'; sideTip.hidden = true; sideTip.setAttribute('aria-hidden', 'true'); document.body.appendChild(sideTip);
@@ -3031,7 +3115,7 @@
         }
     };
     const ovQueue = () => { if (!ovRaf) ovRaf = requestAnimationFrame(ovLayout); };
-    if (ovPage && window.ResizeObserver) {
+    if (ovPage && window.ResizeObserver && !ORBITA) {   // Órbita: grade própria no orbita.css, sem pilhas medidas
         const ro = new ResizeObserver(ovQueue);
         ovItems(ovPage).forEach(el => ro.observe(el));
         ovWide.addEventListener('change', ovQueue);
