@@ -2067,25 +2067,28 @@
     // Saúde: folga até o stop de portfólio (0–100% do arco = 0–50% de folga), rótulo por faixa
     function renderGauge(m, ft) {
         const room = m.portfolio_stop_room_pct, k = isNum(room) ? Math.max(0, Math.min(1, room / 50)) : 0;
-        const st = !isNum(room) ? '' : room < 5 ? 'bad' : room < 20 ? 'warn' : '';
-        if (ORBITA) orbitGauge(m, ft); else $('gauge-arc').style.strokeDashoffset = String(251.3 * (1 - k));
+        const st = ORBITA ? orbitGauge(m, ft) : !isNum(room) ? '' : room < 5 ? 'bad' : room < 20 ? 'warn' : '';
+        if (!ORBITA) $('gauge-arc').style.strokeDashoffset = String(251.3 * (1 - k));
         $('gauge-arc').className.baseVal = 'g-val ' + st;
         $('gauge-v').textContent = isNum(room) ? fmt.pct(room, 1, false) : '—';
-        $('gauge-l').textContent = !isNum(room) ? 'sem stop' : st === 'bad' ? 'Perigo' : st === 'warn' ? 'Atenção' : 'Segura'; $('gauge-l').className = st;
+        $('gauge-l').textContent = !isNum(room) ? 'sem stop' : ORBITA ? ORB_LABEL[st] : st === 'bad' ? 'Perigo' : st === 'warn' ? 'Atenção' : 'Segura'; $('gauge-l').className = st;
         $('gauge-legend').innerHTML = [['var(--good)', 'Folga até o stop', isNum(room) ? fmt.pct(room, 1, false) : '—'], ['var(--accent)', 'Queda desde o pico', isNum(ft.drawdown_pct) ? fmt.pct(ft.drawdown_pct, 2, false) : '—'], ['var(--bad)', 'Stop de portfólio', fmt.money(m.portfolio_stop_equity)]]
             .map(([c, l, v]) => `<li><i style="--c:${c}"></i>${l}<b>${esc(v)}</b></li>`).join('');
     }
     // Órbita: o anel do herói vai de -135° (pico) a +135° (stop de portfólio); o satélite marca o saldo de agora no caminho
-    // pico → stop e o arco dourado é a folga que sobra até o stop.
+    // pico → stop e o arco preenchido é a queda já consumida (pico → satélite), na cor do nível de risco.
     const ORB_C = 170, ORB_R = 150;
     const orbPt = (a) => [ORB_C + ORB_R * Math.sin(a * Math.PI / 180), ORB_C - ORB_R * Math.cos(a * Math.PI / 180)];
+    const orbFrac = (peak, stop, eq) => [peak, stop, eq].every(isNum) && peak > stop ? Math.max(0, Math.min(1, (peak - eq) / (peak - stop))) : 0;
+    const orbLevel = (f) => f >= 0.8 ? 'bad' : f >= 0.5 ? 'warn' : '';   // mesmos limiares da régua de risco da Mesa (queda ÷ limite)
+    const ORB_LABEL = { '': 'Dentro do esperado', warn: 'Atenção', bad: 'Perto do limite' };
     function orbitGauge(m, ft) {
         const peak = ft.peak_equity, stop = m.portfolio_stop_equity, eq = ((state.live && state.live.summary) || {}).last_balance;
-        const f = [peak, stop, eq].every(isNum) && peak > stop ? Math.max(0, Math.min(1, (peak - eq) / (peak - stop))) : 0;
-        const a = -135 + 270 * f, [x0, y0] = orbPt(a), [x1, y1] = orbPt(135);
-        $('gauge-arc').setAttribute('d', f >= 1 ? '' : `M${x0.toFixed(1)} ${y0.toFixed(1)}A${ORB_R} ${ORB_R} 0 ${135 - a > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`);
+        const f = orbFrac(peak, stop, eq), a = -135 + 270 * f, [x0, y0] = orbPt(a), [xp, yp] = orbPt(-135);
+        $('gauge-arc').setAttribute('d', f > 0 ? `M${xp.toFixed(1)} ${yp.toFixed(1)}A${ORB_R} ${ORB_R} 0 ${a + 135 > 180 ? 1 : 0} 1 ${x0.toFixed(1)} ${y0.toFixed(1)}` : '');
         ['orb-sat', 'orb-sat-h'].forEach(id => { $(id).setAttribute('cx', x0.toFixed(1)); $(id).setAttribute('cy', y0.toFixed(1)); });
         $('orb-stop').textContent = `Stop ${fmt.money(stop)}`;
+        return orbLevel(f);
     }
     const dayKey = (iso) => { const d = fmt._tz(iso); return d ? d.toISOString().slice(0, 10) : null; };
     const lastDays = (n) => { const out = []; for (let i = n - 1; i >= 0; i--) { const d = fmt._tz(new Date(Date.now() - i * 864e5).toISOString()); out.push(d.toISOString().slice(0, 10)); } return out; };

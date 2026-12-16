@@ -219,8 +219,8 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-gauge { display:none; }
 .orb-ring svg { width:100%; height:100%; display:block; overflow:visible; }
 .orb-ring .g-track { fill:none; stroke:var(--bg-s3); stroke-width:10; stroke-linecap:round; }
 .orb-ring .g-ticks { stroke:var(--hl2); stroke-width:1.2; }
-.orb-ring .g-val { fill:none; stroke:var(--accent); stroke-width:10; stroke-linecap:round; stroke-dasharray:none; filter:drop-shadow(0 0 10px rgba(244,180,64,.35)); transition:d .6s ease; }
-.orb-ring .g-val.warn { stroke:var(--warn); } .orb-ring .g-val.bad { stroke:var(--bad); filter:drop-shadow(0 0 10px rgba(255,111,134,.35)); }
+.orb-ring .g-val { fill:none; stroke:var(--good); stroke-width:10; stroke-linecap:round; stroke-dasharray:none; filter:drop-shadow(0 0 8px var(--good-soft)); transition:d .6s ease; }
+.orb-ring .g-val.warn { stroke:var(--warn); filter:drop-shadow(0 0 10px rgba(255,158,87,.35)); } .orb-ring .g-val.bad { stroke:var(--bad); filter:drop-shadow(0 0 10px rgba(255,111,134,.35)); }
 .orb-sat { fill:var(--good); } .orb-sat-h { fill:none; stroke:var(--good); stroke-opacity:.35; stroke-width:1.5; }
 .orb-ring .g-center { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:2px; padding:0 52px; transform:none; }
 .orb-robot { display:inline-flex; align-items:center; gap:8px; font-weight:600; font-size:15px; margin:0 0 6px; }
