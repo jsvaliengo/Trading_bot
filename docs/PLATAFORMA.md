@@ -527,10 +527,10 @@ Página **Moedas** (`#coins`, grupo Trading): as moedas que o robô pode escolhe
 `PAIR_BLACKLIST` da plataforma, hoje 27), todas marcadas por padrão. Desmarcar =
 bloquear **nesta conta** (regra do robô em `docs/MARTINGALE_HEDGE.md`, "Moedas bloqueadas pelo dono da conta").
 
-- **Rotas** (`web/accounts.py`): `GET /api/accounts/<id>/blocklist` → `{blocked, max_blocked, coins: [{coin, color, reasons,
+- **Rotas** (`web/accounts.py`): `GET /api/accounts/<id>/blocklist` → `{blocked, coins: [{coin, color, reasons,
   rank}], avoided, scores_updated_at, has_bot, can_edit}` (quem vê a conta lê); `POST {blocked: ["ADA", ...]}` substitui a
   lista inteira e só o **dono** grava (admin observando → 403, como no perfil; CSRF pelo `X-CSRF-Token`). Moeda fora da
-  estratégia ou mais de 10 → 400. `/api/live` devolve `blocked_coins` da conta com bot/worker.
+  estratégia → 400 (sem teto: dá para bloquear todas). `/api/live` devolve `blocked_coins` da conta com bot/worker.
 - **Avaliação e ordem** (`color`, `rank`) vêm do score do runner de um bot **deste processo** (dado público de mercado,
   igual para toda conta). Sem runner com seleção automática a lista aparece sem avaliação; a página não sobe thread de score.
 - **Painel** (`main.js`, bloco "Moedas"): busca por nome (ignora caixa e o sufixo USDT), filtros Todas / Liberadas /

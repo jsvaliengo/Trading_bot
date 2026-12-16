@@ -1207,6 +1207,40 @@ def test_blocked_coins_survive_restart_via_state_until_the_db_is_readable(monkey
     assert r2.excluded - r2.drain == {"TRXUSDT"}               # drain já traz a PAIR_BLACKLIST da plataforma (BCH)
 
 
+def test_all_coins_blocked_opens_no_new_cycle_no_fallback_and_open_leg_still_takes_profit(_one_slot_auto, caplog):
+    """Dono bloqueia TODAS (sem teto desde 16/12/26): perna aberta segue até o TP, nada reabre nem adiciona, nenhuma
+    moeda (verde, vermelha ou da env/planilha) entra na vaga, e o runner segue rodando com a vaga vazia."""
+    from trading_bot.services.martingale_pair_score import strategy_universe
+    ex = _Ex(balance=100.0, min_notional=0.5)                  # 1 vaga; sem tickers: universo = as 28 verdes
+    bot, r = _runner(ex)
+    r.tick()
+    ex.price = 98.5
+    r.tick()                                                   # LONG nível 2, SHORT reaberta: escada aberta em ADA
+    caplog.set_level("INFO")
+    BLOCKED["coins"] = strategy_universe(ex)                   # "Bloquear todas"
+    r.blocklist._read_at = -1e9
+    _scored(r, **{b: "green" for b in BLOCKED["coins"]})       # todas verdes: mesmo assim nenhuma é candidata
+    n = len(ex.orders)
+    ex.price = 97.0
+    r.tick()                                                   # cruzou a adição da LONG: nada
+    assert len(ex.orders) == n and list(r.pairs) == ["ADAUSDT"] and r.pairs["ADAUSDT"].legs["LONG"].level == 2
+    ex.price = 96.0                                            # SHORT → TP: fecha e não reabre
+    r.tick()
+    assert ("ADAUSDT", "SHORT", "Martingale TP nível 1") in bot.closed and len(ex.orders) == n
+    _tp_closed_all(ex, r)                                      # LONG também zerou
+    for _ in range(3):
+        r.tick()
+    assert r.pairs == {} and len(ex.orders) == n and r.enabled and not bot.paused   # vaga vazia, sem fallback, sem pausa
+    assert "ADAUSDT bloqueado pelo dono da conta" in caplog.text
+    assert caplog.text.count("nenhuma verde/amarela elegível") == 1                    # vaga vazia: 1 aviso (1×/hora), não 1 por tick
+    r2 = mg.MartingaleRunner(_bot(ex))                         # restart sem par salvo: cai na env (ADA), que está bloqueada
+    r2.bot.martingale = r2
+    assert r2.start()
+    r2.score_cache = r.score_cache
+    r2.tick()
+    assert r2.pairs == {} and len(ex.orders) == n
+
+
 def test_pair_outside_drain_list_behaves_as_before(_drain_ada):
     ex = _Ex(min_notional=1.0)
     bot, r = _runner(ex, pairs=("TRXUSDT",))

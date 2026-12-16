@@ -16,21 +16,18 @@ import re
 import time
 from typing import Any, Callable, FrozenSet, Iterable, List, Optional
 
-from .martingale_pair_score import COINTECH2U_GREEN, COINTECH2U_RED, COINTECH2U_SHEET
+from .martingale_pair_score import COINTECH2U_RED
 
 logger = logging.getLogger(__name__)
 
-# Teto de bloqueio: sempre sobram moedas para todas as vagas da maior faixa da planilha, com folga, mesmo no
-# universo mínimo (as verdes da planilha, fallback de strategy_universe). Sem teto, quem bloqueia quase tudo
-# empurra a vaga livre pro "1º vermelho do ranking" (pior risco) e transforma a exclusão numa lista de escolha.
-MAX_BLOCKED = 10
-assert len(COINTECH2U_GREEN) - MAX_BLOCKED >= max(row[8] for row in COINTECH2U_SHEET) + 4, "bloqueio não pode faltar moeda pra faixa"
+# Sem teto (antes 10): o dono pode bloquear todas. Bloqueada nunca é candidata, nem como "1º vermelho" da vaga
+# livre; sem moeda liberada a vaga fica vazia e o robô não abre ciclo novo (não volta pra lista padrão).
 _BASE = re.compile(r"[A-Z0-9]{1,20}")
 
 
 def normalize(coins: Iterable[Any], universe: Optional[Iterable[str]] = None) -> List[str]:
     """Bases válidas, sem repetição, em ordem alfabética. Aceita "ada", "ADAUSDT". ValueError se a moeda é vermelha
-    fixa da planilha, está fora de `universe` (quando dado: a gravação pelo painel) ou se passa de MAX_BLOCKED.
+    fixa da planilha ou está fora de `universe` (quando dado: a gravação pelo painel).
     Sem `universe` (o robô relendo o banco) só confere o formato: o universo muda com o volume."""
     if isinstance(coins, (str, bytes)) or not isinstance(coins, Iterable):
         raise ValueError("lista de moedas inválida")
@@ -42,8 +39,6 @@ def normalize(coins: Iterable[Any], universe: Optional[Iterable[str]] = None) ->
         if not _BASE.fullmatch(base) or base in COINTECH2U_RED or (allowed is not None and base not in allowed):
             raise ValueError(f"moeda fora da estratégia: {str(raw)[:20]!r}")
         wanted.add(base)
-    if len(wanted) > MAX_BLOCKED:
-        raise ValueError(f"no máximo {MAX_BLOCKED} moedas bloqueadas")
     return sorted(wanted)
 
 

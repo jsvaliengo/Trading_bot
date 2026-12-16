@@ -27,7 +27,6 @@ from ..core.bot_state_serde import BotStatePersistence
 from ..core.config import config
 from ..core.martingale import portfolio_stop_floor
 from ..services.martingale_pair_score import COINTECH2U_RED, rank_pairs, rank_score, strategy_universe
-from ..services.pair_blocklist import MAX_BLOCKED
 from ..services.strategy_profiles import PROFILES, default_profile_for, profile_row
 from . import auth, credits, fx, worker_supervisor
 from .data import collect_summary
@@ -308,7 +307,7 @@ def _process_universe():
 
 def blocklist_payload(store, acc: Dict[str, Any]) -> Dict[str, Any]:
     """Página Moedas: as moedas que o robô pode escolher (com a avaliação e a posição no ranking, quando há score),
-    quais o dono bloqueou e o teto de bloqueio. `avoided` = moedas que a estratégia já não opera (informativo): as
+    quais o dono bloqueou. `avoided` = moedas que a estratégia já não opera (informativo): as
     vermelhas fixas e as da PAIR_BLACKLIST da plataforma, que por isso também não aparecem como opção. Moeda bloqueada
     que saiu do universo (volume caiu) continua na lista, pra poder ser liberada."""
     sc = _process_scores()
@@ -317,7 +316,7 @@ def blocklist_payload(store, acc: Dict[str, Any]) -> Dict[str, Any]:
     scores = {c: sc["scores"].get(c + "USDT") or {"color": "unknown"} for c in coins}
     order = [s[:-4] for s in rank_pairs({c + "USDT": scores[c] for c in coins})]
     rank = {c: i + 1 for i, c in enumerate(c for c in order if rank_score(scores[c]) is not None)}
-    return {"ok": True, "blocked": blocked, "max_blocked": MAX_BLOCKED,
+    return {"ok": True, "blocked": blocked,
             "coins": [{"coin": c, "color": scores[c].get("color", "unknown"), "reasons": list(scores[c].get("reasons") or []),
                        "rank": rank.get(c)} for c in coins],
             "avoided": [p[:-4] for p in config.PAIR_BLACKLIST or [] if p.endswith("USDT")] + list(COINTECH2U_RED),

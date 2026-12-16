@@ -416,7 +416,7 @@ class PlatformStore:
         return [c for c in str(rows[0]["blocked_coins"] or "").split(",") if c]
 
     def set_account_blocked(self, account_id: int, coins, universe=None) -> List[str]:
-        """Grava a lista já validada (pair_blocklist.normalize: só moedas de `universe`, até MAX_BLOCKED) e a devolve."""
+        """Grava a lista já validada (pair_blocklist.normalize: só moedas de `universe`) e a devolve."""
         from ..services.pair_blocklist import normalize
         clean = normalize(coins, universe)
         with self._lock, self._conn:

@@ -3260,10 +3260,11 @@ def test_blocked_coins_column_migrates_old_db_validates_and_persists(tmp_path):
     from trading_bot.services.martingale_pair_score import COINTECH2U_GREEN
     assert store.set_account_blocked(aid, ["trx", "ADAUSDT"], COINTECH2U_GREEN) == ["ADA", "TRX"]
     assert PlatformStore(str(db), secret="s").account_blocked(aid) == ["ADA", "TRX"]
-    for bad in (["DOGE"], ["BTC"], "ADA", None, ["ADA", "TRX", "ARB", "XRP", "APT", "FIL", "SUSHI", "ATOM", "CFX", "1INCH", "MASK"]):
+    for bad in (["DOGE"], ["BTC"], "ADA", None):
         with pytest.raises(ValueError):
             store.set_account_blocked(aid, bad, COINTECH2U_GREEN)
     assert store.account_blocked(aid) == ["ADA", "TRX"]                       # recusa não apaga a lista
+    assert store.set_account_blocked(aid, COINTECH2U_GREEN, COINTECH2U_GREEN) == sorted(COINTECH2U_GREEN)   # todas: sem teto
     assert store.set_account_blocked(aid, []) == [] and store.account_blocked(aid) == []
     assert "blocked_coins" not in store.account(aid)                          # sai só pela rota própria
     with pytest.raises(KeyError):
@@ -3272,21 +3273,22 @@ def test_blocked_coins_column_migrates_old_db_validates_and_persists(tmp_path):
 
 def test_blocklist_route_owner_saves_observer_403_invalid_400_and_live_carries_it(monkeypatch, tmp_path):
     """Página Moedas: o dono bloqueia moedas da conta dele; admin observa e não grava; moeda fora da estratégia ou
-    lista acima do teto → 400; /api/live devolve `blocked_coins` para o painel marcar as posições."""
+    sem teto (todas bloqueáveis); /api/live devolve `blocked_coins` para o painel marcar as posições."""
     app, maria, aid, plain, _, _ = _worker_account(monkeypatch, tmp_path)
     store = app.config["PLATFORM"]
     r = maria.get(f"/api/accounts/{aid}/blocklist")
     d = r.get_json()
-    assert r.status_code == 200 and d["blocked"] == [] and d["max_blocked"] == 10 and len(d["coins"]) == 28   # sem tickers: as 28 verdes da planilha
+    assert r.status_code == 200 and d["blocked"] == [] and "max_blocked" not in d and len(d["coins"]) == 28   # sem tickers: as 28 verdes da planilha
     assert d["can_edit"] is True and d["has_bot"] is True and "DOGE" in d["avoided"] and d["scores_updated_at"] is None
     assert "BCH" in [c["coin"] for c in d["coins"]]                                                        # blacklist vazia desde 15/12/26
     assert d["coins"][0] == {"coin": "1INCH", "color": "unknown", "reasons": [], "rank": None}   # sem runner: sem avaliação, alfabética
     assert _post(maria, f"/api/accounts/{aid}/blocklist", {"blocked": ["DOGE"]}).status_code == 400        # a estratégia já não opera
     assert _post(maria, f"/api/accounts/{aid}/blocklist", {"blocked": "ADA"}).status_code == 400
     assert _post(maria, f"/api/accounts/{aid}/blocklist", {}).status_code == 400
-    eleven = [c["coin"] for c in d["coins"][:11]]
-    r = _post(maria, f"/api/accounts/{aid}/blocklist", {"blocked": eleven})
-    assert r.status_code == 400 and "no máximo 10" in r.get_json()["error"]
+    every = [c["coin"] for c in d["coins"]]                                                               # "Bloquear todas": as 28, sem teto
+    r = _post(maria, f"/api/accounts/{aid}/blocklist", {"blocked": every})
+    assert r.status_code == 200 and r.get_json()["blocked"] == sorted(every) and store.account_blocked(aid) == sorted(every)
+    assert _post(maria, f"/api/accounts/{aid}/blocklist", {"blocked": []}).status_code == 200
     assert maria.post(f"/api/accounts/{aid}/blocklist", json={"blocked": ["ADA"]}).status_code == 400      # sem CSRF
     assert store.account_blocked(aid) == []
     r = _post(maria, f"/api/accounts/{aid}/blocklist", {"blocked": ["trx", "ADAUSDT"]})
@@ -3320,7 +3322,8 @@ def test_blocklist_route_owner_saves_observer_403_invalid_400_and_live_carries_i
     html = maria.get("/").data.decode()
     assert 'href="#coins" data-page="coins" title="Moedas"' in html and 'id="coins-list"' in html and 'id="coins-q"' in html and 'data-cf="off">Bloqueadas' in html
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
-    assert "/blocklist`" in js and "Salvar a escolha de moedas?" in js and "Dá para bloquear até ${d.max_blocked} moedas." in js
+    assert "/blocklist`" in js and "Salvar a escolha de moedas?" in js and "max_blocked" not in js
+    assert "Com todas bloqueadas o robô não abre ciclos novos." in js and 'id="coins-none" hidden>Bloquear todas</button>' in html
     assert "Somente visualização: só o dono da conta escolhe as moedas." in js and "coinsVisible(name === 'coins');" in js
     assert '<span class="badge warn">bloqueada</span>' in js and "blocked_coins" in js
 
