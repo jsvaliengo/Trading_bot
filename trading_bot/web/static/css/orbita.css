@@ -123,9 +123,9 @@ h1, h2, h3, .card-head h2, .headline-t { font-family:var(--font-display); font-w
 .top { display:flex; align-items:center; flex-wrap:nowrap; }
 .top > * { flex:none; }
 .top > .hero { display:none; }
-.top-id { gap:6px; }
+.top-id { flex:0 1 auto; min-width:0; gap:6px; }   /* encolhe (corta) em vez de empurrar o topo para fora da tela */
 .top-id:not(:has(> :not([hidden]):not(.top-title))) { display:none; }
-.ticker { flex:1 1 auto; min-width:0; overflow:hidden; border-radius:999px; background:var(--bg-card); box-shadow:inset 0 1px 0 var(--hl); height:38px; display:flex; align-items:center;
+.ticker { flex:1 1 0; min-width:0; overflow:hidden; border-radius:999px; background:var(--bg-card); box-shadow:inset 0 1px 0 var(--hl); height:38px; display:flex; align-items:center;
     -webkit-mask-image:linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image:linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
 .ticker[hidden] { display:none; }
 .ticker-track { display:flex; width:max-content; animation:orb-tk 70s linear infinite; }

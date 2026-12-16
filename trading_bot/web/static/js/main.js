@@ -2034,7 +2034,7 @@
         el.className = 'chip trend ' + lbl[0];
         el.innerHTML = `<b>${lbl[1]}</b><span class="trend-n">1h ${esc(fmt.pct(t.change_1h_pct))}</span><span class="trend-n">24h ${esc(fmt.pct(t.change_24h_pct))}</span>${read ? '<span class="trend-ai">IA</span>' : ''}`;
         const ok = !!(read && read.resumo), mins = ok ? Math.max(0, Math.round((Date.now() - Date.parse(read.at)) / 60000)) : 0;
-        el.title = ok ? `Leitura da IA: ${read.resumo}` : 'Tendência do mercado pelo BTC (clique para a regra)';
+        el.title = `${lbl[1]} · 1h ${fmt.pct(t.change_1h_pct)} · 24h ${fmt.pct(t.change_24h_pct)}\n` + (ok ? `Leitura da IA: ${read.resumo}` : 'Tendência do mercado pelo BTC (clique para a regra)');   // 1h/24h somem do selo no topo estreito
         el.setAttribute('aria-label', `Tendência do mercado: ${lbl[1]}${ok ? '. Leitura da IA disponível' : ''}`);
         $('btc-read').querySelector('.trend-pop-h').hidden = $('btc-read-text').hidden = $('btc-read-at').hidden = !ok;
         if (!ok) return;
