@@ -413,6 +413,8 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 .big-d { font-weight:600; }
 #ring-card .ring-center { font-family:var(--font-display); }
 .ring-list { font-weight:500; }
+/* shell.css faz do .pulse uma grade com 1ª coluna auto (heatmap antigo de <i>): a tabela ficava presa nela, sem encher o card */
+#pulse-card .pulse { display:block; overflow-x:auto; }
 .pulse-t { border-collapse:separate; border-spacing:4px; width:100%; font-variant-numeric:tabular-nums; }
 .pulse-t th { font-weight:500; color:var(--text-muted); font-size:11.5px; }
 .pulse-t tbody th { color:var(--text-dim); font-weight:600; font-size:12.5px; text-align:left; }
