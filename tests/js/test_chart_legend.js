@@ -7,7 +7,9 @@ const path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '../../trading_bot/web/static/js/main.js'), 'utf8');
 const body = src.match(/const chartLegendRows = \(legs, positions\) => \{[\s\S]*?\n {4}\};\n/)[0];
 const isNum = (v) => v !== null && v !== undefined && !isNaN(v);   // eslint-disable-line no-unused-vars
-const fmt = { price: (v) => String(v), num: (v, d) => v.toFixed(d) };   // eslint-disable-line no-unused-vars
+let brl = false;
+const inBrl = () => brl;   // eslint-disable-line no-unused-vars
+const fmt = { price: (v) => String(v), num: (v, d) => v.toFixed(d), _brl: (v, signed) => `${v < 0 ? '−' : signed ? '+' : ''}R$ ${Math.abs(v * 5).toFixed(2)}` };   // eslint-disable-line no-unused-vars
 const chartLegendRows = eval('(' + body.replace('const chartLegendRows = ', '').trim().replace(/;$/, '') + ')');
 
 // Caso do print: LONG e SHORT abertos em BTC; posições primeiro, depois níveis do maior preço pro menor.
@@ -26,4 +28,8 @@ assert.deepStrictEqual(rows.map(r => r.cls), ['pos', 'neg', 'pos lvl', 'warn lvl
 // Sem P&L nem nível: só a entrada; sem pernas, legenda vazia.
 assert.deepStrictEqual(chartLegendRows([{ symbol: 'X', side: 'LONG', quantity: 1, avg_price: 2 }], []), [{ cls: 'pos', text: 'LONG 1 @ 2' }]);
 assert.deepStrictEqual(chartLegendRows([], []), []);
+// Toggle em R$: o P&L da perna vai pra reais (o % e os preços não mudam).
+brl = true;
+assert.strictEqual(chartLegendRows(legs, positions)[0].text, 'LONG 0.002415 · −R$ 51.48 (−5.85%) @ 72879.4');
+brl = false;
 console.log('chart-legend: ok');
