@@ -108,6 +108,13 @@ small { font-size:max(12px, .86em); }
 .state { display:inline-flex; align-items:center; gap:6px; color:var(--text-dim); }
 .state::before { content:""; width:8px; height:8px; border-radius:50%; background:currentColor; flex:none; }
 .state.ok { color:var(--good); } .state.warn { color:var(--warn); } .state.bad { color:var(--bad); }
+/* selo "Tendência do mercado" (BTC): verde alta, vermelho queda, neutro lateral */
+.top .trend { white-space:nowrap; cursor:help; }
+.trend::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--text-muted); flex:none; }
+.trend b { color:var(--text); font-weight:600; }
+.trend-n { font-family:var(--font-mono); font-weight:500; color:var(--text-muted); }
+.top .trend.up { background:var(--good-soft); } .trend.up::before { background:var(--good); } .trend.up b { color:var(--good); }
+.top .trend.down { background:var(--bad-soft); } .trend.down::before { background:var(--bad); } .trend.down b { color:var(--bad); }
 /* câmbio + tema (no celular o main.js move .top-tools pra dentro do menu do avatar) */
 .top-tools { display:flex; align-items:center; gap:10px; margin-left:auto; }
 .fx { padding-right:5px; cursor:help; }

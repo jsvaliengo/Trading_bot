@@ -3740,12 +3740,38 @@ def test_market_mini_endpoint_uses_public_api_once_per_symbol(monkeypatch):
     ada = d["symbols"]["ADAUSDT"]
     assert ada["last"] == 0.5 and ada["change_24h_pct"] == pytest.approx(1.23) and ada["spark"] == pytest.approx([0.4, 0.41, 0.42, 0.43, 0.44])
     assert d["symbols"]["BNBUSDT"]["last"] is None
-    assert calls.count("/api/v2/mix/market/tickers") == 1 and calls.count("/api/v2/mix/market/candles") == 2
+    assert d["btc_trend"] is None   # 5 velas não cobrem 24h de 5m: sem selo
+    assert calls.count("/api/v2/mix/market/tickers") == 1 and calls.count("/api/v2/mix/market/candles") == 3   # + 1 do selo do BTC
     client.get("/api/market/mini?symbols=ADAUSDT,BNBUSDT")
-    assert len(calls) == 3   # cache
+    assert len(calls) == 4   # cache
     assert client.get("/api/market/mini?symbols=").get_json()["symbols"] == {}
     many = ",".join(f"S{i}USDT" for i in range(13))   # teto = 12 pares (máximo da planilha)
     assert market.MINI_MAX == 12 and len(client.get(f"/api/market/mini?symbols={many}").get_json()["symbols"]) == 12
+
+
+@pytest.mark.parametrize("ch1, ch24, want", [
+    (0.2, 2.0, "alta"), (-0.4, 1.5, "alta"), (-0.6, 1.5, "lateral"),   # 1h forte contra derruba pra lateral
+    (-0.2, -2.0, "queda"), (0.4, -1.5, "queda"), (0.6, -1.5, "lateral"),
+    (0.0, 1.0, "lateral"), (0.0, -1.0, "lateral"), (3.0, 0.5, "lateral"), (None, 2.0, None)])
+def test_classify_trend(ch1, ch24, want):
+    from trading_bot.web.market import classify_trend
+    assert classify_trend(ch1, ch24) == want
+
+
+def test_fetch_btc_trend_from_5m_candles(monkeypatch):
+    """1h = último fechamento vs 12 velas atrás; 24h = vs 288 atrás; 1 chamada só (cache de 60s)."""
+    from trading_bot.web import market
+    calls = []
+    closes = [100.0] * 276 + [101.0] * 12 + [102.01]   # 289 velas: 24h +2,01%, 1h +1%
+
+    def fake_get(path, params):
+        calls.append(params["granularity"])
+        return [[str(1700000000000 + i * 300000), "1", "1", "1", str(c), "1"] for i, c in enumerate(closes)][::-1]
+    monkeypatch.setattr(market, "_get", fake_get)
+    market._cache.clear()
+    d = market.fetch_btc_trend()
+    assert d["trend"] == "alta" and d["change_1h_pct"] == pytest.approx(1.0) and d["change_24h_pct"] == pytest.approx(2.01)
+    assert market.fetch_btc_trend() is d and calls == ["5m"]
 
 
 def test_overview_grid_cards_and_ids():

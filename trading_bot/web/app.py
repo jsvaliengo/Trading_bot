@@ -425,10 +425,10 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
     @login_required
     def market_mini():
         """Preço, variação 24h e sparkline (velas 4h) de vários pares de uma vez — visão geral."""
-        from .market import fetch_mini
+        from . import market
         syms = [x for x in str(request.args.get("symbols") or "").split(",") if x]
         try:
-            return jsonify({"ok": True, "symbols": fetch_mini(syms)})
+            return jsonify({"ok": True, "symbols": market.fetch_mini(syms), "btc_trend": market.fetch_btc_trend()})
         except Exception as exc:
             logger.warning(f"Mercado (mini) indisponível: {exc}")
             return jsonify({"ok": False, "error": "Bitget não respondeu"}), 502

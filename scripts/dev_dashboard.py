@@ -215,6 +215,13 @@ def fake_mini(symbols):
     return out
 
 
+def fake_btc_trend():
+    from trading_bot.web.market import classify_trend
+    closes = [c["c"] for c in candles("BTCUSDT", "5m", 289)]
+    ch1, ch24 = (closes[-1] / closes[-13] - 1) * 100, (closes[-1] / closes[0] - 1) * 100
+    return {"trend": classify_trend(ch1, ch24), "change_1h_pct": ch1, "change_24h_pct": ch24}
+
+
 def fill_store(path: str, ex: FakeExchange, capital: float):
     """trades.db com um trade fechado por REALIZED_PNL do extrato e um snapshot de equity a cada 2 h."""
     from trading_bot.core.trade_store import TradeStore
@@ -270,7 +277,7 @@ def main() -> None:
     def fx():
         return {"usd_brl": 5.4321, "source": "preview", "pair": "USDT/BRL", "fetched_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat()}
     fx_mod.usd_brl = data_mod.usd_brl = fx
-    market_mod.fetch_market, market_mod.fetch_mini = fake_market, fake_mini
+    market_mod.fetch_market, market_mod.fetch_mini, market_mod.fetch_btc_trend = fake_market, fake_mini, fake_btc_trend
 
     # ── conta 1 (admin "demo"): bot deste processo com runner do martingale ──
     from trading_bot.core.martingale import Leg, MartingaleRunner, PairPlan

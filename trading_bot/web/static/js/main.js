@@ -2023,8 +2023,15 @@
         try {
             const r = await fetch(`/api/market/mini?symbols=${encodeURIComponent(syms.join(','))}`, { credentials: 'include' });
             const d = await r.json(); if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
-            ov.mini = d.symbols || {}; renderMini(); renderWatch(); renderTicker();
+            ov.mini = d.symbols || {}; renderMini(); renderWatch(); renderTicker(); renderTrend(d.btc_trend);
         } catch (err) { console.warn('mini mercado falhou', err); }
+    }
+    // selo "Tendência do mercado" do topo: a regra (alta/queda/lateral) mora no servidor (market.classify_trend); só informativo
+    function renderTrend(t) {
+        const el = $('btc-trend'), lbl = { alta: ['up', 'BTC em alta'], queda: ['down', 'BTC em queda'], lateral: ['', 'BTC lateral'] }[t && t.trend];
+        el.hidden = !lbl; if (!lbl) return;
+        el.className = 'chip trend ' + lbl[0];
+        el.innerHTML = `<b>${lbl[1]}</b><span class="trend-n">1h ${esc(fmt.pct(t.change_1h_pct))}</span><span class="trend-n">24h ${esc(fmt.pct(t.change_24h_pct))}</span>`;
     }
     function ovVisible(on) {
         clearInterval(ov.timer); clearInterval(ov.miniTimer); clearInterval(ov.rotTimer); ov.timer = ov.miniTimer = ov.rotTimer = null;
