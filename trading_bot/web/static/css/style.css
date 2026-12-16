@@ -108,6 +108,22 @@ small { font-size:max(12px, .86em); }
 .state { display:inline-flex; align-items:center; gap:6px; color:var(--text-dim); }
 .state::before { content:""; width:8px; height:8px; border-radius:50%; background:currentColor; flex:none; }
 .state.ok { color:var(--good); } .state.warn { color:var(--warn); } .state.bad { color:var(--bad); }
+/* selo "Tendência do mercado" (BTC): verde alta, vermelho queda, neutro lateral */
+.top .trend { white-space:nowrap; cursor:pointer; font-family:inherit; }
+.trend:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+.trend-ai { font-size:12px; font-weight:700; padding:0 4px; border-radius:3px; border:1px solid currentColor; color:var(--text-muted); line-height:1.2; }
+.trend-pop { position:absolute; top:calc(100% + 6px); left:12px;   /* ancorado no .top (o .top-id corta o que vaza); o main.js alinha ao selo */
+    z-index:40; width:min(340px, calc(100vw - 24px)); display:flex; flex-direction:column; gap:6px; padding:12px 14px;
+    background:var(--bg-solid, var(--bg-card)); border:1px solid var(--border-strong); border-radius:var(--radius-sm); box-shadow:0 8px 24px rgba(0,0,0,.25); font-size:13px; color:var(--text); white-space:normal; }
+.trend-pop[hidden] { display:none; }
+.trend-pop p { margin:0; line-height:1.4; } .trend-pop-h { display:flex; align-items:center; gap:8px; } .trend-pop-h[hidden] { display:none; }
+.trend-pop small { color:var(--text-muted); font-size:12px; line-height:1.35; }
+.trend-pop-rule { border-top:1px solid var(--border); padding-top:6px; }
+.trend::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--text-muted); flex:none; }
+.trend b { color:var(--text); font-weight:600; }
+.trend-n { font-family:var(--font-mono); font-weight:500; color:var(--text-muted); }
+.top .trend.up { background:var(--good-soft); } .trend.up::before { background:var(--good); } .trend.up b { color:var(--good); }
+.top .trend.down { background:var(--bad-soft); } .trend.down::before { background:var(--bad); } .trend.down b { color:var(--bad); }
 /* câmbio + tema (no celular o main.js move .top-tools pra dentro do menu do avatar) */
 .top-tools { display:flex; align-items:center; gap:10px; margin-left:auto; }
 .fx { padding-right:5px; cursor:help; }

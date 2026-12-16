@@ -148,3 +148,36 @@ def fetch_mini(symbols: List[str]) -> Dict[str, Dict[str, Any]]:
     with _lock:
         _cache[key] = {"at": time.monotonic(), "data": out}
     return out
+
+
+TREND_DAY_PCT, TREND_HOUR_PCT = 1.0, 0.5   # alta: 24h > +1% e 1h > −0,5%; queda: 24h < −1% e 1h < +0,5%; senão lateral
+TREND_BARS = 289   # velas 5m: 24h + 1
+
+
+def classify_trend(change_1h_pct: Optional[float], change_24h_pct: Optional[float]) -> Optional[str]:
+    """'alta' / 'queda' / 'lateral' pelo BTC; None sem dados. Só informativo: nada no trading lê isto."""
+    if change_1h_pct is None or change_24h_pct is None:
+        return None
+    if change_24h_pct > TREND_DAY_PCT and change_1h_pct > -TREND_HOUR_PCT:
+        return "alta"
+    if change_24h_pct < -TREND_DAY_PCT and change_1h_pct < TREND_HOUR_PCT:
+        return "queda"
+    return "lateral"
+
+
+def fetch_btc_trend() -> Optional[Dict[str, Any]]:
+    """Selo "Tendência do mercado" do topo: 1 chamada de velas 5m do BTC, cache de 60s; None se a Bitget falhar."""
+    key = ("__trend__", "BTCUSDT")
+    with _lock:
+        hit = _cache.get(key)
+        if hit and time.monotonic() - hit["at"] < MINI_TTL_S:
+            return hit["data"]
+    rows = _optional("/api/v2/mix/market/candles", {"symbol": "BTCUSDT", "productType": PRODUCT, "granularity": BAR_MAP["5m"], "limit": TREND_BARS}) or []
+    closes = [c for c in (_f(k[4]) for k in sorted(rows, key=lambda k: int(k[0]))) if c]
+    data = None
+    if len(closes) >= TREND_BARS:
+        ch1, ch24 = (closes[-1] / closes[-13] - 1) * 100.0, (closes[-1] / closes[-TREND_BARS] - 1) * 100.0
+        data = {"trend": classify_trend(ch1, ch24), "change_1h_pct": ch1, "change_24h_pct": ch24}
+    with _lock:
+        _cache[key] = {"at": time.monotonic(), "data": data}
+    return data

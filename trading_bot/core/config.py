@@ -996,6 +996,9 @@ class TradingConfig:
     # Assistente da conta (chat só-leitura no dashboard, docs/PLATAFORMA.md §6). Modelo pinado em ai/assistant.py.
     ASSISTANT_ENABLED: bool = _env_bool("TRADING_BOT_ASSISTANT_ENABLED", False)
     ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "").strip()
+    # Leitura do mercado por IA no selo do BTC (ai/market_read.py): só informativo, custo da plataforma; default ligado se há chave
+    MARKET_READ_ENABLED: bool = _env_bool("TRADING_BOT_MARKET_READ_ENABLED", bool(ANTHROPIC_API_KEY))
+    MARKET_READ_TTL_SECONDS: int = _env_int("TRADING_BOT_MARKET_READ_TTL_SECONDS", 3600)
 
     # Web Push a cada trade fechado (docs/PLATAFORMA.md §7). Sem flag ou sem as 2 chaves VAPID: botão some e nada roda.
     WEBPUSH_ENABLED: bool = _env_bool("TRADING_BOT_WEBPUSH_ENABLED", False)

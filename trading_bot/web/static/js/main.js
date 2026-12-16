@@ -2023,9 +2023,33 @@
         try {
             const r = await fetch(`/api/market/mini?symbols=${encodeURIComponent(syms.join(','))}`, { credentials: 'include' });
             const d = await r.json(); if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
-            ov.mini = d.symbols || {}; renderMini(); renderWatch(); renderTicker();
+            ov.mini = d.symbols || {}; renderMini(); renderWatch(); renderTicker(); renderTrend(d.btc_trend, d.market_read);
         } catch (err) { console.warn('mini mercado falhou', err); }
     }
+    // selo "Tendência do mercado" do topo: a regra (alta/queda/lateral) mora no servidor (market.classify_trend); só informativo.
+    // A leitura da IA (ai/market_read.py) vai num balão ao clicar, sempre como texto (vem de manchetes de terceiros).
+    function renderTrend(t, read) {
+        const el = $('btc-trend'), lbl = { alta: ['up', 'BTC em alta'], queda: ['down', 'BTC em queda'], lateral: ['', 'BTC lateral'] }[t && t.trend];
+        el.hidden = !lbl; if (!lbl) { $('btc-read').hidden = true; return; }
+        el.className = 'chip trend ' + lbl[0];
+        el.innerHTML = `<b>${lbl[1]}</b><span class="trend-n">1h ${esc(fmt.pct(t.change_1h_pct))}</span><span class="trend-n">24h ${esc(fmt.pct(t.change_24h_pct))}</span>${read ? '<span class="trend-ai">IA</span>' : ''}`;
+        const ok = !!(read && read.resumo), mins = ok ? Math.max(0, Math.round((Date.now() - Date.parse(read.at)) / 60000)) : 0;
+        el.title = ok ? `Leitura da IA: ${read.resumo}` : 'Tendência do mercado pelo BTC (clique para a regra)';
+        el.setAttribute('aria-label', `Tendência do mercado: ${lbl[1]}${ok ? '. Leitura da IA disponível' : ''}`);
+        $('btc-read').querySelector('.trend-pop-h').hidden = $('btc-read-text').hidden = $('btc-read-at').hidden = !ok;
+        if (!ok) return;
+        const b = $('btc-read-bias'); b.textContent = `Viés ${read.bias}`; b.className = { alta: 'pos', queda: 'neg' }[read.bias] || '';
+        $('btc-read-text').textContent = read.resumo;
+        $('btc-read-at').textContent = `Manchetes de cripto + tendência do BTC · atualizado ${mins < 1 ? 'agora' : `há ${mins} min`}`;
+    }
+    function trendPop(on) {
+        const pop = $('btc-read'), chip = $('btc-trend'); pop.hidden = !on; chip.setAttribute('aria-expanded', String(on)); if (!on) return;
+        const top = pop.offsetParent.getBoundingClientRect(), x = chip.getBoundingClientRect().left - top.left;
+        pop.style.left = Math.max(12, Math.min(x, top.width - pop.offsetWidth - 12)) + 'px';   // alinhado ao selo, sem vazar da tela
+    }
+    $('btc-trend').addEventListener('click', (e) => { e.stopPropagation(); trendPop($('btc-read').hidden); });
+    document.addEventListener('click', (e) => { if (!$('btc-read').hidden && !$('btc-read').contains(e.target)) trendPop(false); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('btc-read').hidden) trendPop(false); });
     function ovVisible(on) {
         clearInterval(ov.timer); clearInterval(ov.miniTimer); clearInterval(ov.rotTimer); ov.timer = ov.miniTimer = ov.rotTimer = null;
         if (!on) return;

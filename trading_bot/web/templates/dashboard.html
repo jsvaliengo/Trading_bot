@@ -93,6 +93,9 @@
         <a class="chip" id="profile-tag" href="#sheet" data-page="sheet" hidden title="Perfil de estratégia desta conta (trocar na página Estratégia)"></a>
         <span class="tag warn" id="ro-tag" hidden title="Conta sem bot neste processo: saldo e posições lidos da corretora; sem Pausar/Retomar/Fechar">Só leitura</span>
         <span class="tag warn" id="observer-tag" hidden title="Conta de outro usuário: o painel mostra tudo, mas Pausar/Retomar/Fechar/Drenar e créditos ficam com o dono"></span>
+        <!-- selo do BTC (regra fixa) + leitura da IA (manchetes + tendência) num balão ao clicar; só informativo -->
+        <button type="button" class="chip trend" id="btc-trend" hidden aria-expanded="false" aria-controls="btc-read"></button>
+        <div class="trend-pop" id="btc-read" hidden><p class="trend-pop-h"><span class="trend-ai">IA</span><b id="btc-read-bias"></b></p><p id="btc-read-text"></p><small id="btc-read-at"></small><small class="trend-pop-rule">Selo do BTC: alta se 24h acima de +1% sem queda de 0,5% na última hora; queda se 24h abaixo de −1% sem alta de 0,5% na última hora; senão lateral. Só informativo, o robô não usa.</small></div>
         <span class="tag" id="credits-tag" hidden title="Créditos pré-pagos: 20% do lucro líquido de cada ciclo positivo; sem saldo o martingale não abre ciclo novo"></span>
     </div>
     <div class="ticker" id="ticker" aria-label="Cotações das moedas (24h)" hidden><div class="ticker-track" id="ticker-track"></div></div>
