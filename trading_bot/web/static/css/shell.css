@@ -266,6 +266,15 @@
 
 /* Mercado › BTC: gráfico de velas (lightweight-charts) + KPIs do perpétuo */
 .mk-chart { height:460px; width:100%; border-radius:var(--radius-card); overflow:hidden; background:var(--bg-card); }
+/* legenda do gráfico (pernas e níveis) no canto superior esquerdo; o eixo fica só com as etiquetas de preço */
+.mk-chart, #chart-box { position:relative; container-type:inline-size; }
+.ch-legend { position:absolute; top:6px; left:6px; z-index:3; pointer-events:none; max-width:calc(100% - 90px); padding:4px 7px; border-radius:6px;
+    background:color-mix(in srgb, var(--bg-card) 82%, transparent); font:12px/1.4 var(--font-mono, ui-monospace, monospace); white-space:nowrap;
+    display:flex; flex-wrap:wrap; column-gap:12px; }
+.ch-legend > div { flex-basis:100%; overflow:hidden; text-overflow:ellipsis; }
+.ch-legend > .lvl { flex-basis:auto; }   /* níveis lado a lado, quebrando quando não cabem: menos linhas sobre as velas */
+.ch-legend[hidden] { display:none; }
+@container (max-width: 480px) { .ch-legend .lvl { display:none; } }   /* gráfico estreito (celular, card de 1/4): só as posições */
 .mk-kpis .kpi { min-height:118px; }
 /* Mercado: os cartões de moeda são o seletor de par (botões); o escolhido ganha a borda da marca */
 .mk-pairs { margin:0; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); }
