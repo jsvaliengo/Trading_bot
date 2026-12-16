@@ -239,6 +239,12 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-gauge { display:none; }
 
 /* o lado direito do herói: a faixa de KPIs vira saldo enorme + 3 números + linha de risco */
 .orb-hero .kpis-top { background:none; border:0; border-radius:0; box-shadow:none; display:grid; grid-template-columns:1.3fr 1fr 1fr 1fr; grid-template-areas:"eq eq eq eq" "pnl net av un" "rk rk rk rk"; gap:0; padding:28px 32px 24px; align-content:start; }
+/* herói estreito (menu aberto em tela média): KPIs em 2 colunas, como abaixo de 1180px; 4 colunas não cabem e o herói corta */
+.orb-hero { container-type:inline-size; }
+@container (width < 1100px) {
+    .orb-hero .kpis-top { grid-template-columns:repeat(2, minmax(0,1fr)); grid-template-areas:"eq eq" "pnl net" "av un" "rk rk"; }
+    .orb-hero .kpis-top > .kpi:has(#kpi-avail) { border-left:0 !important; } .orb-hero .kpis-top > .kpi:has(#kpi-avail) .kpi-h { padding-left:0; }
+}
 .orb-hero .kpis-top .kpi { min-height:0; background:none; box-shadow:none; border-radius:0; overflow:visible; }
 .orb-hero .kpis-top > .kpi:has(#kpi-equity) { grid-area:eq; }
 .orb-hero .kpis-top > .kpi:has(#kpi-pnl) { grid-area:pnl; }
