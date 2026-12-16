@@ -61,6 +61,7 @@ def test_main_populates_env_and_calls_bot(store, fake_bot, tmp_path, monkeypatch
     assert os.environ["TRADING_BOT_RUNTIME_DIR"] == str(runtime_dir)
     assert (os.environ["BITGET_API_KEY"], os.environ["BITGET_API_SECRET"], os.environ["BITGET_PASSPHRASE"]) == (KEY, SECRET, PASS)
     assert os.environ["BITGET_DEMO"] == "false"
+    assert os.environ["TRADING_BOT_ENVIRONMENT"] == "mainnet"
     assert os.environ["TRADING_BOT_EXCHANGE"] == "bitget"
     assert os.environ["TRADING_BOT_TELEGRAM_ENABLED"] == "false"
     assert os.environ["TELEGRAM_TOKEN"] == "" and os.environ["TELEGRAM_CHAT_ID"] == ""
@@ -78,6 +79,22 @@ def test_account_id_from_env_and_demo_account(store, fake_bot, monkeypatch):
     monkeypatch.setenv("TRADING_BOT_ACCOUNT_ID", str(acc))
     assert worker.main([]) == 0
     assert os.environ["BITGET_DEMO"] == "true" and fake_bot == ["main"]
+    assert os.environ["TRADING_BOT_ENVIRONMENT"] == "testnet"
+
+
+@pytest.mark.parametrize("inherited", ["mainnet", "testnet"])
+def test_network_comes_from_account_not_inherited_env(store, fake_bot, monkeypatch, inherited):
+    # conta 1 no .env compartilhado pode estar em mainnet ou testnet; o worker não herda isso
+    monkeypatch.setenv("TRADING_BOT_ENVIRONMENT", inherited)
+    monkeypatch.setenv("BITGET_DEMO", "false" if inherited == "mainnet" else "true")
+    demo = _prod_account(store, environment="demo")
+    prod = _prod_account(store)
+    assert worker.build_env(demo)["TRADING_BOT_ENVIRONMENT"] == "testnet"
+    assert worker.build_env(demo)["BITGET_DEMO"] == "true"
+    assert worker.build_env(prod)["TRADING_BOT_ENVIRONMENT"] == "mainnet"
+    assert worker.build_env(prod)["BITGET_DEMO"] == "false"
+    worker.main([str(demo)])
+    assert os.environ["TRADING_BOT_ENVIRONMENT"] == "testnet" and os.environ["BITGET_DEMO"] == "true"
 
 
 def test_dry_run_prints_masked_env_without_importing_bot(store, monkeypatch, capsys):

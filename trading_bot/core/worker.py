@@ -10,8 +10,9 @@ faz o que já está no ambiente vencer o .env. Então basta: ler as chaves da co
 Por isso este módulo não importa `config` nem `bot` no topo.
 
 O worker força: chaves Bitget da conta, runtime isolado em `runtime/accounts/<id>/` (lock, state,
-trades.db, log), Telegram/relatório diário/dashboard/métricas desligados e nasce pausado. O resto do
-perfil (MARTINGALE_*, STRATEGY, TRADING_BOT_ENVIRONMENT...) herda do .env, igual à conta 1.
+trades.db, log), rede pela coluna `environment` da conta (demo = testnet + BITGET_DEMO, prod = mainnet),
+Telegram/relatório diário/dashboard/métricas desligados e nasce pausado. O resto do perfil
+(MARTINGALE_*, STRATEGY...) herda do .env, igual à conta 1.
 A conta 1 continua no processo principal (`python -m trading_bot.core.bot`) e é recusada aqui.
 Nunca escreve segredo em disco nem no log.
 """
@@ -72,6 +73,8 @@ def build_env(account_id: int) -> dict[str, str]:
         "BITGET_API_SECRET": creds["api_secret"],
         "BITGET_PASSPHRASE": creds["passphrase"],
         "BITGET_DEMO": "false" if acc["environment"] == "prod" else "true",
+        # rede também da conta, não do .env: trocar a conta 1 p/ mainnet não pode mudar os arquivos/cap de uma demo
+        "TRADING_BOT_ENVIRONMENT": "mainnet" if acc["environment"] == "prod" else "testnet",
         "TRADING_BOT_EXCHANGE": "bitget",
         "TRADING_BOT_RUNTIME_DIR": runtime_dir,
         "TRADING_BOT_ACCOUNT_ID": str(account_id),       # perfil de estratégia da conta (martingale lê do platform.db)
@@ -83,7 +86,7 @@ def build_env(account_id: int) -> dict[str, str]:
         "TRADING_BOT_DASHBOARD_ENABLED": "false",
         "TRADING_BOT_METRICS_ENABLED": "false",
         "TRADING_BOT_START_PAUSED": "true",
-        "TRADING_BOT_CONTROL_FILE_ENABLED": "true",   # sem efeito ainda; o canal control.json vem no PR 2
+        "TRADING_BOT_CONTROL_FILE_ENABLED": "true",   # pausa/retomada pelo control.json do dashboard
     }
 
 
