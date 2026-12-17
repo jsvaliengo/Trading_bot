@@ -1517,6 +1517,7 @@
         try { renderLive(l); } catch (err) { console.error('render falhou', err); }
         try { renderCredits(l.credits); } catch (err) { console.error('render dos créditos falhou', err); }
         try { coinsLive(); } catch (err) { console.error('render das moedas falhou', err); }
+        try { renderStartCoin(l.start_coin); } catch (err) { console.error('render da moeda inicial falhou', err); }
         liveAt = Date.now();
         try { renderSummary(); } catch (err) { console.error('render do resumo falhou', err); }
         try { chartSync(); } catch (err) { console.error('linhas do gráfico falharam', err); }
@@ -1677,7 +1678,7 @@
     }
     $$('[data-action]').forEach(btn => btn.addEventListener('click', () => {
         const a = btn.dataset.action;
-        if (a === 'pause') ask('Pausar o bot', 'O bot para de abrir posições novas. As abertas seguem com stop na exchange e saída pelo canal. A pausa é só em memória: um restart (deploy) volta ao estado do .env.', () => postControl('/api/control/pause'));
+        if (a === 'pause') ask('Pausar o bot', 'O bot para de abrir posições novas. As abertas seguem com stop na exchange e saída pelo canal. Todo restart (deploy) também liga o robô pausado.', () => postControl('/api/control/pause'));
         else if (a === 'resume') ask('Retomar o bot', 'O bot volta a abrir posições no próximo fechamento de barra 4h com sinal.', () => postControl('/api/control/resume'));
         else if (a === 'defensive') { const on = !((state.live && state.live.breaker) || {}).manual; ask(on ? 'Ligar modo defensivo' : 'Desligar modo defensivo', on ? 'Sem rodadas novas (base e par novo) até você desligar. Escadas abertas seguem com adições, TP e stop de portfólio.' : 'Volta a abrir rodadas novas. Um freio automático em curso (queda do BTC) continua até o fim do hold.', () => postControl('/api/control/defensive', { on })); }
         else if (a === 'close_all') ask('Fechar todas as posições', 'Envia ordens a mercado fechando todas as posições agora. Isso encerra trades fora da regra do teste e entra na amostra. Confirma?', () => postControl('/api/control/close_all', { reason: 'Dashboard: fechar tudo' }));
@@ -2580,6 +2581,41 @@
         formModal({ title, body: html });
         const b = $('secret-copy'); if (b) b.addEventListener('click', async () => { try { await navigator.clipboard.writeText(secret); b.textContent = 'Copiado'; } catch (e) { b.textContent = 'Selecione e copie'; } });
     }
+    // Moeda inicial (sem par default): conta sem escolha abre este aviso (1× por conta nesta aba) e o play fica travado;
+    // depois, "Trocar moeda inicial" no Controle rápido (o servidor exige robô pausado e sem posição na moeda atual).
+    // 1 vaga na faixa = rádio (vals.sc); mais vagas = caixas sc-<MOEDA>.
+    const startCoinsFrom = (vals, slots) => {
+        const c = vals.sc ? [vals.sc] : Object.keys(vals).filter(k => k.startsWith('sc-')).map(k => k.slice(3));
+        if (!c.length) throw new Error('Escolha uma moeda.');
+        if (c.length > slots) throw new Error(slots === 1 ? 'A faixa da sua banca tem 1 vaga: escolha 1 moeda.' : `A faixa da sua banca tem ${slots} vagas: escolha até ${slots} moedas.`);
+        return c;
+    };
+    let startCoinShown = null;
+    function renderStartCoin(sc) {
+        const mine = !!sc && !observer;
+        $('ctl-start-coin').hidden = !mine || sc.needed;
+        if (sc && sc.needed) {
+            $('ctl-resume').disabled = $('btn-resume').disabled = true;
+            $('ctl-resume').title = 'Escolha a moeda inicial antes de dar play';
+        }
+        if (mine && sc.needed && startCoinShown !== String(accountId())) { startCoinShown = String(accountId()); openStartCoin(true); }
+    }
+    async function openStartCoin(first) {
+        const id = accountId() || document.body.dataset.accountId;
+        let d;
+        try { d = await fetch(`/api/accounts/${encodeURIComponent(id)}/start_coins`, { credentials: 'include' }).then(r => r.json()); }
+        catch (e) { d = { ok: false, error: e.message }; }
+        if (!d || !d.ok) return formModal({ title: 'Moeda inicial', hint: esc((d && d.error) || 'Não deu para carregar as moedas.') });
+        const multi = d.slots > 1, cur = new Set(d.chosen || (d.pairs || []).map(coinBase));
+        const label = { green: 'verde', yellow: 'amarelo', red: 'vermelho' }, cl = { green: 'l', yellow: 'w', red: 's' };
+        const body = `<div class="sc-list" role="group" aria-label="Moedas">${d.coins.map(c => `<label class="sc-item"><input type="${multi ? 'checkbox' : 'radio'}" name="${multi ? 'sc-' + esc(c.coin) : 'sc'}" value="${esc(c.coin)}"${cur.has(c.coin) ? ' checked' : ''}><b>${esc(c.coin)}</b>${label[c.color] ? `<span class="side mini ${cl[c.color]}">${label[c.color]}</span>` : ''}${c.rank ? `<small class="dim">${c.rank}º</small>` : ''}</label>`).join('')}</div>`;
+        const hint = (first ? '<b>O robô está pausado e não opera nenhuma moeda até você escolher.</b> ' : 'Só com o robô pausado e sem posição aberta na moeda atual. ')
+            + `Escolha ${multi ? `até ${d.slots} moedas (a faixa da sua banca tem ${d.slots} vagas; as que sobrarem o robô preenche pelo ranking)` : 'a moeda'} em que o robô vai começar. Ele passa a operar quando você der play em Retomar.`;
+        const ok = await formModal({ title: first ? 'Escolha a moeda inicial' : 'Trocar moeda inicial', hint, body, submit: 'Confirmar moeda',
+            onSubmit: (v) => apiPost(`/api/accounts/${encodeURIComponent(id)}/start_coins`, { coins: startCoinsFrom(v, d.slots) }) });
+        if (ok) reqRefresh();
+    }
+    $('ctl-start-coin').addEventListener('click', () => openStartCoin(false));
     const PW_FIELD = (label, hint) => ({ name: 'password', label, type: 'password', autocomplete: 'new-password', hint: hint || 'em branco = o painel gera uma senha e mostra uma vez' });
 
     // Menu do perfil (avatar do topo): abre/fecha com clique, Esc e clique fora; no celular recebe câmbio + tema.

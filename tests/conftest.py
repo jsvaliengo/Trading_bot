@@ -50,3 +50,14 @@ def _market_read_off(monkeypatch):
 
     monkeypatch.setattr(config, "MARKET_READ_ENABLED", False)
     monkeypatch.setattr(market_read, "_state", {"tried": 0.0, "good_at": 0.0, "data": None})
+
+
+@pytest.fixture(autouse=True)
+def _start_unpaused(monkeypatch):
+    """Produção liga sempre pausada (START_PAUSED=True); os testes de estratégia partem do robô já com play.
+    Os testes do início pausado religam a flag. Há testes que dão reload no módulo de config: cada módulo pode
+    segurar um objeto `config` diferente, então todos recebem a flag."""
+    for mod in [m for name, m in list(sys.modules.items()) if name.startswith("trading_bot")]:
+        cfg = getattr(mod, "config", None)
+        if hasattr(cfg, "START_PAUSED"):   # duck typing: depois do reload a classe também é outra
+            monkeypatch.setattr(cfg, "START_PAUSED", False)

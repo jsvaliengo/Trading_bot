@@ -61,6 +61,7 @@ def _no_add_interval(monkeypatch):
 
 PROFILE = {"key": "aggressive"}   # perfil da conta "no platform.db" (os testes trocam em runtime)
 BLOCKED = {"coins": [], "all": False}   # moedas que o dono bloqueou "no platform.db" + marca "todas, inclusive as novas"
+START = {"coins": None}           # moeda inicial escolhida "no platform.db" (None = o dono ainda não escolheu)
 
 
 @pytest.fixture(autouse=True)
@@ -68,9 +69,11 @@ def _fake_platform_store(monkeypatch):
     # o runner lê o perfil e as moedas bloqueadas do platform.db; aqui um stub (nunca abre runtime/platform.db do repo)
     PROFILE["key"] = "aggressive"
     BLOCKED.update(coins=[], all=False)
-    monkeypatch.setattr(mg, "_platform_store", lambda: SimpleNamespace(account_profile=lambda _id: PROFILE["key"],
-                                                                        account_blocked=lambda _id: list(BLOCKED["coins"]),
-                                                                        account_blocked_all=lambda _id: BLOCKED["all"]))
+    START["coins"] = None
+    monkeypatch.setattr(mg, "_platform_store", lambda: SimpleNamespace(
+        account_profile=lambda _id: PROFILE["key"], account_blocked=lambda _id: list(BLOCKED["coins"]),
+        account_blocked_all=lambda _id: BLOCKED["all"],
+        account_start_coins=lambda _id: None if START["coins"] is None else list(START["coins"])))
 
 
 class _Ex:
@@ -118,7 +121,7 @@ class _Ex:
 
 
 def _bot(ex, pairs=("ADAUSDT",)):
-    config.MARTINGALE_PAIRS = list(pairs)
+    START["coins"] = sorted(p[:-4] for p in pairs)   # o dono escolheu estas moedas no painel
     bot = TradingBot.__new__(TradingBot)
     bot._init_runtime_state()
     bot._positions_lock = threading.Lock()
@@ -669,7 +672,7 @@ def test_red_exit_keeps_pair_when_a_close_fails(_one_slot_auto):
     assert list(r.pairs) == ["ADAUSDT"] and r.pairs["ADAUSDT"].legs["LONG"].level == 1
 
 
-def test_pairs_persist_in_state_and_win_over_env_on_restart(_one_slot_auto):
+def test_pairs_persist_in_state_and_win_over_start_choice_on_restart(_one_slot_auto):
     from trading_bot.core.bot_state_serde import BotStatePersistence
 
     ex = _Ex(balance=100.0, min_notional=1.0)
@@ -678,14 +681,15 @@ def test_pairs_persist_in_state_and_win_over_env_on_restart(_one_slot_auto):
     r.tick()
     bot.kill_switch = None
     payload = BotStatePersistence(bot).build_payload()
-    assert payload["martingale_pairs"] == ["BNBUSDT"]
+    assert payload["martingale_pairs"] == ["BNBUSDT"] and payload["martingale_start_coins"] == ["ADAUSDT"]
     bot2 = _bot(_Ex(balance=100.0, min_notional=1.0), pairs=("ADAUSDT",))
     r2 = mg.MartingaleRunner(bot2)
     r2.saved_pairs = payload["martingale_pairs"]   # bot.load_state() guarda state['martingale_pairs'] aqui
+    r2.applied_start = payload["martingale_start_coins"]   # escolha já aplicada: o ranking (BNB) prevalece
     assert r2.start() and list(r2.pairs) == ["BNBUSDT"]
 
 
-def test_auto_pairs_off_pins_env_pairs(monkeypatch):
+def test_auto_pairs_off_pins_start_choice(monkeypatch):
     monkeypatch.setattr(config, "MARTINGALE_AUTO_PAIRS", False)
     monkeypatch.setattr(config, "MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES", 0)
     ex = _Ex(balance=100.0, min_notional=1.0)
@@ -696,6 +700,81 @@ def test_auto_pairs_off_pins_env_pairs(monkeypatch):
     _scored(r, BNB="green", ADA="red")
     r.tick()
     assert list(r.pairs) == ["ADAUSDT"]
+
+
+# ───────────── moeda inicial escolhida pelo dono (sem par default) ─────────────
+def _fresh(ex):
+    """Conta nova: o dono ainda não escolheu moeda e o state não tem pares."""
+    bot = _bot(ex)
+    START["coins"] = None
+    r = mg.MartingaleRunner(bot)
+    bot.martingale = r
+    return bot, r
+
+
+def test_account_without_start_choice_starts_paused_with_no_pair_and_ranking_never_picks(_one_slot_auto):
+    ex = _Ex(balance=100.0, min_notional=1.0)
+    bot, r = _fresh(ex)
+    assert r.start() and r.enabled and r.awaiting_start and list(r.pairs) == [] and bot.paused
+    _scored(r, BNB="green", ADA="green")
+    bot.paused = False                      # /resume do Telegram sem escolha: o tick pausa de novo
+    r.tick()
+    assert list(r.pairs) == [] and ex.orders == [] and bot.paused
+
+
+def test_start_choice_made_while_paused_becomes_the_pair_and_opens_on_play(_one_slot_auto):
+    ex = _Ex(balance=100.0, min_notional=1.0)
+    bot, r = _fresh(ex)
+    assert r.start() and bot.paused
+    START["coins"] = ["TRX"]
+    r._choice_at = -1e9                      # expira o cache de 30 s
+    r.tick()
+    assert list(r.pairs) == ["TRXUSDT"] and r.applied_start == ["TRXUSDT"] and not r.awaiting_start
+    assert ex.orders == []                   # pausado: só grava a escolha
+    bot.paused = False                       # play do dono
+    r.tick()
+    assert {(o["symbol"], o["position_side"]) for o in ex.orders} == {("TRXUSDT", "LONG"), ("TRXUSDT", "SHORT")}
+
+
+def test_existing_account_with_pairs_in_state_keeps_them_without_a_choice(_one_slot_auto):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _fresh(ex)
+    r.saved_pairs = ["ADAUSDT", "XRPUSDT"]   # conta que já opera (premissa: par no state = já escolheu)
+    assert r.start() and list(r.pairs) == ["ADAUSDT", "XRPUSDT"] and not r.awaiting_start and not bot.paused
+    r.tick()
+    assert {o["symbol"] for o in ex.orders} == {"ADAUSDT", "XRPUSDT"}
+
+
+def test_open_position_without_choice_or_state_stays_managed(_one_slot_auto):
+    ex = _Ex(balance=100.0, min_notional=1.0)
+    ex.positions = [{"symbol": "ADAUSDT", "side": "LONG", "entry_price": 100.0, "quantity": 0.05,
+                     "unrealized_pnl": 0.0, "mark_price": 100.0}]
+    bot, r = _fresh(ex)
+    assert r.start() and list(r.pairs) == ["ADAUSDT"] and not r.awaiting_start
+
+
+def test_swap_start_choice_only_when_paused_and_current_pair_is_flat(_one_slot_auto):
+    ex = _Ex(balance=100.0, min_notional=1.0)
+    bot, r = _runner(ex)                      # ADA escolhida e aplicada
+    r.tick()
+    assert r.applied_start == ["ADAUSDT"] and ex.positions
+    START["coins"] = ["TRX"]
+    r._choice_at = -1e9
+    bot.paused = True
+    r.tick()                                  # ADA com perna aberta: a troca espera
+    assert list(r.pairs) == ["ADAUSDT"]
+    ex.positions = []
+    for leg in r.pairs["ADAUSDT"].legs.values():
+        leg.reset()
+    r.tick()
+    assert list(r.pairs) == ["TRXUSDT"] and r.applied_start == ["TRXUSDT"]
+
+
+def test_restart_starts_paused_by_default(monkeypatch):
+    monkeypatch.setattr(config, "START_PAUSED", True)
+    bot = TradingBot.__new__(TradingBot)
+    bot._init_runtime_state()
+    assert bot.paused
 
 
 def test_dashboard_reads_scores_from_runner_cache(_one_slot_auto):
