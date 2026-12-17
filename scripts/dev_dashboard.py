@@ -260,6 +260,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0])
     ap.add_argument("--port", type=int, default=5050)
     ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--nova", action="store_true", help="conta 1 como conta nova: pausada, sem par, aviso da moeda inicial")
     args = ap.parse_args()
 
     tmp = tempfile.mkdtemp(prefix="orbe-preview-")
@@ -290,13 +291,13 @@ def main() -> None:
     # ── conta 1 (admin "demo"): bot deste processo com runner do martingale ──
     from trading_bot.core.martingale import Leg, MartingaleRunner, PairPlan
     from trading_bot.core.trade_store import TradeStore
-    pairs1 = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "ADAUSDT"]
+    pairs1 = [] if args.nova else ["BTCUSDT", "ETHUSDT", "SOLUSDT", "ADAUSDT"]
     legs1 = make_legs(random.Random(7), pairs1)
     ex1 = FakeExchange(legs1, wallet=10480.0, seed=11)
     fill_store(os.path.join(tmp, "trades.proc.db"), ex1, 10000.0)
     bot = SimpleNamespace(
         exchange=ex1, trade_store=TradeStore(os.path.join(tmp, "trades.proc.db")), initial_capital=10000.0, last_known_balance=10480.0,
-        total_pnl=480.0, daily_realized_pnl=0.0, closed_trades_count=0, paused=False, running=True, trade_history=[], portfolio_history=[],
+        total_pnl=480.0, daily_realized_pnl=0.0, closed_trades_count=0, paused=args.nova, running=True, trade_history=[], portfolio_history=[],
         _positions_lock=None, peak_equity=10610.0, start_time=datetime.now(timezone.utc) - timedelta(hours=37),
         commission_rates={"taker_rate": 0.0006}, breaker={"active": False, "manual": False, "reason": "", "drop_15m": -0.2, "drop_1h": -0.6},
         known_positions={k: {"symbol": v["symbol"], "side": v["side"], "entry_price": v["entry"], "quantity": v["qty"], "entry_time": v["opened"],
@@ -312,6 +313,7 @@ def main() -> None:
             leg = legs1.get(f"{sym}_{side}")
             plan.legs[side] = Leg(sym, side, level=leg["level"], last_fill=leg["entry"], avg=leg["entry"], qty=leg["qty"]) if leg else Leg(sym, side)
         runner.pairs[sym] = plan
+    runner.awaiting_start = args.nova
     bot.martingale = runner
     # score fictício das moedas da planilha (sem rede): avaliação e preferência na página Moedas e na Estratégia
     from trading_bot.services.martingale_pair_score import COINTECH2U_GREEN, COINTECH2U_RED
@@ -367,6 +369,17 @@ def main() -> None:
                 fh.write("tick\n")
             time.sleep(60)
     threading.Thread(target=heartbeat, daemon=True).start()
+
+    def apply_choice():   # --nova: imita o tick do runner aplicando a moeda escolhida no aviso (o bot não roda no preview)
+        while True:
+            chosen = store.account_start_coins(1)
+            if chosen and runner.awaiting_start:
+                for coin in chosen:
+                    runner.pairs[coin + "USDT"] = PairPlan(coin + "USDT", {}, {sd: Leg(coin + "USDT", sd) for sd in ("LONG", "SHORT")})
+                runner.awaiting_start = False
+            time.sleep(1)
+    if args.nova:
+        threading.Thread(target=apply_choice, daemon=True).start()
 
     print(f"\n  Painel de pré-visualização em http://{args.host}:{args.port}/\n"
           "    cliente / cliente   conta DEMO com 21 posições em hedge (visão do cliente)\n"

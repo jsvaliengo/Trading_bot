@@ -397,6 +397,10 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
                 data["blocked_all"] = app.config["PLATFORM"].account_blocked_all(own)   # marca: toda moeda bloqueada
             except Exception as exc:
                 logger.warning(f"Moedas bloqueadas da conta {own} indisponíveis: {exc}")
+            try:   # moeda inicial: sem escolha o painel abre o aviso e trava o play
+                data["start_coin"] = accounts.start_coin_status(app.config["PLATFORM"], own, bot)
+            except Exception as exc:
+                logger.warning(f"Moeda inicial da conta {own} indisponível: {exc}")
         return data
     app.config["LIVE_PAYLOAD"] = live_payload
 
@@ -610,6 +614,10 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
     @auth.require_2fa_code
     def resume():
         bot = account_bot(control=True)
+        own = bot.account_id if isinstance(bot, accounts.WorkerAccount) else next((i for i, b in app.config["BOTS"].items() if b is bot), None)
+        st = accounts.start_coin_status(app.config["PLATFORM"], own, bot) if own else None
+        if st and st["needed"]:
+            return jsonify({"ok": False, "error": "escolha a moeda inicial antes de dar play"}), 409
         bot.paused = False
         logger.warning("▶️ Bot retomado via dashboard /api/control/resume")
         socketio.emit("control_changed", {"paused": False})

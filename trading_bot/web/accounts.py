@@ -26,7 +26,8 @@ from ..core import control_file
 from ..core.bot_state_serde import BotStatePersistence
 from ..core.config import config
 from ..core.martingale import portfolio_stop_floor
-from ..services.martingale_pair_score import COINTECH2U_RED, rank_pairs, rank_score, strategy_universe
+from ..services.martingale_pair_score import (COINTECH2U_RED, COINTECH2U_SHEET, rank_pairs, rank_score, sheet_row_index,
+                                              strategy_universe)
 from ..services.strategy_profiles import PROFILES, default_profile_for, profile_row
 from . import auth, credits, fx, worker_supervisor
 from .data import _pair_scores, collect_summary
@@ -323,6 +324,30 @@ def blocklist_payload(store, acc: Dict[str, Any]) -> Dict[str, Any]:
             "has_bot": has_bot(acc["id"]), "can_edit": acc["user_id"] == auth.current_user()["id"]}
 
 
+def start_coin_status(store, account_id: int, bot) -> Optional[Dict[str, Any]]:
+    """Moeda inicial da conta com robô de martingale (bot deste processo ou worker). `needed` = o dono ainda não escolheu
+    e o robô não tem par herdado (conta nova): o painel abre o aviso e trava o play. None sem robô de martingale."""
+    runner = getattr(bot, "martingale", None)
+    if runner is not None and hasattr(runner, "awaiting_start"):
+        pairs, waiting = list(runner.pairs), bool(runner.awaiting_start)
+    elif isinstance(bot, WorkerAccount):
+        pairs = list(bot._state.get("martingale_pairs") or [])
+        waiting = not pairs   # worker que ainda não salvou state (conta nova) também espera
+    else:
+        return None
+    chosen = store.account_start_coins(account_id)
+    return {"chosen": chosen, "pairs": pairs, "needed": chosen is None and waiting}
+
+
+def _sheet_slots(handle) -> int:
+    """Vagas da faixa da planilha pela banca atual (mínimo 1; sem banca legível, 1)."""
+    try:
+        row = sheet_row_index(collect_summary(handle).get("last_balance"))
+    except Exception:
+        row = None
+    return int(COINTECH2U_SHEET[row][8]) if row is not None else 1
+
+
 def _keys(body: Dict[str, Any]) -> Optional[Dict[str, str]]:
     keys = {k: str(body.get(k) or "").strip() for k in ("api_key", "api_secret", "passphrase")}
     return keys if all(keys.values()) else None
@@ -482,6 +507,41 @@ def register(app: Flask) -> None:
             logger.info(f"🚫 Conta {account_id}: moedas bloqueadas {'todas, inclusive as novas' if every else clean or 'nenhuma'} "
                         f"por {auth.current_user()['username']!r}")
         return jsonify(blocklist_payload(store, acc))
+
+    @app.route("/api/accounts/<int:account_id>/start_coins", methods=["GET", "POST"])
+    @login_required
+    def account_start_coins(account_id: int):
+        """Moeda inicial da conta (sem par default: conta nova fica pausada até a escolha). GET: estado + moedas do
+        universo (sem as bloqueadas pelo dono) + vagas da faixa. POST {coins: ["ADA"]}: dono ou admin, robô pausado e
+        sem posição aberta nas moedas atuais; moeda fora do universo → 400. O robô aplica em ≤30 s e opera no play."""
+        store = current_app.config["PLATFORM"]
+        acc = _owned(store, account_id)
+        if acc is None:
+            return _bad("conta não existe", 404)
+        handle = current_app.config["ACCOUNT_HANDLE"](acc) if has_bot(account_id) else None
+        st = start_coin_status(store, account_id, handle) if handle is not None else None
+        if st is None:
+            return _bad("esta conta não tem robô de martingale", 409)
+        slots = _sheet_slots(handle)
+        blocked = set(store.account_blocked(account_id))
+        if store.account_blocked_all(account_id):   # "bloquear todas, inclusive as novas": nada sobra pra escolher
+            blocked |= set(_process_universe())
+        if request.method == "POST":
+            if not handle.paused:
+                return _bad("pause o robô antes de escolher a moeda inicial", 409)
+            current = set(st["pairs"]) | {c + "USDT" for c in st["chosen"] or []}
+            held = sorted({k.rsplit("_", 1)[0] for k in handle.known_positions} & current)
+            if held:
+                return _bad(f"feche as posições abertas em {', '.join(s[:-4] for s in held)} antes de trocar a moeda", 409)
+            try:
+                clean = store.set_account_start_coins(account_id, (request.get_json(silent=True) or {}).get("coins"),
+                                                      set(_process_universe()) - blocked, slots)
+            except ValueError as exc:
+                return _bad(str(exc))
+            logger.info(f"🪙 Conta {account_id}: moeda inicial {clean} por {auth.current_user()['username']!r}")
+            st = start_coin_status(store, account_id, handle)
+        coins = [c for c in blocklist_payload(store, acc)["coins"] if c["coin"] not in blocked]
+        return jsonify({"ok": True, **st, "slots": slots, "paused": bool(handle.paused), "coins": coins})
 
     @app.route("/api/accounts/<int:account_id>/keys", methods=["POST"])
     @login_required

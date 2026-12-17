@@ -372,6 +372,7 @@ class TradingConfig:
     # Pesquisa: FAIL em 0/360 células (scripts/backtest_v2/MARTINGALE_RELATORIO.md). Só
     # testnet; ver docs/MARTINGALE_HEDGE.md. O stop de portfólio é obrigatório: a env
     # é limitada a [5%, 25%] no __post_init__.
+    # Só os scripts de smoke e o card de taxas leem: o par do robô é a moeda inicial escolhida no painel (por conta)
     MARTINGALE_PAIRS: List[str] = None  # env TRADING_BOT_MARTINGALE_PAIRS, default ADAUSDT
     MARTINGALE_MAX_PAIRS: int = 3
     MARTINGALE_STEP_PERCENT: float = _env_float("TRADING_BOT_MARTINGALE_STEP_PERCENT", 1.5)
@@ -407,7 +408,7 @@ class TradingConfig:
     MARTINGALE_SCORE_MIN_VOLUME_USD: float = _env_float("TRADING_BOT_MARTINGALE_SCORE_MIN_VOLUME_USD", 5_000_000)
     MARTINGALE_SCORE_REFRESH_MINUTES: int = _env_int("TRADING_BOT_MARTINGALE_SCORE_REFRESH_MINUTES", 720)
     # Seleção automática de pares pelo ranking do score (docs/MARTINGALE_HEDGE.md, "Seleção automática").
-    # Só troca par com AMBAS as pernas zeradas; AUTO_PAIRS=false prende MARTINGALE_PAIRS.
+    # Só troca par com AMBAS as pernas zeradas; AUTO_PAIRS=false prende a moeda inicial escolhida no painel.
     MARTINGALE_AUTO_PAIRS: bool = _env_bool("TRADING_BOT_MARTINGALE_AUTO_PAIRS", True)
     MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES: int = _env_int("TRADING_BOT_MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES", 360)
     # Drenagem: par listado não abre base nem adiciona; pernas abertas seguem até o TP (ou zero-a-zero) e não
@@ -485,10 +486,9 @@ class TradingConfig:
     # Usar estratégia direcional (True) ou hedge (False)
     USE_SIGNAL_STRATEGY: bool = True
 
-    # Inicia o bot PAUSADO (monitora posições abertas, não abre novas). Durável
-    # via env (sobrevive a restart). Usado p/ congelar o trading sem parar o
-    # processo — ex.: enquanto a estratégia é repensada.
-    START_PAUSED: bool = _env_bool("TRADING_BOT_START_PAUSED", False)
+    # Inicia o bot PAUSADO (monitora posições abertas, não abre novas): toda (re)inicialização
+    # espera o play do dono no painel (17/12/26). Env false desliga (só operador).
+    START_PAUSED: bool = _env_bool("TRADING_BOT_START_PAUSED", True)
 
     # Canal de controle por arquivo (RUNTIME_DIR/control.json: pausa, crédito new_cycles e
     # fechamentos escritos pelo dashboard pro worker da conta). worker.py liga; conta 1 fica False.

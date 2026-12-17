@@ -3348,6 +3348,66 @@ def test_blocklist_route_owner_saves_observer_403_invalid_400_and_live_carries_i
     assert '<span class="badge warn">bloqueada</span>' in js and "blocked_coins" in js
 
 
+def test_start_coin_new_account_needs_choice_blocks_play_validates_and_swaps_only_without_positions(monkeypatch, tmp_path):
+    """Moeda inicial: worker sem par no state e sem escolha → aviso (needed) e play recusado; moeda fora do universo → 400;
+    escolha válida grava por conta; troca recusada com posição aberta na moeda atual ou com o robô ligado; invisível 404."""
+    import json
+    from trading_bot.web import accounts as acc_mod
+    monkeypatch.setattr(acc_mod, "STATE_TTL_S", -1.0)   # relê o bot_state do worker a cada acesso
+    app, maria, aid, plain, d, _ = _worker_account(monkeypatch, tmp_path)
+    store = app.config["PLATFORM"]
+    r = maria.get(f"/api/accounts/{aid}/start_coins")
+    st = r.get_json()
+    assert r.status_code == 200 and st["needed"] is True and st["chosen"] is None and st["pairs"] == [] and st["paused"] is True
+    assert st["slots"] >= 1 and "ADA" in [c["coin"] for c in st["coins"]]
+    assert maria.get(f"/api/live?account={aid}").get_json()["start_coin"]["needed"] is True
+    r = _post(maria, f"/api/control/resume?account={aid}", {})
+    assert r.status_code == 409 and "moeda inicial" in r.get_json()["error"]
+    assert _post(maria, f"/api/accounts/{aid}/start_coins", {"coins": ["DOGE"]}).status_code == 400   # fora do universo
+    assert _post(maria, f"/api/accounts/{aid}/start_coins", {"coins": []}).status_code == 400
+    assert _post(maria, f"/api/accounts/{aid}/start_coins", {"coins": "ADA"}).status_code == 400
+    assert maria.post(f"/api/accounts/{aid}/start_coins", json={"coins": ["ADA"]}).status_code == 400   # sem CSRF
+    assert store.account_start_coins(aid) is None
+    r = _post(maria, f"/api/accounts/{aid}/start_coins", {"coins": ["adausdt"]})
+    assert r.status_code == 200 and r.get_json()["chosen"] == ["ADA"] and r.get_json()["needed"] is False
+    assert store.account_start_coins(aid) == ["ADA"] and store.account_start_coins(plain) is None      # por conta
+    r = _post(maria, f"/api/accounts/{aid}/start_coins", {"coins": ["TRX"]})                          # ADA LONG aberta no state
+    assert r.status_code == 409 and "ADA" in r.get_json()["error"] and store.account_start_coins(aid) == ["ADA"]
+    state = json.loads((d / "bot_state.prod.mainnet.json").read_text())
+    state.update(known_positions={}, paused=False, martingale_pairs=["ADAUSDT"])
+    (d / "bot_state.prod.mainnet.json").write_text(json.dumps(state))
+    assert _post(maria, f"/api/accounts/{aid}/start_coins", {"coins": ["TRX"]}).status_code == 409    # robô ligado
+    state["paused"] = True
+    (d / "bot_state.prod.mainnet.json").write_text(json.dumps(state))
+    assert _post(maria, f"/api/accounts/{aid}/start_coins", {"coins": ["TRX"]}).get_json()["chosen"] == ["TRX"]
+    assert _post(maria, f"/api/accounts/{plain}/start_coins", {"coins": ["TRX"]}).status_code == 409   # sem robô
+    joao = app.test_client()
+    store.create_user("joao", "senha-forte")
+    _login(joao, "joao", "senha-forte")
+    assert _post(joao, f"/api/accounts/{aid}/start_coins", {"coins": ["ADA"]}).status_code == 404
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert "/start_coins`" in js and "Escolha a moeda inicial" in js and "Trocar moeda inicial" in js
+
+
+def test_start_coins_column_migrates_old_db_as_not_chosen(tmp_path):
+    import sqlite3
+    from trading_bot.services.martingale_pair_score import COINTECH2U_GREEN
+    from trading_bot.web.platform import PlatformStore
+    db = tmp_path / "p.db"
+    first = PlatformStore(str(db), secret="s")
+    aid = first.create_account(first.create_user("admin", "secret"), "bitget", "principal", **_FAKE_KEYS)
+    con = sqlite3.connect(db)   # banco de antes da moeda inicial
+    con.execute("ALTER TABLE accounts DROP COLUMN start_coins")
+    con.commit()
+    con.close()
+    store = PlatformStore(str(db), secret="s")
+    assert store.account_start_coins(aid) is None
+    with pytest.raises(ValueError):
+        store.set_account_start_coins(aid, ["ADA", "TRX"], COINTECH2U_GREEN, slots=1)   # acima das vagas da faixa
+    assert store.set_account_start_coins(aid, ["trx", "ADA"], COINTECH2U_GREEN, slots=2) == ["ADA", "TRX"]
+    assert PlatformStore(str(db), secret="s").account_start_coins(aid) == ["ADA", "TRX"]
+
+
 def test_profile_preview_flags_switch_whose_stop_floor_is_above_equity(monkeypatch, tmp_path):
     """Piso do perfil novo com o pico atual (state 160) vs equity da exchange (95 + 1,5): conservador 15% → 136 > 96,5
     fecharia tudo; pico 100 → piso 85, folga 11,5; chave inválida 400; conta invisível 404; só-leitura sem pico → None."""
@@ -3696,6 +3756,7 @@ def test_worker_account_pause_resume_write_control_and_plain_account_still_409(m
     app, client, aid, plain, d, _ = _worker_account(monkeypatch, tmp_path, state=False, trades=False)
     assert client.get(f"/api/summary?account={aid}").get_json()["paused"] is True   # sem state ainda: worker nasce pausado
     cf.write_control(str(d), new_cycles=False)
+    app.config["PLATFORM"].set_account_start_coins(aid, ["ADA"], ["ADA"], 1)   # sem moeda inicial o play é recusado
     assert client.post(f"/api/control/resume?account={aid}").get_json() == {"ok": True, "paused": False}
     assert json.loads((d / cf.CONTROL_FILE).read_text()) == {"new_cycles": False, "paused": False}   # merge: new_cycles preservado
     assert client.post(f"/api/control/pause?account={aid}").status_code == 200
