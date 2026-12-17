@@ -316,7 +316,7 @@ def blocklist_payload(store, acc: Dict[str, Any]) -> Dict[str, Any]:
     scores = {c: sc["scores"].get(c + "USDT") or {"color": "unknown"} for c in coins}
     order = [s[:-4] for s in rank_pairs({c + "USDT": scores[c] for c in coins})]
     rank = {c: i + 1 for i, c in enumerate(c for c in order if rank_score(scores[c]) is not None)}
-    return {"ok": True, "blocked": blocked,
+    return {"ok": True, "blocked": blocked, "all": store.account_blocked_all(acc["id"]),
             "coins": [{"coin": c, "color": scores[c].get("color", "unknown"), "reasons": list(scores[c].get("reasons") or []),
                        "rank": rank.get(c)} for c in coins],
             "avoided": [p[:-4] for p in config.PAIR_BLACKLIST or [] if p.endswith("USDT")] + list(COINTECH2U_RED),
@@ -462,7 +462,8 @@ def register(app: Flask) -> None:
     def account_blocklist(account_id: int):
         """Moedas que o dono tirou do robô nesta conta (pair_blocklist). Lê quem vê a conta; grava só o dono (admin
         observando conta de terceiro → 403, como no perfil). O robô relê em ≤30 s: moeda bloqueada não abre nem
-        aumenta posição, a que estiver aberta fecha no alvo. POST {blocked: ["ADA", ...]} substitui a lista inteira."""
+        aumenta posição, a que estiver aberta fecha no alvo. POST {blocked: ["ADA", ...], all: bool} substitui a lista inteira;
+        all = true é "bloquear todas, inclusive as novas" (vale até pra moeda que entrar no universo depois)."""
         store = current_app.config["PLATFORM"]
         acc = _owned(store, account_id)
         if acc is None:
@@ -470,12 +471,17 @@ def register(app: Flask) -> None:
         if request.method == "POST":
             if acc["user_id"] != auth.current_user()["id"]:
                 return _bad("só o dono da conta escolhe as moedas", 403)
+            body = request.get_json(silent=True) or {}
+            every = body.get("all", False)
+            if not isinstance(every, bool):
+                return _bad("all precisa ser true ou false")
             try:
-                clean = store.set_account_blocked(account_id, (request.get_json(silent=True) or {}).get("blocked"),
-                                                  set(_process_universe()) | set(store.account_blocked(account_id)))
+                clean = store.set_account_blocked(account_id, body.get("blocked"),
+                                                  set(_process_universe()) | set(store.account_blocked(account_id)), every)
             except ValueError as exc:
                 return _bad(str(exc))
-            logger.info(f"🚫 Conta {account_id}: moedas bloqueadas {clean or 'nenhuma'} por {auth.current_user()['username']!r}")
+            logger.info(f"🚫 Conta {account_id}: moedas bloqueadas {'todas, inclusive as novas' if every else clean or 'nenhuma'} "
+                        f"por {auth.current_user()['username']!r}")
         return jsonify(blocklist_payload(store, acc))
 
     @app.route("/api/accounts/<int:account_id>/keys", methods=["POST"])

@@ -6,6 +6,8 @@ A lista é POR CONTA e só de exclusão: o ranking continua escolhendo, mas pula
 `accounts.blocked_coins` no platform.db (bases da planilha, ex. "ADA,BNB") e o runner do martingale a
 relê a cada 30 s. Moeda bloqueada = par em drenagem (não abre base, não adiciona nível, nunca é
 candidata, sai da vaga quando as pernas zeram), só que decidida pelo cliente e desfeita por ele.
+`accounts.blocked_all` = "bloquear todas, inclusive as novas": ligada, TODA moeda conta como bloqueada, até a que
+entrar no universo depois de salvar (a lista explícita fica guardada, mas não decide nada).
 """
 
 from __future__ import annotations
@@ -49,12 +51,14 @@ class AccountBlocklist:
     def __init__(self, store_factory: Callable[[], Any], account_id: int, ttl: float = 30.0):
         self._factory, self._store, self.account_id, self.ttl = store_factory, None, account_id, ttl
         self.symbols: FrozenSet[str] = frozenset()
+        self.all = False   # marca "bloquear todas, inclusive as novas"
         self._read_at = -math.inf
         self._warned = False
 
-    def seed(self, symbols: Iterable[Any]) -> None:
+    def seed(self, symbols: Iterable[Any], all_coins: bool = False) -> None:
         """Lista gravada no bot_state: vale até a 1ª leitura do banco (restart com o banco ilegível não libera moeda)."""
         self.symbols = frozenset(str(s) for s in symbols or ())
+        self.all = bool(all_coins)
 
     def get(self) -> FrozenSet[str]:
         now = time.monotonic()
@@ -65,10 +69,11 @@ class AccountBlocklist:
             if self._store is None:
                 self._store = self._factory()
             symbols = frozenset(c + "USDT" for c in normalize(self._store.account_blocked(self.account_id)))
-            if symbols != self.symbols:
-                logger.info(f"🚫 Conta {self.account_id}: moedas bloqueadas pelo dono agora: "
-                            f"{', '.join(sorted(symbols)) or 'nenhuma'}")
-            self.symbols, self._warned = symbols, False
+            every = bool(self._store.account_blocked_all(self.account_id))
+            if symbols != self.symbols or every != self.all:
+                logger.info(f"🚫 Conta {self.account_id}: moedas bloqueadas pelo dono agora: " + (
+                            "todas, inclusive as que entrarem depois" if every else ', '.join(sorted(symbols)) or 'nenhuma'))
+            self.symbols, self.all, self._warned = symbols, every, False
         except Exception as exc:
             if not self._warned:
                 logger.warning(f"⚠️ Moedas bloqueadas da conta {self.account_id} ilegíveis ({exc}); "

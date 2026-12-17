@@ -39,7 +39,7 @@ def test_account_blocklist_reads_with_ttl_and_keeps_last_list_on_failure(caplog)
             raise RuntimeError("database is locked")
         return list(db["coins"])
 
-    bl = AccountBlocklist(lambda: SimpleNamespace(account_blocked=account_blocked), 7, ttl=30.0)
+    bl = AccountBlocklist(lambda: SimpleNamespace(account_blocked=account_blocked, account_blocked_all=lambda _id: False), 7, ttl=30.0)
     assert bl.get() == {"ADAUSDT"} and bl.get() == {"ADAUSDT"} and db["reads"] == 1   # cache: uma leitura
     db["coins"] = ["ADA", "BNB"]
     assert bl.get() == {"ADAUSDT"}                                                    # ainda dentro do TTL
@@ -66,4 +66,17 @@ def test_account_blocklist_seed_holds_until_first_successful_read():
     bl.seed(["TRXUSDT"])
     assert bl.get() == {"TRXUSDT"}
     bl.seed(None)
-    assert bl.symbols == frozenset()
+    assert bl.symbols == frozenset() and bl.all is False
+    bl.seed([], True)                                          # marca salva no bot_state também segura o restart
+    bl.get()
+    assert bl.all is True
+
+
+def test_account_blocklist_reads_the_all_coins_mark():
+    db = {"all": True}
+    bl = AccountBlocklist(lambda: SimpleNamespace(account_blocked=lambda _id: ["ADA"], account_blocked_all=lambda _id: db["all"]), 1)
+    assert bl.get() == {"ADAUSDT"} and bl.all is True
+    db["all"] = False                                          # liberou uma moeda: a marca desliga
+    bl._read_at = -1e9
+    bl.get()
+    assert bl.all is False

@@ -150,6 +150,7 @@ class BotStatePersistence:
             'martingale_blocked_pairs': (
                 sorted(bot.martingale.blocklist.symbols) if getattr(bot, 'martingale', None) is not None else None
             ),
+            'martingale_blocked_all': bot.martingale.blocklist.all if getattr(bot, 'martingale', None) is not None else None,
             # freio de mercado (lido pelo painel/Web Push da conta com worker)
             'breaker': bot.martingale.breaker.payload() if getattr(bot, 'martingale', None) is not None else None,
         }

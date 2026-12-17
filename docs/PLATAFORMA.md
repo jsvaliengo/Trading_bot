@@ -527,16 +527,20 @@ Página **Moedas** (`#coins`, grupo Trading): as moedas que o robô pode escolhe
 `PAIR_BLACKLIST` da plataforma, hoje 27), todas marcadas por padrão. Desmarcar =
 bloquear **nesta conta** (regra do robô em `docs/MARTINGALE_HEDGE.md`, "Moedas bloqueadas pelo dono da conta").
 
-- **Rotas** (`web/accounts.py`): `GET /api/accounts/<id>/blocklist` → `{blocked, coins: [{coin, color, reasons,
-  rank}], avoided, scores_updated_at, has_bot, can_edit}` (quem vê a conta lê); `POST {blocked: ["ADA", ...]}` substitui a
+- **Rotas** (`web/accounts.py`): `GET /api/accounts/<id>/blocklist` → `{blocked, all, coins: [{coin, color, reasons,
+  rank}], avoided, scores_updated_at, has_bot, can_edit}` (quem vê a conta lê); `POST {blocked: ["ADA", ...], all}` substitui a
   lista inteira e só o **dono** grava (admin observando → 403, como no perfil; CSRF pelo `X-CSRF-Token`). Moeda fora da
-  estratégia → 400 (sem teto: dá para bloquear todas). `/api/live` devolve `blocked_coins` da conta com bot/worker.
+  estratégia ou `all` que não é booleano → 400 (sem teto: dá para bloquear todas). `all: true` = marca "bloquear todas,
+  inclusive as novas" (`accounts.blocked_all`; ausente = desligada). `/api/live` devolve `blocked_coins` e `blocked_all`
+  da conta com bot/worker.
 - **Avaliação e ordem** (`color`, `rank`) vêm do score do runner de um bot **deste processo** (dado público de mercado,
   igual para toda conta). Sem runner com seleção automática a lista aparece sem avaliação; a página não sobe thread de score.
 - **Painel** (`main.js`, bloco "Moedas"): busca por nome (ignora caixa e o sufixo USDT), filtros Todas / Liberadas /
   Bloqueadas / Em uso agora, contador "N de 27 liberadas" e, por moeda, a avaliação do robô, a ordem de opção e se há
   posição aberta. Nada vale até **Salvar**: a barra de pendências mostra o que muda e a confirmação avisa quando a moeda
   bloqueada tem posição aberta (o robô não aumenta, ela fecha no alvo). Observador vê tudo desabilitado. Conta sem robô
-  salva a escolha para quando ele for ligado.
+  salva a escolha para quando ele for ligado. **Bloquear todas** + Salvar liga a marca (aviso "Todas bloqueadas, inclusive
+  moedas que entrarem depois. O robô não abre ciclos novos."; moeda nova aparece desmarcada); liberar qualquer moeda (uma
+  ou **Liberar todas**) desliga a marca e grava a lista explícita; **Desfazer** volta ao salvo, marca incluída.
 - **Onde mais aparece**: selo "bloqueada" nas posições do Início (tabela, pernas e anel) e moeda riscada na lista da
   página Estratégia. O botão Drenar/Manter do admin some na moeda bloqueada pelo dono (quem desfaz é ele).

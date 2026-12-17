@@ -130,7 +130,7 @@
     const coinCell = (sym, sub) => `<span class="cell-coin">${coinAvatar(sym)}<span><b>${esc(coinBase(sym))}</b><small>${esc(sub || sym || '')}</small></span></span>`;
     const sum = (a) => a.reduce((s, v) => s + v, 0);
     // moedas que o dono tirou do robô nesta conta (página Moedas; vem no /api/live): bases, ex. "ADA"
-    const blockedCoins = () => new Set(((state.live || {}).blocked_coins) || []);
+    const blockedCoins = () => (state.live || {}).blocked_all ? { has: () => true } : new Set(((state.live || {}).blocked_coins) || []);   // marca: todas, inclusive as novas
 
     const state = { live: null, fx: null, hist: null, pnl: null, chartRange: 'all', page: 1, sortKey: 'exit_time', sortDir: -1, agg: 'week',
         filter: { strategy: document.body.dataset.strategy === 'donchian_4h' ? 'donchian_4h' : 'all', side: 'all', reason: 'all' } };
@@ -2918,7 +2918,12 @@
     const listPt = (a) => a.length < 2 ? (a[0] || '') : `${a.slice(0, -1).join(', ')} e ${a[a.length - 1]}`;
     // "Bloquear todas": lista longa vira contagem (a barra de pendências não vira um parágrafo)
     const coinsList = (a) => a.length > 8 ? `${a.length} moedas` : listPt(a);
-    const coinsSt = { data: null, saved: new Set(), draft: new Set(), q: '', filter: 'all', sig: '' };
+    // marca "bloquear todas, inclusive as novas" (`all`): só "Bloquear todas" liga; liberar qualquer moeda desliga
+    const COINS_ALL_MSG = 'Todas bloqueadas, inclusive moedas que entrarem depois. O robô não abre ciclos novos.';
+    const coinsPayload = (draft, all) => ({ blocked: [...draft].sort(), all: !!all });
+    // marca ligada: toda moeda da lista aparece bloqueada, até a que entrou depois de salvar (não está em `blocked`)
+    const coinsSaved = (d) => new Set([...(d.blocked || []), ...(d.all ? (d.coins || []).map(c => c.coin) : [])]);
+    const coinsSt = { data: null, saved: new Set(), draft: new Set(), savedAll: false, draftAll: false, q: '', filter: 'all', sig: '' };
     const COIN_EVAL = { green: ['l', 'Favorável', 'Oscila pouco e sem tendência forte'], yellow: ['w', 'Atenção', 'Perto do limite'], red: ['s', 'Arriscada agora', 'Oscilando demais ou em tendência forte'] };
     const coinsAcct = () => accountId() || document.body.dataset.accountId;
     const coinsEditable = () => !!(coinsSt.data && coinsSt.data.can_edit) && !observer;
@@ -2959,18 +2964,19 @@
     // contadores, avisos e barra de salvar: muda a cada clique, sem redesenhar a lista (a linha não some sob o filtro nem perde o foco)
     function renderCoinsMeta() {
         const d = coinsSt.data; if (!d) return;
-        const cx = coinsCtx(), n = coinsSt.draft.size, total = d.coins.length, p = coinsPending(coinsSt.saved, coinsSt.draft), dirty = p.block.length + p.allow.length > 0;
+        const cx = coinsCtx(), n = coinsSt.draft.size, total = d.coins.length, p = coinsPending(coinsSt.saved, coinsSt.draft), allNew = coinsSt.draftAll && !coinsSt.savedAll;
+        const dirty = p.block.length + p.allow.length > 0 || coinsSt.draftAll !== coinsSt.savedAll;
         const tag = $('coins-count'); tag.textContent = `${total - n} de ${total} liberadas`; tag.className = 'tag ' + (n ? 'warn' : 'on');
         $('coins-sub').textContent = 'Marcada = o robô pode operar · Desmarcada = o robô não opera · A escolha vale só para esta conta'
             + (isNum(cx.slots) ? ` · Com a sua banca o robô usa até ${pl(cx.slots, 'moeda', 'moedas')} ao mesmo tempo` : '')
             + (n ? ` · ${n} ${n === 1 ? 'bloqueada' : 'bloqueadas'}` : '');
         $('coins-all').hidden = !coinsEditable() || !n;
-        $('coins-none').hidden = !coinsEditable() || n >= total;
+        $('coins-none').hidden = !coinsEditable() || coinsSt.draftAll;
         $('coins-save').hidden = !dirty;
-        $('coins-pending').textContent = [p.block.length ? `Bloquear ${coinsList(p.block)}` : '', p.allow.length ? `Liberar ${coinsList(p.allow)}` : ''].filter(Boolean).join(' · ') + ' · Ainda não salvo';
+        $('coins-pending').textContent = [p.block.length || allNew ? `Bloquear ${allNew ? 'todas, inclusive as novas' : coinsList(p.block)}` : '', p.allow.length ? `Liberar ${coinsList(p.allow)}` : ''].filter(Boolean).join(' · ') + ' · Ainda não salvo';
         // aviso fixo: quem não pode mexer, conta sem robô e moeda já bloqueada que ainda tem posição aberta
         const stuck = [...coinsSt.saved].filter(c => cx.open.has(c)).sort();
-        const allOff = total > 0 && n >= total ? 'Com todas bloqueadas o robô não abre ciclos novos.' : '';
+        const allOff = coinsSt.draftAll ? COINS_ALL_MSG : total > 0 && n >= total ? 'Com todas bloqueadas o robô não abre ciclos novos; moeda que entrar depois fica liberada.' : '';
         const info = [allOff, !coinsEditable() ? 'Somente visualização: só o dono da conta escolhe as moedas.'
             : !d.has_bot ? 'Esta conta ainda não tem robô ligado. A escolha fica salva e passa a valer quando ele for ligado.'
             : stuck.length ? `${listPt(stuck)} ${stuck.length === 1 ? 'está bloqueada e ainda tem posição aberta' : 'estão bloqueadas e ainda têm posição aberta'}: o robô não aumenta, e ela fecha sozinha quando chegar no alvo. Para sair antes, feche a posição no Início.` : ''].filter(Boolean).join(' ');
@@ -2984,7 +2990,9 @@
             const r = await fetch(`/api/accounts/${encodeURIComponent(coinsAcct())}/blocklist`, { credentials: 'include' }), d = await r.json().catch(() => ({}));
             if (!r.ok || !d.ok) throw new Error(d.error || ('HTTP ' + r.status));
             const p = coinsPending(coinsSt.saved, coinsSt.draft), dirty = p.block.length + p.allow.length > 0;   // voltou à página com alteração por salvar: mantém
-            coinsSt.data = d; coinsSt.saved = new Set(d.blocked); if (!dirty) coinsSt.draft = new Set(d.blocked);
+            const dirtyAll = coinsSt.draftAll !== coinsSt.savedAll;
+            coinsSt.data = d; coinsSt.saved = coinsSaved(d); coinsSt.savedAll = !!d.all;
+            if (!dirty && !dirtyAll) { coinsSt.draft = coinsSaved(d); coinsSt.draftAll = coinsSt.savedAll; }
             renderCoins();
         } catch (e) { coinsNote('Não deu para carregar as moedas: ' + e.message, 'bad'); }
     }
@@ -2993,8 +3001,8 @@
     function coinsLive() { if (document.body.dataset.pageNow === 'coins' && coinsSt.data && coinsSig(coinsCtx()) !== coinsSt.sig) renderCoins(); }
     async function saveCoins() {
         try {
-            const d = await apiPost(`/api/accounts/${encodeURIComponent(coinsAcct())}/blocklist`, { blocked: [...coinsSt.draft] });
-            coinsSt.data = d; coinsSt.saved = new Set(d.blocked); coinsSt.draft = new Set(d.blocked);
+            const d = await apiPost(`/api/accounts/${encodeURIComponent(coinsAcct())}/blocklist`, coinsPayload(coinsSt.draft, coinsSt.draftAll));
+            coinsSt.data = d; coinsSt.saved = coinsSaved(d); coinsSt.draft = coinsSaved(d); coinsSt.savedAll = coinsSt.draftAll = !!d.all;
             renderCoins(); coinsNote('Escolha salva. O robô passa a seguir em até 30 segundos.', 'ok'); reqRefresh();
         } catch (e) { coinsNote('Não deu para salvar: ' + e.message, 'bad'); }
     }
@@ -3002,19 +3010,19 @@
     $('coins-filter').addEventListener('click', (e) => { const b = e.target.closest('[data-cf]'); if (!b) return; coinsSt.filter = b.dataset.cf; renderCoins(); });
     $('coins-list').addEventListener('change', (e) => {
         const cb = e.target.closest('input[data-coin]'); if (!cb || !coinsSt.data) return;
-        if (cb.checked) coinsSt.draft.delete(cb.dataset.coin);
+        if (cb.checked) { coinsSt.draft.delete(cb.dataset.coin); coinsSt.draftAll = false; }   // liberar uma desliga a marca
         else coinsSt.draft.add(cb.dataset.coin);
         cb.closest('.coin-row').classList.toggle('off', !cb.checked);
         coinsNote(''); renderCoinsMeta();
     });
-    $('coins-all').addEventListener('click', () => { coinsSt.draft = new Set(); coinsNote(''); renderCoins(); });
-    $('coins-none').addEventListener('click', () => { coinsSt.draft = new Set(coinsSt.data.coins.map(c => c.coin)); coinsNote(''); renderCoins(); });
-    $('coins-undo').addEventListener('click', () => { coinsSt.draft = new Set(coinsSt.saved); coinsNote(''); renderCoins(); });
+    $('coins-all').addEventListener('click', () => { coinsSt.draft = new Set(); coinsSt.draftAll = false; coinsNote(''); renderCoins(); });
+    $('coins-none').addEventListener('click', () => { coinsSt.draft = new Set(coinsSt.data.coins.map(c => c.coin)); coinsSt.draftAll = true; coinsNote(''); renderCoins(); });
+    $('coins-undo').addEventListener('click', () => { coinsSt.draft = new Set(coinsSt.saved); coinsSt.draftAll = coinsSt.savedAll; coinsNote(''); renderCoins(); });
     $('coins-apply').addEventListener('click', () => {
         const p = coinsPending(coinsSt.saved, coinsSt.draft), open = coinsCtx().open, hot = p.block.filter(c => open.has(c));
-        const all = coinsSt.draft.size >= coinsSt.data.coins.length;
+        const all = coinsSt.draftAll;
         const msg = [p.block.length ? `O robô deixa de abrir operações em ${coinsList(p.block)}${all ? '' : ' e usa outra moeda no lugar'}.` : '',
-            all ? 'Com todas bloqueadas o robô não abre ciclos novos.' : '',
+            all ? COINS_ALL_MSG : '',
             hot.length ? `${listPt(hot)} ${hot.length === 1 ? 'tem posição aberta' : 'têm posição aberta'}: o robô para de aumentar e ela fecha sozinha quando chegar no alvo, o que pode demorar. Para sair antes, feche a posição no Início.` : '',
             p.allow.length ? `${listPt(p.allow)} ${p.allow.length === 1 ? 'volta' : 'voltam'} a poder ser ${p.allow.length === 1 ? 'escolhida' : 'escolhidas'} pelo robô.` : '',
             'Vale só para esta conta, em até 30 segundos.'].filter(Boolean).join(' ');

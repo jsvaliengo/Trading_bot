@@ -6,8 +6,9 @@ const fs = require('fs');
 const path = require('path');
 
 const main = fs.readFileSync(path.join(__dirname, '../../trading_bot/web/static/js/main.js'), 'utf8');
-const src = ['coinMatch', 'coinsPending', 'listPt', 'coinsList'].map(n => main.match(new RegExp(`const ${n} = [^\\n]+;\\n`))[0]).join('');
-const { coinMatch, coinsPending, listPt, coinsList } = new Function(`${src}return { coinMatch, coinsPending, listPt, coinsList };`)();
+const names = ['coinMatch', 'coinsPending', 'listPt', 'coinsList', 'COINS_ALL_MSG', 'coinsPayload', 'coinsSaved'];
+const src = names.map(n => main.match(new RegExp(`const ${n} = [^\\n]+;\\n`))[0]).join('');
+const { coinMatch, coinsPending, listPt, coinsList, COINS_ALL_MSG, coinsPayload, coinsSaved } = new Function(`${src}return { ${names.join(', ')} };`)();
 
 // busca: ignora caixa, espaços e o sufixo USDT; vazio mostra tudo
 assert.ok(coinMatch('ADA', '') && coinMatch('ADA', null) && coinMatch('ADA', '   '));
@@ -31,5 +32,19 @@ assert.strictEqual(listPt(['ADA', 'BNB', 'TRX']), 'ADA, BNB e TRX');
 assert.deepStrictEqual(coinsPending(S(), S('ADA', 'BNB', 'TRX')), { block: ['ADA', 'BNB', 'TRX'], allow: [] });
 assert.strictEqual(coinsList(['ADA', 'BNB']), 'ADA e BNB');
 assert.strictEqual(coinsList('ABCDEFGHI'.split('')), '9 moedas');
+
+
+// marca "bloquear todas, inclusive as novas": vai no payload; a tela mostra bloqueada até a moeda que entrou depois
+assert.deepStrictEqual(coinsPayload(S('TRX', 'ADA'), true), { blocked: ['ADA', 'TRX'], all: true });
+assert.deepStrictEqual(coinsPayload(S('ADA'), false), { blocked: ['ADA'], all: false });
+assert.deepStrictEqual(coinsPayload(S(), undefined), { blocked: [], all: false });                 // dados antigos: desligada
+const coins = [{ coin: 'ADA' }, { coin: 'BNB' }, { coin: 'NEW' }];                                   // NEW entrou após salvar
+assert.deepStrictEqual([...coinsSaved({ blocked: ['ADA', 'BNB'], all: true, coins })].sort(), ['ADA', 'BNB', 'NEW']);
+assert.deepStrictEqual([...coinsSaved({ blocked: ['ADA'], coins })], ['ADA']);                       // sem a chave: só a lista
+assert.ok(/inclusive moedas que entrarem depois/.test(COINS_ALL_MSG) && /não abre ciclos novos/.test(COINS_ALL_MSG));
+// aviso e liberar: com a marca ligada o aviso aparece; liberar uma moeda desliga a marca (o handler zera draftAll)
+assert.ok(main.includes('coinsSt.draftAll ? COINS_ALL_MSG'));
+assert.ok(/if \(cb\.checked\) \{ coinsSt\.draft\.delete\(cb\.dataset\.coin\); coinsSt\.draftAll = false; \}/.test(main));
+assert.ok(main.includes('coinsPayload(coinsSt.draft, coinsSt.draftAll)'));
 
 console.log('ok');
