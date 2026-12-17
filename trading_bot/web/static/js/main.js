@@ -1006,6 +1006,8 @@
 
     // Planilha de banca: linha da equity atual destacada, moedas da planilha com as do bot marcadas.
     let sheetTab = null;   // aba escolhida na página Planilha; null = perfil da conta
+    // cartão de perfil clicado (ou Enter/Espaço nele) → perfil da tabela abaixo; o botão "Usar este perfil" não conta
+    const pcardPick = (t, key) => (key === undefined || key === 'Enter' || key === ' ') && !t.closest('button') ? ((t.closest('[data-pcard]') || {}).dataset || {}).pcard || null : null;
     function renderSheet(sh, botPairs) {
         if (!sh) return;
         const eq = state.live && state.live.summary && state.live.summary.last_balance;
@@ -1018,7 +1020,7 @@
         // cartões: 1ª ordem/stop da faixa atual (ou da 1ª faixa, abaixo dela); alavancagem da planilha, 9 níveis
         const row = rows[cur == null ? 0 : cur] || [], ri = cur == null ? 0 : cur;
         const stopTxt = (p) => { const r = p.rows[ri] || {}; return r.stop_pct ? `${r.stop_pct}% do pico` : `$${Number(r.stop_usdt || 0).toLocaleString('pt-BR')} (60× a 1ª ordem)`; };
-        $('profile-cards').innerHTML = profiles.map(p => `<article class="pcard${p.key === mine ? ' on' : ''}" data-pcard="${p.key}">
+        $('profile-cards').innerHTML = profiles.map(p => `<article class="pcard${p.key === mine ? ' on' : ''}${p.key === tab.key ? ' view' : ''}" data-pcard="${p.key}" role="button" tabindex="0" aria-pressed="${p.key === tab.key}" aria-label="Ver a tabela do perfil ${esc(p.name)}">
             <h3>${esc(p.name)}${p.key === mine ? ' <span class="tag admin">Em uso nesta conta</span>' : ''}</h3>
             <p class="pcard-sub">${esc(p.description || '')}</p>
             <ul><li>1ª ordem na sua faixa: <b>${fmt.money((p.rows[ri] || {}).first_order)}</b></li><li>Stop de portfólio: <b>${stopTxt(p)}</b></li><li>Níveis: <b>9</b> · Alavancagem: <b>${esc(String(row[5] ?? 20))}x</b></li></ul>
@@ -1683,8 +1685,15 @@
 
     // Planilha: abas por perfil e troca do perfil da conta (confirmação; o servidor recusa observador com 403)
     $('sheet-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-ptab]'); if (!b) return; sheetTab = b.dataset.ptab; renderSheet(state.live && state.live.sheet, activePairs()); });
+    for (const ev of ['click', 'keydown']) $('profile-cards').addEventListener(ev, (e) => {
+        const k = pcardPick(e.target, e.key); if (!k) return;
+        if (e.key === ' ') e.preventDefault();
+        sheetTab = k; renderSheet(state.live && state.live.sheet, activePairs());
+        if (e.type === 'keydown') $('profile-cards').querySelector(`[data-pcard="${k}"]`).focus();   // o render troca o nó focado
+    });
     $('profile-cards').addEventListener('click', async (e) => {
         const b = e.target.closest('[data-use-profile]'); if (!b || b.disabled) return;
+        e.stopPropagation();
         const key = b.dataset.useProfile, p = ((state.live && state.live.sheet && state.live.sheet.profiles) || []).find(x => x.key === key) || { name: key, description: '' };
         const id = accountId() || document.body.dataset.accountId;
         // piso do stop do perfil novo com o pico atual vs equity de agora: acima da equity = fecha tudo no próximo tick
