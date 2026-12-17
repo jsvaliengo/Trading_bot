@@ -1025,6 +1025,7 @@
         $('profile-auto').textContent = profileEl().dataset.profileAuto === '1'
             ? 'Perfil definido automaticamente pela banca (menos de 2.000 USDT = Moderado; 2.000 ou mais = Agressivo). Você pode trocar quando quiser.'
             : 'Perfil escolhido por você.';
+        const dbl = (i) => (tab.rows[i] || {}).double_first ?? rows[i][7];   // double first do perfil (agressivo: ON em tudo)
         const pcell = (i) => { const r = tab.rows[i] || {}; return [r.first_order, r.stop_pct ? `${r.stop_pct}% do pico` : Number(r.stop_usdt).toLocaleString('pt-BR')]; };
         // linha: [rótulo, banca mín., estratégia, 1ª long, 1ª short, alavancagem, stop, double first, moedas]
         $('sheet-sub').textContent = `Banca ${fmt.money(eq)} → ` + (cur == null ? 'abaixo da 1ª faixa (90 USDT)' : `faixa ${fmt.flat(rows[cur][1])} USDT · ${pl(rows[cur][8], 'moeda', 'moedas')}`)
@@ -1039,7 +1040,7 @@
         }
         const maxCoins = Math.max(1, ...rows.map(r => Number(r[8]) || 0));
         $('sheet-table').querySelector('tbody').innerHTML = rows.map((r, i) => `<tr class="${i === cur ? 'cur' : ''}">
-            <td class="idx">${i + 1}</td><td>${esc(r[0])}</td><td class="sans">${esc(tab.name || r[2])}</td><td class="r">${pcell(i)[0] ?? r[3]}</td><td class="r">${pcell(i)[0] ?? r[4]}</td><td class="r">${r[5]}</td><td class="r">${tab.rows.length ? pcell(i)[1] : Number(r[6]).toLocaleString('pt-BR')}</td><td class="sans"><span class="spill ${r[7] ? 'ok' : ''}">${r[7] ? 'ON' : 'OFF'}</span></td><td class="r"><span class="abar"><i style="width:${(Number(r[8]) / maxCoins * 100).toFixed(0)}%"></i></span>${r[8]}</td></tr>`).join('');
+            <td class="idx">${i + 1}</td><td>${esc(r[0])}</td><td class="sans">${esc(tab.name || r[2])}</td><td class="r">${pcell(i)[0] ?? r[3]}</td><td class="r">${pcell(i)[0] ?? r[4]}</td><td class="r">${r[5]}</td><td class="r">${tab.rows.length ? pcell(i)[1] : Number(r[6]).toLocaleString('pt-BR')}</td><td class="sans"><span class="spill ${dbl(i) ? 'ok' : ''}">${dbl(i) ? 'ON' : 'OFF'}</span></td><td class="r"><span class="abar"><i style="width:${(Number(r[8]) / maxCoins * 100).toFixed(0)}%"></i></span>${r[8]}</td></tr>`).join('');
         const bases = new Set((botPairs || []).map(p => String(p).replace(/USDT$/, '')));
         // Score por regras (verde/amarelo/vermelho/cinza=sem dado) com os números no tooltip.
         const scores = sh.scores || {}, cls = { green: 'l', yellow: 'w', red: 's' };
