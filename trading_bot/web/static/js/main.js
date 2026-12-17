@@ -2922,6 +2922,9 @@
     const COINS_ALL_MSG = 'Todas bloqueadas, inclusive moedas que entrarem depois. O robô não abre ciclos novos.';
     const coinsPayload = (draft, all) => ({ blocked: [...draft].sort(), all: !!all });
     // marca ligada: toda moeda da lista aparece bloqueada, até a que entrou depois de salvar (não está em `blocked`)
+    // ordem de prioridade do robô: em uso primeiro, depois o ranking (rank_pairs, o mesmo da vaga livre), sem nota no fim, empate
+    // alfabético; bloqueada fica na posição dela (o robô só a pula) e a ordem não depende do que está marcado
+    const coinsOrder = (used) => (a, b) => (used.has(b.coin) - used.has(a.coin)) || ((a.rank ?? 1e9) - (b.rank ?? 1e9)) || a.coin.localeCompare(b.coin);
     const coinsSaved = (d) => new Set([...(d.blocked || []), ...(d.all ? (d.coins || []).map(c => c.coin) : [])]);
     const coinsSt = { data: null, saved: new Set(), draft: new Set(), savedAll: false, draftAll: false, q: '', filter: 'all', sig: '' };
     const COIN_EVAL = { green: ['l', 'Favorável', 'Oscila pouco e sem tendência forte'], yellow: ['w', 'Atenção', 'Perto do limite'], red: ['s', 'Arriscada agora', 'Oscilando demais ou em tendência forte'] };
@@ -2938,9 +2941,7 @@
         const d = coinsSt.data; if (!d) return;
         const cx = coinsCtx(), editable = coinsEditable(), off = coinsSt.draft, f = coinsSt.filter;
         coinsSt.sig = coinsSig(cx);
-        // em uso primeiro, depois a preferência do robô hoje (ranking), depois alfabética; a ordem não depende do que está marcado
-        const order = (a, b) => (cx.used.has(b.coin) - cx.used.has(a.coin)) || ((a.rank ?? 1e9) - (b.rank ?? 1e9)) || a.coin.localeCompare(b.coin);
-        const rows = d.coins.filter(c => coinMatch(c.coin, coinsSt.q) && (f === 'all' || (f === 'on' && !off.has(c.coin)) || (f === 'off' && off.has(c.coin)) || (f === 'used' && cx.used.has(c.coin)))).sort(order);
+        const rows = d.coins.filter(c => coinMatch(c.coin, coinsSt.q) && (f === 'all' || (f === 'on' && !off.has(c.coin)) || (f === 'off' && off.has(c.coin)) || (f === 'used' && cx.used.has(c.coin)))).sort(coinsOrder(cx.used));
         $('coins-list').innerHTML = rows.map(c => {
             const ev = COIN_EVAL[c.color], sub = cx.unav.has(c.coin) ? 'Sem contrato nesta conta' : isNum(c.rank) ? `${c.rank}ª opção do robô` : 'Ainda sem avaliação';
             const tip = ev ? `Avaliação do robô agora: ${ev[1]} (${ev[2]})` + ((c.reasons || []).length ? ` · ${c.reasons.join('; ')}` : '') : '';
@@ -2967,7 +2968,7 @@
         const cx = coinsCtx(), n = coinsSt.draft.size, total = d.coins.length, p = coinsPending(coinsSt.saved, coinsSt.draft), allNew = coinsSt.draftAll && !coinsSt.savedAll;
         const dirty = p.block.length + p.allow.length > 0 || coinsSt.draftAll !== coinsSt.savedAll;
         const tag = $('coins-count'); tag.textContent = `${total - n} de ${total} liberadas`; tag.className = 'tag ' + (n ? 'warn' : 'on');
-        $('coins-sub').textContent = 'Marcada = o robô pode operar · Desmarcada = o robô não opera · A escolha vale só para esta conta'
+        $('coins-sub').textContent = 'Ligada = o robô pode operar · Desligada = o robô não opera · A escolha vale só para esta conta'
             + (isNum(cx.slots) ? ` · Com a sua banca o robô usa até ${pl(cx.slots, 'moeda', 'moedas')} ao mesmo tempo` : '')
             + (n ? ` · ${n} ${n === 1 ? 'bloqueada' : 'bloqueadas'}` : '');
         $('coins-all').hidden = !coinsEditable() || !n;

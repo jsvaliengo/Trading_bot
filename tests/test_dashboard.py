@@ -3330,6 +3330,14 @@ def test_blocklist_route_owner_saves_observer_403_invalid_400_and_live_carries_i
     assert by["TRX"] == {"coin": "TRX", "color": "green", "reasons": [], "rank": 1}
     assert by["ADA"] == {"coin": "ADA", "color": "red", "reasons": ["adx 40 (>35)"], "rank": 2} and by["BNB"]["rank"] is None
     assert d["scores_updated_at"] == "2026-12-08T10:00:00+00:00"
+    # runner sem cache próprio (start recusado, ex. banca zerada): a rota usa o cache local da Planilha, não fica sem nota;
+    # moeda bloqueada mantém o rank dela (o robô só a pula na vaga livre)
+    monkeypatch.setattr(dashboard_data, "_score_cache", SimpleNamespace(get=lambda: {"scores": sc, "updated_at": "2026-12-09T10:00:00+00:00"}))
+    app.config["BOTS"][1].martingale = SimpleNamespace(score_cache=None)
+    assert _post(maria, f"/api/accounts/{aid}/blocklist", {"blocked": ["TRX"]}).status_code == 200
+    d = maria.get(f"/api/accounts/{aid}/blocklist").get_json()
+    by = {c["coin"]: c for c in d["coins"]}
+    assert (by["TRX"]["rank"], by["ADA"]["rank"], by["BNB"]["rank"], d["scores_updated_at"]) == (1, 2, None, "2026-12-09T10:00:00+00:00")
     html = maria.get("/").data.decode()
     assert 'href="#coins" data-page="coins" title="Moedas"' in html and 'id="coins-list"' in html and 'id="coins-q"' in html and 'data-cf="off">Bloqueadas' in html
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
