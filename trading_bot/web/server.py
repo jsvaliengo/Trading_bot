@@ -104,9 +104,6 @@ class DashboardServer:
             if bool(getattr(config, "WORKER_SUPERVISOR_ENABLED", True)):
                 from . import worker_supervisor
                 worker_supervisor.start_daemon(self._app)   # liga/desliga o screen bot-accN conforme worker.enabled
-            if bool(getattr(config, "INCOME_LEDGER_ENABLED", True)):
-                from . import income_ledger
-                income_ledger.start_daemon(self._app)   # guarda extrato da corretora + PTAX (base do relatório do IR)
             self._started = True
             logger.info(f"📊 Dashboard ativo em http://{host}:{port}/ (auth Basic obrigatória)")
             return True

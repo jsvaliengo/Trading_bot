@@ -497,9 +497,6 @@ class TradingConfig:
     # Supervisor em runtime (thread do dashboard): liga/desliga o screen bot-accN conforme
     # runtime/accounts/N/worker.enabled, até MAX_WORKERS por servidor (worker ≈ 90 MB RSS).
     WORKER_SUPERVISOR_ENABLED: bool = _env_bool("TRADING_BOT_WORKER_SUPERVISOR", True)
-    # Thread do dashboard que guarda o extrato da corretora (90 dias na Bitget) e a PTAX do BCB no platform.db
-    # a cada 6 h: base do relatório mensal em R$ para o IR (web/income_ledger.py).
-    INCOME_LEDGER_ENABLED: bool = _env_bool("TRADING_BOT_INCOME_LEDGER", True)
     # Cobra crédito também em conta demo (medir o uso real da cobrança). Só ciclos fechados depois de ligar (web/credits.py).
     CREDITS_CHARGE_DEMO: bool = _env_bool("TRADING_BOT_CREDITS_CHARGE_DEMO", False)
     MAX_WORKERS: int = int(os.getenv("TRADING_BOT_MAX_WORKERS", "15"))
