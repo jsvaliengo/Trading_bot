@@ -550,6 +550,9 @@ details.card > summary .cs { font-family:var(--font-sans); }
     .orb-hero .kpis-top .kpi-h { padding:12px 12px 0; }
     .orb-hero .kpi-risk .rk-bar { flex-basis:100%; }
     .orbs { grid-template-columns:repeat(3, minmax(0,1fr)); }
+    /* altura fixa a cada poll (senão a quebra de linha segue os dígitos do P&L e a página pula): L e S um embaixo do outro, totais numa linha só */
+    .orb .ol { flex-direction:column; align-items:center; gap:0; } .orb .ol > span { white-space:nowrap; }
+    .orb-key .sp { flex-basis:100%; }
     .orb-grid-w { padding:10px 8px 14px; }
     .orb-det .dh { padding:14px 16px 10px; }
     .orb-leg, .orb-det .leg { margin:0 10px 10px; padding:14px; }
