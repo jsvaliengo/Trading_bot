@@ -14,6 +14,7 @@ on:
   push:
     branches:
       - main
+      - development
     # Mudanças só-de-documentação não reiniciam o bot em produção.
     paths-ignore:
       - '**.md'
@@ -21,8 +22,9 @@ on:
       - '.reversa/**'
       - 'LICENSE'
 
+# Um deploy por ambiente: main = prod, development = dev.
 concurrency:
-  group: deploy-oracle-prod
+  group: deploy-oracle-${{ github.ref_name == 'main' && 'prod' || 'dev' }}
   cancel-in-progress: true
 
 permissions:
@@ -57,10 +59,36 @@ jobs:
         run: pytest -q
 
   deploy:
-    name: Deploy to Oracle
+    name: Deploy to Oracle (${{ github.ref_name == 'main' && 'prod' || 'dev' }})
     needs: tests
+    # Só main (prod) e development (dev) fazem deploy; dispatch de outra branch não roda.
+    if: github.ref_name == 'main' || github.ref_name == 'development'
     runs-on: ubuntu-latest
+    environment: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+    env:
+      TARGET: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+      DEPLOY_TARGET: ${{ vars.DEPLOY_TARGET }}
+      EXPECTED_HOSTNAME: ${{ vars.EXPECTED_HOSTNAME }}
     steps:
+      # Trava (a): se faltar secret OCI_* no Environment, o GitHub usa o de repositório (= PROD).
+      # Exigir DEPLOY_TARGET do Environment impede um push na development de cair na prod.
+      - name: Trava de ambiente (DEPLOY_TARGET)
+        run: |
+          set -euo pipefail
+          if [[ "${DEPLOY_TARGET:-}" != "$TARGET" ]]; then
+            echo "❌ vars.DEPLOY_TARGET='${DEPLOY_TARGET:-}' mas este job é '$TARGET'. Configure a variável no Environment '$TARGET'."
+            exit 1
+          fi
+          if [[ -z "${EXPECTED_HOSTNAME:-}" ]]; then
+            echo "❌ vars.EXPECTED_HOSTNAME vazio no Environment '$TARGET'."
+            exit 1
+          fi
+          if [[ "$TARGET" == "dev" && "$EXPECTED_HOSTNAME" != "orbe-dev" ]] || [[ "$TARGET" == "prod" && "$EXPECTED_HOSTNAME" == "orbe-dev" ]]; then
+            echo "❌ EXPECTED_HOSTNAME='$EXPECTED_HOSTNAME' não combina com o ambiente '$TARGET'."
+            exit 1
+          fi
+          echo "✅ Ambiente $TARGET, host esperado $EXPECTED_HOSTNAME."
+
       - name: Checkout repository
         uses: actions/checkout@v5
 
@@ -94,6 +122,23 @@ jobs:
           PORT="${OCI_PORT:-22}"
           ssh-keyscan -p "$PORT" -H "$OCI_HOST" >> ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
+
+      # Trava (b): só lê o hostname; nada muda no remoto antes de bater com o esperado.
+      - name: Trava de host (hostname)
+        id: host
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          OCI_USER: ${{ secrets.OCI_USER }}
+          OCI_PORT: ${{ secrets.OCI_PORT }}
+        run: |
+          set -euo pipefail
+          PORT="${OCI_PORT:-22}"
+          REMOTE_HOSTNAME="$(ssh -p "$PORT" "$OCI_USER@$OCI_HOST" hostname)"
+          if [[ "$REMOTE_HOSTNAME" != "$EXPECTED_HOSTNAME" ]]; then
+            echo "❌ Hostname remoto '$REMOTE_HOSTNAME' != esperado '$EXPECTED_HOSTNAME' (ambiente $TARGET). Abortando."
+            exit 1
+          fi
+          echo "✅ Host $REMOTE_HOSTNAME confirmado."
 
       - name: Backup current server code
         id: backup
@@ -238,8 +283,12 @@ jobs:
             REMOTE_PATH="/home/${OCI_USER}/${REMOTE_PATH#~/}"
           fi
 
+          # Dev é um Micro de 1 GB: o import do bot após o pip install demora mais que na prod.
+          HC_TIMEOUT=20
+          [[ "$TARGET" == "dev" ]] && HC_TIMEOUT=90
+
           ssh -p "$PORT" "$OCI_USER@$OCI_HOST" \
-            "REMOTE_PATH='$REMOTE_PATH' DEPLOY_SHA='${GITHUB_SHA}' DEPLOY_REF='${GITHUB_REF_NAME}' DEPLOY_ACTOR='${GITHUB_ACTOR}' bash -s" <<'EOF'
+            "REMOTE_PATH='$REMOTE_PATH' DEPLOY_SHA='${GITHUB_SHA}' DEPLOY_REF='${GITHUB_REF_NAME}' DEPLOY_ACTOR='${GITHUB_ACTOR}' HEALTHCHECK_TIMEOUT='$HC_TIMEOUT' bash -s" <<'EOF'
           set -euo pipefail
 
           cd "$REMOTE_PATH"
@@ -319,7 +368,8 @@ jobs:
           EOF
 
       - name: Rollback on failure
-        if: failure()
+        # Só no host já confirmado pela trava (b).
+        if: failure() && steps.host.outcome == 'success'
         env:
           OCI_HOST: ${{ secrets.OCI_HOST }}
           OCI_USER: ${{ secrets.OCI_USER }}
@@ -369,7 +419,7 @@ jobs:
           EOF
 
       - name: Collect deploy diagnostics
-        if: always()
+        if: always() && steps.host.outcome == 'success'
         env:
           OCI_HOST: ${{ secrets.OCI_HOST }}
           OCI_USER: ${{ secrets.OCI_USER }}
