@@ -547,6 +547,7 @@ details.card > summary .cs { font-family:var(--font-sans); }
     .orb-hero #kpi-equity { font-size:clamp(34px, 11vw, 48px); }
     .orb-hero #kpi-pnl { font-size:24px; }
     .orb-hero .kpi-v { font-size:18px; }
+    .orb-hero .kpis-top .kpi-row { flex-direction:column; align-items:flex-start; gap:4px; }   /* pílula sempre embaixo do valor: não sobe/desce conforme a largura dos dígitos */
     .orb-hero .kpis-top .kpi-h { padding:12px 12px 0; }
     .orb-hero .kpi-risk .rk-bar { flex-basis:100%; }
     .orbs { grid-template-columns:repeat(3, minmax(0,1fr)); }
