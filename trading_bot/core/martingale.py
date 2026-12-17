@@ -100,6 +100,12 @@ def breakeven_price(avg: float, side: str, fee_rate: float) -> float:
     return avg * (1 + f) if side == "LONG" else avg * (1 - f)
 
 
+def leg_pnl_at(price: float, avg: float, qty: float, side: str, fee_rate: float) -> float:
+    """P&L líquido da perna (qty em moedas) se sair a mercado em `price`: medido do empate, então já desconta
+    a taker de entrada (a unrealizedPL da Bitget não inclui) e a de saída. Mesma conta da régua do dashboard."""
+    return (price - breakeven_price(avg, side, fee_rate)) * qty * (1 if side == "LONG" else -1)
+
+
 def leg_stop_price(mark: Optional[float], side: str, room_usdt: Optional[float],
                    qty_long: float, qty_short: float) -> Optional[float]:
     """Preço em que o stop de portfólio dispara se SÓ este par andar (outros pares parados):
@@ -276,7 +282,8 @@ class MartingaleRunner:
                 row: Dict[str, Any] = {"symbol": sym, "side": side, "level": leg.level, "max_levels": c.MARTINGALE_MAX_LEVELS,
                                        "avg_price": None, "quantity": None, "notional": None, "mark_price": None,
                                        "unrealized_pnl_usd": None, "next_add_price": None, "next_add_pct": None,
-                                       "tp_price": None, "tp_pct": None, "breakeven_price": None, "stop_price": None}
+                                       "tp_price": None, "tp_pct": None, "breakeven_price": None, "stop_price": None,
+                                       "tp_pnl_usd": None, "next_add_pnl_usd": None}
                 if pos is not None:
                     avg, qty = float(pos.get("entry_price") or 0), float(pos.get("quantity") or 0)
                     mark = float(pos.get("mark_price") or 0) or None
@@ -292,7 +299,9 @@ class MartingaleRunner:
                                unrealized_pnl_usd=pos.get("unrealized_pnl_usd"),
                                next_add_price=nxt, next_add_pct=_pct_away(nxt, mark), tp_price=tp, tp_pct=_pct_away(tp, mark),
                                breakeven_price=breakeven_price(avg, side, fee) if avg else None,
-                               stop_price=leg_stop_price(mark, side, room, *((qty, oqty) if side == "LONG" else (oqty, qty))))
+                               stop_price=leg_stop_price(mark, side, room, *((qty, oqty) if side == "LONG" else (oqty, qty))),
+                               tp_pnl_usd=leg_pnl_at(tp, avg, qty, side, fee) if tp and qty else None,
+                               next_add_pnl_usd=leg_pnl_at(nxt, avg, qty, side, fee) if nxt and qty else None)
                 legs.append(row)
         out["legs"] = legs
         return out

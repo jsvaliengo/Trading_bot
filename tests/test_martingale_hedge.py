@@ -796,6 +796,34 @@ def test_ladder_exposes_next_add_tp_and_portfolio_stop(monkeypatch):
     assert all(leg["avg_price"] is None and leg["level"] == lvl for leg, lvl in zip(empty["legs"], (3, 1)))
 
 
+def test_leg_pnl_at_nets_round_trip_taker_long_and_short():
+    # média 100, 0,5 moeda, taker 0,06%: empate LONG 100,12 / SHORT 99,88
+    assert mg.leg_pnl_at(101.0, 100.0, 0.5, "LONG", 0.0006) == pytest.approx(0.44)      # alvo acima: (101 − 100,12) × 0,5
+    assert mg.leg_pnl_at(98.5, 100.0, 0.5, "LONG", 0.0006) == pytest.approx(-0.81)      # degrau abaixo
+    assert mg.leg_pnl_at(99.0, 100.0, 0.5, "SHORT", 0.0006) == pytest.approx(0.44)      # alvo abaixo: (99,88 − 99) × 0,5
+    assert mg.leg_pnl_at(101.5, 100.0, 0.5, "SHORT", 0.0006) == pytest.approx(-0.81)    # degrau acima
+
+
+def test_ladder_exposes_pnl_at_target_and_next_add(monkeypatch):
+    monkeypatch.setattr(config, "MARTINGALE_MAX_LEVELS", 3)
+    ex = _Ex(price=100.0, balance=300.0, min_notional=1.0)
+    bot = _bot(ex)
+    bot.commission_rates = {"taker_rate": 0.0006}
+    r = mg.MartingaleRunner(bot)
+    assert r.start()
+    r.tick()
+    positions = [{"symbol": "ADAUSDT", "side": sd, "entry_price": 100.0, "quantity": 0.5, "mark_price": 99.0,
+                  "unrealized_pnl_usd": 0.0} for sd in ("LONG", "SHORT")]
+    legs = {leg["side"]: leg for leg in r.ladder(positions, equity=300.0)["legs"]}
+    assert legs["LONG"]["tp_pnl_usd"] == pytest.approx(0.44) and legs["LONG"]["next_add_pnl_usd"] == pytest.approx(-0.81)
+    assert legs["SHORT"]["tp_pnl_usd"] == pytest.approx(0.44) and legs["SHORT"]["next_add_pnl_usd"] == pytest.approx(-0.81)
+    r.pairs["ADAUSDT"].legs["LONG"].level = 3                              # teto: sem degrau, alvo segue
+    legs = {leg["side"]: leg for leg in r.ladder(positions, equity=300.0)["legs"]}
+    assert legs["LONG"]["next_add_pnl_usd"] is None and legs["LONG"]["tp_pnl_usd"] == pytest.approx(0.44)
+    empty = r.ladder([], equity=300.0)["legs"]                              # perna sem posição: nulo
+    assert all(leg["tp_pnl_usd"] is None and leg["next_add_pnl_usd"] is None for leg in empty)
+
+
 # ───────────── perfil planilha CoinTech2u (sizing fixo, double first, stop em USDT) ─────────────
 def test_double_first_doubles_only_the_first_order():
     assert mg.ladder_sum(2.0, 9, double_first=True) == 512.0          # 2 + (2^9 − 2)
