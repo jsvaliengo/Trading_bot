@@ -16,8 +16,9 @@ on:
           - "true"
         default: "false"
 
+# Ambiente pelo ref do dispatch: main = prod, development = dev.
 concurrency:
-  group: rollback-oracle-prod
+  group: rollback-oracle-${{ github.ref_name == 'main' && 'prod' || 'dev' }}
   cancel-in-progress: false
 
 permissions:
@@ -25,9 +26,33 @@ permissions:
 
 jobs:
   rollback:
-    name: Rollback on Oracle
+    name: Rollback on Oracle (${{ github.ref_name == 'main' && 'prod' || 'dev' }})
+    if: github.ref_name == 'main' || github.ref_name == 'development'
     runs-on: ubuntu-latest
+    environment: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+    env:
+      TARGET: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+      DEPLOY_TARGET: ${{ vars.DEPLOY_TARGET }}
+      EXPECTED_HOSTNAME: ${{ vars.EXPECTED_HOSTNAME }}
     steps:
+      # Trava (a): mesma do Deploy Oracle (secret faltando no Environment cai no de repositório = PROD).
+      - name: Trava de ambiente (DEPLOY_TARGET)
+        run: |
+          set -euo pipefail
+          if [[ "${DEPLOY_TARGET:-}" != "$TARGET" ]]; then
+            echo "❌ vars.DEPLOY_TARGET='${DEPLOY_TARGET:-}' mas este job é '$TARGET'. Configure a variável no Environment '$TARGET'."
+            exit 1
+          fi
+          if [[ -z "${EXPECTED_HOSTNAME:-}" ]]; then
+            echo "❌ vars.EXPECTED_HOSTNAME vazio no Environment '$TARGET'."
+            exit 1
+          fi
+          if [[ "$TARGET" == "dev" && "$EXPECTED_HOSTNAME" != "orbe-dev" ]] || [[ "$TARGET" == "prod" && "$EXPECTED_HOSTNAME" == "orbe-dev" ]]; then
+            echo "❌ EXPECTED_HOSTNAME='$EXPECTED_HOSTNAME' não combina com o ambiente '$TARGET'."
+            exit 1
+          fi
+          echo "✅ Ambiente $TARGET, host esperado $EXPECTED_HOSTNAME."
+
       - name: Checkout repository
         uses: actions/checkout@v5
 
@@ -61,6 +86,23 @@ jobs:
           PORT="${OCI_PORT:-22}"
           ssh-keyscan -p "$PORT" -H "$OCI_HOST" >> ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
+
+      # Trava (b): só lê o hostname; nada muda no remoto antes de bater com o esperado.
+      - name: Trava de host (hostname)
+        id: host
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          OCI_USER: ${{ secrets.OCI_USER }}
+          OCI_PORT: ${{ secrets.OCI_PORT }}
+        run: |
+          set -euo pipefail
+          PORT="${OCI_PORT:-22}"
+          REMOTE_HOSTNAME="$(ssh -p "$PORT" "$OCI_USER@$OCI_HOST" hostname)"
+          if [[ "$REMOTE_HOSTNAME" != "$EXPECTED_HOSTNAME" ]]; then
+            echo "❌ Hostname remoto '$REMOTE_HOSTNAME' != esperado '$EXPECTED_HOSTNAME' (ambiente $TARGET). Abortando."
+            exit 1
+          fi
+          echo "✅ Host $REMOTE_HOSTNAME confirmado."
 
       - name: Show available backups
         env:
@@ -105,7 +147,7 @@ jobs:
             "chmod +x /tmp/rollback_server.sh && PROJECT_DIR='$REMOTE_PATH' BACKUP_DIR='$BACKUP_DIR_INPUT' SKIP_RESTART='$SKIP_RESTART_INPUT' /tmp/rollback_server.sh"
 
       - name: Collect bot status
-        if: always()
+        if: always() && steps.host.outcome == 'success'
         env:
           OCI_HOST: ${{ secrets.OCI_HOST }}
           OCI_USER: ${{ secrets.OCI_USER }}
