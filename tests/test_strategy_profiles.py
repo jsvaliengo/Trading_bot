@@ -38,6 +38,20 @@ def test_profile_row_conservative_rounds_half_up_and_keeps_double_first():
     assert profile_row("conservative", 300.0)["double_first"] is True and profile_row("conservative", 3000.0)["double_first"] is False
 
 
+def test_aggressive_double_first_on_in_every_band():
+    assert all(profile_row("aggressive", row[1])["double_first"] is True for row in COINTECH2U_SHEET)
+    aggr = next(t for t in profile_tables() if t["key"] == "aggressive")
+    assert all(r["double_first"] is True for r in aggr["rows"])
+
+
+@pytest.mark.parametrize("profile", ["conservative", "moderate"])
+def test_moderate_and_conservative_double_first_follow_the_sheet(profile):
+    assert [profile_row(profile, row[1])["double_first"] for row in COINTECH2U_SHEET] == [row[7] for row in COINTECH2U_SHEET]
+    assert [row[7] for row in COINTECH2U_SHEET][5:8] == [False, False, False]   # 3.000–5.000: OFF na planilha
+    table = next(t for t in profile_tables() if t["key"] == profile)
+    assert [r["double_first"] for r in table["rows"]] == [row[7] for row in COINTECH2U_SHEET]
+
+
 def test_profile_row_below_first_band_and_unknown_key():
     assert profile_row("aggressive", 80.0) is None and profile_row("moderate", None) is None
     with pytest.raises(ValueError):
@@ -59,7 +73,8 @@ def test_profile_tables_aligned_with_sheet_rows():
         assert len(t["rows"]) == len(COINTECH2U_SHEET) and t["name"] == PROFILES[t["key"]]["name"]
     aggr = next(t for t in tables if t["key"] == "aggressive")
     assert [r["stop_usdt"] for r in aggr["rows"]] == [row[6] for row in COINTECH2U_SHEET]
-    assert next(t for t in tables if t["key"] == "conservative")["rows"][0] == {"first_order": 5.0, "stop_usdt": 0.0, "stop_pct": 15.0}
+    assert next(t for t in tables if t["key"] == "conservative")["rows"][0] == {"first_order": 5.0, "stop_usdt": 0.0, "stop_pct": 15.0,
+                                                                                         "double_first": True}
 
 
 def test_account_profile_caches_and_fails_safe(monkeypatch, caplog):

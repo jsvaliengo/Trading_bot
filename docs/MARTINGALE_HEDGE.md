@@ -243,6 +243,8 @@ Long/Short 1st Order Size **3**, Leverage **20**, Stop Loss **180**, Double Firs
 `COINTECH2U_SHEET` sobe de 3 pra **5** e as faixas 300–2.000 sobem **+1 por faixa** (6, 7, 8, 9) até encostar na
 linha 3.000 original (10); banca mínima e nº de moedas inalterados. Em **todas** as linhas vale a regra da planilha
 **stop = 60 × 1ª ordem** (assert no módulo). Os números abaixo (3/180) são a planilha original.
+**Double first por perfil (17/12/26):** Conservador e Moderado seguem a coluna da planilha; o **Agressivo** usa
+double first **ON em todas as faixas** (`ALWAYS_DOUBLE_FIRST` em `services/strategy_profiles.py`).
 
 | Faixa (banca ≥) | 1ª ordem L/S | Stop | Double first | Moedas |
 |---|---|---|---|---|
@@ -251,9 +253,9 @@ linha 3.000 original (10); banca mínima e nº de moedas inalterados. Em **todas
 | 500 | 7 | 420 | ON | 4 |
 | 1.000 | 8 | 480 | ON | 6 |
 | 2.000 | 9 | 540 | ON | 9 |
-| 3.000 | 10 | 600 | OFF | 9 |
-| 4.000 | 12 | 720 | OFF | 10 |
-| 5.000 | 15 | 900 | OFF | 11 |
+| 3.000 | 10 | 600 | OFF (Agressivo: ON) | 9 |
+| 4.000 | 12 | 720 | OFF (Agressivo: ON) | 10 |
+| 5.000 | 15 | 900 | OFF (Agressivo: ON) | 11 |
 | 6.000 | 17 | 1.020 | ON | 11 |
 | 7.000 | 20 | 1.200 | ON | 11 |
 | 8.000 | 21 | 1.260 | ON | 12 |
