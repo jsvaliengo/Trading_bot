@@ -749,11 +749,12 @@
         </section>
     </div>
 
-    <!-- Mercado: perpétuo USDT-M da Bitget (API pública) do par escolhido — pares ativos do bot + BTC como referência -->
+    <!-- Mercado: perpétuo USDT-M da Bitget (API pública) do par escolhido — só as moedas em operação na conta -->
     <div class="page" data-page="market" hidden>
         <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>
         <!-- Moedas da conta (preço, 24h, mini-gráfico: /api/market/mini). Tocar numa moeda troca o par da página inteira. -->
         <div class="asset-row mk-pairs" role="tablist" aria-label="Par: preço agora e variação em 24 horas" id="mk-pairs"></div>
+        <p class="empty" id="mk-none" hidden>Nenhuma moeda em operação na conta agora. Quando o robô abrir posição, ela aparece aqui.</p>
         <section class="kpis mk-kpis" aria-label="Perpétuo selecionado">
             <article class="kpi"><div class="kpi-h"><b class="kpi-v" id="mk-last">—</b><span class="kpi-l" id="mk-last-l">Último</span><small class="kpi-s" id="mk-last-s">—</small></div><div class="kpi-legs" id="mk-range"></div></article>
             <article class="kpi"><div class="kpi-h"><b class="kpi-v" id="mk-mark">—</b><span class="kpi-l">Marca × índice{{ info("Preço de marca é o que a corretora usa para calcular o resultado e a liquidação; índice é a média do preço à vista em várias corretoras. O prêmio é a diferença entre os dois.") }}</span><small class="kpi-s" id="mk-mark-s">—</small></div></article>
@@ -764,8 +765,8 @@
         <section class="card" id="mk-chart-card" aria-labelledby="mk-h">
             <header class="ch card-head"><div><h2 id="mk-h">Perpétuo{{ info("Gráfico de preço do contrato perpétuo escolhido, direto da corretora. Perpétuo é um contrato futuro sem data de vencimento.") }}</h2><p class="cs" id="mk-sub">Bitget USDT-M · Velas do timeframe escolhido · Atualiza a cada 15 s</p></div>
                 <div class="chips" role="tablist" aria-label="Timeframe" id="mk-tf">
-                    <button class="chip" role="tab" data-tf="1m">1m</button><button class="chip" role="tab" data-tf="5m">5m</button><button class="chip" role="tab" data-tf="15m">15m</button>
-                    <button class="chip on" role="tab" data-tf="1h" aria-selected="true">1h</button><button class="chip" role="tab" data-tf="4h">4h</button><button class="chip" role="tab" data-tf="1d">1D</button>
+                    <button class="chip on" role="tab" data-tf="1m" aria-selected="true">1m</button><button class="chip" role="tab" data-tf="5m">5m</button><button class="chip" role="tab" data-tf="15m">15m</button>
+                    <button class="chip" role="tab" data-tf="1h">1h</button><button class="chip" role="tab" data-tf="4h">4h</button><button class="chip" role="tab" data-tf="1d">1D</button>
                 </div></header>
             <div class="mk-chart" id="mk-chart" role="img" aria-label="Velas do par selecionado"></div>
             <p class="empty" id="mk-error" hidden></p>
