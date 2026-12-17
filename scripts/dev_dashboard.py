@@ -228,8 +228,8 @@ def fake_market_read(trend):
             "at": at, "model": "preview"}
 
 
-def fill_store(path: str, ex: FakeExchange, capital: float):
-    """trades.db com um trade fechado por REALIZED_PNL do extrato e um snapshot de equity a cada 2 h."""
+def fill_store(path: str, ex: FakeExchange, capital: float, days: float = 34.0):
+    """trades.db com um trade fechado por REALIZED_PNL do extrato e um snapshot de equity a cada 2 h (10 min se < 2 dias)."""
     from trading_bot.core.trade_store import TradeStore
     ts = TradeStore(path)
     realized = [i for i in ex.income if i["incomeType"] == "REALIZED_PNL"]
@@ -243,9 +243,10 @@ def fill_store(path: str, ex: FakeExchange, capital: float):
                         pnl_gross=i["income"], pnl_net=i["income"] - fee, fees=fee,
                         close_reason="Take Profit" if i["income"] > 0 else "Stop de portfólio", strategy_name="martingale_hedge")
     # wallet de cada snapshot = wallet de hoje − o que o extrato lançou depois dele; não realizado oscila em torno de um valor negativo
-    start = datetime.now(timezone.utc) - timedelta(days=34)
-    for k in range(34 * 12 + 1):
-        at = start + timedelta(hours=2 * k)
+    step_h = 2.0 if days >= 2 else 1 / 6
+    start = datetime.now(timezone.utc) - timedelta(days=days)
+    for k in range(int(days * 24 / step_h) + 1):
+        at = start + timedelta(hours=step_h * k)
         later = sum(i["income"] for i in ex.income if i["time"] > at.timestamp() * 1000)
         ts.record_equity({"timestamp": at.isoformat(), "balance": ex.wallet - later, "pnl_realized": 0.0,
                           "pnl_unrealized": -90.0 + 70.0 * math.sin(k / 9.0), "pnl_total": 0.0, "closed_trades": 0})
@@ -260,6 +261,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0])
     ap.add_argument("--port", type=int, default=5050)
     ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--history-days", type=float, default=34.0, help="tamanho do histórico de equity (ex.: 0.55 = 13 h, 200)")
     args = ap.parse_args()
 
     tmp = tempfile.mkdtemp(prefix="orbe-preview-")
@@ -293,7 +295,7 @@ def main() -> None:
     pairs1 = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "ADAUSDT"]
     legs1 = make_legs(random.Random(7), pairs1)
     ex1 = FakeExchange(legs1, wallet=10480.0, seed=11)
-    fill_store(os.path.join(tmp, "trades.proc.db"), ex1, 10000.0)
+    fill_store(os.path.join(tmp, "trades.proc.db"), ex1, 10000.0, args.history_days)
     bot = SimpleNamespace(
         exchange=ex1, trade_store=TradeStore(os.path.join(tmp, "trades.proc.db")), initial_capital=10000.0, last_known_balance=10480.0,
         total_pnl=480.0, daily_realized_pnl=0.0, closed_trades_count=0, paused=False, running=True, trade_history=[], portfolio_history=[],
@@ -343,7 +345,7 @@ def main() -> None:
         db.execute("UPDATE accounts SET created_at = ? WHERE id = ?", ((datetime.now(timezone.utc) - timedelta(days=34)).isoformat(), aid))
     wdir = os.path.join(tmp, "accounts", str(aid))
     os.makedirs(wdir)
-    fill_store(os.path.join(wdir, "trades.demo.db"), ex2, 9500.0)
+    fill_store(os.path.join(wdir, "trades.demo.db"), ex2, 9500.0, args.history_days)
     with open(os.path.join(wdir, "bot_state.demo.json"), "w", encoding="utf-8") as fh:
         json.dump({"paused": False, "initial_capital": 9500.0, "total_pnl": 480.0, "closed_trades_count": 0, "martingale_peak_equity": 10970.45,
                    "start_time": (datetime.now(timezone.utc) - timedelta(days=9)).isoformat(),

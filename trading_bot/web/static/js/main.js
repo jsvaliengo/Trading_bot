@@ -484,9 +484,12 @@
     if (window.ResizeObserver) new ResizeObserver(() => { if (ciFt) drawCI(ciFt); }).observe($('ci-plot'));
 
     // ───────── Equity + drawdown ─────────
+    const RANGE_MS = { '24h': 864e5, '7d': 7 * 864e5, '30d': 30 * 864e5, '90d': 90 * 864e5, '365d': 365 * 864e5 };
+    // filtro que alcança o histórico inteiro desenharia a mesma curva do "Tudo" (conta nova): fica desligado
+    const rangeIdle = (range, spanMs) => range in RANGE_MS && RANGE_MS[range] >= spanMs;
     function filterRange(hist, range) {
         if (!hist.length || range === 'all') return hist;
-        const cut = Date.now() - ({ '7d': 7 * 864e5, '24h': 864e5, '30d': 30 * 864e5, '90d': 90 * 864e5, '365d': 365 * 864e5 }[range] || 0);
+        const cut = Date.now() - (RANGE_MS[range] || 0);
         const f = hist.filter(s => { const t = new Date(s.timestamp).getTime(); return !isNaN(t) && t >= cut; });
         return f.length >= 2 ? f : hist.slice(-2);
     }
@@ -539,6 +542,8 @@
         if (!el || typeof Chart === 'undefined') return;
         const p = palette();
         const f = filterRange(hist || [], state.chartRange);
+        const span = hist && hist.length ? Date.now() - new Date(hist[0].timestamp).getTime() : 0;
+        $$('#eq-card .chip[data-range]').forEach(b => { b.disabled = rangeIdle(b.dataset.range, span); b.title = b.disabled ? `histórico tem só ${fmt.dur(span / 36e5)}` : ''; });
         const pts = f.map(s => ({ x: new Date(s.timestamp).getTime(), y: s.equity ?? s.balance })).filter(d => !isNaN(d.x) && d.y != null);
         // Último ponto = saldo total AO VIVO (o mesmo número do card "Saldo total"): o histórico é gravado em intervalos e a
         // ponta da curva ficava com um valor mais antigo que o card, parecendo dois saldos diferentes.
