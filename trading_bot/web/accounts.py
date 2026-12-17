@@ -27,7 +27,6 @@ from ..core.bot_state_serde import BotStatePersistence
 from ..core.config import config
 from ..core.martingale import portfolio_stop_floor
 from ..services.martingale_pair_score import COINTECH2U_RED, rank_pairs, rank_score, strategy_universe
-from ..services.pair_blocklist import MAX_BLOCKED
 from ..services.strategy_profiles import PROFILES, default_profile_for, profile_row
 from . import auth, credits, fx, worker_supervisor
 from .data import collect_summary
@@ -308,7 +307,7 @@ def _process_universe():
 
 def blocklist_payload(store, acc: Dict[str, Any]) -> Dict[str, Any]:
     """Página Moedas: as moedas que o robô pode escolher (com a avaliação e a posição no ranking, quando há score),
-    quais o dono bloqueou e o teto de bloqueio. `avoided` = moedas que a estratégia já não opera (informativo): as
+    quais o dono bloqueou. `avoided` = moedas que a estratégia já não opera (informativo): as
     vermelhas fixas e as da PAIR_BLACKLIST da plataforma, que por isso também não aparecem como opção. Moeda bloqueada
     que saiu do universo (volume caiu) continua na lista, pra poder ser liberada."""
     sc = _process_scores()
@@ -317,7 +316,7 @@ def blocklist_payload(store, acc: Dict[str, Any]) -> Dict[str, Any]:
     scores = {c: sc["scores"].get(c + "USDT") or {"color": "unknown"} for c in coins}
     order = [s[:-4] for s in rank_pairs({c + "USDT": scores[c] for c in coins})]
     rank = {c: i + 1 for i, c in enumerate(c for c in order if rank_score(scores[c]) is not None)}
-    return {"ok": True, "blocked": blocked, "max_blocked": MAX_BLOCKED,
+    return {"ok": True, "blocked": blocked, "all": store.account_blocked_all(acc["id"]),
             "coins": [{"coin": c, "color": scores[c].get("color", "unknown"), "reasons": list(scores[c].get("reasons") or []),
                        "rank": rank.get(c)} for c in coins],
             "avoided": [p[:-4] for p in config.PAIR_BLACKLIST or [] if p.endswith("USDT")] + list(COINTECH2U_RED),
@@ -463,7 +462,8 @@ def register(app: Flask) -> None:
     def account_blocklist(account_id: int):
         """Moedas que o dono tirou do robô nesta conta (pair_blocklist). Lê quem vê a conta; grava só o dono (admin
         observando conta de terceiro → 403, como no perfil). O robô relê em ≤30 s: moeda bloqueada não abre nem
-        aumenta posição, a que estiver aberta fecha no alvo. POST {blocked: ["ADA", ...]} substitui a lista inteira."""
+        aumenta posição, a que estiver aberta fecha no alvo. POST {blocked: ["ADA", ...], all: bool} substitui a lista inteira;
+        all = true é "bloquear todas, inclusive as novas" (vale até pra moeda que entrar no universo depois)."""
         store = current_app.config["PLATFORM"]
         acc = _owned(store, account_id)
         if acc is None:
@@ -471,12 +471,17 @@ def register(app: Flask) -> None:
         if request.method == "POST":
             if acc["user_id"] != auth.current_user()["id"]:
                 return _bad("só o dono da conta escolhe as moedas", 403)
+            body = request.get_json(silent=True) or {}
+            every = body.get("all", False)
+            if not isinstance(every, bool):
+                return _bad("all precisa ser true ou false")
             try:
-                clean = store.set_account_blocked(account_id, (request.get_json(silent=True) or {}).get("blocked"),
-                                                  set(_process_universe()) | set(store.account_blocked(account_id)))
+                clean = store.set_account_blocked(account_id, body.get("blocked"),
+                                                  set(_process_universe()) | set(store.account_blocked(account_id)), every)
             except ValueError as exc:
                 return _bad(str(exc))
-            logger.info(f"🚫 Conta {account_id}: moedas bloqueadas {clean or 'nenhuma'} por {auth.current_user()['username']!r}")
+            logger.info(f"🚫 Conta {account_id}: moedas bloqueadas {'todas, inclusive as novas' if every else clean or 'nenhuma'} "
+                        f"por {auth.current_user()['username']!r}")
         return jsonify(blocklist_payload(store, acc))
 
     @app.route("/api/accounts/<int:account_id>/keys", methods=["POST"])

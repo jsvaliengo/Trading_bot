@@ -394,6 +394,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         if own:   # moedas que o dono tirou do robô (página Moedas): o painel marca "bloqueada" nas posições dessas moedas
             try:
                 data["blocked_coins"] = app.config["PLATFORM"].account_blocked(own)
+                data["blocked_all"] = app.config["PLATFORM"].account_blocked_all(own)   # marca: toda moeda bloqueada
             except Exception as exc:
                 logger.warning(f"Moedas bloqueadas da conta {own} indisponíveis: {exc}")
         return data

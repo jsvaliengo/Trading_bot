@@ -60,16 +60,17 @@ def _no_add_interval(monkeypatch):
 
 
 PROFILE = {"key": "aggressive"}   # perfil da conta "no platform.db" (os testes trocam em runtime)
-BLOCKED = {"coins": []}           # moedas que o dono bloqueou "no platform.db" (idem)
+BLOCKED = {"coins": [], "all": False}   # moedas que o dono bloqueou "no platform.db" + marca "todas, inclusive as novas"
 
 
 @pytest.fixture(autouse=True)
 def _fake_platform_store(monkeypatch):
     # o runner lê o perfil e as moedas bloqueadas do platform.db; aqui um stub (nunca abre runtime/platform.db do repo)
     PROFILE["key"] = "aggressive"
-    BLOCKED["coins"] = []
+    BLOCKED.update(coins=[], all=False)
     monkeypatch.setattr(mg, "_platform_store", lambda: SimpleNamespace(account_profile=lambda _id: PROFILE["key"],
-                                                                        account_blocked=lambda _id: list(BLOCKED["coins"])))
+                                                                        account_blocked=lambda _id: list(BLOCKED["coins"]),
+                                                                        account_blocked_all=lambda _id: BLOCKED["all"]))
 
 
 class _Ex:
@@ -1206,6 +1207,82 @@ def test_blocked_coins_survive_restart_via_state_until_the_db_is_readable(monkey
     r2.blocklist.seed(["TRXUSDT"])                             # bot.load_state() faz isso com state['martingale_blocked_pairs']
     assert r2.excluded - r2.drain == {"TRXUSDT"}               # drain já traz a PAIR_BLACKLIST da plataforma (BCH)
 
+
+def test_all_coins_blocked_opens_no_new_cycle_no_fallback_and_open_leg_still_takes_profit(_one_slot_auto, caplog):
+    """Dono bloqueia TODAS (sem teto desde 16/12/26): perna aberta segue até o TP, nada reabre nem adiciona, nenhuma
+    moeda (verde, vermelha ou da env/planilha) entra na vaga, e o runner segue rodando com a vaga vazia."""
+    from trading_bot.services.martingale_pair_score import strategy_universe
+    ex = _Ex(balance=100.0, min_notional=0.5)                  # 1 vaga; sem tickers: universo = as 28 verdes
+    bot, r = _runner(ex)
+    r.tick()
+    ex.price = 98.5
+    r.tick()                                                   # LONG nível 2, SHORT reaberta: escada aberta em ADA
+    caplog.set_level("INFO")
+    BLOCKED["coins"] = strategy_universe(ex)                   # "Bloquear todas"
+    r.blocklist._read_at = -1e9
+    _scored(r, **{b: "green" for b in BLOCKED["coins"]})       # todas verdes: mesmo assim nenhuma é candidata
+    n = len(ex.orders)
+    ex.price = 97.0
+    r.tick()                                                   # cruzou a adição da LONG: nada
+    assert len(ex.orders) == n and list(r.pairs) == ["ADAUSDT"] and r.pairs["ADAUSDT"].legs["LONG"].level == 2
+    ex.price = 96.0                                            # SHORT → TP: fecha e não reabre
+    r.tick()
+    assert ("ADAUSDT", "SHORT", "Martingale TP nível 1") in bot.closed and len(ex.orders) == n
+    _tp_closed_all(ex, r)                                      # LONG também zerou
+    for _ in range(3):
+        r.tick()
+    assert r.pairs == {} and len(ex.orders) == n and r.enabled and not bot.paused   # vaga vazia, sem fallback, sem pausa
+    assert "ADAUSDT bloqueado pelo dono da conta" in caplog.text
+    assert caplog.text.count("nenhuma verde/amarela elegível") == 1                    # vaga vazia: 1 aviso (1×/hora), não 1 por tick
+    r2 = mg.MartingaleRunner(_bot(ex))                         # restart sem par salvo: cai na env (ADA), que está bloqueada
+    r2.bot.martingale = r2
+    assert r2.start()
+    r2.score_cache = r.score_cache
+    r2.tick()
+    assert r2.pairs == {} and len(ex.orders) == n
+
+
+
+def test_all_coins_mark_blocks_coins_outside_the_saved_list_including_new_ones(_one_slot_auto):
+    """Marca "bloquear todas, inclusive as novas": a lista salva tinha só ADA, mas TRX/XRP (entraram depois no universo,
+    verdes) também ficam fora; perna aberta segue até o TP; desligar a marca volta a valer só a lista."""
+    ex = _Ex(balance=100.0, min_notional=0.5)                  # 1 vaga
+    bot, r = _runner(ex)
+    r.tick()                                                   # ADA aberta (LONG + SHORT)
+    BLOCKED.update(coins=["ADA"], all=True)                    # "Bloquear todas" + Salvar quando o universo só tinha ADA
+    r.blocklist._read_at = -1e9
+    _scored(r, TRX="green", XRP="green", ADA="green")
+    n = len(ex.orders)
+    assert "TRXUSDT" in r.excluded and "NEWUSDT" in r.excluded and r.snapshot()["draining"] == ["ADAUSDT"]
+    ex.price = 98.5
+    r.tick()                                                   # LONG cruzou a adição: nada
+    assert len(ex.orders) == n
+    _tp_closed_all(ex, r)
+    for _ in range(2):
+        r.tick()
+    assert r.pairs == {} and len(ex.orders) == n               # TRX/XRP verdes, fora da lista salva: nenhuma entra
+    BLOCKED.update(all=False)                                  # liberou uma moeda: marca desligada, vale a lista
+    r.blocklist._read_at = -1e9
+    r.tick()
+    assert list(r.pairs) in (["TRXUSDT"], ["XRPUSDT"]) and len(ex.orders) > n
+
+
+def test_all_coins_mark_survives_restart_via_state(monkeypatch):
+    from trading_bot.core.bot_state_serde import BotStatePersistence
+
+    ex = _Ex(min_notional=1.0)
+    BLOCKED.update(coins=[], all=True)
+    bot, r = _runner(ex)
+    r.tick()
+    bot.kill_switch = None
+    assert BotStatePersistence(bot).build_payload()["martingale_blocked_all"] is True
+
+    def broken():
+        raise RuntimeError("database is locked")
+    monkeypatch.setattr(mg, "_platform_store", broken)
+    r2 = mg.MartingaleRunner(_bot(ex))
+    r2.blocklist.seed([], True)                                # bot.load_state() com state['martingale_blocked_all']
+    assert "ADAUSDT" in r2.excluded and "NEWUSDT" in r2.excluded
 
 def test_pair_outside_drain_list_behaves_as_before(_drain_ada):
     ex = _Ex(min_notional=1.0)
