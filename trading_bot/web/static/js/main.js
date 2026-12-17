@@ -1875,17 +1875,16 @@
     setView(viewPref, false);
 
     // ───────── Mercado (API pública da Bitget via /api/market/<par>) ─────────
-    // Par = um cartão por moeda da conta (pares ativos do martingale, ou os com posição aberta na conta sem esse snapshot)
-    // + BTC como referência; padrão = 1º par. Os cartões trazem preço, 24h e mini-gráfico (/api/market/mini) e trocam o par.
+    // Par = um cartão por moeda em operação na conta (ovChartSyms, a mesma lista do gráfico da visão geral); padrão = 1º par;
+    // sem moeda em operação, estado vazio (sem BTC nem lista padrão). Os cartões trazem preço, 24h e mini-gráfico (/api/market/mini) e trocam o par.
     // Velas em lightweight-charts (Chart.js não tem candlestick); funding e long/short em Chart.js. Só busca com a página visível.
-    const mk = { tf: '1h', sym: null, pairs: [], active: [], g: null, timer: null, miniTimer: null, data: null, shown: null };   // shown = par+tf já desenhado (1ª vista)
+    const mk = { tf: '1m', sym: null, pairs: [], g: null, timer: null, miniTimer: null, data: null, shown: null };   // shown = par+tf já desenhado (1ª vista)
     function renderMarketPairs(live) {
-        const mp = Object.keys((live && live.martingale && live.martingale.pairs) || {});
-        const active = (mp.length ? mp : [...new Set(((live && live.positions) || []).map(p => p.symbol))]).slice(0, 12);   // máx 12: /api/market/mini
-        const pairs = [...active, 'BTCUSDT'].filter((s, i, a) => a.indexOf(s) === i);
-        const changed = pairs.join() !== mk.pairs.join(); mk.pairs = pairs; mk.active = active;
-        if (!mk.sym || !pairs.includes(mk.sym)) { mk.sym = pairs[0]; if (mk.timer) fetchMarket(); }   // par ativo mudou: segue o novo
-        if (!changed && $('mk-pairs').children.length) return;
+        const pairs = ovChartSyms(live || {}).slice(0, 12);   // máx 12: /api/market/mini
+        const changed = pairs.join() !== mk.pairs.join(); mk.pairs = pairs;
+        $('mk-none').hidden = pairs.length > 0; $$('[data-page="market"] > section').forEach(s => { s.hidden = !pairs.length; });
+        if (!pairs.includes(mk.sym)) { mk.sym = pairs[0] || null; if (mk.sym && mk.timer) fetchMarket(); }   // moeda saiu de operação: segue a 1ª
+        if (!changed) return;
         renderMini(); if (mk.miniTimer) ovFetchMini();   // moeda nova na lista: busca a cotação dela já
     }
     $('mk-pairs').addEventListener('click', (e) => {
@@ -1937,6 +1936,7 @@
     async function fetchMarket() {
         try {
             if (!mk.sym) renderMarketPairs(state.live);
+            if (!mk.sym) return;   // nada em operação: a página mostra o estado vazio
             const r = await fetch(`/api/market/${encodeURIComponent(mk.sym)}?interval=${mk.tf}`, { credentials: 'include' });
             const d = await r.json(); if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
             renderMarket(d);
@@ -2041,8 +2041,10 @@
             if (ov.g) { const key = `${d.symbol}/${d.interval}`; chartFill(ov.g, d.candles || [], ov.shown !== key); ov.shown = key; chartLevels(ov.g, ov.sym); }
         } catch (err) { if (req !== ov.req) return; const e = $('ov-chart-error'); e.textContent = 'Bitget não respondeu: ' + err.message; e.hidden = false; }
     }
+    // cotações do topo e dos cartões: moedas da conta, da estratégia e do Mercado + BTC (faixa de cotações e selo de tendência)
+    function quoteSyms() { return [...new Set([...miniSyms(), ...watchSyms(), ...mk.pairs, 'BTCUSDT'])]; }
     async function ovFetchMini() {
-        const syms = [...new Set([...miniSyms(), ...watchSyms(), ...mk.pairs])]; if (!syms.length) return;
+        const syms = quoteSyms();
         try {
             const r = await fetch(`/api/market/mini?symbols=${encodeURIComponent(syms.join(','))}`, { credentials: 'include' });
             const d = await r.json(); if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
@@ -2082,7 +2084,7 @@
     // Faixa de cotações do topo (todas as páginas): os mesmos pares e dados do /api/market/mini (posições, moedas da
     // estratégia e BTC). Duas cópias da lista para o letreiro rodar sem emenda; a 2ª é aria-hidden.
     function renderTicker() {
-        const syms = [...new Set([...miniSyms(), ...watchSyms(), ...mk.pairs])].filter(x => ov.mini[x] && isNum(ov.mini[x].last));
+        const syms = quoteSyms().filter(x => ov.mini[x] && isNum(ov.mini[x].last));
         $('ticker').hidden = !syms.length; if (!syms.length) return;
         const run = syms.map(x => { const ch = ov.mini[x].change_24h_pct; return `<span class="tk"><b>${esc(coinBase(x))}</b> ${esc(fmt.price(ov.mini[x].last))} <span class="${cls(ch)}">${esc(fmt.pct(ch))}</span></span>`; }).join('');
         $('ticker-track').innerHTML = `<span class="tk-run">${run}</span><span class="tk-run" aria-hidden="true">${run}</span>`;
@@ -2092,7 +2094,7 @@
     let tickKey = '';
     function tickerTick(force) {
         if (ov.miniTimer || mk.miniTimer || !state.live) return;
-        const k = [...miniSyms(), ...watchSyms(), ...mk.pairs].join(); if (force || k !== tickKey) { tickKey = k; ovFetchMini(); }
+        const k = quoteSyms().join(); if (force || k !== tickKey) { tickKey = k; ovFetchMini(); }
     }
     setInterval(() => tickerTick(true), 60000);
     const dropCharts = (prefix) => Object.keys(charts).filter(k => k.startsWith(prefix)).forEach(k => { charts[k].destroy(); delete charts[k]; });
@@ -2101,7 +2103,7 @@
     function renderMini() {
         const syms = mk.pairs, p = palette(), box = $('mk-pairs'); dropCharts('mini-spark-'); box.hidden = !syms.length;
         box.innerHTML = syms.map(sym => { const q = ov.mini[sym] || {}, ch = q.change_24h_pct, on = sym === mk.sym;
-            return `<button type="button" class="asset${on ? ' on' : ''}" role="tab" data-sym="${esc(sym)}" aria-selected="${on}" title="${esc(coinBase(sym))}: preço agora e variação em 24 h">${coinAvatar(sym)}<span class="asset-n"><b>${esc(coinBase(sym))}</b>${mk.active.includes(sym) ? '' : '<small>referência</small>'}</span><span class="asset-v"><b>${fmt.price(q.last)}</b><small class="${cls(ch)}">${isNum(ch) ? `${sgn(ch) >= 0 ? '↗' : '↘'} ${fmt.pct(ch)}` : '—'}</small></span><span class="wspark"><canvas id="mini-spark-${esc(coinBase(sym))}"></canvas></span></button>`; }).join('');
+            return `<button type="button" class="asset${on ? ' on' : ''}" role="tab" data-sym="${esc(sym)}" aria-selected="${on}" title="${esc(coinBase(sym))}: preço agora e variação em 24 h">${coinAvatar(sym)}<span class="asset-n"><b>${esc(coinBase(sym))}</b></span><span class="asset-v"><b>${fmt.price(q.last)}</b><small class="${cls(ch)}">${isNum(ch) ? `${sgn(ch) >= 0 ? '↗' : '↘'} ${fmt.pct(ch)}` : '—'}</small></span><span class="wspark"><canvas id="mini-spark-${esc(coinBase(sym))}"></canvas></span></button>`; }).join('');
         syms.forEach(sym => sparkline(`mini-spark-${coinBase(sym)}`, spark24(sym), sgn((ov.mini[sym] || {}).change_24h_pct) < 0 ? p.bad : p.good));
     }
     function renderWatch() {
