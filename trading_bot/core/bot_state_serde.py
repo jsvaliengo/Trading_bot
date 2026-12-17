@@ -141,6 +141,10 @@ class BotStatePersistence:
             'martingale_pairs': (
                 list(bot.martingale.pairs) if getattr(bot, 'martingale', None) is not None else None
             ),
+            # última moeda inicial do painel já aplicada: escolha diferente no platform.db = troca pedida pelo dono
+            'martingale_start_coins': (
+                bot.martingale.applied_start if getattr(bot, 'martingale', None) is not None else None
+            ),
             # só o /drain de runtime: a PAIR_BLACKLIST vem do config e é unida no boot (não fica presa no state)
             'martingale_drain_pairs': (
                 sorted(bot.martingale.drain - set(config.PAIR_BLACKLIST or []))

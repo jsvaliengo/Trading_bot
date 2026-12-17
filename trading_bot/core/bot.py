@@ -803,6 +803,8 @@ class TradingBot:
                 self.martingale.saved_legs = dict(state['martingale_legs'])
             if getattr(self, 'martingale', None) is not None and state.get('martingale_pairs'):
                 self.martingale.saved_pairs = list(state['martingale_pairs'])
+            if getattr(self, 'martingale', None) is not None and state.get('martingale_start_coins'):
+                self.martingale.applied_start = list(state['martingale_start_coins'])
             if getattr(self, 'martingale', None) is not None and state.get('martingale_drain_pairs'):
                 self.martingale.drain |= set(state['martingale_drain_pairs'])
             if getattr(self, 'martingale', None) is not None and state.get('martingale_blocked_pairs'):

@@ -444,6 +444,12 @@
 .form-card .login-error { margin:0; }
 .secret-box { display:flex; align-items:center; gap:8px; padding:10px 12px; border-radius:var(--radius-card); background:var(--bg-elevated); border:1px dashed var(--border-strong); }
 .secret-box code { font-family:var(--font-mono); font-size:15px; font-weight:600; letter-spacing:.03em; flex:1; word-break:break-all; }
+/* Moeda inicial (aviso de conta sem par): grade de moedas com rádio/caixa; a escolhida ganha a cor de destaque */
+.sc-list { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:6px; max-height:46vh; overflow:auto; }
+.form-fields .sc-item { flex-direction:row; align-items:center; gap:6px; padding:8px 10px; border:1px solid var(--border-strong); border-radius:var(--radius-card); cursor:pointer; font-size:13px; color:var(--text); }
+.form-fields .sc-item input { width:auto; min-height:0; padding:0; margin:0; accent-color:var(--accent-text); }
+.form-fields .sc-item:has(input:checked) { border-color:var(--accent-text); background:var(--accent-soft); }
+.sc-item small { margin-left:auto; }
 @media (max-width: 760px) { .form-fields input, .form-fields select { font-size:16px; } .form-card .modal-actions .btn { flex:1; min-height:44px; } }
 /* Plataforma › Contas: seletor de conta no topo (só com >1 conta) e etiqueta "só leitura" */
 .acct-sel { font:inherit; font-size:12.5px; font-weight:600; color:var(--text); background:var(--bg-elevated); border:1px solid var(--border-strong); border-radius:var(--radius-sm); padding:6px 30px 6px 12px; max-width:170px; cursor:pointer; appearance:none; -webkit-appearance:none;

@@ -396,7 +396,7 @@ def collect_health(bot, summary: Optional[Dict[str, Any]] = None) -> Dict[str, A
         if eq is not None and peak > 0 and (peak - _safe_float(eq)) / peak * 100.0 >= limit:
             reason = f"drawdown ≥ {limit:g}% do pico (regra do forward test)"
         elif bool(getattr(config, "START_PAUSED", False)):
-            reason = "START_PAUSED no .env"
+            reason = "o robô sempre liga pausado; dê play para operar"
         else:
             reason = "pausa manual (dashboard ou Telegram)"
     deploy = _deploy_info()

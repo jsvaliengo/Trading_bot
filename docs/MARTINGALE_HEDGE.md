@@ -26,7 +26,7 @@ desligado** (a env é limitada a 5–25%).
 
 ```
 TRADING_BOT_STRATEGY=martingale_hedge
-TRADING_BOT_MARTINGALE_PAIRS=ADAUSDT          # conjunto inicial/fallback (ver "Seleção automática de pares")
+# sem par default: a moeda inicial é escolhida por conta no painel (ver "Moeda inicial")
 ```
 
 Requisito: conta em **Hedge Mode** (dual-side). O bot já o ativa no setup; se a Binance recusar (há posição
@@ -121,8 +121,15 @@ mesmo sem dashboard aberto; o dashboard lê dele) e, a cada tick, antes de mexer
    (`unknown`/cache vazio) nada muda. Antes da 1ª ordem o par novo recebe `set_leverage` (hedge mode é da conta).
 5. **Cooldown**: a vaga recém-ocupada não troca de novo por `TRADING_BOT_MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES`
    (360); pares iniciais/restaurados não têm cooldown.
-6. **Persistência**: `martingale_pairs` no `bot_state`; no boot prevalece sobre `MARTINGALE_PAIRS` (a env vira
-   o conjunto inicial/fallback). Com `AUTO_PAIRS=false` a env é fixa e o state é ignorado.
+6. **Persistência**: `martingale_pairs` no `bot_state`; no boot prevalece sobre a moeda inicial já aplicada
+   (`martingale_start_coins`). Com `AUTO_PAIRS=false` a moeda inicial fica fixa.
+
+**Moeda inicial** (17/12/26): não há par default (`TRADING_BOT_MARTINGALE_PAIRS` só serve aos scripts de smoke). O dono
+escolhe 1..N moedas (N = vagas da faixa da planilha) no aviso do painel, gravadas em `accounts.start_coins` do
+platform.db (`NULL` = não escolheu). Conta sem escolha e sem par no `bot_state` liga pausada, sem par, o ranking não
+escolhe por ela e o play fica travado (409). Conta que já tinha par no state (ou posição aberta na exchange) segue
+operando igual. Trocar depois: robô pausado e sem posição aberta na moeda atual; o runner aplica em ≤30 s. Todo
+(re)início liga pausado (`START_PAUSED` agora é `true` por padrão).
 7. Cada troca gera log INFO `🎰 Martingale: trocando slot ADAUSDT → BNBUSDT (ADA vermelho: …; BNB verde, 1º no
    ranking)` e a mesma mensagem no Telegram. O dashboard mostra os pares ativos contornados na planilha.
 8. **Saída no zero-a-zero** (`TRADING_BOT_MARTINGALE_RED_EXIT_AT_BREAKEVEN=true`, default): par **vermelho** com
