@@ -404,6 +404,7 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 .orb-leg .lb i { display:block; height:100%; border-radius:2px; background:var(--accent); }
 .orb-leg dl { display:grid; grid-template-columns:repeat(auto-fit, minmax(110px, 1fr)); gap:10px; margin:0; }
 .orb-leg dt { font-size:12px; color:var(--text-muted); } .orb-leg dd { margin:0; font-weight:600; } .orb-leg dd small { color:var(--text-muted); font-weight:500; }
+.orb-leg dd .pa { display:block; margin-top:2px; font-size:12px; font-weight:500; }
 .orb-leg .la { display:flex; gap:8px; margin-top:14px; }
 .orb-leg .la .pr-close { flex:1; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
 .orb-leg .la .pr-close .btn { flex:1; height:36px; border-radius:10px; font-weight:600; background:var(--bg-s3); border:0; box-shadow:inset 0 1px 0 var(--hl2); color:var(--bad); }
@@ -547,9 +548,13 @@ details.card > summary .cs { font-family:var(--font-sans); }
     .orb-hero #kpi-equity { font-size:clamp(34px, 11vw, 48px); }
     .orb-hero #kpi-pnl { font-size:24px; }
     .orb-hero .kpi-v { font-size:18px; }
+    .orb-hero .kpis-top .kpi-row { flex-direction:column; align-items:flex-start; gap:4px; }   /* pílula sempre embaixo do valor: não sobe/desce conforme a largura dos dígitos */
     .orb-hero .kpis-top .kpi-h { padding:12px 12px 0; }
     .orb-hero .kpi-risk .rk-bar { flex-basis:100%; }
     .orbs { grid-template-columns:repeat(3, minmax(0,1fr)); }
+    /* altura fixa a cada poll (senão a quebra de linha segue os dígitos do P&L e a página pula): L e S um embaixo do outro, totais numa linha só */
+    .orb .ol { flex-direction:column; align-items:center; gap:0; } .orb .ol > span { white-space:nowrap; }
+    .orb-key .sp { flex-basis:100%; }
     .orb-grid-w { padding:10px 8px 14px; }
     .orb-det .dh { padding:14px 16px 10px; }
     .orb-leg, .orb-det .leg { margin:0 10px 10px; padding:14px; }

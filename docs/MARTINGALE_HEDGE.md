@@ -26,7 +26,7 @@ desligado** (a env é limitada a 5–25%).
 
 ```
 TRADING_BOT_STRATEGY=martingale_hedge
-TRADING_BOT_MARTINGALE_PAIRS=ADAUSDT          # conjunto inicial/fallback (ver "Seleção automática de pares")
+# sem par default: a moeda inicial é escolhida por conta no painel (ver "Moeda inicial")
 ```
 
 Requisito: conta em **Hedge Mode** (dual-side). O bot já o ativa no setup; se a Binance recusar (há posição
@@ -121,8 +121,15 @@ mesmo sem dashboard aberto; o dashboard lê dele) e, a cada tick, antes de mexer
    (`unknown`/cache vazio) nada muda. Antes da 1ª ordem o par novo recebe `set_leverage` (hedge mode é da conta).
 5. **Cooldown**: a vaga recém-ocupada não troca de novo por `TRADING_BOT_MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES`
    (360); pares iniciais/restaurados não têm cooldown.
-6. **Persistência**: `martingale_pairs` no `bot_state`; no boot prevalece sobre `MARTINGALE_PAIRS` (a env vira
-   o conjunto inicial/fallback). Com `AUTO_PAIRS=false` a env é fixa e o state é ignorado.
+6. **Persistência**: `martingale_pairs` no `bot_state`; no boot prevalece sobre a moeda inicial já aplicada
+   (`martingale_start_coins`). Com `AUTO_PAIRS=false` a moeda inicial fica fixa.
+
+**Moeda inicial** (17/12/26): não há par default (`TRADING_BOT_MARTINGALE_PAIRS` só serve aos scripts de smoke). O dono
+escolhe 1..N moedas (N = vagas da faixa da planilha) no aviso do painel, gravadas em `accounts.start_coins` do
+platform.db (`NULL` = não escolheu). Conta sem escolha e sem par no `bot_state` liga pausada, sem par, o ranking não
+escolhe por ela e o play fica travado (409). Conta que já tinha par no state (ou posição aberta na exchange) segue
+operando igual. Trocar depois: robô pausado e sem posição aberta na moeda atual; o runner aplica em ≤30 s. Todo
+(re)início liga pausado (`START_PAUSED` agora é `true` por padrão).
 7. Cada troca gera log INFO `🎰 Martingale: trocando slot ADAUSDT → BNBUSDT (ADA vermelho: …; BNB verde, 1º no
    ranking)` e a mesma mensagem no Telegram. O dashboard mostra os pares ativos contornados na planilha.
 8. **Saída no zero-a-zero** (`TRADING_BOT_MARTINGALE_RED_EXIT_AT_BREAKEVEN=true`, default): par **vermelho** com
@@ -243,6 +250,8 @@ Long/Short 1st Order Size **3**, Leverage **20**, Stop Loss **180**, Double Firs
 `COINTECH2U_SHEET` sobe de 3 pra **5** e as faixas 300–2.000 sobem **+1 por faixa** (6, 7, 8, 9) até encostar na
 linha 3.000 original (10); banca mínima e nº de moedas inalterados. Em **todas** as linhas vale a regra da planilha
 **stop = 60 × 1ª ordem** (assert no módulo). Os números abaixo (3/180) são a planilha original.
+**Double first por perfil (17/12/26):** Conservador e Moderado seguem a coluna da planilha; o **Agressivo** usa
+double first **ON em todas as faixas** (`ALWAYS_DOUBLE_FIRST` em `services/strategy_profiles.py`).
 
 | Faixa (banca ≥) | 1ª ordem L/S | Stop | Double first | Moedas |
 |---|---|---|---|---|
@@ -251,9 +260,9 @@ linha 3.000 original (10); banca mínima e nº de moedas inalterados. Em **todas
 | 500 | 7 | 420 | ON | 4 |
 | 1.000 | 8 | 480 | ON | 6 |
 | 2.000 | 9 | 540 | ON | 9 |
-| 3.000 | 10 | 600 | OFF | 9 |
-| 4.000 | 12 | 720 | OFF | 10 |
-| 5.000 | 15 | 900 | OFF | 11 |
+| 3.000 | 10 | 600 | OFF (Agressivo: ON) | 9 |
+| 4.000 | 12 | 720 | OFF (Agressivo: ON) | 10 |
+| 5.000 | 15 | 900 | OFF (Agressivo: ON) | 11 |
 | 6.000 | 17 | 1.020 | ON | 11 |
 | 7.000 | 20 | 1.200 | ON | 11 |
 | 8.000 | 21 | 1.260 | ON | 12 |

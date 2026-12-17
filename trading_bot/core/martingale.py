@@ -14,6 +14,7 @@ pullback (análise, IA, TP/SL/trailing por ordem, kill switches, rotação de pa
 from __future__ import annotations
 
 import logging
+import math
 import os
 import time
 from dataclasses import dataclass, field
@@ -98,6 +99,12 @@ def breakeven_price(avg: float, side: str, fee_rate: float) -> float:
     """Preço em que a perna sai no zero-a-zero líquido: média ± taker de ida e volta."""
     f = 2.0 * fee_rate
     return avg * (1 + f) if side == "LONG" else avg * (1 - f)
+
+
+def leg_pnl_at(price: float, avg: float, qty: float, side: str, fee_rate: float) -> float:
+    """P&L líquido da perna (qty em moedas) se sair a mercado em `price`: medido do empate, então já desconta
+    a taker de entrada (a unrealizedPL da Bitget não inclui) e a de saída. Mesma conta da régua do dashboard."""
+    return (price - breakeven_price(avg, side, fee_rate)) * qty * (1 if side == "LONG" else -1)
 
 
 def leg_stop_price(mark: Optional[float], side: str, room_usdt: Optional[float],
@@ -200,7 +207,7 @@ class MartingaleRunner:
         self.stop_usdt: float = config.MARTINGALE_STOP_LOSS_USDT
         self.stop_pct: float = config.MARTINGALE_PORTFOLIO_STOP_PERCENT   # perfis em % trocam este e zeram stop_usdt
         # perfil de estratégia da conta (platform.db; conta 1 no processo principal, worker injeta o id)
-        account_id = int(os.getenv("TRADING_BOT_ACCOUNT_ID", "1") or 1)
+        account_id = self.account_id = int(os.getenv("TRADING_BOT_ACCOUNT_ID", "1") or 1)
         self.profile = AccountProfile(_platform_store, account_id)
         # moedas que o DONO da conta tirou do robô (página Moedas; platform.db, relido a cada 30 s)
         self.blocklist = AccountBlocklist(_platform_store, account_id)
@@ -212,6 +219,13 @@ class MartingaleRunner:
         self.pairs: Dict[str, PairPlan] = {}
         self.saved_legs: Dict[str, Dict[str, Dict[str, Any]]] = {}   # do bot_state, aplicado em start()
         self.saved_pairs: List[str] = []                              # idem: conjunto atual de pares
+        # moeda inicial escolhida pelo dono no painel (platform.db, relida a cada 30 s); sem escolha não há par default
+        self.applied_start: Optional[List[str]] = None   # última escolha já aplicada (bot_state): troca = escolha ≠ esta
+        self.awaiting_start = False                      # sem escolha e sem par herdado: pausado, ranking não escolhe
+        self._choice: Optional[List[str]] = None
+        self._choice_at = -math.inf
+        self._choice_store = None
+        self._choice_warned = False
         # env ∪ state (/drain) ∪ PAIR_BLACKLIST; não abre nem adiciona. Blacklist drena a perna aberta herdada
         # do state/exchange em vez de fechá-la à força; zerada, o par sai e nunca volta (não é candidato).
         self.drain: set = set(config.MARTINGALE_DRAIN_PAIRS or []) | set(config.PAIR_BLACKLIST or [])
@@ -276,7 +290,8 @@ class MartingaleRunner:
                 row: Dict[str, Any] = {"symbol": sym, "side": side, "level": leg.level, "max_levels": c.MARTINGALE_MAX_LEVELS,
                                        "avg_price": None, "quantity": None, "notional": None, "mark_price": None,
                                        "unrealized_pnl_usd": None, "next_add_price": None, "next_add_pct": None,
-                                       "tp_price": None, "tp_pct": None, "breakeven_price": None, "stop_price": None}
+                                       "tp_price": None, "tp_pct": None, "breakeven_price": None, "stop_price": None,
+                                       "tp_pnl_usd": None, "next_add_pnl_usd": None}
                 if pos is not None:
                     avg, qty = float(pos.get("entry_price") or 0), float(pos.get("quantity") or 0)
                     mark = float(pos.get("mark_price") or 0) or None
@@ -292,7 +307,9 @@ class MartingaleRunner:
                                unrealized_pnl_usd=pos.get("unrealized_pnl_usd"),
                                next_add_price=nxt, next_add_pct=_pct_away(nxt, mark), tp_price=tp, tp_pct=_pct_away(tp, mark),
                                breakeven_price=breakeven_price(avg, side, fee) if avg else None,
-                               stop_price=leg_stop_price(mark, side, room, *((qty, oqty) if side == "LONG" else (oqty, qty))))
+                               stop_price=leg_stop_price(mark, side, room, *((qty, oqty) if side == "LONG" else (oqty, qty))),
+                               tp_pnl_usd=leg_pnl_at(tp, avg, qty, side, fee) if tp and qty else None,
+                               next_add_pnl_usd=leg_pnl_at(nxt, avg, qty, side, fee) if nxt and qty else None)
                 legs.append(row)
         out["legs"] = legs
         return out
@@ -317,8 +334,21 @@ class MartingaleRunner:
         self.capital = float(ex.get_account_balance())
         if self.peak <= 0:
             self.peak = float(self.bot.drawdown_equity(self.capital))
-        # state > env: o conjunto escolhido pelo ranking sobrevive ao restart; AUTO_PAIRS=false prende a env
-        symbols = list(self.saved_pairs) if c.MARTINGALE_AUTO_PAIRS and self.saved_pairs else list(c.MARTINGALE_PAIRS or [])
+        # Pares iniciais: escolha NOVA do dono no painel > conjunto do state (conta que já opera; o ranking o mantém)
+        # > nada (aguarda a escolha, pausado). A env MARTINGALE_PAIRS não é mais default. Posição aberta na exchange
+        # entra sempre, pra seguir gerenciada (TP/adições) mesmo fora da escolha.
+        choice = self._start_choice()
+        if choice and (choice != self.applied_start or not self.saved_pairs):
+            symbols, self.applied_start = list(choice), list(choice)
+        else:
+            symbols = list(self.saved_pairs)
+        try:
+            held = [p["symbol"] for p in ex.get_open_positions(force_refresh=True)]
+        except Exception as exc:
+            logger.warning(f"⚠️ Martingale: posições abertas ilegíveis no start ({exc})")
+            held = []
+        symbols = list(dict.fromkeys(symbols + held))
+        self.awaiting_start = not symbols
         self.first_order, self.double_first, self.stop_usdt = (c.MARTINGALE_FIRST_ORDER_USDT, c.MARTINGALE_DOUBLE_FIRST,
                                                                c.MARTINGALE_STOP_LOSS_USDT)
         self.stop_pct = c.MARTINGALE_PORTFOLIO_STOP_PERCENT
@@ -330,14 +360,36 @@ class MartingaleRunner:
             logger.info(f"🎰 Martingale: sizing fixo ({src}) — 1ª ordem ${self.first_order:g} "
                         f"{'notional' if c.MARTINGALE_FIRST_ORDER_IS_NOTIONAL else f'de margem × {c.MARTINGALE_LEVERAGE}x'}"
                         f" = B ${self.base:.2f}{' (1ª ordem dobrada)' if self.double_first else ''}, stop ${self.stop_usdt:g}")
-        else:
-            self.base = base_notional(capital=self.capital, leverage=c.MARTINGALE_LEVERAGE, n_pairs=len(symbols),
-                                      m=c.MARTINGALE_MULTIPLIER, n=c.MARTINGALE_MAX_LEVELS,
-                                      double_first=self.double_first)
         if self.stop_usdt > 0.25 * self.capital:
             logger.warning(f"⚠️ Martingale: STOP_LOSS_USDT ${self.stop_usdt:g} é "
                            f"{self.stop_usdt / max(self.capital, 1e-9) * 100:.0f}% da banca "
                            f"${self.capital:.2f} (acima dos 25% do clamp do stop em %)")
+        self._add_initial(symbols)
+        if symbols and not self.pairs:
+            self._refuse(f"nenhum par cabe na ordem base ${self.base:.2f} com capital ${self.capital:.2f}")
+            return False
+        if self.awaiting_start:
+            self.bot.paused = True
+            logger.warning("⏸️ Martingale: conta sem moeda inicial escolhida — robô pausado até o dono escolher no painel")
+        if c.MARTINGALE_AUTO_PAIRS:
+            # universo relido a cada rodada; os pares ativos entram sempre (vermelho em vaga precisa de score pra trocar)
+            self.score_cache = PairScoreCache(
+                ex, lambda: sorted({b + "USDT" for b in strategy_universe(ex) + sheet_coins(COINTECH2U_RED)} | set(self.pairs)),
+                c.MARTINGALE_SCORE_REFRESH_MINUTES)
+        self.enabled = True
+        logger.info(f"🎰 Martingale: capital ${self.capital:.2f}, ordem base ${self.base:.2f}, "
+                    f"pares {list(self.pairs)}, pico ${self.peak:.2f}")
+        return True
+
+    def _add_initial(self, symbols: List[str]) -> None:
+        """Ocupa as vagas com `symbols` (start ou escolha do dono): sizing por capital divide pelos pares; com sizing
+        fixo a base sobe até a 1ª ordem cobrir o minNotional do par."""
+        c, ex = config, self.bot.exchange
+        fixed = self.first_order > 0
+        if not fixed:
+            self.base = base_notional(capital=self.capital, leverage=c.MARTINGALE_LEVERAGE, n_pairs=len(symbols),
+                                      m=c.MARTINGALE_MULTIPLIER, n=c.MARTINGALE_MAX_LEVELS,
+                                      double_first=self.double_first)
         for sym in symbols:
             if sym in getattr(ex, "missing_symbols", ()):   # 40034 persistido: não repete set-leverage no boot
                 logger.warning(f"⏭️ Martingale: {sym} não existe nesta exchange/ambiente — pulado")
@@ -355,18 +407,43 @@ class MartingaleRunner:
                                f"${min_notional:.2f} (capital ${self.capital:.2f})")
                 continue
             self._add_pair(sym, info, since=0.0)
+
+    def _start_choice(self) -> Optional[List[str]]:
+        """Moedas iniciais do dono ("ADAUSDT") no platform.db, cache de 30 s; None = não escolheu. Banco ilegível mantém
+        a última leitura (avisa 1 vez)."""
+        now = time.monotonic()
+        if now - self._choice_at < 30.0:
+            return self._choice
+        self._choice_at = now
+        try:
+            if self._choice_store is None:
+                self._choice_store = _platform_store()
+            coins = self._choice_store.account_start_coins(self.account_id)
+            self._choice, self._choice_warned = ([b + "USDT" for b in coins] if coins else None), False
+        except Exception as exc:
+            if not self._choice_warned:
+                logger.warning(f"⚠️ Moeda inicial da conta {self.account_id} ilegível ({exc}); mantendo {self._choice}")
+                self._choice_warned = True
+        return self._choice
+
+    def _apply_start_choice(self, busy: set) -> None:
+        """Escolha nova do dono (1ª vez ou troca) vira o conjunto de pares, só com o robô pausado e todos os pares
+        atuais zerados (o painel já exige; posição aberta segue gerenciada até zerar)."""
+        choice = self._start_choice()
+        if not choice or choice == self.applied_start or not self.bot.paused:
+            return
+        if any(s in busy or any(leg.level for leg in p.legs.values()) for s, p in self.pairs.items()):
+            return
+        self.pairs.clear()
+        self._add_initial(choice)
         if not self.pairs:
-            self._refuse(f"nenhum par cabe na ordem base ${self.base:.2f} com capital ${self.capital:.2f}")
-            return False
-        if c.MARTINGALE_AUTO_PAIRS:
-            # universo relido a cada rodada; os pares ativos entram sempre (vermelho em vaga precisa de score pra trocar)
-            self.score_cache = PairScoreCache(
-                ex, lambda: sorted({b + "USDT" for b in strategy_universe(ex) + sheet_coins(COINTECH2U_RED)} | set(self.pairs)),
-                c.MARTINGALE_SCORE_REFRESH_MINUTES)
-        self.enabled = True
-        logger.info(f"🎰 Martingale: capital ${self.capital:.2f}, ordem base ${self.base:.2f}, "
-                    f"pares {list(self.pairs)}, pico ${self.peak:.2f}")
-        return True
+            return   # nada coube/existe: tenta de novo no próximo tick (o log do _add_initial explica)
+        self.applied_start, self.awaiting_start = list(choice), False
+        self._announce(f"moeda inicial escolhida no painel: {', '.join(s[:-4] for s in self.pairs)} (opera quando o dono der play)")
+        try:
+            self.bot.save_state()
+        except Exception as exc:
+            logger.warning(f"⚠️ Martingale: estado não salvo após a escolha da moeda inicial: {exc}")
 
     def _add_pair(self, sym: str, info: Dict[str, Any], *, since: float) -> None:
         """Alavancagem + plano das duas pernas (hedge mode já é da conta, setado em start())."""
@@ -451,7 +528,10 @@ class MartingaleRunner:
             del self.pairs[sym]
             why = "drenado" if sym in self.drain else "bloqueado pelo dono da conta"
             self._announce(f"{sym} {why}: ambas as pernas zeradas, par removido")
-        if c.MARTINGALE_AUTO_PAIRS and not bot.paused and not self.breaker.active:   # defensivo: sem par novo
+        self._apply_start_choice(busy)
+        if self.awaiting_start:
+            bot.paused = True   # sem moeda escolhida: nem /resume do Telegram faz o ranking escolher por ele
+        elif c.MARTINGALE_AUTO_PAIRS and not bot.paused and not self.breaker.active:   # defensivo: sem par novo
             self._rebalance(by_key, equity)   # antes do loop: a base do par novo abre neste tick
         for sym, plan in list(self.pairs.items()):
             try:

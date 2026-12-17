@@ -851,11 +851,13 @@
             const legBox = (l) => {
                 if (legsMode === 'detailed' && posOf(l)) return card(l, false);
                 const pos = posOf(l), flag = pos ? legFlag(l, s.last_balance) : '', long = l.side === 'LONG';
-                const nx = l.level >= l.max_levels ? '<span class="dim">teto da escada</span>' : `${fmt.price(l.next_add_price)} ${pctS(l.next_add_pct)}`;
+                // P&L líquido (taker de ida e volta, calculado no /api/live) se o preço chegar no degrau / no alvo
+                const pa = (v, txt) => pos && isNum(v) ? `<span class="pa ${cls(v)}">${fmt.money(v, { signed: true })} ${txt}</span>` : '';
+                const nx = l.level >= l.max_levels ? '<span class="dim">teto da escada</span>' : `${fmt.price(l.next_add_price)} ${pctS(l.next_add_pct)}${pa(l.next_add_pnl_usd, 'se chegar')}`;
                 return `<div class="orb-leg ${long ? 'long' : 'short'}${flag ? ` flag-${flag}` : ''}">
                     <div class="lh"><span class="tag">${long ? 'Long' : 'Short'}</span>${pos ? `<b class="${cls(pnl(l))}">${fmt.money(pnl(l), { signed: true })}</b>` : '<small class="dim">aguardando entrada</small>'}${flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}: ${l.level}ª entrada</span>` : ''}<span class="stp">Degrau ${l.level} de ${l.max_levels}</span></div>
                     <div class="lb" role="img" aria-label="Escada ${l.level} de ${l.max_levels}"><i style="width:${(l.level / l.max_levels * 100).toFixed(1)}%"></i></div>
-                    <dl><div><dt>Próx. degrau</dt><dd>${nx}</dd></div><div><dt>Alvo</dt><dd>${fmt.price(l.tp_price)} ${pctS(l.tp_pct)}</dd></div>${pos && isNum(pos.leverage) ? `<div><dt>Alavancagem</dt><dd>${pos.leverage}×</dd></div>` : ''}</dl>
+                    <dl><div><dt>Próx. degrau</dt><dd>${nx}</dd></div><div><dt>Alvo</dt><dd>${fmt.price(l.tp_price)} ${pctS(l.tp_pct)}${pa(l.tp_pnl_usd, 'no alvo')}</dd></div>${pos && isNum(pos.leverage) ? `<div><dt>Alavancagem</dt><dd>${pos.leverage}×</dd></div>` : ''}</dl>
                     ${pos ? `<div class="la">${closeCell(pos)}</div>` : ''}</div>`;
             };
             const drain = ls.map(drainBtn).join('');
@@ -1009,6 +1011,8 @@
 
     // Planilha de banca: linha da equity atual destacada, moedas da planilha com as do bot marcadas.
     let sheetTab = null;   // aba escolhida na página Planilha; null = perfil da conta
+    // cartão de perfil clicado (ou Enter/Espaço nele) → perfil da tabela abaixo; o botão "Usar este perfil" não conta
+    const pcardPick = (t, key) => (key === undefined || key === 'Enter' || key === ' ') && !t.closest('button') ? ((t.closest('[data-pcard]') || {}).dataset || {}).pcard || null : null;
     function renderSheet(sh, botPairs) {
         if (!sh) return;
         const eq = state.live && state.live.summary && state.live.summary.last_balance;
@@ -1021,7 +1025,7 @@
         // cartões: 1ª ordem/stop da faixa atual (ou da 1ª faixa, abaixo dela); alavancagem da planilha, 9 níveis
         const row = rows[cur == null ? 0 : cur] || [], ri = cur == null ? 0 : cur;
         const stopTxt = (p) => { const r = p.rows[ri] || {}; return r.stop_pct ? `${r.stop_pct}% do pico` : `$${Number(r.stop_usdt || 0).toLocaleString('pt-BR')} (60× a 1ª ordem)`; };
-        $('profile-cards').innerHTML = profiles.map(p => `<article class="pcard${p.key === mine ? ' on' : ''}" data-pcard="${p.key}">
+        $('profile-cards').innerHTML = profiles.map(p => `<article class="pcard${p.key === mine ? ' on' : ''}${p.key === tab.key ? ' view' : ''}" data-pcard="${p.key}" role="button" tabindex="0" aria-pressed="${p.key === tab.key}" aria-label="Ver a tabela do perfil ${esc(p.name)}">
             <h3>${esc(p.name)}${p.key === mine ? ' <span class="tag admin">Em uso nesta conta</span>' : ''}</h3>
             <p class="pcard-sub">${esc(p.description || '')}</p>
             <ul><li>1ª ordem na sua faixa: <b>${fmt.money((p.rows[ri] || {}).first_order)}</b></li><li>Stop de portfólio: <b>${stopTxt(p)}</b></li><li>Níveis: <b>9</b> · Alavancagem: <b>${esc(String(row[5] ?? 20))}x</b></li></ul>
@@ -1030,6 +1034,7 @@
         $('profile-auto').textContent = profileEl().dataset.profileAuto === '1'
             ? 'Perfil definido automaticamente pela banca (menos de 2.000 USDT = Moderado; 2.000 ou mais = Agressivo). Você pode trocar quando quiser.'
             : 'Perfil escolhido por você.';
+        const dbl = (i) => (tab.rows[i] || {}).double_first ?? rows[i][7];   // double first do perfil (agressivo: ON em tudo)
         const pcell = (i) => { const r = tab.rows[i] || {}; return [r.first_order, r.stop_pct ? `${r.stop_pct}% do pico` : Number(r.stop_usdt).toLocaleString('pt-BR')]; };
         // linha: [rótulo, banca mín., estratégia, 1ª long, 1ª short, alavancagem, stop, double first, moedas]
         $('sheet-sub').textContent = `Banca ${fmt.money(eq)} → ` + (cur == null ? 'abaixo da 1ª faixa (90 USDT)' : `faixa ${fmt.flat(rows[cur][1])} USDT · ${pl(rows[cur][8], 'moeda', 'moedas')}`)
@@ -1044,7 +1049,7 @@
         }
         const maxCoins = Math.max(1, ...rows.map(r => Number(r[8]) || 0));
         $('sheet-table').querySelector('tbody').innerHTML = rows.map((r, i) => `<tr class="${i === cur ? 'cur' : ''}">
-            <td class="idx">${i + 1}</td><td>${esc(r[0])}</td><td class="sans">${esc(tab.name || r[2])}</td><td class="r">${pcell(i)[0] ?? r[3]}</td><td class="r">${pcell(i)[0] ?? r[4]}</td><td class="r">${r[5]}</td><td class="r">${tab.rows.length ? pcell(i)[1] : Number(r[6]).toLocaleString('pt-BR')}</td><td class="sans"><span class="spill ${r[7] ? 'ok' : ''}">${r[7] ? 'ON' : 'OFF'}</span></td><td class="r"><span class="abar"><i style="width:${(Number(r[8]) / maxCoins * 100).toFixed(0)}%"></i></span>${r[8]}</td></tr>`).join('');
+            <td class="idx">${i + 1}</td><td>${esc(r[0])}</td><td class="sans">${esc(tab.name || r[2])}</td><td class="r">${pcell(i)[0] ?? r[3]}</td><td class="r">${pcell(i)[0] ?? r[4]}</td><td class="r">${r[5]}</td><td class="r">${tab.rows.length ? pcell(i)[1] : Number(r[6]).toLocaleString('pt-BR')}</td><td class="sans"><span class="spill ${dbl(i) ? 'ok' : ''}">${dbl(i) ? 'ON' : 'OFF'}</span></td><td class="r"><span class="abar"><i style="width:${(Number(r[8]) / maxCoins * 100).toFixed(0)}%"></i></span>${r[8]}</td></tr>`).join('');
         const bases = new Set((botPairs || []).map(p => String(p).replace(/USDT$/, '')));
         // Score por regras (verde/amarelo/vermelho/cinza=sem dado) com os números no tooltip.
         const scores = sh.scores || {}, cls = { green: 'l', yellow: 'w', red: 's' };
@@ -1518,6 +1523,7 @@
         try { renderLive(l); } catch (err) { console.error('render falhou', err); }
         try { renderCredits(l.credits); } catch (err) { console.error('render dos créditos falhou', err); }
         try { coinsLive(); } catch (err) { console.error('render das moedas falhou', err); }
+        try { renderStartCoin(l.start_coin); } catch (err) { console.error('render da moeda inicial falhou', err); }
         liveAt = Date.now();
         try { renderSummary(); } catch (err) { console.error('render do resumo falhou', err); }
         try { chartSync(); } catch (err) { console.error('linhas do gráfico falharam', err); }
@@ -1678,7 +1684,7 @@
     }
     $$('[data-action]').forEach(btn => btn.addEventListener('click', () => {
         const a = btn.dataset.action;
-        if (a === 'pause') ask('Pausar o bot', 'O bot para de abrir posições novas. As abertas seguem com stop na exchange e saída pelo canal. A pausa é só em memória: um restart (deploy) volta ao estado do .env.', () => postControl('/api/control/pause'));
+        if (a === 'pause') ask('Pausar o bot', 'O bot para de abrir posições novas. As abertas seguem com stop na exchange e saída pelo canal. Todo restart (deploy) também liga o robô pausado.', () => postControl('/api/control/pause'));
         else if (a === 'resume') ask('Retomar o bot', 'O bot volta a abrir posições no próximo fechamento de barra 4h com sinal.', () => postControl('/api/control/resume'));
         else if (a === 'defensive') { const on = !((state.live && state.live.breaker) || {}).manual; ask(on ? 'Ligar modo defensivo' : 'Desligar modo defensivo', on ? 'Sem rodadas novas (base e par novo) até você desligar. Escadas abertas seguem com adições, TP e stop de portfólio.' : 'Volta a abrir rodadas novas. Um freio automático em curso (queda do BTC) continua até o fim do hold.', () => postControl('/api/control/defensive', { on })); }
         else if (a === 'close_all') ask('Fechar todas as posições', 'Envia ordens a mercado fechando todas as posições agora. Isso encerra trades fora da regra do teste e entra na amostra. Confirma?', () => postControl('/api/control/close_all', { reason: 'Dashboard: fechar tudo' }));
@@ -1686,8 +1692,15 @@
 
     // Planilha: abas por perfil e troca do perfil da conta (confirmação; o servidor recusa observador com 403)
     $('sheet-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-ptab]'); if (!b) return; sheetTab = b.dataset.ptab; renderSheet(state.live && state.live.sheet, activePairs()); });
+    for (const ev of ['click', 'keydown']) $('profile-cards').addEventListener(ev, (e) => {
+        const k = pcardPick(e.target, e.key); if (!k) return;
+        if (e.key === ' ') e.preventDefault();
+        sheetTab = k; renderSheet(state.live && state.live.sheet, activePairs());
+        if (e.type === 'keydown') $('profile-cards').querySelector(`[data-pcard="${k}"]`).focus();   // o render troca o nó focado
+    });
     $('profile-cards').addEventListener('click', async (e) => {
         const b = e.target.closest('[data-use-profile]'); if (!b || b.disabled) return;
+        e.stopPropagation();
         const key = b.dataset.useProfile, p = ((state.live && state.live.sheet && state.live.sheet.profiles) || []).find(x => x.key === key) || { name: key, description: '' };
         const id = accountId() || document.body.dataset.accountId;
         // piso do stop do perfil novo com o pico atual vs equity de agora: acima da equity = fecha tudo no próximo tick
@@ -1868,17 +1881,16 @@
     setView(viewPref, false);
 
     // ───────── Mercado (API pública da Bitget via /api/market/<par>) ─────────
-    // Par = um cartão por moeda da conta (pares ativos do martingale, ou os com posição aberta na conta sem esse snapshot)
-    // + BTC como referência; padrão = 1º par. Os cartões trazem preço, 24h e mini-gráfico (/api/market/mini) e trocam o par.
+    // Par = um cartão por moeda em operação na conta (ovChartSyms, a mesma lista do gráfico da visão geral); padrão = 1º par;
+    // sem moeda em operação, estado vazio (sem BTC nem lista padrão). Os cartões trazem preço, 24h e mini-gráfico (/api/market/mini) e trocam o par.
     // Velas em lightweight-charts (Chart.js não tem candlestick); funding e long/short em Chart.js. Só busca com a página visível.
-    const mk = { tf: '1h', sym: null, pairs: [], active: [], g: null, timer: null, miniTimer: null, data: null, shown: null };   // shown = par+tf já desenhado (1ª vista)
+    const mk = { tf: '1m', sym: null, pairs: [], g: null, timer: null, miniTimer: null, data: null, shown: null };   // shown = par+tf já desenhado (1ª vista)
     function renderMarketPairs(live) {
-        const mp = Object.keys((live && live.martingale && live.martingale.pairs) || {});
-        const active = (mp.length ? mp : [...new Set(((live && live.positions) || []).map(p => p.symbol))]).slice(0, 12);   // máx 12: /api/market/mini
-        const pairs = [...active, 'BTCUSDT'].filter((s, i, a) => a.indexOf(s) === i);
-        const changed = pairs.join() !== mk.pairs.join(); mk.pairs = pairs; mk.active = active;
-        if (!mk.sym || !pairs.includes(mk.sym)) { mk.sym = pairs[0]; if (mk.timer) fetchMarket(); }   // par ativo mudou: segue o novo
-        if (!changed && $('mk-pairs').children.length) return;
+        const pairs = ovChartSyms(live || {}).slice(0, 12);   // máx 12: /api/market/mini
+        const changed = pairs.join() !== mk.pairs.join(); mk.pairs = pairs;
+        $('mk-none').hidden = pairs.length > 0; $$('[data-page="market"] > section').forEach(s => { s.hidden = !pairs.length; });
+        if (!pairs.includes(mk.sym)) { mk.sym = pairs[0] || null; if (mk.sym && mk.timer) fetchMarket(); }   // moeda saiu de operação: segue a 1ª
+        if (!changed) return;
         renderMini(); if (mk.miniTimer) ovFetchMini();   // moeda nova na lista: busca a cotação dela já
     }
     $('mk-pairs').addEventListener('click', (e) => {
@@ -1930,6 +1942,7 @@
     async function fetchMarket() {
         try {
             if (!mk.sym) renderMarketPairs(state.live);
+            if (!mk.sym) return;   // nada em operação: a página mostra o estado vazio
             const r = await fetch(`/api/market/${encodeURIComponent(mk.sym)}?interval=${mk.tf}`, { credentials: 'include' });
             const d = await r.json(); if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
             renderMarket(d);
@@ -1948,9 +1961,11 @@
     // Mini-cards, watchlist e gráfico leem a API pública da Bitget (/api/market/mini e /api/market/<par>) só com a página
     // visível; o resto deriva do /api/live (posições, martingale, créditos) e do /api/history (trades fechados).
     const OV_ROTATE_MS = 30000, OV_ROTATE_KEY = 'tradingbot-ov-rotate';   // o gráfico alterna sozinho entre os pares do seletor
-    const ov = { sym: null, tf: '1m', g: null, shown: null, timer: null, miniTimer: null, rotTimer: null, rotate: true, miniKey: '', mini: {}, trades: [] };
+    const ov = { sym: null, tf: '1m', g: null, shown: null, req: 0, timer: null, miniTimer: null, rotTimer: null, rotate: true, miniKey: '', mini: {}, trades: [] };
     // pares ativos do runner; sem snapshot do martingale (worker/só-leitura) os pares com posição aberta, pro seletor do gráfico não ficar vazio
     const activePairs = () => { const l = state.live || {}, mp = Object.keys((l.martingale && l.martingale.pairs) || {}); return mp.length ? mp : [...new Set((l.positions || []).map(p => p.symbol))]; };
+    // moedas do gráfico: só as em operação na conta (pares ativos do martingale + pernas abertas + posições, as fontes dos cards de Posições abertas)
+    const ovChartSyms = (l) => [...new Set([...Object.keys((l.martingale && l.martingale.pairs) || {}), ...((l.martingale && l.martingale.legs) || []).filter(x => isNum(x.quantity) && x.quantity > 0).map(x => x.symbol), ...(l.positions || []).map(p => p.symbol)])];
     const rankedPairs = () => (((state.live && state.live.sheet) || {}).ranking || []).filter(r => !r.sheet_red).map(r => r.symbol);
     // pares com posição aberta (mesmas pernas do anel, drenagem inclusa); sem posição, os pares ativos do runner. Máx 12 (planilha e /api/market/mini)
     const miniSyms = () => { const open = [...new Set((((state.live || {}).martingale || {}).legs || []).filter(l => isNum(l.quantity) && l.quantity > 0).map(l => l.symbol))]; return (open.length ? open : activePairs()).slice(0, 12); };
@@ -1988,17 +2003,25 @@
         tickerTick(false);
     }
     function renderOverviewHist(trades) { ov.trades = trades; renderActivity(); renderTact(); renderPulse(); }
-    // seletor do gráfico: pares ativos (ou os com posição aberta). O gráfico faz parte do cockpit do martingale (ao lado do
+    // seletor do gráfico: só as moedas em operação (sem lista padrão). O gráfico faz parte do cockpit do martingale (ao lado do
     // Controle rápido, com os níveis da escada); na conta sem esse snapshot ele vive na página Mercado, com as moedas.
     function renderOvSyms() {
-        const base = activePairs().length ? activePairs() : miniSyms(), sel = $('ov-sym');
-        const syms = base.length ? ['BTCUSDT', ...base.filter(x => x !== 'BTCUSDT')] : base;   // Mesa: BTC (o termômetro do mercado) primeiro, depois os pares
+        const syms = ovChartSyms(state.live || {}), sel = $('ov-sym');
         if (syms.join() !== Array.from(sel.options).map(o => o.value).join()) sel.innerHTML = syms.map(x => `<option value="${esc(x)}">${esc(coinBase(x))}/USDT</option>`).join('');
-        $('ov-chart-card').hidden = !syms.length || !(state.live && state.live.martingale);   // sem par não há o que desenhar: o card some em vez de ficar vazio
-        if (!ov.sym || !syms.includes(ov.sym)) { ov.sym = syms[0] || null; if (ov.timer) ovFetchChart(); }
+        $('ov-chart-card').hidden = !(state.live && state.live.martingale);
+        $('ov-chart-card').classList.toggle('none', !syms.length); $('ov-chart-empty').hidden = !!syms.length;   // nada em operação: aviso no lugar do gráfico
+        if (!ov.sym || !syms.includes(ov.sym)) { ovSet(syms[0] || null); if (ov.timer) ovFetchChart(); }   // moeda saiu de operação: vai pra 1ª operada
         sel.value = ov.sym || ''; const c = $('ov-coin'); c.textContent = coinBase(ov.sym).slice(0, 1) || '·'; c.style.setProperty('--c', ov.sym ? coinColor(ov.sym) : 'var(--bg-elevated)');
     }
-    const ovPick = () => { ov.sym = $('ov-sym').value; ov.shown = null; renderOvSyms(); ovFetchChart(); };
+    // troca de par: invalida a resposta em voo e limpa velas/preço do par anterior; sem isso o rótulo e as linhas do par novo
+    // ficavam sobre as velas do velho até a resposta chegar (ou até o próximo poll, se ela falhasse)
+    function ovSet(sym) {
+        ov.sym = sym; ov.shown = null; ov.req++;
+        $('ov-price').textContent = $('ov-chg').textContent = '—'; $('ov-chg').className = 'big-d';
+        const g = ov.g; if (!g) return;
+        [g.candles, g.vol, ...g.emas].forEach(x => x.setData([])); g.lines.forEach(x => g.candles.removePriceLine(x)); g.lines = []; g.loaded = false; g.legend.hidden = true;
+    }
+    const ovPick = () => { ovSet($('ov-sym').value); renderOvSyms(); ovFetchChart(); };
     $('ov-sym').addEventListener('change', () => { ovRotate(false); ovPick(); });   // escolha manual desliga a rotação pra não roubar o gráfico
     function ovRotate(on) { ov.rotate = on; const b = $('ov-rotate'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); try { localStorage.setItem(OV_ROTATE_KEY, on ? '1' : '0'); } catch (e) { /* storage bloqueado */ } }
     $('ov-rotate').addEventListener('click', () => ovRotate(!ov.rotate));
@@ -2012,19 +2035,22 @@
     $('ov-expand').addEventListener('click', () => { if (ov.sym) openChart(ov.sym); });
     async function ovFetchChart() {
         if (!ov.sym || $('ov-chart-card').hidden) return;   // card oculto: não gasta chamada na corretora
+        const req = ++ov.req;   // só a última requisição desenha: resposta lenta de outro par/timeframe é descartada
         try {
             const r = await fetch(`/api/market/${encodeURIComponent(ov.sym)}?interval=${ov.tf}`, { credentials: 'include' });
-            const d = await r.json(); if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
-            if (d.symbol !== ov.sym) return;
+            const d = await r.json(); if (req !== ov.req) return;
+            if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
             $('ov-chart-error').hidden = true;
             const t = d.ticker || {};
             $('ov-price').textContent = fmt.price(t.last); $('ov-chg').textContent = isNum(t.change_24h_pct) ? `${sgn(t.change_24h_pct) >= 0 ? '↗' : '↘'} ${fmt.pct(t.change_24h_pct)} (24h)` : '—'; $('ov-chg').className = 'big-d ' + cls(t.change_24h_pct);
             if (!ov.g && window.LightweightCharts) ov.g = buildChart($('ov-chart'));
             if (ov.g) { const key = `${d.symbol}/${d.interval}`; chartFill(ov.g, d.candles || [], ov.shown !== key); ov.shown = key; chartLevels(ov.g, ov.sym); }
-        } catch (err) { const e = $('ov-chart-error'); e.textContent = 'Bitget não respondeu: ' + err.message; e.hidden = false; }
+        } catch (err) { if (req !== ov.req) return; const e = $('ov-chart-error'); e.textContent = 'Bitget não respondeu: ' + err.message; e.hidden = false; }
     }
+    // cotações do topo e dos cartões: moedas da conta, da estratégia e do Mercado + BTC (faixa de cotações e selo de tendência)
+    function quoteSyms() { return [...new Set([...miniSyms(), ...watchSyms(), ...mk.pairs, 'BTCUSDT'])]; }
     async function ovFetchMini() {
-        const syms = [...new Set([...miniSyms(), ...watchSyms(), ...mk.pairs])]; if (!syms.length) return;
+        const syms = quoteSyms();
         try {
             const r = await fetch(`/api/market/mini?symbols=${encodeURIComponent(syms.join(','))}`, { credentials: 'include' });
             const d = await r.json(); if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
@@ -2064,7 +2090,7 @@
     // Faixa de cotações do topo (todas as páginas): os mesmos pares e dados do /api/market/mini (posições, moedas da
     // estratégia e BTC). Duas cópias da lista para o letreiro rodar sem emenda; a 2ª é aria-hidden.
     function renderTicker() {
-        const syms = [...new Set([...miniSyms(), ...watchSyms(), ...mk.pairs])].filter(x => ov.mini[x] && isNum(ov.mini[x].last));
+        const syms = quoteSyms().filter(x => ov.mini[x] && isNum(ov.mini[x].last));
         $('ticker').hidden = !syms.length; if (!syms.length) return;
         const run = syms.map(x => { const ch = ov.mini[x].change_24h_pct; return `<span class="tk"><b>${esc(coinBase(x))}</b> ${esc(fmt.price(ov.mini[x].last))} <span class="${cls(ch)}">${esc(fmt.pct(ch))}</span></span>`; }).join('');
         $('ticker-track').innerHTML = `<span class="tk-run">${run}</span><span class="tk-run" aria-hidden="true">${run}</span>`;
@@ -2074,7 +2100,7 @@
     let tickKey = '';
     function tickerTick(force) {
         if (ov.miniTimer || mk.miniTimer || !state.live) return;
-        const k = [...miniSyms(), ...watchSyms(), ...mk.pairs].join(); if (force || k !== tickKey) { tickKey = k; ovFetchMini(); }
+        const k = quoteSyms().join(); if (force || k !== tickKey) { tickKey = k; ovFetchMini(); }
     }
     setInterval(() => tickerTick(true), 60000);
     const dropCharts = (prefix) => Object.keys(charts).filter(k => k.startsWith(prefix)).forEach(k => { charts[k].destroy(); delete charts[k]; });
@@ -2083,7 +2109,7 @@
     function renderMini() {
         const syms = mk.pairs, p = palette(), box = $('mk-pairs'); dropCharts('mini-spark-'); box.hidden = !syms.length;
         box.innerHTML = syms.map(sym => { const q = ov.mini[sym] || {}, ch = q.change_24h_pct, on = sym === mk.sym;
-            return `<button type="button" class="asset${on ? ' on' : ''}" role="tab" data-sym="${esc(sym)}" aria-selected="${on}" title="${esc(coinBase(sym))}: preço agora e variação em 24 h">${coinAvatar(sym)}<span class="asset-n"><b>${esc(coinBase(sym))}</b>${mk.active.includes(sym) ? '' : '<small>referência</small>'}</span><span class="asset-v"><b>${fmt.price(q.last)}</b><small class="${cls(ch)}">${isNum(ch) ? `${sgn(ch) >= 0 ? '↗' : '↘'} ${fmt.pct(ch)}` : '—'}</small></span><span class="wspark"><canvas id="mini-spark-${esc(coinBase(sym))}"></canvas></span></button>`; }).join('');
+            return `<button type="button" class="asset${on ? ' on' : ''}" role="tab" data-sym="${esc(sym)}" aria-selected="${on}" title="${esc(coinBase(sym))}: preço agora e variação em 24 h">${coinAvatar(sym)}<span class="asset-n"><b>${esc(coinBase(sym))}</b></span><span class="asset-v"><b>${fmt.price(q.last)}</b><small class="${cls(ch)}">${isNum(ch) ? `${sgn(ch) >= 0 ? '↗' : '↘'} ${fmt.pct(ch)}` : '—'}</small></span><span class="wspark"><canvas id="mini-spark-${esc(coinBase(sym))}"></canvas></span></button>`; }).join('');
         syms.forEach(sym => sparkline(`mini-spark-${coinBase(sym)}`, spark24(sym), sgn((ov.mini[sym] || {}).change_24h_pct) < 0 ? p.bad : p.good));
     }
     function renderWatch() {
@@ -2563,6 +2589,41 @@
         formModal({ title, body: html });
         const b = $('secret-copy'); if (b) b.addEventListener('click', async () => { try { await navigator.clipboard.writeText(secret); b.textContent = 'Copiado'; } catch (e) { b.textContent = 'Selecione e copie'; } });
     }
+    // Moeda inicial (sem par default): conta sem escolha abre este aviso (1× por conta nesta aba) e o play fica travado;
+    // depois, "Trocar moeda inicial" no Controle rápido (o servidor exige robô pausado e sem posição na moeda atual).
+    // 1 vaga na faixa = rádio (vals.sc); mais vagas = caixas sc-<MOEDA>.
+    const startCoinsFrom = (vals, slots) => {
+        const c = vals.sc ? [vals.sc] : Object.keys(vals).filter(k => k.startsWith('sc-')).map(k => k.slice(3));
+        if (!c.length) throw new Error('Escolha uma moeda.');
+        if (c.length > slots) throw new Error(slots === 1 ? 'A faixa da sua banca tem 1 vaga: escolha 1 moeda.' : `A faixa da sua banca tem ${slots} vagas: escolha até ${slots} moedas.`);
+        return c;
+    };
+    let startCoinShown = null;
+    function renderStartCoin(sc) {
+        const mine = !!sc && !observer;
+        $('ctl-start-coin').hidden = !mine || sc.needed;
+        if (sc && sc.needed) {
+            $('ctl-resume').disabled = $('btn-resume').disabled = true;
+            $('ctl-resume').title = 'Escolha a moeda inicial antes de dar play';
+        }
+        if (mine && sc.needed && startCoinShown !== String(accountId())) { startCoinShown = String(accountId()); openStartCoin(true); }
+    }
+    async function openStartCoin(first) {
+        const id = accountId() || document.body.dataset.accountId;
+        let d;
+        try { d = await fetch(`/api/accounts/${encodeURIComponent(id)}/start_coins`, { credentials: 'include' }).then(r => r.json()); }
+        catch (e) { d = { ok: false, error: e.message }; }
+        if (!d || !d.ok) return formModal({ title: 'Moeda inicial', hint: esc((d && d.error) || 'Não deu para carregar as moedas.') });
+        const multi = d.slots > 1, cur = new Set(d.chosen || (d.pairs || []).map(coinBase));
+        const label = { green: 'verde', yellow: 'amarelo', red: 'vermelho' }, cl = { green: 'l', yellow: 'w', red: 's' };
+        const body = `<div class="sc-list" role="group" aria-label="Moedas">${d.coins.map(c => `<label class="sc-item"><input type="${multi ? 'checkbox' : 'radio'}" name="${multi ? 'sc-' + esc(c.coin) : 'sc'}" value="${esc(c.coin)}"${cur.has(c.coin) ? ' checked' : ''}><b>${esc(c.coin)}</b>${label[c.color] ? `<span class="side mini ${cl[c.color]}">${label[c.color]}</span>` : ''}${c.rank ? `<small class="dim">${c.rank}º</small>` : ''}</label>`).join('')}</div>`;
+        const hint = (first ? '<b>O robô está pausado e não opera nenhuma moeda até você escolher.</b> ' : 'Só com o robô pausado e sem posição aberta na moeda atual. ')
+            + `Escolha ${multi ? `até ${d.slots} moedas (a faixa da sua banca tem ${d.slots} vagas; as que sobrarem o robô preenche pelo ranking)` : 'a moeda'} em que o robô vai começar. Ele passa a operar quando você der play em Retomar.`;
+        const ok = await formModal({ title: first ? 'Escolha a moeda inicial' : 'Trocar moeda inicial', hint, body, submit: 'Confirmar moeda',
+            onSubmit: (v) => apiPost(`/api/accounts/${encodeURIComponent(id)}/start_coins`, { coins: startCoinsFrom(v, d.slots) }) });
+        if (ok) reqRefresh();
+    }
+    $('ctl-start-coin').addEventListener('click', () => openStartCoin(false));
     const PW_FIELD = (label, hint) => ({ name: 'password', label, type: 'password', autocomplete: 'new-password', hint: hint || 'em branco = o painel gera uma senha e mostra uma vez' });
 
     // Menu do perfil (avatar do topo): abre/fecha com clique, Esc e clique fora; no celular recebe câmbio + tema.

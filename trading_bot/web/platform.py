@@ -190,7 +190,8 @@ class PlatformStore:
                              ("credit_pct", "REAL NOT NULL DEFAULT 20.0"), ("cpf", "TEXT"), ("asaas_customer_id", "TEXT"),
                              ("strategy_profile", "TEXT NOT NULL DEFAULT 'aggressive'"),
                              ("strategy_profile_auto", "INTEGER NOT NULL DEFAULT 1"),
-                             ("blocked_coins", "TEXT NOT NULL DEFAULT ''"), ("blocked_all", "INTEGER NOT NULL DEFAULT 0")):
+                             ("blocked_coins", "TEXT NOT NULL DEFAULT ''"), ("blocked_all", "INTEGER NOT NULL DEFAULT 0"),
+                             ("start_coins", "TEXT")):   # NULL = o dono ainda não escolheu a moeda inicial
                 if col not in acols:
                     self._conn.execute(f"ALTER TABLE accounts ADD COLUMN {col} {ddl}")
             if "strategy_profile_auto" not in acols:   # contas de antes já escolheram: a banca não mexe mais nelas
@@ -429,6 +430,25 @@ class PlatformStore:
         with self._lock, self._conn:
             self._conn.execute("UPDATE accounts SET blocked_coins = ?, blocked_all = ? WHERE id = ?",
                                (",".join(clean), 1 if all_coins else 0, account_id))
+        return clean
+
+    def account_start_coins(self, account_id: int) -> Optional[List[str]]:
+        """Moedas iniciais (bases, ex. "ADA") que o dono escolheu no painel; None = ainda não escolheu. KeyError se a conta
+        não existe."""
+        rows = self._select("SELECT start_coins FROM accounts WHERE id = ?", (account_id,))
+        if not rows:
+            raise KeyError(f"conta {account_id} não existe")
+        raw = rows[0]["start_coins"]
+        return None if raw is None else [c for c in str(raw).split(",") if c]
+
+    def set_account_start_coins(self, account_id: int, coins, universe, slots: int) -> List[str]:
+        """Grava 1..`slots` moedas de `universe` (pair_blocklist.normalize confere formato e universo) e as devolve."""
+        from ..services.pair_blocklist import normalize
+        clean = normalize(coins, universe)
+        if not 1 <= len(clean) <= max(1, int(slots)):
+            raise ValueError(f"escolha de 1 a {max(1, int(slots))} moeda(s)")
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE accounts SET start_coins = ? WHERE id = ?", (",".join(clean), account_id))
         return clean
 
     def set_account_cpf(self, account_id: int, cpf: str) -> None:

@@ -370,6 +370,7 @@ body[data-view="simple"] .page[data-page="overview"] .ov-grid { display:none; }
 .ov-price { margin:8px var(--panel-pad) 4px; gap:8px; } .ov-price b { font-size:18px; font-weight:500; }
 .ov-chart { flex:1; height:300px; min-height:300px; border-radius:0; }
 #ov-chart-error { margin:0 var(--panel-pad); }
+#ov-chart-empty { margin:var(--panel-pad); } #ov-chart-card.none :is(.ov-sym, #ov-tf, #ov-expand, .ov-price, .ov-chart, #ov-chart-error) { display:none; }
 
 /* ───────── Desempenho ───────── */
 #eq-card { display:flex; flex-direction:column; }
@@ -593,7 +594,7 @@ body[data-view="simple"] #sum-card { grid-template-columns:1fr; }
     .book tr.bk-row > td:nth-child(5)::before, .book tr.bk-row > td:nth-child(7)::before { font-family:var(--font-mono); font-size:12px; font-weight:600; margin-right:6px; }
     .book tr.bk-row > td:nth-child(5)::before { content:"LONG"; color:var(--good); } .book tr.bk-row > td:nth-child(7)::before { content:"SHORT"; color:var(--bad); }
     .book tr.bk-row > td.bk-pnl .badge { display:inline-block; margin:0 0 0 6px; }
-    .book td.bk-pair { display:flex !important; align-items:baseline; gap:8px; flex-wrap:wrap; padding-bottom:2px !important; }
+    .book td.bk-pair { display:flex !important; width:auto; align-items:baseline; gap:8px; flex-wrap:wrap; padding-bottom:2px !important; }   /* sem os 120px do desktop: preço+P&L não quebra linha conforme os dígitos do poll (a página pulava) */
     .book td.bk-pair small { display:inline; } .book td.bk-pair .badge { margin:0; }
     .book td.bk-act { display:flex !important; gap:6px; align-items:center; }
     .book tr.bk-row > td:nth-child(11) { justify-content:flex-end; }

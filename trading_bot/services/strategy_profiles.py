@@ -7,6 +7,9 @@ Perfis de estratégia da planilha (decisão do dono, 05/12/26): mesma tabela de 
 | moderate     | planilha                      | 25% da banca (piso = pico × 0,75) |
 | aggressive   | planilha                      | 60 × 1ª ordem (coluna da planilha, como hoje) |
 
+Double first: o da planilha, exceto no agressivo, que é ON em todas as faixas (dono, 17/12/26; a planilha
+desliga em 3.000–5.000).
+
 Default das contas existentes: aggressive (= comportamento atual). Módulo puro, sem Flask/config.
 """
 
@@ -33,6 +36,7 @@ PROFILES: Dict[str, Dict[str, str]] = {
                                   "pode levar boa parte da banca."},
 }
 STOP_PCT = {"conservative": 15.0, "moderate": 25.0}   # ausente = stop em $ da planilha
+ALWAYS_DOUBLE_FIRST = {"aggressive"}   # double first ON em toda faixa (dono, 17/12/26); demais seguem a planilha
 AUTO_PROFILE_THRESHOLD_USDT = 2000.0   # perfil inicial pela banca (dono, 05/12/26): abaixo = moderate, a partir = aggressive
 
 
@@ -56,7 +60,7 @@ def profile_row(profile: str, equity: Optional[float]) -> Optional[Dict[str, Any
         first = max(MIN_FIRST_ORDER_USDT, math.ceil(first / 2))
     pct = STOP_PCT.get(profile)
     return {"profile": profile, "label": label, "min_bank": min_bank, "first_order": float(first),
-            "double_first": bool(double), "coins": coins, "stop_usdt": 0.0 if pct else float(stop), "stop_pct": pct,
+            "double_first": bool(double) or profile in ALWAYS_DOUBLE_FIRST, "coins": coins, "stop_usdt": 0.0 if pct else float(stop), "stop_pct": pct,
             "leverage": lev, "levels": 9, "mult": 2}   # levels/mult: informativos (planilha)
 
 
@@ -71,7 +75,7 @@ def profile_stop_usdt(profile: str, equity: Optional[float]) -> float:
 def profile_tables() -> List[Dict[str, Any]]:
     """As 3 tabelas pro dashboard, linhas alinhadas às de COINTECH2U_SHEET."""
     return [{"key": key, **meta, "stop_pct": STOP_PCT.get(key),
-             "rows": [{k: r[k] for k in ("first_order", "stop_usdt", "stop_pct")}
+             "rows": [{k: r[k] for k in ("first_order", "stop_usdt", "stop_pct", "double_first")}
                       for r in (profile_row(key, row[1]) for row in COINTECH2U_SHEET)]}
             for key, meta in PROFILES.items()]
 
