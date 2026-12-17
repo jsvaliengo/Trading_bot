@@ -729,7 +729,7 @@
     <div class="page" data-page="coins" hidden>
         <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>
         <section class="card" id="coins-card" aria-labelledby="coins-h">
-            <header class="ch card-head"><div><h2 id="coins-h">Moedas{{ info("Aqui você escolhe em quais moedas o robô pode operar nesta conta. Todas começam liberadas. Desmarque as que você não quer: o robô deixa de abrir operações nelas e usa outra moeda no lugar. A escolha é só desta conta.") }}</h2><p class="cs" id="coins-sub">Marcada = o robô pode operar · Desmarcada = o robô não opera · A escolha vale só para esta conta</p></div>
+            <header class="ch card-head"><div><h2 id="coins-h">Moedas{{ info("Aqui você escolhe em quais moedas o robô pode operar nesta conta. Todas começam liberadas. Desligue as que você não quer: o robô deixa de abrir operações nelas e usa outra moeda no lugar. A escolha é só desta conta.") }}</h2><p class="cs" id="coins-sub">Marcada = o robô pode operar · Desmarcada = o robô não opera · A escolha vale só para esta conta</p></div>
                 <span class="tag" id="coins-count" aria-live="polite">—</span></header>
             <p class="cs coins-info" id="coins-info" hidden></p>
             <div class="coins-tools">
@@ -738,6 +738,7 @@
                     <button class="chip on" type="button" role="tab" aria-selected="true" data-cf="all">Todas</button><button class="chip" type="button" role="tab" aria-selected="false" data-cf="on">Liberadas</button><button class="chip" type="button" role="tab" aria-selected="false" data-cf="off">Bloqueadas</button><button class="chip" type="button" role="tab" aria-selected="false" data-cf="used">Em uso agora</button>
                 </div>
                 <button class="btn btn-quiet btn-xs" type="button" id="coins-all" hidden>Liberar todas</button>
+                <button class="btn btn-quiet btn-xs" type="button" id="coins-none" hidden>Bloquear todas</button>
             </div>
             <ul class="coin-list" id="coins-list" aria-label="Moedas que o robô pode operar"><li class="empty">Carregando…</li></ul>
             <p class="empty" id="coins-empty" hidden></p>

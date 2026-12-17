@@ -694,7 +694,14 @@ body[data-view="simple"] .page[data-page="overview"] > :not(#sum-card):not(#repo
 .coin-row label:hover { border-color:var(--border-hover); }
 .coin-row label:has(input:focus-visible) { border-color:var(--accent-text); box-shadow:0 0 0 3px var(--accent-soft); }
 .coin-row label:has(input:disabled) { cursor:default; }
-.coin-row input { flex:none; width:18px; height:18px; accent-color:var(--accent); cursor:inherit; }
+/* interruptor sobre o checkbox nativo (foco, aria e teclado continuam os do input): desligado = contorno + bolinha à
+   esquerda na cor de destaque; ligado = pílula cheia + bolinha branca à direita */
+.coin-row input { -webkit-appearance:none; appearance:none; flex:none; position:relative; width:36px; height:20px; margin:0; border:2px solid var(--accent); border-radius:999px; background:transparent; cursor:inherit; transition:background-color .15s ease; }
+.coin-row input::before { content:""; position:absolute; top:2px; left:2px; width:12px; height:12px; border-radius:50%; background:var(--accent); transition:transform .15s ease, background-color .15s ease; }
+.coin-row input:checked { background:var(--accent); }
+.coin-row input:checked::before { transform:translateX(16px); background:var(--toggle-knob, #fff); }
+.coin-row input:disabled { opacity:.55; }
+@media (prefers-reduced-motion: reduce) { .coin-row input, .coin-row input::before { transition:none; } }
 .coin-row .coin { width:28px; height:28px; font-size:12px; }
 .coin-row-id { flex:1; display:flex; flex-direction:column; gap:2px; min-width:0; line-height:1.25; }
 .coin-row-top { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }

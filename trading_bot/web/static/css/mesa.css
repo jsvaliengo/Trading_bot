@@ -516,6 +516,7 @@ body[data-view="simple"] #sum-card { grid-template-columns:1fr; }
 .coin-list { gap:0 24px; }
 .coin-row .coin { display:none; }
 .coin-row label { min-height:48px; padding:6px 4px; }
+.coin-row input { --toggle-knob:var(--on-accent); }   /* destaque da Mesa é quase branco no escuro: bolinha branca sumiria */
 .coins-save { border-radius:0; border-color:var(--border-strong); }
 #coins-note.ok { background:var(--good-soft); }
 /* P&L: calendário, abas e números */

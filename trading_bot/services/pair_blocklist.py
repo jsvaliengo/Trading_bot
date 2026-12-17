@@ -6,6 +6,8 @@ A lista é POR CONTA e só de exclusão: o ranking continua escolhendo, mas pula
 `accounts.blocked_coins` no platform.db (bases da planilha, ex. "ADA,BNB") e o runner do martingale a
 relê a cada 30 s. Moeda bloqueada = par em drenagem (não abre base, não adiciona nível, nunca é
 candidata, sai da vaga quando as pernas zeram), só que decidida pelo cliente e desfeita por ele.
+`accounts.blocked_all` = "bloquear todas, inclusive as novas": ligada, TODA moeda conta como bloqueada, até a que
+entrar no universo depois de salvar (a lista explícita fica guardada, mas não decide nada).
 """
 
 from __future__ import annotations
@@ -16,21 +18,18 @@ import re
 import time
 from typing import Any, Callable, FrozenSet, Iterable, List, Optional
 
-from .martingale_pair_score import COINTECH2U_GREEN, COINTECH2U_RED, COINTECH2U_SHEET
+from .martingale_pair_score import COINTECH2U_RED
 
 logger = logging.getLogger(__name__)
 
-# Teto de bloqueio: sempre sobram moedas para todas as vagas da maior faixa da planilha, com folga, mesmo no
-# universo mínimo (as verdes da planilha, fallback de strategy_universe). Sem teto, quem bloqueia quase tudo
-# empurra a vaga livre pro "1º vermelho do ranking" (pior risco) e transforma a exclusão numa lista de escolha.
-MAX_BLOCKED = 10
-assert len(COINTECH2U_GREEN) - MAX_BLOCKED >= max(row[8] for row in COINTECH2U_SHEET) + 4, "bloqueio não pode faltar moeda pra faixa"
+# Sem teto (antes 10): o dono pode bloquear todas. Bloqueada nunca é candidata, nem como "1º vermelho" da vaga
+# livre; sem moeda liberada a vaga fica vazia e o robô não abre ciclo novo (não volta pra lista padrão).
 _BASE = re.compile(r"[A-Z0-9]{1,20}")
 
 
 def normalize(coins: Iterable[Any], universe: Optional[Iterable[str]] = None) -> List[str]:
     """Bases válidas, sem repetição, em ordem alfabética. Aceita "ada", "ADAUSDT". ValueError se a moeda é vermelha
-    fixa da planilha, está fora de `universe` (quando dado: a gravação pelo painel) ou se passa de MAX_BLOCKED.
+    fixa da planilha ou está fora de `universe` (quando dado: a gravação pelo painel).
     Sem `universe` (o robô relendo o banco) só confere o formato: o universo muda com o volume."""
     if isinstance(coins, (str, bytes)) or not isinstance(coins, Iterable):
         raise ValueError("lista de moedas inválida")
@@ -42,8 +41,6 @@ def normalize(coins: Iterable[Any], universe: Optional[Iterable[str]] = None) ->
         if not _BASE.fullmatch(base) or base in COINTECH2U_RED or (allowed is not None and base not in allowed):
             raise ValueError(f"moeda fora da estratégia: {str(raw)[:20]!r}")
         wanted.add(base)
-    if len(wanted) > MAX_BLOCKED:
-        raise ValueError(f"no máximo {MAX_BLOCKED} moedas bloqueadas")
     return sorted(wanted)
 
 
@@ -54,12 +51,14 @@ class AccountBlocklist:
     def __init__(self, store_factory: Callable[[], Any], account_id: int, ttl: float = 30.0):
         self._factory, self._store, self.account_id, self.ttl = store_factory, None, account_id, ttl
         self.symbols: FrozenSet[str] = frozenset()
+        self.all = False   # marca "bloquear todas, inclusive as novas"
         self._read_at = -math.inf
         self._warned = False
 
-    def seed(self, symbols: Iterable[Any]) -> None:
+    def seed(self, symbols: Iterable[Any], all_coins: bool = False) -> None:
         """Lista gravada no bot_state: vale até a 1ª leitura do banco (restart com o banco ilegível não libera moeda)."""
         self.symbols = frozenset(str(s) for s in symbols or ())
+        self.all = bool(all_coins)
 
     def get(self) -> FrozenSet[str]:
         now = time.monotonic()
@@ -70,10 +69,11 @@ class AccountBlocklist:
             if self._store is None:
                 self._store = self._factory()
             symbols = frozenset(c + "USDT" for c in normalize(self._store.account_blocked(self.account_id)))
-            if symbols != self.symbols:
-                logger.info(f"🚫 Conta {self.account_id}: moedas bloqueadas pelo dono agora: "
-                            f"{', '.join(sorted(symbols)) or 'nenhuma'}")
-            self.symbols, self._warned = symbols, False
+            every = bool(self._store.account_blocked_all(self.account_id))
+            if symbols != self.symbols or every != self.all:
+                logger.info(f"🚫 Conta {self.account_id}: moedas bloqueadas pelo dono agora: " + (
+                            "todas, inclusive as que entrarem depois" if every else ', '.join(sorted(symbols)) or 'nenhuma'))
+            self.symbols, self.all, self._warned = symbols, every, False
         except Exception as exc:
             if not self._warned:
                 logger.warning(f"⚠️ Moedas bloqueadas da conta {self.account_id} ilegíveis ({exc}); "

@@ -181,14 +181,21 @@ bases da planilha: `ADA,BNB`). É só de **exclusão**: o ranking continua escol
   da vaga livre) e sai de `self.pairs` com ambas as pernas zeradas (`🎰 Martingale: ADAUSDT bloqueado pelo dono da
   conta: ambas as pernas zeradas, par removido`). Perna aberta segue até o TP (ou a saída no zero-a-zero da regra 8).
   Bloquear **não fecha** posição: sair antes é o botão Fechar posição.
-- **Universo e teto**: são bloqueáveis as moedas do universo (`strategy_universe`, mais as já bloqueadas que saíram
-  dele; as vermelhas fixas já não operam e as da `PAIR_BLACKLIST` nem aparecem) e no máximo `MAX_BLOCKED = 10` por
-  conta, para sempre sobrar moeda para as 12 vagas da maior faixa mesmo no fallback de 28. Sem teto a lista
-  viraria uma lista de escolha e empurraria a vaga livre para o 1º vermelho.
+- **Universo, sem teto**: são bloqueáveis as moedas do universo (`strategy_universe`, mais as já bloqueadas que saíram
+  dele; as vermelhas fixas já não operam e as da `PAIR_BLACKLIST` nem aparecem), todas se o dono quiser (o teto de 10
+  caiu em 16/12/2026). Com todas bloqueadas as vagas ficam vazias e o robô não abre ciclo novo: não há volta para a
+  lista padrão (env/planilha), pernas abertas seguem até o TP. A lista é de moedas: moeda que **entrar** no universo
+  depois (volume subiu) nasce liberada, **exceto** com a marca abaixo.
+- **Marca "bloquear todas, inclusive as novas"** (`accounts.blocked_all`, mesmo registro; conta de antes da coluna =
+  desligada): ligada, `excluded` vira "todo símbolo" (`_ALL_SYMBOLS`, `in` sempre verdadeiro), então nenhuma moeda abre
+  base nem adiciona nível, nem a que entrar no universo depois de salvar; pernas abertas seguem até o TP. A lista
+  explícita continua gravada, mas não decide nada enquanto a marca estiver ligada. Liga só pelo "Bloquear todas" do
+  painel; liberar qualquer moeda desliga a marca e grava a lista explícita.
 - **Aplicação**: o runner relê o banco a cada 30 s (conta 1 no processo principal, workers pelo
   `TRADING_BOT_ACCOUNT_ID`); desbloquear devolve a moeda ao ranking na leitura seguinte. Falha de leitura mantém a
-  última lista; ela também é gravada em `martingale_blocked_pairs` no `bot_state`, então um restart com o banco
-  ilegível não libera moeda. `snapshot()["draining"]` inclui as bloqueadas (o painel as rotula "bloqueada").
+  última lista; ela também é gravada em `martingale_blocked_pairs` (a marca em `martingale_blocked_all`) no
+  `bot_state`, então um restart com o banco ilegível não libera moeda. `snapshot()["draining"]` inclui as bloqueadas
+  (o painel as rotula "bloqueada").
 - Com `MARTINGALE_AUTO_PAIRS=false` a moeda bloqueada sai da lista fixa e **ninguém entra no lugar**.
 - Rotas e painel: `docs/PLATAFORMA.md` §9.
 

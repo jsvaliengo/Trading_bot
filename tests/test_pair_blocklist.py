@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from trading_bot.services.martingale_pair_score import COINTECH2U_GREEN, COINTECH2U_RED, COINTECH2U_SHEET
-from trading_bot.services.pair_blocklist import MAX_BLOCKED, AccountBlocklist, normalize
+from trading_bot.services.martingale_pair_score import COINTECH2U_GREEN, COINTECH2U_RED
+from trading_bot.services.pair_blocklist import AccountBlocklist, normalize
 
 UNIVERSE = sorted(COINTECH2U_GREEN) + ["BTC", "PEPE"]   # universo dinâmico: qualquer perpétuo com volume
 
@@ -25,11 +25,8 @@ def test_normalize_rejects_coins_outside_the_strategy_and_non_lists(bad):
         normalize(bad, UNIVERSE)
 
 
-def test_normalize_caps_the_list_so_every_sheet_row_still_has_coins():
-    with pytest.raises(ValueError, match=f"no máximo {MAX_BLOCKED}"):
-        normalize(UNIVERSE[:MAX_BLOCKED + 1], UNIVERSE)
-    # sobra moeda pra maior faixa mesmo no universo mínimo (fallback = verdes da planilha)
-    assert len(COINTECH2U_GREEN) - MAX_BLOCKED > max(row[8] for row in COINTECH2U_SHEET)
+def test_normalize_has_no_cap_the_owner_can_block_every_coin():
+    assert normalize(UNIVERSE, UNIVERSE) == sorted(UNIVERSE)                  # todas: sem teto (era 10)
     assert not set(COINTECH2U_GREEN) & set(COINTECH2U_RED)
 
 
@@ -42,7 +39,7 @@ def test_account_blocklist_reads_with_ttl_and_keeps_last_list_on_failure(caplog)
             raise RuntimeError("database is locked")
         return list(db["coins"])
 
-    bl = AccountBlocklist(lambda: SimpleNamespace(account_blocked=account_blocked), 7, ttl=30.0)
+    bl = AccountBlocklist(lambda: SimpleNamespace(account_blocked=account_blocked, account_blocked_all=lambda _id: False), 7, ttl=30.0)
     assert bl.get() == {"ADAUSDT"} and bl.get() == {"ADAUSDT"} and db["reads"] == 1   # cache: uma leitura
     db["coins"] = ["ADA", "BNB"]
     assert bl.get() == {"ADAUSDT"}                                                    # ainda dentro do TTL
@@ -69,4 +66,17 @@ def test_account_blocklist_seed_holds_until_first_successful_read():
     bl.seed(["TRXUSDT"])
     assert bl.get() == {"TRXUSDT"}
     bl.seed(None)
-    assert bl.symbols == frozenset()
+    assert bl.symbols == frozenset() and bl.all is False
+    bl.seed([], True)                                          # marca salva no bot_state também segura o restart
+    bl.get()
+    assert bl.all is True
+
+
+def test_account_blocklist_reads_the_all_coins_mark():
+    db = {"all": True}
+    bl = AccountBlocklist(lambda: SimpleNamespace(account_blocked=lambda _id: ["ADA"], account_blocked_all=lambda _id: db["all"]), 1)
+    assert bl.get() == {"ADAUSDT"} and bl.all is True
+    db["all"] = False                                          # liberou uma moeda: a marca desliga
+    bl._read_at = -1e9
+    bl.get()
+    assert bl.all is False

@@ -175,6 +175,16 @@ class PairPlan:
     since: float = 0.0        # epoch em que ocupou a vaga (cooldown de troca); 0 = par inicial
 
 
+class _AllSymbols(frozenset):
+    """`in` sempre verdadeiro: marca "bloquear todas, inclusive as novas" (vale até pra moeda que entrar depois)."""
+
+    def __contains__(self, _symbol: object) -> bool:
+        return True
+
+
+_ALL_SYMBOLS = _AllSymbols()
+
+
 # ───────────────────────── runner ao vivo ─────────────────────────
 class MartingaleRunner:
     """Uma passada por tick do monitor: stop de portfólio primeiro, depois por par e
@@ -229,14 +239,15 @@ class MartingaleRunner:
     def excluded(self) -> set:
         """Pares fora de operação: drenagem do operador ∪ bloqueio do dono da conta. A regra é a mesma pros dois
         (sem base, sem adição, nunca candidato, sai da vaga com as pernas zeradas); muda só quem decide e desfaz."""
-        return self.drain | self.blocklist.get()
+        blocked = self.blocklist.get()
+        return _ALL_SYMBOLS if self.blocklist.all else self.drain | blocked
 
     def snapshot(self) -> Dict[str, Any]:
         c = config
         return {
             "enabled": self.enabled, "base_notional": self.base, "capital": self.capital,
             "peak_equity": self.peak, "portfolio_stops": self.stops,
-            "draining": sorted(self.excluded & set(self.pairs)),   # inclui as bloqueadas pelo dono (o painel as rotula pelo blocked_coins do /api/live)
+            "draining": sorted(s for s in self.pairs if s in self.excluded),   # inclui as bloqueadas pelo dono (o painel as rotula pelo blocked_coins do /api/live)
             "pairs": {s: {side: {k: getattr(leg, k) for k in LEG_STATE} for side, leg in p.legs.items()}
                       for s, p in list(self.pairs.items())},   # list(): o dashboard lê noutra thread
             "params": {
