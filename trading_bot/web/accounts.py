@@ -29,7 +29,7 @@ from ..core.martingale import portfolio_stop_floor
 from ..services.martingale_pair_score import COINTECH2U_RED, rank_pairs, rank_score, strategy_universe
 from ..services.strategy_profiles import PROFILES, default_profile_for, profile_row
 from . import auth, credits, fx, worker_supervisor
-from .data import collect_summary
+from .data import _pair_scores, collect_summary
 from .auth import admin_required, login_required
 from .platform import ENVIRONMENTS
 
@@ -286,13 +286,12 @@ def _check_and_auto_profile(store, account_id: int, result: Dict[str, Any]) -> N
 
 
 def _process_scores() -> Dict[str, Any]:
-    """Score das moedas calculado pelo runner de um bot DESTE processo (dado público de mercado, igual pra toda
-    conta). Sem runner com seleção automática devolve vazio: a página Moedas lista sem a avaliação, em vez de
-    subir uma thread de score só pra ela."""
+    """Score das moedas de um bot DESTE processo com runner do martingale (dado público de mercado, igual pra toda
+    conta): a mesma fonte da Planilha (data._pair_scores), inclusive quando o runner não montou o cache dele
+    (start recusado, ex. banca zerada). Sem runner devolve vazio: a página Moedas lista sem a avaliação."""
     for bot in current_app.config["BOTS"].values():
-        cache = getattr(getattr(bot, "martingale", None), "score_cache", None)
-        if cache is not None:
-            return cache.get()
+        if getattr(bot, "martingale", None) is not None:
+            return _pair_scores(bot)
     return {"scores": {}, "updated_at": None}
 
 

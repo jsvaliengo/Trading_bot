@@ -6,9 +6,9 @@ const fs = require('fs');
 const path = require('path');
 
 const main = fs.readFileSync(path.join(__dirname, '../../trading_bot/web/static/js/main.js'), 'utf8');
-const names = ['coinMatch', 'coinsPending', 'listPt', 'coinsList', 'COINS_ALL_MSG', 'coinsPayload', 'coinsSaved'];
+const names = ['coinMatch', 'coinsPending', 'listPt', 'coinsList', 'COINS_ALL_MSG', 'coinsPayload', 'coinsSaved', 'coinsOrder'];
 const src = names.map(n => main.match(new RegExp(`const ${n} = [^\\n]+;\\n`))[0]).join('');
-const { coinMatch, coinsPending, listPt, coinsList, COINS_ALL_MSG, coinsPayload, coinsSaved } = new Function(`${src}return { ${names.join(', ')} };`)();
+const { coinMatch, coinsPending, listPt, coinsList, COINS_ALL_MSG, coinsPayload, coinsSaved, coinsOrder } = new Function(`${src}return { ${names.join(', ')} };`)();
 
 // busca: ignora caixa, espaços e o sufixo USDT; vazio mostra tudo
 assert.ok(coinMatch('ADA', '') && coinMatch('ADA', null) && coinMatch('ADA', '   '));
@@ -48,3 +48,11 @@ assert.ok(/if \(cb\.checked\) \{ coinsSt\.draft\.delete\(cb\.dataset\.coin\); co
 assert.ok(main.includes('coinsPayload(coinsSt.draft, coinsSt.draftAll)'));
 
 console.log('ok');
+
+// ordem = prioridade do robô: em uso primeiro, depois o ranking; sem nota no fim; empate de rank em ordem alfabética
+const C = (coin, rank) => ({ coin, rank });
+const ranked = [C('ZEC', null), C('ADA', 3), C('XRP', 1), C('BNB', undefined), C('TRX', 2), C('LTC', 2), C('SOL', 5), C('AAVE', null)];
+assert.deepStrictEqual(ranked.slice().sort(coinsOrder(S('SOL'))).map(c => c.coin), ['SOL', 'XRP', 'LTC', 'TRX', 'ADA', 'AAVE', 'BNB', 'ZEC']);
+assert.deepStrictEqual(ranked.slice().sort(coinsOrder(S())).map(c => c.coin), ['XRP', 'LTC', 'TRX', 'ADA', 'SOL', 'AAVE', 'BNB', 'ZEC']);
+// duas em uso: entre elas também vale o ranking
+assert.deepStrictEqual(ranked.slice().sort(coinsOrder(S('ZEC', 'ADA'))).map(c => c.coin).slice(0, 2), ['ADA', 'ZEC']);
