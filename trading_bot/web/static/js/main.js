@@ -846,11 +846,13 @@
             const legBox = (l) => {
                 if (legsMode === 'detailed' && posOf(l)) return card(l, false);
                 const pos = posOf(l), flag = pos ? legFlag(l, s.last_balance) : '', long = l.side === 'LONG';
-                const nx = l.level >= l.max_levels ? '<span class="dim">teto da escada</span>' : `${fmt.price(l.next_add_price)} ${pctS(l.next_add_pct)}`;
+                // P&L líquido (taker de ida e volta, calculado no /api/live) se o preço chegar no degrau / no alvo
+                const pa = (v, txt) => pos && isNum(v) ? `<span class="pa ${cls(v)}">${fmt.money(v, { signed: true })} ${txt}</span>` : '';
+                const nx = l.level >= l.max_levels ? '<span class="dim">teto da escada</span>' : `${fmt.price(l.next_add_price)} ${pctS(l.next_add_pct)}${pa(l.next_add_pnl_usd, 'se chegar')}`;
                 return `<div class="orb-leg ${long ? 'long' : 'short'}${flag ? ` flag-${flag}` : ''}">
                     <div class="lh"><span class="tag">${long ? 'Long' : 'Short'}</span>${pos ? `<b class="${cls(pnl(l))}">${fmt.money(pnl(l), { signed: true })}</b>` : '<small class="dim">aguardando entrada</small>'}${flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}: ${l.level}ª entrada</span>` : ''}<span class="stp">Degrau ${l.level} de ${l.max_levels}</span></div>
                     <div class="lb" role="img" aria-label="Escada ${l.level} de ${l.max_levels}"><i style="width:${(l.level / l.max_levels * 100).toFixed(1)}%"></i></div>
-                    <dl><div><dt>Próx. degrau</dt><dd>${nx}</dd></div><div><dt>Alvo</dt><dd>${fmt.price(l.tp_price)} ${pctS(l.tp_pct)}</dd></div>${pos && isNum(pos.leverage) ? `<div><dt>Alavancagem</dt><dd>${pos.leverage}×</dd></div>` : ''}</dl>
+                    <dl><div><dt>Próx. degrau</dt><dd>${nx}</dd></div><div><dt>Alvo</dt><dd>${fmt.price(l.tp_price)} ${pctS(l.tp_pct)}${pa(l.tp_pnl_usd, 'no alvo')}</dd></div>${pos && isNum(pos.leverage) ? `<div><dt>Alavancagem</dt><dd>${pos.leverage}×</dd></div>` : ''}</dl>
                     ${pos ? `<div class="la">${closeCell(pos)}</div>` : ''}</div>`;
             };
             const drain = ls.map(drainBtn).join('');
