@@ -370,6 +370,7 @@ body[data-view="simple"] .page[data-page="overview"] .ov-grid { display:none; }
 .ov-price { margin:8px var(--panel-pad) 4px; gap:8px; } .ov-price b { font-size:18px; font-weight:500; }
 .ov-chart { flex:1; height:300px; min-height:300px; border-radius:0; }
 #ov-chart-error { margin:0 var(--panel-pad); }
+#ov-chart-empty { margin:var(--panel-pad); } #ov-chart-card.none :is(.ov-sym, #ov-tf, #ov-expand, .ov-price, .ov-chart, #ov-chart-error) { display:none; }
 
 /* ───────── Desempenho ───────── */
 #eq-card { display:flex; flex-direction:column; }
