@@ -1079,6 +1079,7 @@ def test_follow_sheet_off_or_equity_below_first_row_keeps_env(_env_profile, monk
 
 def test_follow_sheet_double_first_off_in_upper_row_keeps_open_ladder_and_applies_to_new_cycle(_env_profile, monkeypatch):
     monkeypatch.setattr(config, "MARTINGALE_FOLLOW_SHEET", True)
+    PROFILE["key"] = "moderate"                                            # agressivo é double ON em toda faixa
     ex = _Ex(balance=2000.0, min_notional=5.0)
     r = mg.MartingaleRunner(_bot(ex))
     assert r.start() and (r.base, r.double_first) == (180.0, True)        # faixa 2.000: 9 × 20x, dobrada
@@ -1087,13 +1088,22 @@ def test_follow_sheet_double_first_off_in_upper_row_keeps_open_ladder_and_applie
     ex.balance = 3000.0                                                    # faixa 3.000: 10 × 20x, SEM double
     ex.price = 98.5
     r.tick()
-    assert (r.base, r.double_first, r.stop_usdt) == (200.0, False, 600.0)
+    assert (r.base, r.double_first, r.stop_pct) == (200.0, False, 25.0)  # moderado: stop em % da banca
     add = [o for o in ex.orders if o["position_side"] == "LONG"][-1]
     assert add["quantity"] == pytest.approx(round(360 / 98.5, 2))         # nível 1 = 2 × 180 (base da escada aberta)
     _tp_closed_all(ex, r)
     ex.price = 100.0
     r.tick()
     assert [o["quantity"] for o in ex.orders[-2:]] == [pytest.approx(2.0)] * 2   # ciclo novo: 200, 1ª ordem simples
+
+
+def test_follow_sheet_aggressive_keeps_double_first_in_3000_band(_env_profile, monkeypatch):
+    monkeypatch.setattr(config, "MARTINGALE_FOLLOW_SHEET", True)
+    ex = _Ex(balance=3000.0, min_notional=5.0)
+    r = mg.MartingaleRunner(_bot(ex))
+    assert r.start() and (r.base, r.double_first, r.stop_usdt) == (200.0, True, 600.0)
+    r.tick()
+    assert [o["quantity"] for o in ex.orders] == [pytest.approx(4.0)] * 2  # 1ª ordem dobrada: 2 × 200 @ 100
 
 
 def test_follow_sheet_old_state_without_leg_base_falls_back_to_runner_base(_env_profile, monkeypatch):
