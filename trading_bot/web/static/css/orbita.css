@@ -551,6 +551,15 @@ details.card > summary .cs { font-family:var(--font-sans); }
     .orb-hero .kpis-top .kpi-row { flex-direction:column; align-items:flex-start; gap:4px; }   /* pílula sempre embaixo do valor: não sobe/desce conforme a largura dos dígitos */
     .orb-hero .kpis-top .kpi-h { padding:12px 12px 0; }
     .orb-hero .kpi-risk .rk-bar { flex-basis:100%; }
+    .orb-hero .rk-rows { flex-basis:100%; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:6px 12px; }   /* 2×2 fixo: a quebra não segue os dígitos do stop/faltam */
+    .orb-hero .kpis-top .kpi-h .kpi-l { display:block; } .orb-hero .kpis-top .kpi-l .info { margin-left:4px; vertical-align:-2px; }   /* "i" segue o fim do rótulo quando ele quebra */
+    /* fora do Início só saldo e hoje ficam (shell.css): 2 colunas, não as 4 do desktop, onde o saldo invadia o "hoje" */
+    body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpis-top { grid-template-columns:repeat(2, minmax(0,1fr)); grid-template-areas:"eq pnl" "rk rk"; padding:14px 16px; }
+    body[data-page-now]:not([data-page-now="overview"]) .orb-hero :is(#kpi-equity, #kpi-pnl) { font-size:22px; }
+    body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpis-top > .kpi:has(#kpi-equity) .kpi-h { padding:0 12px 0 0; }
+    body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpis-top > .kpi:has(#kpi-equity) .kpi-l { font-size:13px; }
+    body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpis-top > .kpi:has(#kpi-pnl) .kpi-h { padding:0 0 0 12px; }
+    body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-risk { margin-top:12px; }
     .orbs { grid-template-columns:repeat(3, minmax(0,1fr)); }
     /* altura fixa a cada poll (senão a quebra de linha segue os dígitos do P&L e a página pula): L e S um embaixo do outro, totais numa linha só */
     .orb .ol { flex-direction:column; align-items:center; gap:0; } .orb .ol > span { white-space:nowrap; }
