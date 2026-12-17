@@ -2335,7 +2335,8 @@ def test_navigation_one_name_per_page_title_tabbar_and_compact_balance():
     assert '<div class="asset-row mk-pairs" role="tablist"' in market and 'id="mini-assets"' not in html and "$('mini-assets')" not in js
     mini = js.split("function renderMini(")[1].split("function renderWatch(")[0]
     assert "const syms = mk.pairs," in mini and '<button type="button" class="asset${on ? \' on\' : \'\'}" role="tab" data-sym="${esc(sym)}"' in mini
-    assert "$('ov-chart-card').hidden = !syms.length || !(state.live && state.live.martingale);" in js
+    # sem moeda em operação o card fica com o aviso no lugar do gráfico (não some nem cai numa lista padrão)
+    assert "$('ov-chart-card').hidden = !(state.live && state.live.martingale);" in js and 'id="ov-chart-empty"' in html
     assert "if (!ov.sym || $('ov-chart-card').hidden) return;" in js
     assert "ovFetchMini(); mk.miniTimer = setInterval(ovFetchMini, 60000);" in js and "...watchSyms(), ...mk.pairs]" in js
 
