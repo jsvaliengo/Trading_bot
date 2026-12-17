@@ -56,6 +56,7 @@
         <div class="nav-group" data-group="main" aria-label="Painel"><p class="nav-h">Painel</p>
             <a class="nav-item" href="#overview" data-page="overview" title="Início"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>Início</span></a>
             <a class="nav-item" href="#pnl" data-page="pnl" title="P&amp;L"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 4 5-7 4 4"/></svg><span>P&amp;L</span></a>
+            <a class="nav-item" href="#tax" data-page="tax" title="Relatório Impostos"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9.5 14l5-5M9.5 9h.01M14.5 14h.01"/></svg><span>Relatório Impostos</span></a>
             <a class="nav-item" href="#sheet" data-page="sheet" title="Estratégia"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M15 10v10"/></svg><span>Estratégia</span></a>
             <a class="nav-item" href="#coins" data-page="coins" title="Moedas"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16 9.5"/></svg><span>Moedas</span></a>
             <a class="nav-item" href="#sim" data-page="sim" title="Simulações"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 4 3 5-7"/></svg><span>Simulações</span></a>
@@ -799,6 +800,53 @@
             </div>
             <div class="pager" id="fills-pager" hidden><button class="btn btn-quiet btn-xs" id="fills-prev">‹ Anterior</button><span class="pg-info" id="fills-page">—</span><button class="btn btn-quiet btn-xs" id="fills-next">Próxima ›</button></div>
             <p class="empty" id="fills-error" hidden></p>
+        </section>
+    </div>
+
+    <!-- Relatórios › Relatório Impostos (/api/tax_report): resultado da conta REAL em R$ pela PTAX do dia, mês a mês. Prévia: não calcula imposto -->
+    <div class="page" data-page="tax" hidden>
+        <section class="card" id="tax-card" aria-labelledby="tax-h">
+            <header class="ch card-head"><div><h2 id="tax-h">Resultado do ano <span class="tag warn" id="tax-tag">Prévia</span>{{ info("Quanto a conta real ganhou e perdeu no ano, em reais. O total do ano é o número principal; os meses abaixo são o detalhe. Serve para conferir com o contador: a página não calcula imposto devido.") }}</h2><p class="cs" id="tax-sub">Só a conta real, em reais pela cotação oficial do dólar no dia de cada lançamento</p></div>
+                <form class="filters tax-year" id="tax-form"><label>Ano <select id="tax-year"></select></label></form></header>
+            <p class="banner tax-alert" id="tax-alert" role="status" hidden></p>
+            <div class="kpis tax-kpis" id="tax-kpis"></div>
+            <p class="empty" id="tax-error" hidden></p>
+        </section>
+        <section class="card" id="tax-months-card" aria-labelledby="tax-months-h" hidden>
+            <header class="ch card-head"><div><h2 id="tax-months-h">Mês a mês{{ info("Valores em reais. Completo: temos todos os lançamentos do mês. Parcial: falta um pedaço do extrato. Em andamento: o mês ainda não terminou. Sem dados: a corretora já não informava esse período quando começamos a guardar.") }}</h2><p class="cs" id="tax-months-sub">Valores em reais</p></div>
+                <div class="tax-dl"><a class="btn btn-quiet btn-xs" id="tax-csv" href="/api/tax_report?format=csv" download>Baixar meses (CSV)</a><a class="btn btn-quiet btn-xs" id="tax-entries" href="/api/tax_report?format=entries" download>Baixar lançamentos (CSV)</a></div></header>
+            <div class="table-scroll">
+                <table class="table" id="tax-table">
+                    <thead><tr><th scope="col">Mês</th><th scope="col">Situação</th><th scope="col" class="r">Ganhos</th><th scope="col" class="r">Perdas</th><th scope="col" class="r">Taxas</th><th scope="col" class="r">Financ. pago</th><th scope="col" class="r">Financ. recebido</th><th scope="col" class="r">Ganhos menos perdas</th><th scope="col" class="r">Com taxas e financ.</th></tr></thead>
+                    <tbody></tbody>
+                    <tfoot></tfoot>
+                </table>
+            </div>
+        </section>
+        <section class="card" id="tax-out-card" aria-labelledby="tax-out-h" hidden>
+            <header class="ch card-head"><div><h2 id="tax-out-h">Fora da conta{{ info("Transferência é o seu dinheiro mudando de carteira dentro da corretora, então não é ganho nem perda. Créditos são o que você pagou à plataforma para usar o robô.") }}</h2><p class="cs">Mostrado só para informação: nada daqui entra nos resultados acima</p></div></header>
+            <dl class="kvl" id="tax-out"></dl>
+        </section>
+        <section class="two tax-notes">
+            <section class="card" id="tax-how-card" aria-labelledby="tax-how-h">
+                <header class="card-head"><h2 id="tax-how-h">Como calculamos{{ info("PTAX é a cotação oficial do dólar, publicada pelo Banco Central em dias úteis. Financiamento é o valor que quem tem posição aberta paga ou recebe de tempos em tempos na corretora.") }}</h2></header>
+                <ul>
+                    <li>Cada lançamento vira reais pela PTAX de venda do Banco Central do dia dele. Em fim de semana e feriado, vale a do último dia útil anterior.</li>
+                    <li>1 USDT conta como 1 dólar.</li>
+                    <li>O dia e o mês fecham no horário de Brasília.</li>
+                    <li>Entram só operações já fechadas; posição aberta fica de fora. Conta demo aparece só como teste e nunca se mistura com a conta real.</li>
+                    <li>A corretora só informa os últimos 90 dias. Guardamos o extrato a partir daí; o que veio antes não aparece.</li>
+                </ul>
+            </section>
+            <section class="card" id="tax-before-card" aria-labelledby="tax-before-h">
+                <header class="card-head"><h2 id="tax-before-h">Antes de declarar{{ info("O que este relatório não cobre e precisa ser visto com um contador. As regras citadas são as publicadas até dezembro de 2026 e podem mudar.") }}</h2></header>
+                <ul>
+                    <li>Isto é uma prévia para conferência. Não é o imposto devido e não substitui um contador.</li>
+                    <li>A Lei 14.754/2023 não prevê descontar despesas, e não achamos posição oficial sobre taxas e financiamento. Por isso mostramos os dois resultados: qual usar é decisão do contador.</li>
+                    <li>O ganho com a variação do dólar não está aqui: ele depende de quanto você pagou, em reais, pelo USDT.</li>
+                    <li>Talvez você também precise entregar a DeCripto, a declaração mensal de criptoativos à Receita, se as operações do mês passarem de R$ 35 mil (prazo: último dia útil do mês seguinte). Não dá para conferir esse limite aqui, porque faltam os depósitos e saques da corretora.</li>
+                </ul>
+            </section>
         </section>
     </div>
 

@@ -5,20 +5,24 @@ O painel lê o extrato (bills) da corretora ao vivo, e Bitget/OKX só devolvem o
 mês sai da janela e não dá mais pra montar o relatório dele. A thread `income-ledger` do dashboard faz uma passagem
 2 min depois do boot e depois a cada 6 h:
 
-- Extrato: por conta ativa com chaves, lê os lançamentos desde o mais novo já guardado (com 1 dia de sobreposição;
-  na 1ª vez, os últimos 89 dias, o máximo que a corretora devolve) e grava em `income_ledger`. A chave
+- Extrato: por conta ativa com chaves, lê os lançamentos desde onde a última leitura parou (com 1 dia de
+  sobreposição; na 1ª vez, os últimos 89 dias, o máximo que a corretora devolve) e grava em `income_ledger`. A chave
   (conta, tranId, tipo) deduplica, então sobreposição e restart não duplicam nada. Guarda tudo, inclusive
   TRANSFER, e sem o piso PNL_SINCE_UTC: filtrar é papel do relatório. Cada linha leva o ambiente (demo/prod) da
   conta na hora da leitura, para o relatório ler só prod mesmo que a conta troque de ambiente.
+- Cobertura (`income_coverage`): que período foi lido por inteiro, por ambiente e por chave de API. Conta que passa
+  de demo para real, ou que troca de chave, volta a ler os 89 dias em vez de continuar de onde a outra parou; e o
+  relatório sabe quais meses estão completos.
 - PTAX: boletim de fechamento do Banco Central (compra e venda, API pública Olinda, sem chave), desde o dia
-  seguinte ao último guardado; na 1ª vez, desde 1º de janeiro do ano anterior. Qual cotação o relatório usa
-  (compra ou venda, de que data) é decisão do contador: aqui só guarda.
+  seguinte ao último guardado; na 1ª vez, desde 1º de janeiro do ano anterior. Quem escolhe a cotação e a data é o
+  relatório (web/tax_report.py): aqui só guarda.
 
 Falha de uma conta ou do BCB fica no log e não para as outras; a passagem seguinte retoma do que está guardado.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import threading
 import time
@@ -90,6 +94,12 @@ def _environment(app, acc: Dict[str, Any]) -> str:
     return str(acc.get("environment") or "demo")
 
 
+def _key_id(platform, acc: Dict[str, Any], exchange) -> str:
+    """Hash curto da chave de API em uso: separa a leitura de uma chave da de outra sem guardar a chave."""
+    key = str(getattr(exchange, "api_key", "") or platform.account_credentials(acc["id"]).get("api_key") or "")
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12] if key else ""
+
+
 def sync_account(app, acc: Dict[str, Any], now_ms: Optional[int] = None) -> Optional[int]:
     """Guarda o extrato novo de uma conta. Lançamentos novos gravados; None se a conta não tem chaves/extrato."""
     platform = app.config["PLATFORM"]
@@ -99,9 +109,15 @@ def sync_account(app, acc: Dict[str, Any], now_ms: Optional[int] = None) -> Opti
         return None
     now_ms = _now_ms() if now_ms is None else now_ms
     floor = now_ms - BACKFILL_DAYS * DAY_MS
-    last = platform.income_last_ms(acc["id"])
-    start = floor if last is None else max(floor, last - OVERLAP_MS)
-    return platform.income_save(acc["id"], _environment(app, acc), fetch_income(exchange, start))
+    environment, key_id = _environment(app, acc), _key_id(platform, acc, exchange)
+    read_to = platform.income_cursor(acc["id"], environment, key_id)
+    start = floor if read_to is None else max(floor, read_to - OVERLAP_MS)
+    rows = fetch_income(exchange, start)
+    saved = platform.income_save(acc["id"], environment, rows)
+    # paginação cortada em MAX_PAGES: o que está lido por inteiro só vai até o último lançamento recebido
+    cut = len(rows) >= MAX_PAGES * PAGE
+    platform.income_covered(acc["id"], environment, key_id, start, max(r["time_ms"] for r in rows) if cut else now_ms)
+    return saved
 
 
 def fetch_ptax(day_from: date, day_to: date, get: Callable = requests.get) -> List[Dict[str, Any]]:

@@ -2277,6 +2277,62 @@
     $('fills-next').addEventListener('click', () => { fl.page += 1; fetchFills(); });
     function fillsVisible(on) { if (on && !fl.loaded) fetchFills(); }
 
+    // ───────── Relatórios › Relatório Impostos (/api/tax_report: extrato guardado da conta real em R$ pela PTAX do dia) ─────────
+    // A moeda aqui é sempre R$ (é o que vai para a declaração), com o US$ ao lado; o botão R$/US$ do topo usa a cotação de agora e não vale nesta página.
+    const tx = { loaded: false, year: '' };
+    const TAX_STATUS = { complete: ['Completo', 'on'], open: ['Em andamento', ''], partial: ['Parcial', 'warn'], none: ['Sem dados', ''] };
+    const txBrl = (v, signed) => { const s = sgn(v); return (s < 0 ? '−' : signed && s > 0 ? '+' : '') + 'R$\u00a0' + fmt.num(Math.abs(v)); };   // espaço fixo: o R$ não se separa do número
+    const txMonth = (ym) => { const n = new Date(`${ym}-15T12:00:00Z`).toLocaleDateString('pt-BR', { month: 'long', timeZone: 'UTC' }); return n[0].toUpperCase() + n.slice(1); };
+    function taxAlert(d) {
+        if (!d.has_data) {
+            return d.enabled ? 'Ainda não há extrato guardado desta conta. A primeira leitura sai poucos minutos depois de a conta ser ligada, e as próximas a cada 6 horas.'
+                : 'A leitura do extrato está desligada neste servidor, então não há dados para mostrar.';
+        }
+        const out = d.test ? ['Conta demo: estes números são de teste e não servem para o imposto.'] : [], miss = d.months.filter(m => m.status === 'none' || m.status === 'partial').map(m => txMonth(m.month).toLowerCase());
+        if (miss.length) out.push(`Total parcial: ${miss.length === 1 ? 'falta extrato em' : 'faltam extratos de'} ${miss.join(', ').replace(/, ([^,]*)$/, ' e $1')}.${d.test ? '' : ' Para completar, use o extrato baixado na corretora.'}`);
+        if (d.year_open) out.push('O ano ainda não terminou.');
+        if (d.no_rate) out.push(`${pl(d.no_rate, 'lançamento ficou', 'lançamentos ficaram')} fora dos valores em reais, por falta da cotação do Banco Central.`);
+        if (d.other_assets) out.push(`${pl(d.other_assets, 'lançamento em outra moeda (não dólar) ficou', 'lançamentos em outra moeda (não dólar) ficaram')} de fora.`);
+        return out.join(' ');
+    }
+    function renderTax(d) {
+        const t = d.total, sel = $('tax-year'), alert = taxAlert(d);
+        tx.year = String(d.year);
+        sel.innerHTML = d.years.map(y => `<option value="${y}"${y === d.year ? ' selected' : ''}>${y}</option>`).join('');
+        $('tax-h').firstChild.textContent = `Resultado de ${d.year} `;
+        $('tax-tag').textContent = d.test ? 'Teste' : 'Prévia';
+        $('tax-alert').textContent = alert; $('tax-alert').hidden = !alert;
+        $('tax-sub').textContent = (d.test ? 'Conta demo' : 'Só a conta real') + ', em reais pela cotação oficial do dólar no dia de cada lançamento' + (d.coverage ? ` · Extrato guardado de ${fmt.day(d.coverage.from)} a ${fmt.day(d.coverage.to)}` : '');
+        $('tax-months-card').hidden = $('tax-out-card').hidden = !d.has_data;
+        const kpi = (k, l, s, lead) => `<article class="kpi${lead ? ' tax-lead' : ''}"><div class="kpi-h"><span class="kpi-l">${l}</span><b class="kpi-v ${lead ? cls(t.brl[k]) : ''}">${esc(txBrl(t.brl[k], lead))}</b><small class="kpi-s">${esc(fmt._usd(t.usd[k], lead))}${s ? ` · ${s}` : ''}</small></div></article>`;
+        $('tax-kpis').innerHTML = !d.has_data ? '' : kpi('trading', 'Ganhos menos perdas', 'só as operações, sem descontar custos', true) + kpi('net', 'Com taxas e financiamento', 'o mesmo resultado depois dos custos', true)
+            + kpi('gains', 'Ganhos') + kpi('losses', 'Perdas') + kpi('fees', 'Taxas da corretora') + kpi('funding_paid', 'Financiamento pago') + kpi('funding_received', 'Financiamento recebido');
+        const cells = (r) => r.status === 'none' ? '<td class="r">—</td>'.repeat(7)
+            : ['gains', 'losses', 'fees', 'funding_paid', 'funding_received'].map(k => `<td class="r">${esc(txBrl(r.brl[k]))}</td>`).join('')
+              + ['trading', 'net'].map(k => `<td class="r ${cls(r.brl[k])}"><b>${esc(txBrl(r.brl[k], true))}</b></td>`).join('');
+        const tag = (s) => `<span class="tag ${TAX_STATUS[s][1]}">${TAX_STATUS[s][0]}</span>`;
+        $('tax-table').querySelector('tbody').innerHTML = d.months.map(m => `<tr class="${m.status === 'none' ? 'tax-none' : ''}"><td class="sans"><b>${esc(txMonth(m.month))}</b></td><td class="sans">${tag(m.status)}</td>${cells(m)}</tr>`).join('');
+        $('tax-table').querySelector('tfoot').innerHTML = `<tr><td class="sans"><b>Total ${d.year}</b></td><td class="sans">${tag(t.status)}</td>${cells(t)}</tr>`;
+        $('tax-months-sub').textContent = `Valores em reais · ${fmt.num(t.entries, 0)} ${t.entries === 1 ? 'lançamento' : 'lançamentos'} no ano`;
+        ['csv', 'entries'].forEach(f => { $(`tax-${f}`).href = withAccount(`/api/tax_report?year=${d.year}&format=${f}`); });
+        const row = (k, v, s) => `<div><dt>${k}<small>${s}</small></dt><dd>${v}</dd></div>`, c = d.credits, tr = d.transfers;
+        $('tax-out').innerHTML = row('Transferências recebidas', esc(fmt._usd(tr.in)), 'dinheiro que entrou na carteira de futuros: não é lucro') + row('Transferências enviadas', esc(fmt._usd(tr.out)), 'dinheiro que saiu da carteira de futuros: não é perda')
+            + row('Créditos comprados na plataforma', esc(`R$ ${fmt.num(c.brl)}`) + (c.usdt ? ` + ${esc(fmt._usd(c.usdt))}` : ''), 'o que você pagou para usar o robô: a lei não prevê desconto')
+            + (d.other.entries ? row('Outros lançamentos da corretora', esc(fmt._usd(d.other.usd, true)), `${pl(d.other.entries, 'lançamento', 'lançamentos')} sem tipo conhecido: confira no extrato`) : '');
+    }
+    async function fetchTax() {
+        const err = $('tax-error');
+        try {
+            const r = await fetch('/api/tax_report' + (tx.year ? `?year=${encodeURIComponent(tx.year)}` : ''), { credentials: 'include' });
+            if (r.status === 404) throw new Error('nenhuma conta da corretora conectada');
+            const d = await r.json(); if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+            renderTax(d); err.hidden = true; tx.loaded = true;
+        } catch (e) { err.textContent = 'Relatório indisponível: ' + e.message; err.hidden = false; }
+    }
+    $('tax-form').addEventListener('submit', (e) => e.preventDefault());
+    $('tax-year').addEventListener('change', () => { tx.year = $('tax-year').value; fetchTax(); });
+    function taxVisible(on) { if (on && !tx.loaded) fetchTax(); }
+
     // ───────── Trading › Simulações (/api/simulation: meta R$ → alvo US$/dia; cenários p25/média/p75 da amostra do martingale) ─────────
     const sm = { loaded: false };
     const simQuery = () => { const q = new URLSearchParams(); if ($('sim-brl').value) q.set('target_brl', $('sim-brl').value); if ($('sim-fx').value) q.set('fx', $('sim-fx').value); q.set('days', $('sim-days').value); if ($('sim-capital').value) q.set('capital', $('sim-capital').value); if ($('sim-reserve').value !== '') q.set('reserve', $('sim-reserve').value); return q.toString(); };
@@ -3025,6 +3081,7 @@
         marketVisible(name === 'market');
         ovVisible(name === 'overview');
         fillsVisible(name === 'fills');
+        taxVisible(name === 'tax');
         simVisible(name === 'sim');
         usersVisible(name === 'users');
         clientsVisible(name === 'clients');

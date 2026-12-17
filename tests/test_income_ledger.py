@@ -73,7 +73,6 @@ def test_income_save_dedups_by_account_tran_and_type(platform):
     assert platform.income_save(2, "demo", rows) == 2                     # outra conta é outra chave
     got = platform.income_rows(1)
     assert [(r["income_type"], r["amount"], r["environment"]) for r in got] == [("COMMISSION", -0.1, "prod"), ("REALIZED_PNL", 2.0, "prod")]
-    assert platform.income_last_ms(1) == NOW and platform.income_last_ms(3) is None
     assert platform.income_rows(1, from_ms=NOW + 1) == [] and len(platform.income_rows(1, to_ms=NOW + 1)) == 2
 
 
@@ -103,8 +102,45 @@ def test_first_sync_backfills_89_days_then_resumes_with_one_day_overlap(platform
     assert ex.calls == [NOW - 89 * DAY]
     ex.rows.append(_bill(NOW + DAY, "FUNDING_FEE", "-0.3", "f"))
     assert income_ledger.sync_account(app, acc, now_ms=NOW + 2 * DAY) == 1
-    assert ex.calls[-1] == NOW - 3 * DAY                                  # último guardado − 1 dia
+    assert ex.calls[-1] == NOW - DAY                                      # até onde já leu − 1 dia
     assert len(platform.income_rows(1)) == 3
+    assert platform.income_coverage(1, "prod") == [[NOW - 89 * DAY, NOW + 2 * DAY]] and platform.income_coverage(1, "demo") == []
+
+
+def test_demo_to_real_and_new_key_reread_the_whole_window(platform):
+    ex = FakeExchange([_bill(NOW - 5 * DAY, tran="a")])
+    app = _app(platform, {1: ex})
+    platform.set_account_environment(1, "demo")
+    income_ledger.sync_account(app, platform.all_accounts()[0], now_ms=NOW)
+    platform.set_account_environment(1, "prod")                           # ligou a conta real: não continua de onde a demo parou
+    ex.rows = [_bill(NOW - 60 * DAY, tran="real")]
+    assert income_ledger.sync_account(app, platform.all_accounts()[0], now_ms=NOW + DAY) == 1
+    assert ex.calls == [NOW - 89 * DAY, NOW - 88 * DAY]
+    assert [(r["tran_id"], r["environment"]) for r in platform.income_rows(1)] == [("real", "prod"), ("a", "demo")]
+    platform.set_account_keys(1, "k2", "s2", "p2")                        # chave nova pode ser de outra conta na corretora
+    income_ledger.sync_account(app, platform.all_accounts()[0], now_ms=NOW + 2 * DAY)
+    assert ex.calls[-1] == NOW - 87 * DAY
+    assert platform.income_coverage(1, "prod") == [[NOW - 88 * DAY, NOW + 2 * DAY]]   # períodos das duas chaves, unidos
+
+
+def test_coverage_shows_the_gap_after_a_long_stop_and_a_failed_read(platform):
+    ex = FakeExchange([])
+    app, acc = _app(platform, {1: ex}), platform.all_accounts()[0]
+    income_ledger.sync_account(app, acc, now_ms=NOW)
+    income_ledger.sync_account(app, acc, now_ms=NOW + 120 * DAY)          # 120 dias parado: 31 dias que a corretora não devolve mais
+    assert platform.income_coverage(1, "prod") == [[NOW - 89 * DAY, NOW], [NOW + 31 * DAY, NOW + 120 * DAY]]
+    ex.error = RuntimeError("429")
+    with pytest.raises(RuntimeError):
+        income_ledger.sync_account(app, acc, now_ms=NOW + 121 * DAY)
+    assert platform.income_coverage(1, "prod")[-1][1] == NOW + 120 * DAY  # leitura que falhou não conta como lida
+
+
+def test_coverage_stops_at_the_last_row_when_paging_is_cut(platform, monkeypatch):
+    monkeypatch.setattr(income_ledger, "PAGE", 2)
+    monkeypatch.setattr(income_ledger, "MAX_PAGES", 2)
+    ex = PagedExchange([_bill(NOW - DAY + i, tran=f"r{i}") for i in range(9)])
+    income_ledger.sync_account(_app(platform, {1: ex}), platform.all_accounts()[0], now_ms=NOW)
+    assert platform.income_coverage(1, "prod")[-1][1] == NOW - DAY + 2
 
 
 def test_resume_never_asks_before_the_90_day_window(platform):

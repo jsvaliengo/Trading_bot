@@ -144,16 +144,8 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         WorkerAccount (arquivos do worker + control.json); sem bot nem worker → handle só-leitura
         (saldo/posições/fills direto da exchange), que com `control=True` responde 409."""
         user = auth.current_user()
-        mine = [a for a in app.config["PLATFORM"].accounts_for(user["id"]) if a["active"]]
-        visible = visible_accounts(user)
-        raw = request.args.get("account")
-        try:
-            account_id = int(raw) if raw else (mine[0]["id"] if mine else 0)
-        except ValueError:
-            abort(400)
-        acc = next((a for a in visible if a["id"] == account_id), None)
-        if acc is None:
-            abort(404)
+        acc = requested_account(user)
+        account_id = acc["id"]
         if control and acc["user_id"] != user["id"] and not (admin_any and user["role"] == "admin"):
             abort(403)   # admin observa a conta de terceiros, não controla (exceção: freio de mercado, página Clientes)
         if control and account_id not in app.config["BOTS"] and accounts.worker_runtime_dir(account_id) is None:
@@ -162,6 +154,19 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         if handle is None:
             abort(404)   # sem chaves não há o que ler
         return handle
+
+    def requested_account(user):
+        """Linha da conta pedida (?account=N; default = a 1ª ativa do usuário); 404 se não é visível a ele."""
+        mine = [a for a in app.config["PLATFORM"].accounts_for(user["id"]) if a["active"]]
+        raw = request.args.get("account")
+        try:
+            account_id = int(raw) if raw else (mine[0]["id"] if mine else 0)
+        except ValueError:
+            abort(400)
+        acc = next((a for a in visible_accounts(user) if a["id"] == account_id), None)
+        if acc is None:
+            abort(404)
+        return acc
 
     def visible_accounts(user):
         """Contas ativas que o usuário vê no seletor: as dele; admin vê todas (as de terceiros em modo observador)."""
@@ -459,6 +464,25 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
     def pnl_report():
         from .pnl_report import build_report
         return jsonify(build_report(account_bot(), request.args.get("from"), request.args.get("to"), request.args.get("days")))
+
+    @app.route("/api/tax_report")
+    @login_required
+    def tax_report():
+        """Relatório Impostos: ?year=2026; &format=csv (mês a mês) ou &format=entries (lançamento por lançamento).
+        Só lê o que a thread income-ledger guardou: não fala com a corretora, então vale para conta sem chaves."""
+        from .tax_report import build_report, entries_csv, months_csv
+        platform, acc = app.config["PLATFORM"], requested_account(auth.current_user())
+        try:
+            raw = request.args.get("year")
+            report = build_report(platform, acc, int(raw) if raw else None)
+        except ValueError:
+            return jsonify({"ok": False, "error": "não há dados guardados deste ano"}), 400
+        kind = request.args.get("format")
+        if kind not in ("csv", "entries"):
+            return jsonify(report)
+        body = months_csv(report) if kind == "csv" else entries_csv(platform, acc, report["year"])
+        name = f"{'TESTE_' if report['test'] else ''}impostos_{report['year']}_conta{acc['id']}_{'meses' if kind == 'csv' else 'lancamentos'}.csv"
+        return Response(body, mimetype="text/csv", headers={"Content-Disposition": f"attachment; filename={name}"})
 
     @app.route("/api/fees")
     @login_required

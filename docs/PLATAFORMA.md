@@ -542,26 +542,56 @@ bloquear **nesta conta** (regra do robô em `docs/MARTINGALE_HEDGE.md`, "Moedas 
 - **Onde mais aparece**: selo "bloqueada" nas posições do Início (tabela, pernas e anel) e moeda riscada na lista da
   página Estratégia. O botão Drenar/Manter do admin some na moeda bloqueada pelo dono (quem desfaz é ele).
 
-## 10. Extrato guardado e PTAX — base do relatório mensal em R$ para o IR
+## 10. Extrato guardado e PTAX — base do Relatório Impostos
 
 O painel lê o extrato da corretora ao vivo e a Bitget (e a OKX) só devolve os **últimos 90 dias**: sem guardar, um mês
-sai da janela e o relatório dele não pode mais ser montado. `web/income_ledger.py` guarda os dados brutos; o relatório
-(tela e exportação) vem depois, com as regras fiscais combinadas com o contador.
+sai da janela e o relatório dele não pode mais ser montado. `web/income_ledger.py` guarda os dados brutos; a tela e as
+planilhas são a página Relatório Impostos (§11).
 
 - **Thread `income-ledger`** do dashboard (`TRADING_BOT_INCOME_LEDGER`, padrão ligada): 1ª passagem 2 min depois do boot,
   depois a cada 6 h. Sem custo: usa a chave da própria conta e a API pública do Banco Central.
 - **Extrato** → tabela `income_ledger(account_id, tran_id, income_type, symbol, time_ms, amount, asset, environment,
-  fetched_at)`, chave `(account_id, tran_id, income_type)`. Por conta **ativa com chaves**, lê desde o lançamento mais novo
-  guardado menos 1 dia (sobreposição: lançamento publicado com atraso não escapa; a chave deduplica). Na 1ª vez, os
+  fetched_at)`, chave `(account_id, tran_id, income_type)`. Por conta **ativa com chaves**, lê desde onde a última
+  leitura parou menos 1 dia (sobreposição: lançamento publicado com atraso não escapa; a chave deduplica). Na 1ª vez, os
   últimos 89 dias. Guarda tudo (REALIZED_PNL, COMMISSION, FUNDING_FEE e TRANSFER) e sem o piso `PNL_SINCE_UTC`: filtrar
   é papel do relatório. `environment` é o da conta na hora da leitura (a do bot deste processo segue `BITGET_DEMO`), para
   o relatório do IR ler só `prod` mesmo que a conta troque de ambiente.
+- **Cobertura** → tabela `income_coverage(account_id, environment, key_id, from_ms, to_ms)`: que período foi lido por
+  inteiro, por ambiente e por chave de API (`key_id` = hash curto, nunca a chave). Conta que passa de demo para real, ou que
+  troca de chave, volta a ler os 89 dias em vez de continuar de onde a outra parou. Leitura que falha não conta como lida;
+  ficar parado mais de 89 dias abre outro período, e o buraco aparece no relatório como mês parcial.
 - **PTAX** → tabela `fx_ptax(day, buy, sell, quoted_at, fetched_at)`: boletim de fechamento USD/BRL (compra e venda) da
   API Olinda do BCB, um por dia útil, desde o dia seguinte ao último guardado; na 1ª vez, desde 1º de janeiro do ano
-  anterior. Qual cotação o relatório usa (compra ou venda, de que data) fica para a decisão com o contador.
+  anterior. Qual cotação usar, e de que dia, é regra do relatório (§11).
 - **Falhas**: uma conta que falha (429, chave revogada) ou o BCB fora do ar só gera WARNING; as outras seguem e a passagem
   seguinte retoma do que está guardado. Cada passagem loga `🧾 Extrato guardado: N lançamentos novos em M contas…`.
-- **Leitura** (`PlatformStore`): `income_rows(account_id, from_ms, to_ms)`, `income_last_ms`, `ptax_rows(day_from, day_to)`.
+- **Leitura** (`PlatformStore`): `income_rows(account_id, from_ms, to_ms)`, `income_daily` (somado por dia), `income_coverage`,
+  `ptax_rows(day_from, day_to)`.
 - **Limites**: o que já saiu da janela de 90 dias da corretora antes da 1ª passagem não volta. Conta desativada não é
   lida (ao reativar, a próxima passagem lê o que ainda estiver na janela). A Binance pagina pelo horário (1000 por página,
   até 50 páginas por passagem).
+
+## 11. Relatório Impostos — resultado da conta real em R$, mês a mês
+
+Página `#tax` do menu (abaixo de P&L, nos layouts Mesa e Órbita). É uma **prévia para conferência com o contador**: não calcula
+imposto devido. Só lê o que o §10 guardou (não fala com a corretora). Regras em `web/tax_report.py`:
+
+- Só lançamentos `prod`. Conta demo que nunca teve leitura real mostra o próprio extrato como **teste**: selo e aviso na
+  tela, `TESTE_` no nome do arquivo e TESTE em cada linha das planilhas. Real e demo nunca se somam: a conta que já foi
+  real segue mostrando só o real.
+- R$ = valor × PTAX de **venda** do dia do lançamento; sem boletim no dia, a do último dia útil anterior (até 10 dias). Sem
+  cotação, o lançamento fica fora do R$ e é contado no aviso. USDT = 1 dólar.
+- Dia e mês no horário de Brasília. O ano soma os meses já arredondados, então a tabela fecha com o total ao centavo.
+- Ganhos, perdas, taxas e financiamento pago/recebido separados, com dois resultados: ganhos menos perdas, e com taxas e
+  financiamento. Não há posição oficial sobre descontar esses custos.
+- Situação do mês (pela `income_coverage`): completo, em andamento, parcial ou sem dados.
+- Fora da conta, só informação: transferências entre carteiras e créditos comprados na plataforma.
+- Não cobre: variação cambial do USDT (falta o custo em R$) e o limite da DeCripto (faltam depósitos e saques da corretora).
+
+```bash
+curl -b cookies "$HOST/api/tax_report?account=2&year=2026"                  # JSON da página
+curl -b cookies "$HOST/api/tax_report?account=2&year=2026&format=csv"       # mês a mês (";" e vírgula decimal: Excel pt-BR)
+curl -b cookies "$HOST/api/tax_report?account=2&year=2026&format=entries"   # cada lançamento com a PTAX usada
+```
+
+Cada usuário só vê as próprias contas (admin vê todas); ano sem dados guardados → 400.
