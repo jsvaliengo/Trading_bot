@@ -150,6 +150,39 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
     last_ok_at TEXT,
     fail_count INTEGER NOT NULL DEFAULT 0
 );
+-- Extrato da corretora guardado pela thread income-ledger (web/income_ledger.py): a corretora só devolve 90 dias.
+-- Uma linha por lançamento (realizado, comissão, funding, transferência); a chave deduplica as releituras.
+CREATE TABLE IF NOT EXISTS income_ledger (
+    account_id INTEGER NOT NULL REFERENCES accounts(id),
+    tran_id TEXT NOT NULL,
+    income_type TEXT NOT NULL,
+    symbol TEXT NOT NULL DEFAULT '',
+    time_ms INTEGER NOT NULL,
+    amount REAL NOT NULL,
+    asset TEXT NOT NULL DEFAULT 'USDT',
+    environment TEXT NOT NULL,
+    fetched_at TEXT NOT NULL,
+    PRIMARY KEY (account_id, tran_id, income_type)
+);
+CREATE INDEX IF NOT EXISTS idx_income_ledger_time ON income_ledger (account_id, time_ms);
+-- Períodos do extrato já lidos por inteiro, por conta, ambiente e chave de API (key_id = hash curto, não a chave):
+-- diz de onde a leitura continua e quais meses o relatório tem completos. Buraco na leitura = outra linha.
+CREATE TABLE IF NOT EXISTS income_coverage (
+    account_id INTEGER NOT NULL REFERENCES accounts(id),
+    environment TEXT NOT NULL,
+    key_id TEXT NOT NULL,
+    from_ms INTEGER NOT NULL,
+    to_ms INTEGER NOT NULL,
+    PRIMARY KEY (account_id, environment, key_id, from_ms)
+);
+-- PTAX de fechamento do Banco Central (USD/BRL), um boletim por dia útil (web/income_ledger.py)
+CREATE TABLE IF NOT EXISTS fx_ptax (
+    day TEXT PRIMARY KEY,
+    buy REAL NOT NULL,
+    sell REAL NOT NULL,
+    quoted_at TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+);
 """
 
 
@@ -511,6 +544,12 @@ class PlatformStore:
                             " ORDER BY id DESC LIMIT ?", (account_id, int(limit)))
         return [dict(r) for r in rows]
 
+    def credit_topups(self, account_id: int, ts_from: str, ts_to: str) -> List[Dict[str, Any]]:
+        """Recargas da conta com ts em [ts_from, ts_to) (ISO UTC): {amount (USDT), amount_brl (None se lançada em USDT)}."""
+        rows = self._select("SELECT amount, amount_brl FROM credit_ledger WHERE account_id = ? AND kind = 'topup'"
+                            " AND ts >= ? AND ts < ? ORDER BY id", (account_id, ts_from, ts_to))
+        return [dict(r) for r in rows]
+
     def last_topup(self, account_id: int) -> Optional[float]:
         """Valor da recarga mais recente (referência do semáforo do card Créditos); None sem recarga."""
         row = self.credit_last(account_id, "topup")
@@ -708,6 +747,84 @@ class PlatformStore:
             else:
                 self._conn.execute("UPDATE push_subscriptions SET fail_count = fail_count + 1 WHERE id = ?", (sub_id,))
                 self._conn.execute("DELETE FROM push_subscriptions WHERE id = ? AND fail_count >= ?", (sub_id, max_fails))
+
+    # ---- extrato guardado (income_ledger) e PTAX (fx_ptax): web/income_ledger.py ----
+    def income_save(self, account_id: int, environment: str, rows: List[Dict[str, Any]]) -> int:
+        """Grava lançamentos {tran_id, type, symbol, time_ms, amount, asset}; o já guardado (mesma conta, tran_id
+        e tipo) fica como está. Devolve quantos entraram."""
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock, self._conn:
+            before = self._conn.total_changes
+            self._conn.executemany(
+                "INSERT OR IGNORE INTO income_ledger (account_id, tran_id, income_type, symbol, time_ms, amount, asset,"
+                " environment, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [(account_id, r["tran_id"], r["type"], r["symbol"], r["time_ms"], r["amount"], r["asset"], environment, now)
+                 for r in rows])
+            return self._conn.total_changes - before
+
+    def income_cursor(self, account_id: int, environment: str, key_id: str) -> Optional[int]:
+        """Até onde (epoch ms) o extrato já foi lido com esta chave neste ambiente; None se nunca foi."""
+        rows = self._select("SELECT MAX(to_ms) AS t FROM income_coverage WHERE account_id = ? AND environment = ? AND key_id = ?",
+                            (account_id, environment, key_id))
+        return int(rows[0]["t"]) if rows and rows[0]["t"] is not None else None
+
+    def income_covered(self, account_id: int, environment: str, key_id: str, from_ms: int, to_ms: int) -> None:
+        """Anota que [from_ms, to_ms] foi lido por inteiro: estica o período que encosta nele ou abre outro (buraco)."""
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                "UPDATE income_coverage SET to_ms = MAX(to_ms, ?) WHERE account_id = ? AND environment = ? AND key_id = ?"
+                " AND from_ms <= ? AND to_ms >= ?", (int(to_ms), account_id, environment, key_id, int(from_ms), int(from_ms)))
+            if cur.rowcount == 0:
+                self._conn.execute("INSERT OR REPLACE INTO income_coverage (account_id, environment, key_id, from_ms, to_ms)"
+                                   " VALUES (?, ?, ?, ?, ?)", (account_id, environment, key_id, int(from_ms), int(to_ms)))
+
+    def income_coverage(self, account_id: int, environment: str) -> List[List[int]]:
+        """Períodos [de, até] (epoch ms) lidos por inteiro neste ambiente, com as chaves todas, já unidos e em ordem."""
+        out: List[List[int]] = []
+        for r in self._select("SELECT from_ms, to_ms FROM income_coverage WHERE account_id = ? AND environment = ?"
+                              " ORDER BY from_ms, to_ms", (account_id, environment)):
+            if out and r["from_ms"] <= out[-1][1]:
+                out[-1][1] = max(out[-1][1], int(r["to_ms"]))
+            else:
+                out.append([int(r["from_ms"]), int(r["to_ms"])])
+        return out
+
+    def income_rows(self, account_id: int, from_ms: int = 0, to_ms: Optional[int] = None) -> List[Dict[str, Any]]:
+        """Lançamentos guardados da conta em [from_ms, to_ms), do mais antigo ao mais novo."""
+        rows = self._select(
+            "SELECT tran_id, income_type, symbol, time_ms, amount, asset, environment FROM income_ledger"
+            " WHERE account_id = ? AND time_ms >= ? AND time_ms < ? ORDER BY time_ms, tran_id, income_type",
+            (account_id, int(from_ms), int(to_ms) if to_ms is not None else 2 ** 62))
+        return [dict(r) for r in rows]
+
+    def income_daily(self, account_id: int, environment: str, from_ms: int, to_ms: int, tz_offset_s: int) -> List[Dict[str, Any]]:
+        """Extrato guardado de [from_ms, to_ms) somado por dia do fuso, tipo e moeda: {day, income_type, asset, pos
+        (soma dos positivos), neg (soma dos negativos), n}. Soma no banco: um ano de martingale passa de 300 mil linhas."""
+        rows = self._select(
+            "SELECT date(time_ms / 1000 + ?, 'unixepoch') AS day, income_type, asset, SUM(MAX(amount, 0)) AS pos,"
+            " SUM(MIN(amount, 0)) AS neg, COUNT(*) AS n FROM income_ledger"
+            " WHERE account_id = ? AND environment = ? AND time_ms >= ? AND time_ms < ? GROUP BY 1, 2, 3 ORDER BY 1, 2, 3",
+            (int(tz_offset_s), account_id, environment, int(from_ms), int(to_ms)))
+        return [dict(r) for r in rows]
+
+    def ptax_save(self, rows: List[Dict[str, Any]]) -> int:
+        """Grava boletins {day, buy, sell, quoted_at}; dia já guardado fica como está. Devolve quantos entraram."""
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock, self._conn:
+            before = self._conn.total_changes
+            self._conn.executemany("INSERT OR IGNORE INTO fx_ptax (day, buy, sell, quoted_at, fetched_at) VALUES (?, ?, ?, ?, ?)",
+                                   [(r["day"], r["buy"], r["sell"], r["quoted_at"], now) for r in rows])
+            return self._conn.total_changes - before
+
+    def ptax_last_day(self) -> Optional[str]:
+        rows = self._select("SELECT MAX(day) AS d FROM fx_ptax")
+        return rows[0]["d"] if rows else None
+
+    def ptax_rows(self, day_from: str, day_to: str) -> List[Dict[str, Any]]:
+        """Boletins de [day_from, day_to] (YYYY-MM-DD), em ordem de dia; dia sem boletim (fim de semana, feriado) não aparece."""
+        rows = self._select("SELECT day, buy, sell, quoted_at FROM fx_ptax WHERE day >= ? AND day <= ? ORDER BY day",
+                            (day_from, day_to))
+        return [dict(r) for r in rows]
 
     # ---- seed ----
     def seed_from_env(self, config) -> Dict[str, int]:
