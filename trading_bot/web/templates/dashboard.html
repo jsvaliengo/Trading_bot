@@ -816,6 +816,7 @@
         <section class="card" id="tax-card" aria-labelledby="tax-h">
             <header class="ch card-head"><div><h2 id="tax-h">Resultado do ano <span class="tag warn" id="tax-tag">Prévia</span>{{ info("Quanto a conta real ganhou e perdeu no ano, em reais. O total do ano é o número principal; os meses abaixo são o detalhe. Serve para conferir com o contador: a página não calcula imposto devido.") }}</h2><p class="cs" id="tax-sub">Só a conta real, em reais pela cotação oficial do dólar no dia de cada lançamento</p></div>
                 <form class="filters tax-year" id="tax-form"><label>Ano <select id="tax-year"></select></label></form></header>
+            <p class="tax-outlook" id="tax-outlook" hidden></p>
             <p class="banner tax-alert" id="tax-alert" role="status" hidden></p>
             <div class="kpis tax-kpis" id="tax-kpis"></div>
             <p class="empty" id="tax-error" hidden></p>
@@ -852,6 +853,7 @@
                 <header class="card-head"><h2 id="tax-before-h">Antes de declarar{{ info("O que este relatório não cobre e precisa ser visto com um contador. As regras citadas são as publicadas até dezembro de 2026 e podem mudar.") }}</h2></header>
                 <ul>
                     <li>Isto é uma prévia para conferência. Não é o imposto devido e não substitui um contador.</li>
+                    <li>O selo do topo, que diz se pode haver imposto, olha só o resultado desta conta. Outros investimentos no exterior, sua renda e seus bens também podem obrigar você a declarar.</li>
                     <li>A Lei 14.754/2023 não prevê descontar despesas, e não achamos posição oficial sobre taxas e financiamento. Por isso mostramos os dois resultados: qual usar é decisão do contador.</li>
                     <li>O ganho com a variação do dólar não está aqui: ele depende de quanto você pagou, em reais, pelo USDT.</li>
                     <li>Talvez você também precise entregar a DeCripto, a declaração mensal de criptoativos à Receita, se as operações do mês passarem de R$ 35 mil (prazo: último dia útil do mês seguinte). Não dá para conferir esse limite aqui, porque faltam os depósitos e saques da corretora.</li>

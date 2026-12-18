@@ -113,6 +113,16 @@ def _check(platform, acc: Dict[str, Any], env: str, coverage: List[List[int]], s
     return {"diff": diff, "ok": diff <= CHECK_TOLERANCE}
 
 
+def _outlook(brl: Dict[str, float], final: bool) -> Optional[Dict[str, Any]]:
+    """O que o ano indica, pelos dois resultados: ganho, prejuízo ou um de cada ("depends"). None sem resultado.
+    É um indício desta conta, não o imposto devido: ganho no exterior não tem valor isento, e prejuízo pode ser
+    declarado para abater ganhos futuros (Receita, Perguntas e Respostas IRPF 2026, perguntas 653 e 476)."""
+    signs = {v > 0 for v in (brl["trading"], brl["net"]) if v}
+    if not signs:
+        return None
+    return {"result": "depends" if len(signs) == 2 else "gain" if True in signs else "loss", "final": final}
+
+
 def source_env(platform, acc: Dict[str, Any]) -> str:
     """De que extrato sai o relatório: o real, sempre que a conta é real ou já foi; o demo (teste) só se nunca foi."""
     return "prod" if acc["environment"] == "prod" or platform.income_coverage(acc["id"], "prod") else "demo"
@@ -173,6 +183,10 @@ def build_report(platform, acc: Dict[str, Any], year: Optional[int] = None, now:
     total = {"status": "complete" if states == {"complete"} and len(rows) == 12 else "none" if states == {"none"} else "partial",
              "entries": sum(r["entries"] for r in rows),
              **{cur: _results({p: sum(r[cur][p] for r in rows) for p in PARTS}) for cur in ("brl", "usd")}}
+    check = _check(platform, acc, env, coverage, start, end)
+    # só fala do ano como fechado quando nada falta: meses completos, tudo com cotação e soma batendo com a corretora
+    final = total["status"] == "complete" and not no_rate and not other_assets and (check is None or check["ok"]) \
+        and all(o["known"] for o in other.values())
     utc = [datetime.fromtimestamp(_ms(d) / 1000, tz=timezone.utc).isoformat() for d in (start, end)]
     topups = platform.credit_topups(acc["id"], *utc)
     inside = [(max(a, _ms(start)), min(b, _ms(end) - 1)) for a, b in coverage if a < _ms(end) and b >= _ms(start)]
@@ -182,7 +196,7 @@ def build_report(platform, acc: Dict[str, Any], year: Optional[int] = None, now:
             "coverage": {"from": _iso_day(inside[0][0]), "to": _iso_day(inside[-1][1])} if inside else None,
             "transfers": {"in": round(transfers["in"], 2), "out": round(transfers["out"], 2), "entries": transfers["entries"]},
             "other": [{**o, "usd": round(o["usd"], 2)} for _, o in sorted(other.items())],
-            "check": _check(platform, acc, env, coverage, start, end),
+            "check": check, "outlook": _outlook(total["brl"], final),
             "credits": {"entries": len(topups), "brl": round(sum(t["amount_brl"] or 0.0 for t in topups), 2),
                         "usdt": round(sum(t["amount"] for t in topups if not t["amount_brl"]), 2)},
             "no_rate": no_rate, "other_assets": other_assets, "ptax_last": platform.ptax_last_day()}

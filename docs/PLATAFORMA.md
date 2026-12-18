@@ -592,6 +592,11 @@ imposto devido. Só lê o que o §10 guardou (não fala com a corretora). Regras
 - Dia e mês no horário de Brasília. O ano soma os meses já arredondados, então a tabela fecha com o total ao centavo.
 - Ganhos, perdas, taxas e financiamento pago/recebido separados, com dois resultados: ganhos menos perdas, e com taxas e
   financiamento. Não há posição oficial sobre descontar esses custos.
+- Selo do topo (`outlook`): "pode haver imposto" (os dois resultados com ganho), "sem imposto nestas operações" (os dois com
+  prejuízo, e pede para declarar mesmo assim, porque ele abate ganhos futuros) ou "depende do contador" (um de cada). Começa com
+  "Até agora" enquanto o ano não fechou ou falta algum dado (`final`). Não há limite mensal nem anual: a Receita não prevê isenção
+  para ganho no exterior (Perguntas e Respostas IRPF 2026, 653; perdas: 476; quem declara: 001). Nunca diz que a pessoa não precisa
+  declarar, porque a página só vê esta conta.
 - Situação do mês (pela `income_coverage`): completo, em andamento, parcial ou sem dados.
 - Fora da conta, só informação: transferências entre carteiras, créditos comprados na plataforma e o que não é operação (bônus,
   juros, copy trade), com o valor de cada tipo. Tipo que o relatório não conhece aparece com o código da corretora e gera aviso.
