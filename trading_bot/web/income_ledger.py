@@ -9,7 +9,8 @@ mês sai da janela e não dá mais pra montar o relatório dele. A thread `incom
   sobreposição; na 1ª vez, os últimos 89 dias, o máximo que a corretora devolve) e grava em `income_ledger`. A chave
   (conta, tranId, tipo) deduplica, então sobreposição e restart não duplicam nada. Guarda tudo, inclusive
   TRANSFER, e sem o piso PNL_SINCE_UTC: filtrar é papel do relatório. Cada linha leva o ambiente (demo/prod) da
-  conta na hora da leitura, para o relatório ler só prod mesmo que a conta troque de ambiente.
+  conta na hora da leitura, para o relatório ler só prod mesmo que a conta troque de ambiente, e o saldo que a
+  corretora informou nele (`balance`, só a Bitget manda): é com ele que o relatório confere se a soma está certa.
 - Cobertura (`income_coverage`): que período foi lido por inteiro, por ambiente e por chave de API. Conta que passa
   de demo para real, ou que troca de chave, volta a ler os 89 dias em vez de continuar de onde a outra parou; e o
   relatório sabe quais meses estão completos.
@@ -58,6 +59,14 @@ def _f(v: Any) -> float:
         return 0.0
 
 
+def _balance(v: Any) -> Optional[float]:
+    """Saldo informado no lançamento; None quando a corretora não manda (0.0 é saldo zerado, não ausência)."""
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
 def _row(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Lançamento Binance-like da corretora → linha do income_ledger; None se faltar horário ou tipo."""
     t, kind = int(item.get("time") or 0), str(item.get("incomeType") or "")
@@ -67,7 +76,7 @@ def _row(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     # sem tranId (não acontece nos clients de hoje): horário + par + valor bruto identificam o lançamento
     tran_id = str(item.get("tranId") or "") or f"{t}:{symbol}:{item.get('income')}"
     return {"tran_id": tran_id, "type": kind, "symbol": symbol, "time_ms": t, "amount": _f(item.get("income")),
-            "asset": str(item.get("asset") or "USDT")}
+            "asset": str(item.get("asset") or "USDT"), "balance": _balance(item.get("balance"))}
 
 
 def fetch_income(exchange, start_ms: int) -> List[Dict[str, Any]]:
@@ -113,7 +122,7 @@ def sync_account(app, acc: Dict[str, Any], now_ms: Optional[int] = None) -> Opti
     read_to = platform.income_cursor(acc["id"], environment, key_id)
     start = floor if read_to is None else max(floor, read_to - OVERLAP_MS)
     rows = fetch_income(exchange, start)
-    saved = platform.income_save(acc["id"], environment, rows)
+    saved = platform.income_save(acc["id"], environment, rows, key_id)
     # paginação cortada em MAX_PAGES: o que está lido por inteiro só vai até o último lançamento recebido
     cut = len(rows) >= MAX_PAGES * PAGE
     platform.income_covered(acc["id"], environment, key_id, start, max(r["time_ms"] for r in rows) if cut else now_ms)

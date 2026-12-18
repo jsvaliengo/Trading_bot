@@ -151,7 +151,8 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
     fail_count INTEGER NOT NULL DEFAULT 0
 );
 -- Extrato da corretora guardado pela thread income-ledger (web/income_ledger.py): a corretora só devolve 90 dias.
--- Uma linha por lançamento (realizado, comissão, funding, transferência); a chave deduplica as releituras.
+-- Uma linha por lançamento (realizado, comissão, funding, transferência, outros); a chave deduplica as releituras.
+-- balance = saldo que a corretora informou no lançamento (NULL se ela não manda); key_id = chave de API que o leu.
 CREATE TABLE IF NOT EXISTS income_ledger (
     account_id INTEGER NOT NULL REFERENCES accounts(id),
     tran_id TEXT NOT NULL,
@@ -162,6 +163,8 @@ CREATE TABLE IF NOT EXISTS income_ledger (
     asset TEXT NOT NULL DEFAULT 'USDT',
     environment TEXT NOT NULL,
     fetched_at TEXT NOT NULL,
+    balance REAL,
+    key_id TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (account_id, tran_id, income_type)
 );
 CREATE INDEX IF NOT EXISTS idx_income_ledger_time ON income_ledger (account_id, time_ms);
@@ -229,8 +232,11 @@ class PlatformStore:
             if "strategy_profile_auto" not in acols:   # contas de antes já escolheram: a banca não mexe mais nelas
                 self._conn.execute("UPDATE accounts SET strategy_profile_auto = 0")
             self._conn.execute("UPDATE accounts SET credit_pct = 0 WHERE id = 1")   # a conta do operador não paga
+            if "balance" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(income_ledger)")}:
+                self._conn.execute("DELETE FROM income_coverage")   # lido sem o saldo e sem a liquidação: relê a janela inteira
             for table, cols in (("assistant_messages", ("model TEXT", "cost_usd REAL")), ("assistant_reports", ("cost_usd REAL",)),
                                 ("credit_ledger", ("amount_brl REAL", "rate REAL")),
+                                ("income_ledger", ("balance REAL", "key_id TEXT NOT NULL DEFAULT ''")),
                                 ("withdraw_plans", ("reserve_pct REAL NOT NULL DEFAULT 20",))):
                 have = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
                 for ddl in cols:
@@ -721,17 +727,19 @@ class PlatformStore:
                 self._conn.execute("DELETE FROM push_subscriptions WHERE id = ? AND fail_count >= ?", (sub_id, max_fails))
 
     # ---- extrato guardado (income_ledger) e PTAX (fx_ptax): web/income_ledger.py ----
-    def income_save(self, account_id: int, environment: str, rows: List[Dict[str, Any]]) -> int:
-        """Grava lançamentos {tran_id, type, symbol, time_ms, amount, asset}; o já guardado (mesma conta, tran_id
-        e tipo) fica como está. Devolve quantos entraram."""
+    def income_save(self, account_id: int, environment: str, rows: List[Dict[str, Any]], key_id: str = "") -> int:
+        """Grava lançamentos {tran_id, type, symbol, time_ms, amount, asset, balance}; o já guardado (mesma conta, tran_id
+        e tipo) fica como está, só ganha o saldo se estava sem. Devolve quantas linhas entraram ou mudaram."""
         now = datetime.now(timezone.utc).isoformat()
         with self._lock, self._conn:
             before = self._conn.total_changes
             self._conn.executemany(
-                "INSERT OR IGNORE INTO income_ledger (account_id, tran_id, income_type, symbol, time_ms, amount, asset,"
-                " environment, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [(account_id, r["tran_id"], r["type"], r["symbol"], r["time_ms"], r["amount"], r["asset"], environment, now)
-                 for r in rows])
+                "INSERT INTO income_ledger (account_id, tran_id, income_type, symbol, time_ms, amount, asset, environment,"
+                " fetched_at, balance, key_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (account_id, tran_id, income_type) DO UPDATE SET balance = excluded.balance, key_id = excluded.key_id"
+                " WHERE balance IS NULL AND excluded.balance IS NOT NULL",
+                [(account_id, r["tran_id"], r["type"], r["symbol"], r["time_ms"], r["amount"], r["asset"], environment, now,
+                  r.get("balance"), key_id) for r in rows])
             return self._conn.total_changes - before
 
     def income_cursor(self, account_id: int, environment: str, key_id: str) -> Optional[int]:
@@ -764,7 +772,7 @@ class PlatformStore:
     def income_rows(self, account_id: int, from_ms: int = 0, to_ms: Optional[int] = None) -> List[Dict[str, Any]]:
         """Lançamentos guardados da conta em [from_ms, to_ms), do mais antigo ao mais novo."""
         rows = self._select(
-            "SELECT tran_id, income_type, symbol, time_ms, amount, asset, environment FROM income_ledger"
+            "SELECT tran_id, income_type, symbol, time_ms, amount, asset, environment, balance FROM income_ledger"
             " WHERE account_id = ? AND time_ms >= ? AND time_ms < ? ORDER BY time_ms, tran_id, income_type",
             (account_id, int(from_ms), int(to_ms) if to_ms is not None else 2 ** 62))
         return [dict(r) for r in rows]
@@ -778,6 +786,20 @@ class PlatformStore:
             " WHERE account_id = ? AND environment = ? AND time_ms >= ? AND time_ms < ? GROUP BY 1, 2, 3 ORDER BY 1, 2, 3",
             (int(tz_offset_s), account_id, environment, int(from_ms), int(to_ms)))
         return [dict(r) for r in rows]
+
+    def income_balance_gaps(self, account_id: int, environment: str, from_ms: int, to_ms: int) -> List[float]:
+        """Por moeda, quanto o saldo informado pela corretora andou em [from_ms, to_ms) além da soma dos lançamentos guardados:
+        0 = nada faltando nem sobrando. Cada lançamento é comparado com o anterior lido pela mesma chave de API (outra chave
+        pode ser outra carteira). Vazio sem saldo informado ou com menos de dois lançamentos."""
+        rows = self._select(
+            "WITH bills AS (SELECT asset, time_ms, CAST(tran_id AS INTEGER) AS seq, key_id, balance, SUM(amount) AS total"
+            " FROM income_ledger WHERE account_id = ? AND environment = ? AND time_ms >= ? AND time_ms < ? AND balance IS NOT NULL"
+            " GROUP BY tran_id),"
+            " steps AS (SELECT asset, key_id = LAG(key_id) OVER w AS same_key, balance - LAG(balance) OVER w - total AS gap"
+            " FROM bills WINDOW w AS (PARTITION BY asset ORDER BY time_ms, seq))"
+            " SELECT SUM(gap) AS gap FROM steps WHERE same_key GROUP BY asset",
+            (account_id, environment, int(from_ms), int(to_ms)))
+        return [float(r["gap"]) for r in rows]
 
     def ptax_save(self, rows: List[Dict[str, Any]]) -> int:
         """Grava boletins {day, buy, sell, quoted_at}; dia já guardado fica como está. Devolve quantos entraram."""

@@ -76,6 +76,56 @@ def test_income_save_dedups_by_account_tran_and_type(platform):
     assert platform.income_rows(1, from_ms=NOW + 1) == [] and len(platform.income_rows(1, to_ms=NOW + 1)) == 2
 
 
+def test_old_database_gains_the_balance_and_rereads_the_window(tmp_path):
+    path = str(tmp_path / "old.db")
+    p = PlatformStore(path, secret="s")
+    p.create_account(p.create_user("ana", "senha-forte-123"), "bitget", "A", "k", "s", "p", environment="prod")
+    p._conn.executescript(f"""DROP TABLE income_ledger;
+        CREATE TABLE income_ledger (account_id INTEGER NOT NULL, tran_id TEXT NOT NULL, income_type TEXT NOT NULL, symbol TEXT NOT NULL DEFAULT '',
+            time_ms INTEGER NOT NULL, amount REAL NOT NULL, asset TEXT NOT NULL DEFAULT 'USDT', environment TEXT NOT NULL, fetched_at TEXT NOT NULL,
+            PRIMARY KEY (account_id, tran_id, income_type));
+        INSERT INTO income_ledger VALUES (1, '7', 'REALIZED_PNL', 'X', {NOW}, 2.0, 'USDT', 'prod', 'antes');""")
+    p.income_covered(1, "prod", "k1", NOW - 5 * DAY, NOW)
+    p._conn.close()
+    p = PlatformStore(path, secret="s")
+    assert p.income_cursor(1, "prod", "k1") is None                       # a versão antiga pulava a liquidação: lê os 89 dias de novo
+    rows = [income_ledger._row({**_bill(NOW, amount="2.0", tran="7"), "balance": "102.5"})]
+    assert p.income_save(1, "prod", rows, "k1") == 1 and p.income_save(1, "prod", rows, "k2") == 0
+    assert [(r["amount"], r["balance"]) for r in p.income_rows(1)] == [(2.0, 102.5)]   # só preenche o saldo que faltava
+    p.income_covered(1, "prod", "k1", NOW - DAY, NOW)
+    p._conn.close()
+    assert PlatformStore(path, secret="s").income_cursor(1, "prod", "k1") == NOW       # nas próximas subidas continua de onde parou
+
+
+def _ledger(platform, *bills, key="k1", env="prod"):
+    """bills: (minuto, tran_id, tipo, valor, saldo)."""
+    platform.income_save(1, env, [income_ledger._row({**_bill(NOW + m * 60_000, k, v, t), "balance": b}) for m, t, k, v, b in bills], key)
+
+
+def _gaps(platform):
+    return [round(g, 6) for g in platform.income_balance_gaps(1, "prod", NOW - DAY, NOW + DAY)]
+
+
+def test_balance_gap_is_zero_only_when_nothing_is_missing(platform):
+    assert _gaps(platform) == []
+    _ledger(platform, (0, "8", "TRANSFER", "100", "100"))
+    assert _gaps(platform) == []                                          # um lançamento só não tem com o que comparar
+    _ledger(platform, (1, "9", "REALIZED_PNL", "5", "104.9"), (1, "9", "COMMISSION", "-0.1", "104.9"),   # mesmo bill: um saldo só
+            (2, "10", "bonus_issue", "3", "107.9"), (2, "11", "FUNDING_FEE", "-0.4", "107.5"))           # mesmo horário: "10" vem antes de "11"
+    assert _gaps(platform) == [0.0]
+    _ledger(platform, (3, "13", "REALIZED_PNL", "1", "68.5"))             # o "12" (−40) não chegou
+    assert _gaps(platform) == [-40.0]
+    _ledger(platform, (3, "12", "REALIZED_PNL", "-40", "67.5"))
+    assert _gaps(platform) == [0.0]
+
+
+def test_balance_gap_ignores_key_change_and_rows_without_balance(platform):
+    _ledger(platform, (0, "1", "REALIZED_PNL", "5", "105"), (1, "2", "REALIZED_PNL", "5", "110"))
+    _ledger(platform, (2, "3", "REALIZED_PNL", "1", "9001"), (3, "4", "REALIZED_PNL", "1", "9002"), key="k2")   # outra carteira
+    _ledger(platform, (4, "5", "REALIZED_PNL", "7", ""), (5, "6", "REALIZED_PNL", "7", "1"), env="demo")
+    assert _gaps(platform) == [0.0]
+
+
 def test_row_without_tran_id_gets_stable_key_and_skips_garbage():
     r = income_ledger._row({"time": NOW, "incomeType": "FUNDING_FEE", "income": "-0.02", "symbol": "ADAUSDT"})
     assert r["tran_id"] == f"{NOW}:ADAUSDT:-0.02" and r["amount"] == -0.02 and r["asset"] == "USDT"

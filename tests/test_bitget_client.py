@@ -441,6 +441,42 @@ def test_income_history_maps_bills_ascending(conn, monkeypatch):
     assert q["startTime"] == "1700000000000" and q["endTime"] == "1700000400000" and q["limit"] == "100"
 
 
+@pytest.mark.parametrize("kind, amount, fee, want", [
+    ("burst_long_loss_query", "-80.5", "-0.4", [("REALIZED_PNL", "-80.5"), ("COMMISSION", "-0.4")]),   # liquidação é perda
+    ("burst_short_loss_query", "-12", "0", [("REALIZED_PNL", "-12")]),
+    ("force_close_long", "-9", "-0.1", [("REALIZED_PNL", "-9"), ("COMMISSION", "-0.1")]),
+    ("adl_close_short", "3", "0", [("REALIZED_PNL", "3")]),
+    ("sell", "1.5", "-0.02", [("REALIZED_PNL", "1.5"), ("COMMISSION", "-0.02")]),                      # modo one-way
+    ("buy", "0", "-0.02", [("COMMISSION", "-0.02")]),
+    ("force_sell", "-7", "0", [("REALIZED_PNL", "-7")]),
+    ("adl_buy_in_single_side_mode", "2", "0", [("REALIZED_PNL", "2")]),
+    ("delivery_long", "4", "0", [("REALIZED_PNL", "4")]),
+    ("open_short", "50", "-0.03", [("COMMISSION", "-0.03")]),                                          # abertura não realiza nada
+    ("contract_margin_settle_fee", "-0.2", "0", [("FUNDING_FEE", "-0.2")]),
+    ("append_margin", "-30", "0", []), ("reduce_margin", "30", "0", []),                               # margem da posição: o dinheiro não saiu
+    ("bonus_issue", "5", "0", [("bonus_issue", "5")]),
+    ("tipo_novo", "-1.10", "-0.20", [("tipo_novo", "-1.30")]), ("tipo_novo", "0", "", []),
+    ("", "2", "0", [("unknown", "2")]),
+])
+def test_every_bill_type_is_counted_or_kept_visible(conn, monkeypatch, kind, amount, fee, want):
+    monkeypatch.setattr(bg.time, "time", lambda: 1700000400.0)
+    bill = dict(BILLS[0], businessType=kind, amount=amount, fee=fee, balance="321.5", coin="USDC")
+    conn.http.routes[("GET", "/api/v2/mix/account/bill")] = {"code": "00000", "data": {"bills": [bill], "endId": "0"}}
+    rows = conn.get_income_history(start_time=1700000000000)
+    assert [(r["incomeType"], r["income"]) for r in rows] == want
+    assert all(r["balance"] == "321.5" and r["asset"] == "USDC" and r["tranId"] == "3" for r in rows)
+
+
+def test_daily_pnl_counts_liquidation_and_leaves_other_types_out(conn, monkeypatch):
+    from trading_bot.core import trade_store
+    monkeypatch.setattr(bg.time, "time", lambda: 1700000400.0)
+    monkeypatch.setattr(trade_store, "daily_pnl_start_ms", lambda: 1700000000000)
+    extra = [dict(BILLS[0], billId="8", businessType="burst_long_loss_query", amount="-40", fee="0"),
+             dict(BILLS[0], billId="9", businessType="bonus_issue", amount="5", fee="0")]
+    conn.http.routes[("GET", "/api/v2/mix/account/bill")] = {"code": "00000", "data": {"bills": extra + BILLS, "endId": "0"}}
+    assert conn.get_daily_pnl_from_binance()["total"] == pytest.approx(0.31 - 40)
+
+
 def test_bills_split_in_30_day_windows_and_paginate(conn, monkeypatch):
     now = 1700000000000 + 45 * 86_400_000
     monkeypatch.setattr(bg.time, "time", lambda: now / 1000)
@@ -576,7 +612,7 @@ def _day_bills(n_rounds, day0):
     return bills
 
 
-FAKE_FUNDING = bg.FUNDING_TYPE
+FAKE_FUNDING = bg.FUNDING_TYPES[0]
 
 
 def _bill_route(bills):

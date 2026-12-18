@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import itertools
 import json
 import math
 import os
@@ -258,7 +259,16 @@ def seed_tax(store, account_id: int, env: str = "prod", days: int = 200):
             ptax.append({"day": f"{day:%Y-%m-%d}", "buy": rate - 0.0006, "sell": rate, "quoted_at": f"{day:%Y-%m-%d} 13:05:00"})
     rows += [{"tran_id": f"t{i}", "type": "TRANSFER", "symbol": "", "time_ms": int((first + timedelta(days=d)).timestamp() * 1000),
               "amount": v, "asset": "USDT"} for i, (d, v) in enumerate(((1, 2500.0), (90, -300.0)))]
-    store.income_save(account_id, env, [r for r in rows if r["time_ms"] <= now.timestamp() * 1000])
+    rows += [{"tran_id": f"b{i}", "type": k, "symbol": "", "time_ms": int((first + timedelta(days=d)).timestamp() * 1000), "amount": v,
+              "asset": "USDT"} for i, (d, k, v) in enumerate(((40, "bonus_issue", 10.0), (70, "bonus_expired", -4.2)))]
+    rows = sorted((r for r in rows if r["time_ms"] <= now.timestamp() * 1000), key=lambda r: (r["time_ms"], r["tran_id"]))
+    seq, last, balance = 0, None, 1000.0   # como na Bitget: id crescente e o saldo depois do lançamento
+    for tran, group in itertools.groupby(rows, key=lambda r: r["tran_id"]):
+        group, seq = list(group), seq + 1
+        balance += sum(r["amount"] for r in group)
+        for r in group:
+            r.update(tran_id=str(10 ** 18 + seq), balance=round(balance, 8))
+    store.income_save(account_id, env, rows, "preview")
     store.income_covered(account_id, env, "preview", int(first.timestamp() * 1000), int(now.timestamp() * 1000))
     store.ptax_save(ptax)
     if env == "prod":

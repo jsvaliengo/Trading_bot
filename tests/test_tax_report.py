@@ -16,8 +16,8 @@ def ms(text):
     return int(datetime.strptime(text, "%Y-%m-%d %H:%M").replace(tzinfo=tr.TZ).timestamp() * 1000)
 
 
-def row(when, kind, amount, tran, asset="USDT", symbol="UNIUSDT"):
-    return {"tran_id": tran, "type": kind, "symbol": symbol, "time_ms": ms(when), "amount": amount, "asset": asset}
+def row(when, kind, amount, tran, asset="USDT", symbol="UNIUSDT", balance=None):
+    return {"tran_id": tran, "type": kind, "symbol": symbol, "time_ms": ms(when), "amount": amount, "asset": asset, "balance": balance}
 
 
 @pytest.fixture
@@ -62,11 +62,14 @@ def test_month_closes_in_brasilia_not_utc(platform):
 def test_demo_transfers_and_other_types_stay_out(platform):
     seed(platform, row("2026-11-03 10:00", "REALIZED_PNL", 100, "demo"), env="demo")
     seed(platform, row("2026-11-03 10:00", "REALIZED_PNL", 1, "a"), row("2026-11-03 11:00", "TRANSFER", 500, "t"),
-         row("2026-11-03 12:00", "TRANSFER", -80, "u"), row("2026-11-03 13:00", "WELCOME_BONUS", 7, "w"),
+         row("2026-11-03 12:00", "TRANSFER", -80, "u"), row("2026-11-03 13:00", "tipo_novo", 7, "w"),
+         row("2026-11-03 13:30", "bonus_issue", 3, "y"), row("2026-11-04 13:30", "bonus_issue", -1, "z"),
          row("2026-11-03 14:00", "COMMISSION", -0.01, "x", asset="BNB"))
     d = report(platform)
     assert d["total"]["usd"]["net"] == 1.0 and d["total"]["entries"] == 1
-    assert d["transfers"] == {"in": 500.0, "out": -80.0, "entries": 2} and d["other"] == {"usd": 7.0, "entries": 1}
+    assert d["transfers"] == {"in": 500.0, "out": -80.0, "entries": 2}
+    assert d["other"] == [{"type": "bonus_issue", "label": "Bônus recebido", "known": True, "usd": 2.0, "entries": 2},
+                          {"type": "tipo_novo", "label": "tipo_novo", "known": False, "usd": 7.0, "entries": 1}]
     assert d["other_assets"] == 1
 
 
@@ -98,6 +101,18 @@ def test_missing_rate_is_counted_and_never_guessed(platform):
     assert d["no_rate"] == 1 and d["total"]["brl"]["gains"] == 0.0 and d["total"]["usd"]["gains"] == 10.0
 
 
+def test_sum_is_checked_against_the_exchange_balance(platform):
+    seed(platform, row("2026-11-03 10:00", "REALIZED_PNL", 1, "a"))
+    assert report(platform)["check"] is None                              # corretora que não informa saldo: sem conferência
+    seed(platform, row("2026-11-04 10:00", "TRANSFER", 100, "1", balance=100), row("2026-11-05 10:00", "REALIZED_PNL", -30, "2", balance=69.8),
+         row("2026-11-05 10:00", "COMMISSION", -0.2, "2", balance=69.8), row("2026-11-06 10:00", "bonus_issue", 5, "3", balance=74.8))
+    assert report(platform)["check"] == {"diff": 0.0, "ok": True}         # transferência e bônus contam aqui, mesmo fora do resultado
+    seed(platform, row("2026-12-16 10:00", "REALIZED_PNL", 1, "9", balance=500))
+    assert report(platform)["check"]["ok"] is True                        # último dia lido ainda pode receber lançamento atrasado
+    seed(platform, row("2026-11-07 10:00", "REALIZED_PNL", 1, "5", balance=63.3))   # faltou um de −12,50
+    assert report(platform)["check"] == {"diff": 12.5, "ok": False}
+
+
 def test_months_add_up_to_the_year_to_the_cent(platform):
     seed(platform, *[row(f"2026-{m}-{d:02d} 10:00", "REALIZED_PNL", 0.3333 * (1 if d % 3 else -1), f"{m}{d}")
                      for m in (10, 11) for d in range(11, 29)], row("2026-12-01 10:00", "COMMISSION", -0.0377, "z"))
@@ -125,7 +140,7 @@ def test_demo_account_shows_its_own_rows_marked_as_test_until_it_has_been_real(p
     assert d["test"] is True and d["has_data"] and d["total"]["brl"]["trading"] == 600.0
     assert all(x.startswith("TESTE ") for x in tr.months_csv(d).strip().split("\r\n")[1:])
     acc = platform.all_accounts()[0]
-    assert ";TESTE;#demo" in tr.entries_csv(platform, acc, 2026)
+    assert ";TESTE;;#demo" in tr.entries_csv(platform, acc, 2026)
     seed(platform, row("2026-11-03 10:00", "REALIZED_PNL", 1, "real"))     # passou pela conta real: demo some, mesmo voltando a demo
     for env in ("prod", "demo"):
         platform.set_account_environment(1, env)
@@ -135,14 +150,14 @@ def test_demo_account_shows_its_own_rows_marked_as_test_until_it_has_been_real(p
 
 
 def test_csv_files_open_in_brazilian_excel(platform):
-    seed(platform, row("2026-10-31 22:30", "REALIZED_PNL", -4.5, "1234567890123456789"), row("2026-11-03 11:00", "TRANSFER", 500, "t"))
+    seed(platform, row("2026-10-31 22:30", "REALIZED_PNL", -4.5, "1234567890123456789", balance=95.5), row("2026-11-03 11:00", "TRANSFER", 500, "t"))
     seed(platform, row("2026-11-03 10:00", "REALIZED_PNL", 100, "demo"), env="demo", coverage=None)
     months = tr.months_csv(report(platform)).split("\r\n")
     assert months[0].startswith("\ufeffMês;Situação;Lançamentos;Ganhos (R$);Perdas (R$)")
     assert months[10].startswith("10/2026;Parcial;1;0,00;-22,50;") and months[13].startswith("Total 2026;Parcial;1;0,00;-22,50;")
     lines = tr.entries_csv(platform, platform.all_accounts()[0], 2026).strip().split("\r\n")
-    assert lines[1] == "31/10/2026;22:30:00;Resultado da operação;UNIUSDT;-4,50000000;USDT;30/10/2026;5,0000;-22,500000;sim;#1234567890123456789"
-    assert lines[2].endswith(";não;#t") and len(lines) == 3               # transferência aparece, mas não entra; demo nem aparece
+    assert lines[1] == "31/10/2026;22:30:00;Resultado da operação;UNIUSDT;-4,50000000;USDT;30/10/2026;5,0000;-22,500000;sim;95,50000000;#1234567890123456789"
+    assert lines[2].endswith(";não;;#t") and len(lines) == 3               # transferência aparece, mas não entra; demo nem aparece
 
 
 # ---- rota e página ----
@@ -190,7 +205,8 @@ def test_page_is_in_the_menu_of_both_layouts_with_the_warnings(site, layout):
     assert f'data-layout="{layout}"' in html and f"css/{layout}.css" in html
     assert 'href="#tax" data-page="tax" title="Relatório Impostos"' in html and "<span>Relatório Impostos</span></a>" in html
     page = html.split('<div class="page" data-page="tax"')[1].split('<div class="page"')[0]
-    for text in ("Prévia", "não substitui um contador", "PTAX de venda", "DeCripto", "horário de Brasília", "últimos 90 dias"):
+    for text in ("Prévia", "não substitui um contador", "PTAX de venda", "DeCripto", "horário de Brasília", "últimos 90 dias", "Liquidação"):
         assert text in page, text
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "taxVisible(name === 'tax');" in js and "Conta demo: estes números são de teste" in js and 'id="tax-tag"' in page
+    assert "não bate com o saldo informado pela corretora" in js and "A soma confere com o saldo da corretora" in js

@@ -551,11 +551,15 @@ planilhas são a página Relatório Impostos (§11).
 - **Thread `income-ledger`** do dashboard (`TRADING_BOT_INCOME_LEDGER`, padrão ligada): 1ª passagem 2 min depois do boot,
   depois a cada 6 h. Sem custo: usa a chave da própria conta e a API pública do Banco Central.
 - **Extrato** → tabela `income_ledger(account_id, tran_id, income_type, symbol, time_ms, amount, asset, environment,
-  fetched_at)`, chave `(account_id, tran_id, income_type)`. Por conta **ativa com chaves**, lê desde onde a última
+  fetched_at, balance, key_id)`, chave `(account_id, tran_id, income_type)`. Por conta **ativa com chaves**, lê desde onde a última
   leitura parou menos 1 dia (sobreposição: lançamento publicado com atraso não escapa; a chave deduplica). Na 1ª vez, os
-  últimos 89 dias. Guarda tudo (REALIZED_PNL, COMMISSION, FUNDING_FEE e TRANSFER) e sem o piso `PNL_SINCE_UTC`: filtrar
+  últimos 89 dias. Guarda tudo (REALIZED_PNL, inclusive liquidação; COMMISSION; FUNDING_FEE; TRANSFER; e qualquer
+  outro tipo da Bitget com o próprio nome, para nada sumir em silêncio) e sem o piso `PNL_SINCE_UTC`: filtrar
   é papel do relatório. `environment` é o da conta na hora da leitura (a do bot deste processo segue `BITGET_DEMO`), para
   o relatório do IR ler só `prod` mesmo que a conta troque de ambiente.
+- **Saldo** → `balance` é o saldo que a Bitget informa em cada lançamento e `key_id` a chave que o leu;
+  `income_balance_gaps` compara quanto o saldo andou com a soma guardada (§11). Banco criado antes dessas colunas relê os 89
+  dias na 1ª passagem. Binance e OKX não mandam o saldo, e a OKX só devolve operação e funding.
 - **Cobertura** → tabela `income_coverage(account_id, environment, key_id, from_ms, to_ms)`: que período foi lido por
   inteiro, por ambiente e por chave de API (`key_id` = hash curto, nunca a chave). Conta que passa de demo para real, ou que
   troca de chave, volta a ler os 89 dias em vez de continuar de onde a outra parou. Leitura que falha não conta como lida;
@@ -585,7 +589,11 @@ imposto devido. Só lê o que o §10 guardou (não fala com a corretora). Regras
 - Ganhos, perdas, taxas e financiamento pago/recebido separados, com dois resultados: ganhos menos perdas, e com taxas e
   financiamento. Não há posição oficial sobre descontar esses custos.
 - Situação do mês (pela `income_coverage`): completo, em andamento, parcial ou sem dados.
-- Fora da conta, só informação: transferências entre carteiras e créditos comprados na plataforma.
+- Fora da conta, só informação: transferências entre carteiras, créditos comprados na plataforma e o que não é operação (bônus,
+  juros, copy trade), com o valor de cada tipo. Tipo que o relatório não conhece aparece com o código da corretora e gera aviso.
+- Conferência (`check`): a soma de tudo que está guardado no ano contra o saldo informado pela corretora, até 1 dia antes da
+  última leitura. Bateu: "A soma confere com o saldo da corretora" acima da tabela. Não bateu (mais de 1 centavo de dólar): aviso
+  no topo com a diferença. O saldo de cada lançamento também sai na planilha de lançamentos.
 - Não cobre: variação cambial do USDT (falta o custo em R$) e o limite da DeCripto (faltam depósitos e saques da corretora).
 
 ```bash
