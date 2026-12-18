@@ -210,9 +210,9 @@ h2 { font-size:16px; font-weight:600; letter-spacing:-.01em; }
 .sw-dot { width:8px; height:8px; border-radius:50%; background:var(--text-dim); }
 .sw-dash { height:0; background:none; border-top:2px dashed var(--text-dim); border-radius:0; }   /* linha de referência tracejada */
 .sw-area { height:8px; background:var(--bad); opacity:.45; }
-/* marcas de evento do gráfico do saldo: triângulo = robô reiniciou; losango = muitos fechamentos de uma vez */
-.sw-tri { width:0; height:0; border-radius:0; background:none; border:6px solid transparent; border-top-width:0; border-bottom:10px solid var(--warn); }
-.sw-dia { width:9px; height:9px; border-radius:1px; background:var(--text-dim); transform:rotate(45deg); margin:0 7px 0 2px; }
+/* marcas de operação do gráfico do saldo: bolinha vazada = entrada; cheia verde/vermelha = saída com ganho/perda */
+.sw-ring { width:8px; height:8px; border-radius:50%; background:none; border:1.5px solid var(--text-dim); }
+.sw-dot.sw-good { background:var(--good); } .sw-dot.sw-bad { background:var(--bad); }
 .legend > span[hidden] { display:none; }
 .sw-neg { width:10px; height:10px; border-radius:2px; background:var(--bad); }
 .sw-zero { width:10px; height:10px; border-radius:2px; background:var(--bg-elevated); border:1px solid var(--border); }
