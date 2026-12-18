@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from .config import config, exchange_label
 from .equity import effective_equity, simulated_balance
 from . import engine_lock
-from .bot_state_serde import DEPLOY_RESUME_MARKER, BotStatePersistence, deploy_resume_paused
+from .bot_state_serde import DEPLOY_RESUME_MARKER, STANDBY_READY_FILE, BotStatePersistence, deploy_resume_paused
 from .scheduler import LoopScheduler, get_loop_timing_profile, timing_profile_changed
 from .double_first_policy import DoubleFirstPolicy
 from .position_tracker import PositionTracker
@@ -265,18 +265,62 @@ class TradingBot:
         if hasattr(signal, "SIGHUP"):
             signal.signal(signal.SIGHUP, self._signal_handler)
 
+        # Estado, retomada pós-deploy e exporter (porta) só depois do lock de motor: _start_engine() no run().
+        logger.info("✅ Bot inicializado com sucesso!")
+
+    def _start_engine(self) -> bool:
+        """Pega o lock de motor da conta e só então lê o estado e sobe o que tem efeito externo único.
+
+        Standby (TRADING_BOT_STANDBY=1, deploy sem buraco): pré-aquece o que é só leitura, grava
+        `standby.ready` e espera o processo antigo soltar o lock; o estado lido é o que ele acabou de salvar.
+        Sem standby: uma tentativa, como antes (instância duplicada aborta).
+        """
+        standby = os.getenv("TRADING_BOT_STANDBY", "").strip().lower() in {"1", "true", "yes", "on"}
+        if not standby:
+            if not self._acquire_instance_lock():
+                return False
+        else:
+            self._prewarm_standby()
+            ready = os.path.join(config.RUNTIME_DIR, STANDBY_READY_FILE)
+            with open(f"{ready}.tmp", "w", encoding="utf-8") as fh:
+                fh.write(f"{os.getpid()}\n")
+            os.replace(f"{ready}.tmp", ready)   # atômico: o update_server.sh nunca lê o arquivo vazio
+            logger.info(f"⏳ Standby pronto (pid {os.getpid()}): aguardando o lock de motor {self._instance_lock_path}")
+            try:
+                got = self._acquire_instance_lock(wait=True)
+            finally:
+                try:
+                    os.remove(ready)
+                except OSError:
+                    pass
+            if not got:
+                logger.info("🛑 Standby encerrado antes de pegar o lock: nada foi operado nem salvo.")
+                return False
+            logger.info("🔁 Standby assumiu a conta: recarregando o estado salvo pelo processo anterior")
+
         self.load_state()
         self._resume_after_deploy()
-
-        # Inicia exporter Prometheus (opcional, idempotente)
         if getattr(config, "METRICS_ENABLED", True):
             metrics.start_exporter(
                 host=getattr(config, "METRICS_HOST", "127.0.0.1"),
                 port=getattr(config, "METRICS_PORT", 9090),
             )
             metrics.set_bot_info(environment=config.ENVIRONMENT, app_env=config.APP_ENV)
+        return True
 
-        logger.info("✅ Bot inicializado com sucesso!")
+    def _prewarm_standby(self) -> None:
+        """Só leitura, sem efeito externo único: contratos da exchange (cache) e imports do painel."""
+        try:
+            available = getattr(self.exchange, "available_symbols", None)
+            if callable(available):
+                available()
+        except Exception as exc:
+            logger.warning(f"⚠️ Standby: pré-carga de contratos falhou ({exc}); segue sem")
+        if getattr(config, "DASHBOARD_ENABLED", False):
+            try:
+                from ..web import app as _web_app  # noqa: F401  (import pesado do Flask fora do buraco)
+            except Exception as exc:
+                logger.warning(f"⚠️ Standby: pré-import do painel falhou ({exc}); segue sem")
 
     def _init_runtime_state(self):
         """
@@ -5716,9 +5760,9 @@ class TradingBot:
         1. Ciclo de análise de entradas (mais lento)
         2. Ciclo de monitoramento de posições (mais rápido)
         """
-        # Garante que apenas uma instância do bot rode por vez
-        if not self._acquire_instance_lock():
-            logger.error("🛑 Inicialização abortada: instância duplicada detectada.")
+        # Uma instância por conta: lock de motor antes de estado, setup (escreve na exchange) e painel
+        if not self._start_engine():
+            logger.error("🛑 Inicialização abortada: sem o lock de motor da conta.")
             return
 
         # Setup inicial
