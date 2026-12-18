@@ -140,3 +140,43 @@ def test_run_bot_loop_passes_module_and_args(tmp_path):
     subprocess.run(["bash", str(RUN_BOT_LOOP)], env=env, capture_output=True, timeout=30)
     assert args_file.read_text().split() == ["-m", "trading_bot.core.worker", "2"]
     assert "Iniciando bot" in restart_log.read_text()
+
+
+def test_update_server_writes_resume_marker_before_stopping_and_only_for_enabled_workers(fake_env, tmp_path):
+    env, screen_log = fake_env
+    rt = tmp_path / "runtime"
+    acc2, acc3 = rt / "accounts" / "2", rt / "accounts" / "3"
+    acc2.mkdir(parents=True)
+    acc3.mkdir(parents=True)
+    (acc2 / "worker.enabled").touch()
+    (acc3 / "deploy_resume.lock").write_text("1")   # conta desligada: marcador velho some, worker.enabled não nasce
+    # o screen falso grava se o marcador da conta 1 já existia no Ctrl+C (antes de parar o bot)
+    _write_exec(tmp_path / "bin" / "screen", f'[[ -f "{rt}/deploy_resume.lock" ]] && echo MARKED >> "{screen_log}"\nprintf "%s\\n" "$*" >> "{screen_log}"\n')
+    res = _run_update_server(env)
+    assert res.returncode == 0, res.stdout + res.stderr
+
+    assert "MARKED" in screen_log.read_text()
+    assert int((rt / "deploy_resume.lock").read_text()) > 0     # fica p/ o bot consumir no boot
+    assert (acc2 / "deploy_resume.lock").exists()
+    assert not (acc3 / "deploy_resume.lock").exists() and not (acc3 / "worker.enabled").exists()
+
+
+def test_update_server_force_pause_leaves_no_resume_marker(fake_env, tmp_path):
+    env, _ = fake_env
+    rt = tmp_path / "runtime"
+    acc2 = rt / "accounts" / "2"
+    acc2.mkdir(parents=True)
+    (acc2 / "worker.enabled").touch()
+    (rt / "deploy_resume.lock").write_text("1")
+    res = _run_update_server({**env, "FORCE_PAUSE": "true"})
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "FORCE_PAUSE ativo" in res.stdout
+    assert not (rt / "deploy_resume.lock").exists() and not (acc2 / "deploy_resume.lock").exists()
+
+
+def test_failed_deploy_removes_resume_markers(fake_env, tmp_path):
+    env, _ = fake_env
+    _write_exec(tmp_path / "bin" / "pgrep", "exit 1\n")   # bot nunca aparece → health check falha
+    res = _run_update_server(env)
+    assert res.returncode == 1
+    assert not (tmp_path / "runtime" / "deploy_resume.lock").exists()

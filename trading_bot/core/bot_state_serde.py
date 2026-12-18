@@ -14,11 +14,42 @@ payload; dado o dict bruto do state, normaliza known_positions.
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any, Dict
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
 
 from .config import config
 from .trade_store import trading_day
+
+# Marcador do update_server.sh (epoch em segundos) no RUNTIME_DIR da conta: "este stop é um deploy".
+DEPLOY_RESUME_MARKER = "deploy_resume.lock"
+DEPLOY_RESUME_MAX_AGE_S = 15 * 60
+_CLOCK_SKEW_S = 60
+
+
+def deploy_resume_paused(state: Any, marker_ts: Optional[float], now: float) -> Optional[bool]:
+    """`paused` salvo se o boot vem de um deploy limpo e recente; None = seguir START_PAUSED.
+
+    Exige: marcador recente, estado gravado pelo stop() gracioso (clean_shutdown) DEPOIS do
+    marcador e `saved_at` (UTC) recente. Qualquer dúvida → None (volta pausado como antes).
+    """
+    if marker_ts is None or not isinstance(state, dict):
+        return None
+    if state.get("clean_shutdown") is not True or not isinstance(state.get("paused"), bool):
+        return None
+    try:
+        saved = datetime.fromisoformat(str(state.get("saved_at")))
+    except ValueError:
+        return None
+    if saved.tzinfo is None:   # saved_at antigo (hora local sem fuso): não dá p/ comparar com segurança
+        return None
+    saved_ts = saved.timestamp()
+    if not -_CLOCK_SKEW_S <= now - marker_ts <= DEPLOY_RESUME_MAX_AGE_S:
+        return None
+    if not -_CLOCK_SKEW_S <= now - saved_ts <= DEPLOY_RESUME_MAX_AGE_S:
+        return None
+    if saved_ts < marker_ts - _CLOCK_SKEW_S:   # parada limpa de antes deste deploy (este pode ter sido SIGKILL)
+        return None
+    return state["paused"]
 
 
 class BotStatePersistence:
@@ -82,7 +113,8 @@ class BotStatePersistence:
         bot = self._bot
         return {
             'version': '1.9',  # trade_history/portfolio_history movidos p/ SQLite (trade_store)
-            'saved_at': datetime.now().isoformat(),
+            'saved_at': datetime.now(timezone.utc).isoformat(),
+            'clean_shutdown': bool(getattr(bot, '_clean_shutdown', False)),   # só o stop() gracioso grava True
             'start_time': bot.start_time.isoformat() if isinstance(bot.start_time, datetime) else bot.start_time,
             'initial_capital': bot.initial_capital,
             'paused': bool(getattr(bot, 'paused', False)),   # lido pelo painel da conta (WorkerAccount)
