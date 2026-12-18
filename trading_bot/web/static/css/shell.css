@@ -306,6 +306,7 @@
 #tax-kpis .kpi { grid-column:span 2; } #tax-kpis .tax-lead { grid-column:span 5; }
 #tax-kpis .kpi-v { white-space:normal; } #tax-kpis .tax-lead .kpi-v { font-size:clamp(24px, 2.6vw, 34px); }
 #tax-alert { margin:12px 0 0; }
+#tax-outlook:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin:12px 0 0; font-size:14px; line-height:1.45; } #tax-outlook .tag { font-size:13px; padding:3px 9px; } #tax-outlook > span:last-child { flex:1 1 320px; }
 .tax-dl { display:flex; flex-wrap:wrap; gap:8px; }
 #tax-h .tag { font-family:var(--font-sans); letter-spacing:0; }
 #tax-table td { white-space:nowrap; } #tax-table .tax-none td { color:var(--text-muted); }

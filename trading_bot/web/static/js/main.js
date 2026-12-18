@@ -2298,6 +2298,17 @@
         if (d.other_assets) out.push(`${pl(d.other_assets, 'lançamento em outra moeda (não dólar) ficou', 'lançamentos em outra moeda (não dólar) ficaram')} de fora.`);
         return out.join(' ');
     }
+    // Selo do topo: responde "pode ter imposto?" pelo resultado desta conta. Nunca diz que não precisa declarar (a página não vê o resto da vida da pessoa).
+    function taxOutlook(d) {
+        const o = d.has_data && d.outlook, t = d.total.brl; if (!o) return '';
+        const word = (v) => v < 0 ? 'prejuízo' : 'ganho', year = `O ano ${o.final ? 'fechou' : 'está'} com`;
+        const [label, tone, text] = {
+            gain: ['Pode haver imposto', 'warn', `${year} ganho. A Receita cobra 15% sobre ganho no exterior, sem valor isento: confirme com o contador.`],
+            loss: ['Sem imposto nestas operações', '', `${year} prejuízo. Declare mesmo assim: ele pode abater ganhos dos próximos anos.`],
+            depends: ['Depende do contador', 'warn', `Só as operações dão ${word(t.trading)}; com taxas e financiamento, dá ${word(t.net)}. O contador precisa dizer qual dos dois vale.`],
+        }[o.result];
+        return `<span class="tag ${tone}">${o.final ? label : `Até agora: ${label[0].toLowerCase()}${label.slice(1)}`}</span><span>${d.test ? 'Exemplo com números de teste. ' : ''}${text}</span>`;
+    }
     function renderTax(d) {
         const t = d.total, sel = $('tax-year'), alert = taxAlert(d);
         tx.year = String(d.year);
@@ -2305,6 +2316,7 @@
         $('tax-h').firstChild.textContent = `Resultado de ${d.year} `;
         $('tax-tag').textContent = d.test ? 'Teste' : 'Prévia';
         $('tax-alert').textContent = alert; $('tax-alert').hidden = !alert;
+        $('tax-outlook').innerHTML = taxOutlook(d); $('tax-outlook').hidden = !$('tax-outlook').innerHTML;
         $('tax-sub').textContent = (d.test ? 'Conta demo' : 'Só a conta real') + ', em reais pela cotação oficial do dólar no dia de cada lançamento' + (d.coverage ? ` · Extrato guardado de ${fmt.day(d.coverage.from)} a ${fmt.day(d.coverage.to)}` : '');
         $('tax-months-card').hidden = $('tax-out-card').hidden = !d.has_data;
         const kpi = (k, l, s, lead) => `<article class="kpi${lead ? ' tax-lead' : ''}"><div class="kpi-h"><span class="kpi-l">${l}</span><b class="kpi-v ${lead ? cls(t.brl[k]) : ''}">${esc(txBrl(t.brl[k], lead))}</b><small class="kpi-s">${esc(fmt._usd(t.usd[k], lead))}${s ? ` · ${s}` : ''}</small></div></article>`;

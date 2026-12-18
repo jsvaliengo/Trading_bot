@@ -113,6 +113,26 @@ def test_sum_is_checked_against_the_exchange_balance(platform):
     assert report(platform)["check"] == {"diff": 12.5, "ok": False}
 
 
+@pytest.mark.parametrize("pnl, fee, result", [(100, -10, "gain"), (-100, -10, "loss"), (5, -10, "depends"), (0, -10, "loss")])
+def test_outlook_follows_both_results_without_any_exempt_amount(platform, pnl, fee, result):
+    seed(platform, row("2026-11-03 10:00", "REALIZED_PNL", pnl, "a"), row("2026-11-03 10:00", "COMMISSION", fee, "a"))
+    assert report(platform)["outlook"] == {"result": result, "final": False}   # o ano ainda corre
+
+
+def test_outlook_is_final_only_when_nothing_is_missing(platform):
+    def year():
+        return tr.build_report(platform, platform.all_accounts()[0], 2026, now=datetime(2027, 3, 1, 12, 0, tzinfo=timezone.utc))["outlook"]
+    seed(platform, row("2026-11-03 10:00", "REALIZED_PNL", -3, "a"), coverage=("2025-12-30 00:00", "2027-02-01 00:00"))
+    assert year() == {"result": "loss", "final": True}
+    seed(platform, row("2026-11-04 10:00", "tipo_novo", 7, "b"), coverage=None)   # lançamento que o relatório não entende
+    assert year() == {"result": "loss", "final": False}
+
+
+def test_outlook_is_silent_without_a_result(platform):
+    seed(platform, row("2026-11-03 11:00", "TRANSFER", 500, "t"))
+    assert report(platform)["outlook"] is None
+
+
 def test_months_add_up_to_the_year_to_the_cent(platform):
     seed(platform, *[row(f"2026-{m}-{d:02d} 10:00", "REALIZED_PNL", 0.3333 * (1 if d % 3 else -1), f"{m}{d}")
                      for m in (10, 11) for d in range(11, 29)], row("2026-12-01 10:00", "COMMISSION", -0.0377, "z"))
@@ -209,4 +229,5 @@ def test_page_is_in_the_menu_of_both_layouts_with_the_warnings(site, layout):
         assert text in page, text
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "taxVisible(name === 'tax');" in js and "Conta demo: estes números são de teste" in js and 'id="tax-tag"' in page
+    assert 'id="tax-outlook"' in page and "Declare mesmo assim" in js and "sem valor isento" in js   # o selo nunca dispensa de declarar
     assert "não bate com o saldo informado pela corretora" in js and "A soma confere com o saldo da corretora" in js
