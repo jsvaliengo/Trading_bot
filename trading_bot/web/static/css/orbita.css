@@ -155,7 +155,8 @@ h1, h2, h3, .card-head h2, .headline-t { font-family:var(--font-display); font-w
 .um-layout { border-color:var(--border); }
 
 /* faixa DEMO: cápsula ouro discreta no lugar da faixa listrada */
-.demo-strip { position:relative; z-index:3; align-self:flex-start; margin:10px 0 0 calc(var(--side-w, 0px) + 60px); padding:4px 14px 4px 26px; border-radius:999px; background:rgba(244,180,64,.08); border:1px solid rgba(244,180,64,.22); color:var(--accent-text); font-size:13px; font-weight:500; background-image:none; }
+/* a faixa fica dentro do .main (já à direita do menu): recuo só o do .wrap (8px), alinhada ao título da página */
+.demo-strip { position:relative; z-index:3; align-self:flex-start; margin:10px 0 0 8px; padding:4px 14px 4px 26px; border-radius:999px; background:rgba(244,180,64,.08); border:1px solid rgba(244,180,64,.22); color:var(--accent-text); font-size:13px; font-weight:500; background-image:none; }
 .demo-strip::before { content:""; position:absolute; left:12px; top:50%; width:6px; height:6px; margin-top:-3px; border-radius:50%; background:var(--accent); }
 .demo-strip b { font-weight:600; }
 .demo-strip:not([hidden]) { display:inline-block; }
@@ -239,9 +240,10 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-gauge { display:none; }
 
 /* o lado direito do herói: a faixa de KPIs vira saldo enorme + 3 números + linha de risco */
 .orb-hero .kpis-top { background:none; border:0; border-radius:0; box-shadow:none; display:grid; grid-template-columns:1.3fr 1fr 1fr 1fr; grid-template-areas:"eq eq eq eq" "pnl net av un" "rk rk rk rk"; gap:0; padding:28px 32px 24px; align-content:start; }
-/* herói estreito (menu aberto em tela média): KPIs em 2 colunas, como abaixo de 1180px; 4 colunas não cabem e o herói corta */
+/* herói estreito (menu aberto em tela média): KPIs em 2 colunas, como abaixo de 1180px; 4 colunas não cabem e o herói corta
+   (até 1240px os 4 rótulos já quebravam em 2 linhas, ex.: 1440px com o menu aberto) */
 .orb-hero { container-type:inline-size; }
-@container (width < 1100px) {
+@container (width < 1240px) {
     .orb-hero .kpis-top { grid-template-columns:repeat(2, minmax(0,1fr)); grid-template-areas:"eq eq" "pnl net" "av un" "rk rk"; }
     .orb-hero .kpis-top > .kpi:has(#kpi-avail) { border-left:0 !important; } .orb-hero .kpis-top > .kpi:has(#kpi-avail) .kpi-h { padding-left:0; }
 }
@@ -256,7 +258,8 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-gauge { display:none; }
 .orb-hero .kpis-top .kpi-h { display:flex; flex-direction:column; align-items:flex-start; text-align:left; padding:16px 20px 0; gap:4px; }
 .orb-hero .kpis-top .kpi { justify-content:flex-start; text-align:left; }
 .orb-hero .kpis-top .kpi-h .kpi-row { order:2; }
-.orb-hero .kpis-top .kpi-h .kpi-l { order:1; color:var(--text-muted); font-size:13px; display:flex; align-items:center; gap:6px; }
+.orb-hero .kpis-top .kpi-h .kpi-l { order:1; color:var(--text-muted); font-size:13px; display:block; }
+.orb-hero .kpis-top .kpi-l .info { margin-left:6px; vertical-align:-2px; }   /* "i" logo após o rótulo, mesmo quando ele quebra (em flex ia para a outra ponta) */
 .orb-hero .kpis-top .kpi-h .kpi-s { order:3; color:var(--text-muted); font-size:12.5px; line-height:1.35; }
 .orb-hero .kpis-top > .kpi:not(.kpi-risk) + .kpi:not(.kpi-risk) { border-left:1px solid var(--border); }
 .orb-hero .kpis-top > .kpi:has(#kpi-pnl) { border-left:0 !important; }
@@ -265,6 +268,7 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-gauge { display:none; }
 .orb-hero .kpi-v .brl { font:500 12.5px var(--font-sans); letter-spacing:0; color:var(--text-muted); }
 .orb-hero #kpi-pnl { font-size:30px; }
 .orb-hero .kpi-d { border-radius:12px; padding:2px 8px; font-size:12.5px; font-weight:600; font-family:var(--font-sans); }
+.orb-hero .kpi-d.pos { background:var(--good-soft); } .orb-hero .kpi-d.neg { background:var(--bad-soft); }   /* a pílula tinha recuo sem fundo: o texto ficava 8px fora do alinhamento */
 /* saldo: o número grande da página */
 .orb-hero .kpis-top > .kpi:has(#kpi-equity) .kpi-h { padding:0 0 6px; }
 .orb-hero #kpi-equity { font:500 clamp(44px, 5vw, 80px)/1 var(--font-display); letter-spacing:-.05em; margin:6px 0 4px; }
@@ -285,13 +289,15 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-gauge { display:none; }
 .orb-hero .rk-rows dt { color:var(--text-muted); } .orb-hero .rk-rows dt::first-letter { text-transform:uppercase; }
 .orb-hero .rk-rows dd { margin:0; color:var(--text); font-weight:600; }
 /* fora do Início: só a faixa de números, sem o saldo gigante */
-body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpis-top { grid-template-columns:repeat(4, minmax(0,1fr)); grid-template-areas:"eq pnl net av" "rk rk rk rk"; padding:18px 24px; }
+/* (fundo/borda: o shell.css pinta a faixa de --border nas páginas internas; aqui o cartão é o .orb-hero) */
+body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpis-top { grid-template-columns:repeat(4, minmax(0,1fr)); grid-template-areas:"eq pnl net av" "rk rk rk rk"; padding:18px 24px; background:none; border:0; border-radius:0; }
+body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpis-top > .kpi:has(#kpi-equity) .kpi-l { font-size:13px; color:var(--text-muted); font-weight:400; }
 body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpis-top > .kpi:has(#kpi-unreal) { display:none; }
 body[data-page-now]:not([data-page-now="overview"]) .orb-hero #kpi-equity { font-size:28px; margin:0; }
 body[data-page-now]:not([data-page-now="overview"]) .orb-hero #kpi-equity .brl { font-size:12.5px; margin-top:4px; color:var(--text-muted); }
 body[data-page-now]:not([data-page-now="overview"]) .orb-hero #kpi-pnl { font-size:22px; }
 body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpis-top > .kpi:has(#kpi-equity) .kpi-cv { display:none; }
-body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpis-top > .kpi:has(#kpi-equity) .kpi-h { padding:16px 20px 0 0; }
+body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpis-top > .kpi:has(#kpi-equity) .kpi-h { padding:12px 20px 12px 0; }   /* mesmo topo dos vizinhos (12px do shell.css): rótulos na mesma linha */
 body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpis-top > .kpi:has(#kpi-pnl) { border-left:1px solid var(--border) !important; }
 body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpis-top > .kpi:has(#kpi-pnl) .kpi-h { padding-left:20px; }
 body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:none; }
@@ -314,6 +320,9 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 .ov-grid:has(#watch-card[hidden]) #act-card { grid-column:span 6; }
 #tact-card { grid-column:span 12; order:9; }
 .ov-grid:has(#watch-card[hidden]) #tact-card { grid-column:span 6; order:7; }
+/* lado a lado com a Atividade recente o card estica até a altura da lista: o gráfico ocupa a sobra (base 0, sem ciclo com o Chart.js) */
+.ov-grid:has(#watch-card[hidden]) #tact-card:not([hidden]) { display:flex; flex-direction:column; }
+.ov-grid:has(#watch-card[hidden]) #tact-card > .cv { flex:1 1 0; min-height:200px; height:auto; }
 .page[data-page="overview"] > #sum-card { order:5; }
 .page[data-page="overview"] > #risk-card { order:6; }
 .page[data-page="overview"] > .ov-grid { order:1; }
@@ -325,7 +334,7 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 #ctl-card:not([hidden]) { display:flex; }
 #ctl-card > .card-head { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); margin:0; }
 #ctl-card .seg { flex:none; background:var(--bg-app); border:0; border-radius:14px; padding:4px; gap:0; box-shadow:inset 0 0 0 1px var(--hl); }
-#ctl-card .seg-b { flex:none; padding:8px 16px; border-radius:10px; font-weight:600; color:var(--text-dim); background:transparent; display:flex; align-items:center; gap:8px; min-height:36px; opacity:1; }
+#ctl-card .seg-b { flex:none; padding:8px 16px; border-radius:10px; font-weight:600; color:var(--text-dim); background:transparent; display:flex; align-items:center; gap:8px; min-height:36px; opacity:1; box-shadow:none; }   /* sem o anel do .seg-b.on do shell.css: aqui o destaque é só o estado atual (desabilitado) */
 #ctl-card .seg-b:hover:not(:disabled) { color:var(--text); }
 #ctl-resume { order:-1; }
 #ctl-resume:disabled, #ctl-pause:disabled, #ctl-defensive.on { background:var(--bg-s3); color:var(--text); box-shadow:inset 0 1px 0 var(--hl2); }
@@ -346,6 +355,9 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 #ctl-card .ctl-close { width:auto; margin:0 0 0 auto; padding:10px 18px; border-radius:12px; font-weight:600; background:transparent; color:var(--bad); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--bad) 40%, transparent); }
 #ctl-card .ctl-close:hover:not(:disabled) { background:var(--bad-soft); }
 #ctl-card .ctl-close:disabled { opacity:.45; }
+/* "Trocar moeda inicial" ao lado do Fechar tudo: o cartão não tem vão de coluna (gap 10px 0), então a margem dá o respiro; mesma altura do vizinho */
+#ctl-card .ctl-start-coin { margin:0 8px 0 auto; min-height:40px; padding:10px 16px; border-radius:12px; font-size:13px; }
+#ctl-card .ctl-start-coin:not([hidden]) + .ctl-close { margin-left:0; }
 
 /* Posições (martingale): grade de anéis + painel do par escolhido */
 #legs-card { padding:20px 0 0; }
@@ -435,17 +447,38 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 :root[data-theme="light"] .pulse-t td.pos { background:rgba(11,133,86,calc(.08 + var(--k, 0) * .8)); }
 :root[data-theme="light"] .pulse-t td.neg { background:rgba(204,46,76,calc(.08 + var(--k, 0) * .8)); }
 .mk-chart { border-radius:var(--radius-in); overflow:hidden; }
-.act-list li { border-radius:12px; border:0; padding:10px 12px; }
+/* atividade recente: colunas fixas (há quanto tempo | par + lado | valor); a hora com largura própria alinha os pares de todas as linhas */
+.act-list li { display:grid; grid-template-columns:72px minmax(0,1fr) auto; align-items:center; gap:12px; border-radius:12px; border:0; padding:10px 12px; }
+.act-list li:first-child { padding-top:10px; }
+.act-list li.empty { display:block; }
 .act-list li:hover { background:var(--bg-elevated); }
+.act-ago { font-size:13px; color:var(--text-muted); white-space:nowrap; }
+.act-t { flex-direction:row; align-items:center; gap:8px; }
+.act-t b { font:600 14px var(--font-display); letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.act-v b { font-weight:600; font-size:14px; }
 #watch-card .table td:first-child, #watch-card .table th:first-child { color:var(--text-muted); }
 
 /* resumo e painel de risco (ficam depois da grade); seções sem caixa da base viram cartão */
-#sum-card { margin-top:0; }
-.card.sec { background:var(--card-bg); box-shadow:var(--shadow-card); border:0; padding:20px 24px 22px; }
+/* "Resumo de agora" é um cartão como os outros: o shell.css o cola no cartão de cima (margem −17px, topo reto, título
+   miúdo cinza), feito para a faixa de saldos da Mesa; aqui ele invadia o cartão de cima e cortava a última linha dele */
+body[data-page-now="overview"] .page[data-page="overview"] > #sum-card { margin-top:0; border-radius:var(--radius-card); }
+#sum-card { padding:20px 24px 22px; gap:10px; }
+#sum-card > .card-head { margin-bottom:4px; }
+#sum-card > .card-head + * { margin-top:0; }
+#sum-card > .card-head h2 { font:500 16px var(--font-display); letter-spacing:-.01em; color:var(--text); }
+.card.sec { background:var(--card-bg); box-shadow:var(--shadow-card); border:0; border-radius:var(--radius-card); padding:20px 24px 22px; }
 .sum-risk { border-radius:var(--radius-in); }
 .risk-grid { gap:var(--gap); }
-.risk-i { border-radius:var(--radius-in); background:var(--bg-elevated); border:0; box-shadow:inset 0 1px 0 var(--hl); padding:16px; }
+/* ladrilhos de risco: o shell.css os trata como colunas sem caixa (1º sem recuo à esquerda, divisória entre eles); aqui cada um é um ladrilho */
+.risk-i, .risk-grid > .risk-i:first-child, .risk-i + .risk-i { border-radius:var(--radius-in); background:var(--bg-elevated); border:0; box-shadow:inset 0 1px 0 var(--hl); padding:16px; }
+.risk-v .tv { font:500 24px/1.2 var(--font-display); letter-spacing:-.03em; }
+.risk-v .tv .brl { display:inline; margin-left:8px; font:400 12.5px var(--font-sans); letter-spacing:0; color:var(--text-muted); }   /* ≈ R$ ao lado: a barra fica na mesma altura nos 4 ladrilhos */
+.risk-of { font-size:13px; color:var(--text-muted); }
 .ring-card .tile, .status .tile { border-radius:var(--radius-in); background:var(--card-bg); box-shadow:var(--shadow-card); border:0; }
+.ring-card .tile { padding:18px 20px; }
+.ring-card .tile .tv { font:500 24px/1.2 var(--font-display); letter-spacing:-.03em; }
+.ring-card .tile .tv .brl { font:400 12.5px var(--font-sans); letter-spacing:0; margin-top:4px; }
+.ring-card .tile .tl { color:var(--text-muted); font-size:13px; margin-top:4px; }
 
 /* ═════════ páginas internas: cada bloco é um cartão com raio; números de destaque em Unbounded; grades viram ladrilhos ═════════ */
 .page:not([data-page="overview"]):not([hidden]) { display:flex; flex-direction:column; gap:var(--gap); }
@@ -454,9 +487,14 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 .page:not([data-page="overview"]) > .card[hidden], .page:not([data-page="overview"]) > .two > .card[hidden] { display:none; }
 .page > .two { gap:var(--gap); border:0; }
 details.card > summary, .page:not([data-page="overview"]) > details.card > summary { margin:0; padding:0; min-height:28px; border:0; }
+details.card > summary.card-head { justify-content:flex-start; }   /* o space-between do .card-head jogava o título para a direita quando o subtítulo desce de linha (celular) */
+@media (max-width: 760px) { .ch.card-head { align-items:flex-start; } }   /* style.css empilha o .ch em coluna aqui; o center do .card-head centralizava o título só nesses cards */
 details.card[open] > summary { margin-bottom:16px; }
 .page:not([data-page="overview"]) > .card > :is(.card-head, .ch, summary) h2, .page > .two > .card > :is(.card-head, .ch, summary) h2 { font-size:17px; letter-spacing:-.02em; }
 details.card > summary .cs { font-family:var(--font-sans); }
+.ci > figcaption { margin-top:12px; }   /* o rótulo "Média" encosta na base do gráfico: a legenda colava nele */
+.sheet-coins { gap:6px; }
+.sim-derived b small { font-family:var(--font-sans); font-weight:400; color:var(--text-muted); margin-left:6px; } .sim-derived b small + small { margin-left:0; }   /* US$ e /mês são complemento do valor em R$ */   /* com 4px o contorno de 2px das moedas em uso encostava nas vizinhas */
 .card .ch.card-head h3, .card .card-head h3 { font:500 15px var(--font-display); letter-spacing:-.01em; }
 .card .ch.card-head:not(:first-child) { margin-top:24px; padding-top:20px; border-top:1px solid var(--border); }
 /* grades de números (Mercado, Simulações, Créditos, P&L) */
@@ -466,6 +504,22 @@ details.card > summary .cs { font-family:var(--font-sans); }
 .kpis:not(.kpis-top) .kpi-ic { display:none; }
 .kpis:not(.kpis-top) .kpi-v { font:500 20px/1.2 var(--font-display); letter-spacing:-.03em; }
 .kpis:not(.kpis-top) .kpi-l { font-size:12.5px; color:var(--text-muted); }
+/* barra e mín/máx (Mercado): o shell.css recua 18px para o .kpi-h com padding próprio; aqui o padding é do ladrilho */
+.kpis:not(.kpis-top) :is(.kpi-bar, .kpi-legs) { margin:auto 0 0; }
+.kpis:not(.kpis-top) .kpi-bar { height:6px; }
+.kpis:not(.kpis-top) .kpi-bar:not(.ls-bar) { background:var(--bg-s3); }   /* o trilho (--bg-elevated) sumia no ladrilho da mesma cor: só o preenchimento boiava */
+.kpis:not(.kpis-top) .kpi:has(> .kpi-bar, > .kpi-legs) .kpi-h { padding-bottom:12px; }
+/* Simulações: os passos são ladrilhos como os do resto (não cartão dentro do cartão) e o número de cada um em Unbounded */
+.sim-kpis .kpi { border:0; border-radius:var(--radius-in); background:var(--bg-elevated); box-shadow:inset 0 1px 0 var(--hl); padding:16px 18px; }
+.sim-kpis .kpi-h { padding:0; }
+.sim-kpis .kpi-l { color:var(--text-dim); }
+.sim-kpis .kpi-v { font:500 20px/1.25 var(--font-display); letter-spacing:-.03em; }
+.sim-kpis .kpi-v small { font:500 12px var(--font-sans); letter-spacing:0; }
+.sim-kpis .kpi-bar { margin:14px 0 0; height:6px; background:var(--bg-s3); }   /* trilho visível sobre o ladrilho (--bg-elevated) e sem o recuo de 18px do shell.css */
+.sim-assump > summary { list-style:none; display:inline-flex; align-items:baseline; gap:8px; flex-wrap:nowrap; }   /* nowrap: texto longo quebra ao lado da seta, não embaixo dela (o .card-head traz wrap) */
+.sim-assump > summary::-webkit-details-marker { display:none; }
+.sim-assump > summary::before { content:"▸"; font-size:11px; flex:none; transition:transform .12s ease; }   /* sem a seta ninguém percebe que abre */
+.sim-assump[open] > summary::before { transform:rotate(90deg); }
 .pnl-today { padding:4px 0 8px; }
 .pnl-today .tv, #pnl-equity { font:500 clamp(32px, 3.4vw, 46px)/1.1 var(--font-display); letter-spacing:-.045em; }
 .pnl-wins { gap:10px; background:none; border:0; }
@@ -480,7 +534,15 @@ details.card > summary .cs { font-family:var(--font-sans); }
 .ctot .pcard b { font-family:var(--font-display); font-weight:500; }
 .profile-cards { gap:10px; background:none; border:0; }
 .pcard.on { background:var(--bg-elevated); box-shadow:inset 0 1px 0 var(--hl2), 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
-.pcard h3 { font:500 15px var(--font-display); }
+/* tabela aberta: um anel só (o outline do shell.css somava um 2º anel, afastado, ao do perfil em uso) */
+.pcard.view { outline:0; box-shadow:inset 0 1px 0 var(--hl2), 0 0 0 2px var(--accent); }
+.pcard h3 { font:500 15px var(--font-display); min-height:26px; }   /* altura do selo "Em uso": o texto dos 3 cartões começa na mesma linha */
+.pcard .tag { font:600 12px var(--font-sans); letter-spacing:0; padding:3px 9px; }
+.table thead .pills { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.table thead .pills .btn { white-space:nowrap; }   /* empilham se faltar largura, mas o texto não quebra dentro do botão */
+.table thead th { vertical-align:top; }   /* rótulos na mesma linha do que tem botões embaixo (Freio Defensivo), não centrados na altura dele */
+.table thead .pills .btn { min-height:28px; padding:4px 10px; font-size:12px; background:var(--bg-s3); color:var(--text); box-shadow:inset 0 1px 0 var(--hl2); }   /* "Defensivo em todas" / "Liberar todas": eram texto cinza sem cara de botão */
+.table thead .pills .btn:hover { background:color-mix(in srgb, var(--bg-s3) 70%, var(--text) 8%); }
 .coin { border-radius:50%; }
 .coin-list { gap:4px 20px; }
 .coin-row label { min-height:52px; border:0; border-radius:12px; background:none; padding:8px 10px; }
@@ -492,7 +554,10 @@ details.card > summary .cs { font-family:var(--font-sans); }
 .asset { border:0; border-radius:var(--radius-in); background:var(--bg-elevated); box-shadow:inset 0 1px 0 var(--hl); }
 .asset.on, .asset[aria-selected="true"] { background:var(--bg-elevated); box-shadow:inset 0 1px 0 var(--hl2), 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
 .filters label, .fills-filters label { font-size:12.5px; color:var(--text-muted); }
-:root[data-theme="light"] :is(.kpis:not(.kpis-top) .kpi, .pnl-wins > div, .tr-stats > *, .pcard, .asset, .risk-i) { box-shadow:inset 0 0 0 1px var(--border); }
+:root[data-theme="light"] :is(.kpis:not(.kpis-top) .kpi, .pnl-wins > div, .tr-stats > *, .pcard, .asset, .risk-i, .sim-kpis .kpi) { box-shadow:inset 0 0 0 1px var(--border); }
+/* o filete do tema claro acima pesa (0,5,0) e apagava o anel do perfil em uso / tabela aberta / par escolhido */
+:root[data-theme="light"] .page .pcard.on, :root[data-theme="light"] .page .asset:is(.on, [aria-selected="true"]) { box-shadow:0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+:root[data-theme="light"] .page .pcard.view { box-shadow:0 0 0 2px var(--accent); }
 
 /* modais e balões */
 .modal-card, .info-pop, .assistant { border-radius:20px; border:0; background:var(--bg-elevated); box-shadow:var(--shadow-pop); }
@@ -510,13 +575,15 @@ details.card > summary .cs { font-family:var(--font-sans); }
     .shell { padding:0; }
     .wrap { padding:6px 12px 96px; }
     .top { padding:8px 12px; }
-    .top::after { inset:0; }
+    /* o style.css (≤760) usa este ::after como quebra de linha com height:0; aqui ele é o fundo do topo fixo */
+    header.top::after { inset:0; height:auto; }
 }
 @media (max-width: 1180px) and (min-width: 901px) { .ticker, #profile-tag { display:none; } .ticker[hidden] + .ctx, .top .ctx { margin-left:auto; } }
 @media (max-width: 900px) {
     .top { flex-wrap:wrap; gap:6px 8px; min-height:56px; }
-    .top-acct { flex:1 1 0; min-width:0; overflow:hidden; }
-    .top .acct { min-width:0; } .top .acct .acct-sel { max-width:100%; min-width:0; }
+    .top-acct { flex:1 1 0; min-width:0; overflow:hidden; display:flex; align-items:center; }
+    /* a cápsula encolhe até a coluna (o nome ganha reticências) em vez de ser cortada; sem a margem da 2ª linha do style.css */
+    .top .acct { min-width:0; max-width:100%; margin-top:0; } .top .acct .acct-sel { max-width:100%; min-width:0; }
     .ctx-last, .clock, .ticker, #profile-tag { display:none; }
     .top .ctx { height:34px; padding:0 10px; }
     .top-id { order:5; flex:1 0 100%; flex-wrap:wrap; margin:0; }
@@ -540,10 +607,19 @@ details.card > summary .cs { font-family:var(--font-sans); }
     #ctl-card .ctl-kv > div { border-left:0; padding:2px 4px; align-items:flex-start; text-align:left; }
     #ctl-card .ctl-kv dd { justify-content:flex-start; }
     #ctl-card .ctl-close { margin:4px 0 0; width:100%; }
+    #ctl-card .ctl-start-coin { margin:4px 0 0; width:100%; }
+    #ctl-card .ctl-start-coin:not([hidden]) + .ctl-close { margin-top:8px; }
 }
 @media (max-width: 600px) {
     :root { --gap:12px; }
-    .card { padding:16px; }
+    /* mesmos seletores que dão 20/24px no desktop (.card.sec e os cards das páginas internas), senão o celular ficava com 24px de recuo */
+    .card, .card.sec, #sum-card,
+    .page:not([data-page="overview"]) > .card, .page:not([data-page="overview"]) > .two > .card, .page:not([data-page="overview"]) > section > .card { padding:16px; }
+    .tfilt .chips { flex-wrap:nowrap; } .tfilt .chips > * { flex:1 1 auto; justify-content:center; padding-inline:6px; }   /* 5 filtros numa linha: "Vermelho" não desce sozinho */
+    .risk-i, .risk-grid > .risk-i:first-child, .risk-i + .risk-i { padding:14px; }
+    .risk-v .tv, .ring-card .tile .tv { font-size:20px; }
+    .ring-card .tile { padding:14px; }
+    .act-list li { grid-template-columns:60px minmax(0,1fr) auto; gap:10px; padding:10px 6px; }
     .orb-hero .kpis-top { grid-template-columns:minmax(0,1fr) minmax(0,1fr); padding:18px 16px; }
     .orb-hero #kpi-equity { font-size:clamp(34px, 11vw, 48px); }
     .orb-hero #kpi-pnl { font-size:24px; }
@@ -552,7 +628,6 @@ details.card > summary .cs { font-family:var(--font-sans); }
     .orb-hero .kpis-top .kpi-h { padding:12px 12px 0; }
     .orb-hero .kpi-risk .rk-bar { flex-basis:100%; }
     .orb-hero .rk-rows { flex-basis:100%; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:6px 12px; }   /* 2×2 fixo: a quebra não segue os dígitos do stop/faltam */
-    .orb-hero .kpis-top .kpi-h .kpi-l { display:block; } .orb-hero .kpis-top .kpi-l .info { margin-left:4px; vertical-align:-2px; }   /* "i" segue o fim do rótulo quando ele quebra */
     /* fora do Início só saldo e hoje ficam (shell.css): 2 colunas, não as 4 do desktop, onde o saldo invadia o "hoje" */
     body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpis-top { grid-template-columns:repeat(2, minmax(0,1fr)); grid-template-areas:"eq pnl" "rk rk"; padding:14px 16px; }
     body[data-page-now]:not([data-page-now="overview"]) .orb-hero :is(#kpi-equity, #kpi-pnl) { font-size:22px; }
@@ -568,9 +643,27 @@ details.card > summary .cs { font-family:var(--font-sans); }
     .orb-det .dh { padding:14px 16px 10px; }
     .orb-leg, .orb-det .leg { margin:0 10px 10px; padding:14px; }
     #legs-card > .card-head, #legs-card > .legs-flag { margin-left:16px; margin-right:16px; }
-    #legs-card > .pills { margin-left:16px; }
-    #legs-card > .legs-mode { margin-right:16px; }
+    /* celular: ações numa faixa de largura cheia e o modo de exibição embaixo, em duas metades (não meio card à esquerda e meio à direita) */
+    #legs-card > .pills { flex:1 1 100%; margin:0 16px; gap:6px; }
+    #legs-card > .pills .btn { flex:1 1 auto; justify-content:center; margin:0; border-radius:var(--radius-sm); }
+    #legs-card > .legs-mode { flex:1 1 100%; display:flex; margin:0 16px; }
+    #legs-card > .legs-mode > * { flex:1; justify-content:center; }
+    .sim-derived b { display:block; margin:4px 0 0; }   /* valor na linha de baixo do rótulo, não partido no meio */
+    /* título que quebra em 2 linhas: em inline-flex o texto ocupava a largura toda e o "i" ia para a ponta do card */
+    .card-head h2 { display:block; text-wrap:balance; } .card-head h2 > .info { margin-left:7px; vertical-align:middle; }
+    /* filtros de Execuções em 2×2 com rótulo em cima e controles da mesma largura (eram 4 linhas com caixas de larguras diferentes à direita) */
+    .fills-filters { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; }
+    .fills-filters label { display:flex; flex-direction:column; align-items:stretch; gap:4px; width:auto; }
+    .fills-filters label > :is(select, input) { width:100%; min-width:0; margin-left:0; }
+    .fills-filters > .btn { grid-column:1 / -1; min-height:44px; }
+    /* a tabela já rola de lado: "Freio" e os botões numa linha, senão o cabeçalho inteiro ficava com 2 linhas de altura e vazio embaixo dos rótulos */
+    .table thead th:has(> .pills) { white-space:nowrap; } .table thead .pills { display:inline-flex; flex-wrap:nowrap; margin:0 0 0 8px; vertical-align:middle; }
+    .table thead th { vertical-align:middle; }   /* tudo numa linha aqui: os rótulos acompanham o "Freio" centrado nos botões */
+    .hold-table td { border:0; padding:0; }   /* posições viram cartões aqui (shell.css); o .table td trazia de volta a divisória (2º cartão em diante) e 11px de recuo, que abria um vão no cartão */
+    #hold-total { white-space:nowrap; }   /* "−$48,53" não parte entre o sinal e o número */
     .headline-t { font-size:21px; }
     .demo-strip { font-size:12px; }
 }
+/* celular estreito: o selo DEMO repete a faixa "Conta DEMO" logo abaixo e espremia o nome da conta em "bit…" (REAL/TESTNET seguem com selo) */
+@media (max-width: 480px) { .top .acct #acct-env.env-demo { display:none; } .top .acct { padding-right:0; } }
 @media (prefers-reduced-motion: reduce) { .orb-ring .g-val, #ctl-card .tg::after { transition:none; } }

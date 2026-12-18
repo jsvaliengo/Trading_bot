@@ -2388,7 +2388,7 @@ def test_components_mobile_cards_empty_columns_legend_calendar_and_wording():
     assert "{{ accounts|length }} {{ 'conta' if accounts|length == 1 else 'contas' }}" in html
     # termos em português na tela (a sigla fica só na explicação); LONG/SHORT seguem como na corretora
     assert "<button type=\"button\">Retorno <small>sobre a margem</small></button>" in html and ">ROE <" not in html
-    assert "ROI total" not in html and html.count("Retorno total") == 2 and "lineDs('Retorno', roi," in js and "`ROE ${" not in js
+    assert "ROI total" not in html and html.count("Retorno total") == 2 and "['Retorno total', roi, pal.warn, 2]" in js and "`ROE ${" not in js
     assert ".replace(/Take Profit/gi, 'Alvo de lucro').replace(/Stop Loss/gi, 'Stop de perda')" in js
     assert "`TP ${" not in js and "alvo (TP)" not in js
 
