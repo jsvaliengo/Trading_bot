@@ -284,7 +284,7 @@
 .mk-pairs .asset.on { border-color:var(--accent); background:var(--accent-soft); box-shadow:inset 0 0 0 1px var(--accent); }
 .mk-pairs .asset:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 @media (max-width: 600px) {   /* celular: uma linha que rola de lado, em vez de 6 linhas de cartões antes do gráfico */
-    .mk-pairs { display:flex; gap:8px; overflow-x:auto; scroll-snap-type:x proximity; scrollbar-width:none; margin:0 -12px; padding:2px 12px 4px; }
+    .mk-pairs { display:flex; gap:8px; overflow-x:auto; scroll-snap-type:x proximity; scroll-padding-inline:12px; scrollbar-width:none; margin:0 -12px; padding:2px 12px 4px; }   /* scroll-padding: o encaixe no início respeita o recuo (sem ele o 1º card colava na borda da tela) */
     .mk-pairs::-webkit-scrollbar { display:none; }
     .mk-pairs .asset { flex:0 0 auto; width:auto; min-width:150px; scroll-snap-align:start; }
 }
@@ -432,7 +432,7 @@
 .tag.warn { background:var(--warn-soft); color:var(--warn); }
 .tag.env-demo { background:var(--warn-soft); color:var(--warn); } .tag.env-prod { background:var(--bad-soft); color:var(--bad); }
 .table tr.off td { opacity:.55; } .table tr.off td:last-child { opacity:1; }
-.table td.who b { display:block; font-family:var(--font-sans); font-weight:600; } .table td.who small { display:block; }
+.table td.who b { display:block; font-family:var(--font-sans); font-weight:600; } .table td.who > small { display:block; } .table td.who b small { font-weight:400; margin-left:4px; }   /* ">": o "(você)" dentro do nome fica ao lado dele, não numa linha própria */
 .form-card { width:min(460px,100%); display:flex; flex-direction:column; gap:12px; }
 .form-card h3 { margin:0; } .form-card .cs { margin:0; }
 .form-fields { display:flex; flex-direction:column; gap:10px; }
@@ -445,7 +445,7 @@
 .secret-box { display:flex; align-items:center; gap:8px; padding:10px 12px; border-radius:var(--radius-card); background:var(--bg-elevated); border:1px dashed var(--border-strong); }
 .secret-box code { font-family:var(--font-mono); font-size:15px; font-weight:600; letter-spacing:.03em; flex:1; word-break:break-all; }
 /* Moeda inicial (aviso de conta sem par): grade de moedas com rádio/caixa; a escolhida ganha a cor de destaque */
-.sc-list { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:6px; max-height:46vh; overflow:auto; }
+.sc-list { display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:6px; max-height:46vh; overflow:auto; }   /* 180px: "BNB vermelho 40°" cabe; com 150 o celular fazia 2 colunas e o ranking invadia a borda */
 .form-fields .sc-item { flex-direction:row; align-items:center; gap:6px; padding:8px 10px; border:1px solid var(--border-strong); border-radius:var(--radius-card); cursor:pointer; font-size:13px; color:var(--text); }
 .form-fields .sc-item input { width:auto; min-height:0; padding:0; margin:0; accent-color:var(--accent-text); }
 .form-fields .sc-item:has(input:checked) { border-color:var(--accent-text); background:var(--accent-soft); }
