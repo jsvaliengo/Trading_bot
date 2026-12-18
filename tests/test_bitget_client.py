@@ -204,6 +204,17 @@ def test_account_balance_and_info(conn):
                                        "margin_balance": 299.0, "total_initial_margin": 50.0}
 
 
+def test_account_balance_flags_read_failure_apart_from_real_zero_balance(conn):
+    """0.0 por falha de API e 0.0 de saldo real: só a falha deixa account_read_error (o martingale loga o motivo)."""
+    conn.http.routes[("GET", "/api/v2/mix/account/accounts")] = {"code": "00000", "data": [{**ACCOUNTS[0], "accountEquity": "0",
+                                                                                           "unrealizedPL": "0"}]}
+    assert conn.get_account_balance() == 0.0 and conn.account_read_error is None
+    conn.http.routes[("GET", "/api/v2/mix/account/accounts")] = {"code": "429", "msg": "Too Many Requests"}
+    assert conn.get_account_balance() == 0.0 and "429" in conn.account_read_error
+    conn.http.routes[("GET", "/api/v2/mix/account/accounts")] = {"code": "00000", "data": ACCOUNTS}
+    assert conn.get_account_balance() == 300.5 and conn.account_read_error is None
+
+
 def test_account_info_carries_maintenance_margin_only_when_bitget_reports_risk_rate(conn):
     """crossedRiskRate = margem de manutenção ÷ equity da conta em margem cruzada: vira `maintenance_margin` (base da
     "distância até a liquidação" do painel). Sem o campo na resposta, a chave não existe (nada inventado)."""

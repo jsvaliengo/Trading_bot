@@ -98,6 +98,7 @@ class OkxConnection:
         self.passphrase = str(getattr(config, "OKX_PASSPHRASE", "") or "")
         self.demo = bool(getattr(config, "OKX_DEMO", True))
         self.session = requests.Session()
+        self.account_read_error: Optional[str] = None
         self._lock = threading.Lock()
         self._instruments: Dict[str, Dict[str, Any]] = {}
         self._instruments_ts = float("-inf")  # 0.0 parece "fresco" se o host subiu há < TTL
@@ -287,10 +288,13 @@ class OkxConnection:
 
     def get_account_balance(self, force_refresh: bool = False) -> float:
         try:
-            return self._fetch_account()["wallet"]
+            wallet = self._fetch_account()["wallet"]
         except Exception as e:
             logger.error(f"Erro ao obter account da OKX: {e}")
+            self.account_read_error = str(e)   # 0.0 abaixo é falha, não saldo zero (o martingale distingue no log)
             return 0.0
+        self.account_read_error = None
+        return wallet
 
     def get_available_balance(self, force_refresh: bool = False) -> float:
         try:

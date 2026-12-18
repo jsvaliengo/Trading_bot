@@ -1175,6 +1175,26 @@ def test_tick_with_zero_equity_skips_stop_and_keeps_sheet_row(_env_profile, monk
     r.tick()
     assert bot.closed == []
 
+
+def test_zero_equity_warns_once_per_reason_and_distinguishes_read_failure(caplog):
+    ex = _Ex(balance=300.0, min_notional=1.0)
+    r = mg.MartingaleRunner(_bot(ex))
+    assert r.start()
+    ex.balance = 0.0                                           # saldo real zero (leitura ok): tick a cada ~2 s
+    with caplog.at_level("INFO"):
+        for _ in range(5):
+            r.tick()
+        ex.account_read_error = "429 Too Many Requests"       # agora é falha de API: motivo novo, avisa de novo
+        r.tick()
+        r.tick()
+        ex.balance, ex.account_read_error = 300.0, None
+        r.tick()
+    warns = [m for m in caplog.messages if "equity 0" in m]
+    assert warns == ["⚠️ Martingale: equity 0 (saldo zero na conta) — tick adiado",
+                     "⚠️ Martingale: equity 0 (falha ao ler a conta: 429 Too Many Requests) — tick adiado"]
+    assert sum("ticks retomados" in m for m in caplog.messages) == 1
+
+
 # ───────────── drenagem de par (MARTINGALE_DRAIN_PAIRS / /drain) ─────────────
 @pytest.fixture
 def _drain_ada(monkeypatch):
