@@ -111,6 +111,8 @@ def create_app(bot) -> tuple[Flask, SocketIO]:
         # HTML (sem ?v=) ficava em cache após deploy: sidebar velha até hard reload.
         if response.mimetype == "text/html":
             response.headers["Cache-Control"] = "no-store"
+        # o painel compara com o data-app-version da página e se recarrega após um deploy
+        response.headers["X-App-Version"] = app.config["STATIC_VERSION"]
         return response
 
     @app.context_processor
