@@ -2574,19 +2574,26 @@ def test_chart_events_mark_restarts_and_closing_bursts(tmp_path, monkeypatch):
     assert len(dashboard_data.collect_chart_events(_make_bot())["restarts"]) == 2
     monkeypatch.setattr(global_config, "RUNTIME_DIR", str(tmp_path / "vazio"), raising=False)
     assert dashboard_data.collect_history(_make_bot())["chart_events"] == {"restarts": [], "close_bursts": []}   # viaja no /api/history
-    # painel: marcador sobre a curva (triângulo/losango), linha vertical nos dois gráficos e legenda só quando há a marca
+
+
+def test_equity_chart_marks_trade_entries_and_exits_not_restarts():
+    """Gráfico "Desempenho da carteira": marca entrada (vazada) e saída (verde/vermelha, rótulo "PAR ±$") de QUALQUER
+    estratégia (antes só donchian_4h, nada no martingale); reinícios do robô e rajadas não são mais desenhados."""
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     css = open("trading_bot/web/static/css/style.css", encoding="utf-8").read()
     html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
-    assert "renderEquity(hs.portfolio_history || [], hs.recent_trades || [], hs.chart_events);" in js
-    assert "pointStyle: evs.map(e => e.ev.k === 'restart' ? 'triangle' : 'rectRot')" in js and js.count("plugins: [evLines]") == 2
-    assert "charts.eq.data.datasets = [dsEv, dsMarks, dsLine];" in js and "near = (t1 - t0) / 40" in js
-    assert "`robô reiniciou ${e.n}×${when}`" in js and "`${e.n} operações fechadas de uma vez${when}`" in js
+    assert "renderEquity(hs.portfolio_history || [], hs.recent_trades || []);" in js
+    assert "t.exit_time && t.strategy_type === 'donchian_4h'" not in js
+    assert "exits = tradeMarks(trades, pts, 'exit_time'), entries = tradeMarks(trades, pts, 'timestamp')" in js
+    assert "charts.eq.data.datasets = [dsExits, dsEntries, dsLine];" in js and "plugins: [tradeLabels]" in js
+    assert "`${coinBase(m.t.symbol)} ${m.t.side} · ${exit ? `saída · ${fmt.money(m.t.pnl_net, { signed: true })}` : 'entrada'}`" in js
+    assert "evLines" not in js and "Robô reiniciou" not in js
     legend = html.split('id="drawdown-chart"')[1].split("</p>")[0]
-    assert '<span id="lg-restart" hidden><i class="sw sw-tri"></i>Robô reiniciou</span>' in legend
-    assert '<span id="lg-burst" hidden><i class="sw sw-dia"></i>Muitos fechamentos de uma vez</span>' in legend
-    assert '<span id="lg-trade" hidden>' in legend and "$('lg-restart').hidden = !evs.some(e => e.ev.k === 'restart');" in js
-    assert ".sw-tri {" in css and ".sw-dia {" in css
+    assert '<span id="lg-entry" hidden><i class="sw sw-ring"></i>Entrada</span>' in legend
+    assert '<span id="lg-win" hidden><i class="sw sw-dot sw-good"></i>Saída com ganho</span>' in legend
+    assert '<span id="lg-loss" hidden><i class="sw sw-dot sw-bad"></i>Saída com perda</span>' in legend
+    assert "reiniciou" not in html.split('id="eq-card"')[1].split("</section>")[0]
+    assert ".sw-ring {" in css and ".sw-dot.sw-good" in css and ".sw-tri" not in css
 
 
 def test_pnl_details_and_income_tabs_paginate_client_side():

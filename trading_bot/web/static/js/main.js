@@ -500,48 +500,44 @@
     function timeScale(p, show) {
         return { type: 'linear', display: show, ticks: { color: p.mut, font: tickFont, maxTicksLimit: 6, callback: v => fmt.dateTime(v) }, grid: { color: p.grid } };
     }
-    // Eventos que explicam uma queda brusca da curva (hist.chart_events): reinícios do robô e rajadas de fechamentos.
-    // Cada um vira um marcador SOBRE a curva (triângulo / losango) e uma linha vertical tracejada que desce até o
-    // gráfico da queda. Vizinhos a menos de 1/40 da janela viram UM marcador com a contagem: 25 reinícios num dia
-    // não podem virar 25 triângulos empilhados.
-    let eqEvents = [];
-    const evLines = { id: 'evLines', beforeDatasetsDraw(chart) {
-        const a = chart.chartArea, x = chart.scales.x, c = chart.ctx; if (!a || !x) return;
-        for (const e of eqEvents) {
-            const px = x.getPixelForValue(e.x); if (!(px >= a.left && px <= a.right)) continue;
-            c.save(); c.strokeStyle = hexa(e.c, 0.5); c.lineWidth = 1; c.setLineDash([3, 3]);
-            c.beginPath(); c.moveTo(px, a.top); c.lineTo(px, a.bottom); c.stroke(); c.restore();
-        }
+    // Entradas e saídas das operações sobre a curva do saldo: entrada = bolinha vazada pequena; saída = bolinha cheia
+    // verde/vermelha + rótulo curto "PAR ±$". Os rótulos vão do maior resultado para o menor e pulam quem encostaria num já
+    // desenhado: dezenas de saídas num dia mostram só as maiores; o tooltip dá par, lado e resultado de cada bolinha.
+    const tradeLabels = { id: 'tradeLabels', afterDatasetsDraw(chart) {
+        const ds = chart.data.datasets.find(d => d.exits), a = chart.chartArea; if (!ds || !a) return;
+        const meta = chart.getDatasetMeta(chart.data.datasets.indexOf(ds)), c = chart.ctx, done = [];
+        c.save(); c.font = `600 11px ${MONO}`; c.textAlign = 'center'; c.textBaseline = 'bottom'; c.lineJoin = 'round';
+        c.lineWidth = 3; c.strokeStyle = palette().card;   // contorno da cor do card: o texto não some sobre a linha e as bolinhas
+        ds.data.map((m, i) => i).sort((i, j) => Math.abs(ds.data[j].t.pnl_net) - Math.abs(ds.data[i].t.pnl_net)).forEach(i => {
+            const pt = meta.data[i], m = ds.data[i], txt = `${coinBase(m.t.symbol)} ${fmt.money(m.t.pnl_net, { signed: true })}`;
+            const w = c.measureText(txt).width + 8, x = pt.x, y = pt.y - 7;
+            if (x - w / 2 < a.left || x + w / 2 > a.right || y - 12 < a.top || done.some(d => Math.abs(d.x - x) < (d.w + w) / 2 && Math.abs(d.y - y) < 15)) return;
+            c.strokeText(txt, x, y); c.fillStyle = ds.pointBackgroundColor[i]; c.fillText(txt, x, y); done.push({ x, y, w });
+        });
+        c.restore();
     } };
-    function chartEvents(ev, pts, p) {
-        if (!ev || pts.length < 2) return [];
-        const t0 = pts[0].x, t1 = pts[pts.length - 1].x, near = (t1 - t0) / 40, ms = (v) => new Date(v).getTime();
-        const yAt = (x) => { let i = 1; while (i < pts.length - 1 && pts[i].x < x) i++; const a = pts[i - 1], b = pts[i];
-            return b.x > a.x ? a.y + (b.y - a.y) * Math.max(0, Math.min(1, (x - a.x) / (b.x - a.x))) : b.y; };
-        const group = (list, k) => {
-            const out = [];
-            for (const e of list.filter(e => e.a >= t0 && e.a <= t1).sort((m, n) => m.a - n.a)) {
-                const g = out[out.length - 1];
-                if (g && e.a - g.a <= near) { g.b = Math.max(g.b, e.b); g.n += e.n; g.net += e.net; if (e.n > g.top) { g.top = e.n; g.why = e.why; } }
-                else out.push({ ...e, k, top: e.n });
-            }
-            return out.map(g => { const x = (g.a + g.b) / 2; return { x, y: yAt(x), ev: g, c: k === 'restart' ? p.warn : g.net >= 0 ? p.good : p.bad }; });
-        };
-        return [
-            ...group((ev.restarts || []).map(t => ({ a: ms(t), b: ms(t), n: 1, net: 0 })), 'restart'),
-            ...group((ev.close_bursts || []).map(b => ({ a: ms(b.t), b: Math.max(ms(b.t), ms(b.t_end) || 0), n: b.count, net: Number(b.net) || 0, why: b.reason || '' })), 'burst'),
-        ].sort((m, n) => m.x - n.x);
+    // tooltip do saldo: a bolinha de operação a até 10 px do cursor ganha da linha (no "nearest" por x a linha sempre vencia)
+    if (typeof Chart !== 'undefined') Chart.Interaction.modes.eqMark = (chart, e, o, useFinal) => {
+        let best = null, bd = 10;
+        chart.data.datasets.forEach((d, di) => { if (d.type === 'scatter') chart.getDatasetMeta(di).data.forEach((el, index) => {
+            const dist = Math.hypot(el.x - e.x, el.y - e.y); if (dist <= bd) { bd = dist; best = { element: el, datasetIndex: di, index }; } }); });
+        return best ? [best] : Chart.Interaction.modes.nearest(chart, e, { axis: 'x', intersect: false }, useFinal).filter(it => chart.data.datasets[it.datasetIndex].type !== 'scatter');
+    };
+    // saldo na curva no instante x (interpolado entre os dois pontos vizinhos)
+    function yAt(pts, x) {
+        let i = 1; while (i < pts.length - 1 && pts[i].x < x) i++; const a = pts[i - 1], b = pts[i];
+        return b.x > a.x ? a.y + (b.y - a.y) * Math.max(0, Math.min(1, (x - a.x) / (b.x - a.x))) : b.y;
     }
-    function evLabel(e, y) {
-        const d = (v) => new Date(v).toDateString();
-        const when = e.b - e.a < 60e3 ? '' : ` (${fmt.dateTime(e.a)} a ${d(e.a) === d(e.b) ? fmt.time(e.b) : fmt.dateTime(e.b)})`;
-        const bal = `saldo total ${fmt.money(y)}`;
-        if (e.k === 'restart') return [e.n > 1 ? `robô reiniciou ${e.n}×${when}` : 'Robô reiniciou', bal];
-        return [`${e.n} operações fechadas de uma vez${when}`, `${e.why ? e.why + ' · ' : ''}resultado ${fmt.money(e.net, { signed: true })}`, bal];
+    function tradeMarks(trades, pts, key) {
+        if (pts.length < 2) return [];
+        const t0 = pts[0].x, t1 = pts[pts.length - 1].x;
+        return (trades || []).map(t => { const x = new Date(t[key]).getTime(); return t[key] && x >= t0 && x <= t1 ? { x, y: yAt(pts, x), t } : null; })
+            .filter(Boolean).sort((m, n) => m.x - n.x);
     }
+    const tradeLabel = (m, exit) => `${coinBase(m.t.symbol)} ${m.t.side} · ${exit ? `saída · ${fmt.money(m.t.pnl_net, { signed: true })}` : 'entrada'}`;
     // eixo do tempo do gráfico da queda: rótulos das pontas alinhados para dentro, sem empurrar a área de plotagem
     const eqTimeScale = (p) => { const s = timeScale(p, true); return { ...s, ticks: { ...s.ticks, align: 'inner' } }; };
-    function renderEquity(hist, trades, events) {
+    function renderEquity(hist, trades) {
         const el = $('equity-chart'), elD = $('drawdown-chart');
         if (!el || typeof Chart === 'undefined') return;
         const p = palette();
@@ -560,20 +556,16 @@
           const d = $('eq-delta'); d.className = 'big-d ' + cls(ch);
           d.textContent = isNum(ch) ? `${sgn(ch) > 0 ? '↗' : sgn(ch) < 0 ? '↘' : '→'} ${fmt.pct(chp)} no período` : '—'; }
         const t0 = pts.length ? pts[0].x : 0, t1 = pts.length ? pts[pts.length - 1].x : 0;
-        const marks = (trades || []).filter(t => t.exit_time && t.strategy_type === 'donchian_4h').map(t => {
-            const x = new Date(t.exit_time).getTime(); if (isNaN(x) || x < t0 || x > t1) return null;
-            let best = pts[0]; for (const q of pts) if (Math.abs(q.x - x) < Math.abs(best.x - x)) best = q;
-            return { x, y: best.y, t };
-        }).filter(Boolean);
+        const exits = tradeMarks(trades, pts, 'exit_time'), entries = tradeMarks(trades, pts, 'timestamp');
         const lineC = pts.length > 1 && pts[pts.length - 1].y < pts[0].y ? p.bad : p.good;   // a cor diz se o período ganhou ou perdeu
         { const sw = document.querySelector('#eq-card .sw-line'); if (sw) sw.style.background = lineC; }   // a legenda acompanha a linha (era sempre a cor de destaque)
         const dsLine = { data: pts, borderColor: lineC, backgroundColor: areaFill(lineC), fill: true, borderWidth: 1.5, pointRadius: 0, tension: 0, order: 2 };
-        const dsMarks = { type: 'scatter', data: marks, showLine: false, fill: false, pointRadius: 4.5, pointHoverRadius: 7, pointBackgroundColor: marks.map(m => m.t.pnl_net >= 0 ? p.good : p.bad), pointBorderColor: p.card, pointBorderWidth: 2, order: 1 };
-        const evs = chartEvents(events, pts, p); eqEvents = evs;
-        const dsEv = { type: 'scatter', data: evs, showLine: false, fill: false, pointStyle: evs.map(e => e.ev.k === 'restart' ? 'triangle' : 'rectRot'), pointRadius: 7, pointHoverRadius: 9,
-            pointBackgroundColor: evs.map(e => e.c), pointBorderColor: p.card, pointBorderWidth: 2, order: 0 };
+        const dsExits = { type: 'scatter', data: exits, exits: true, showLine: false, fill: false, pointRadius: 4, pointHoverRadius: 6,
+            pointBackgroundColor: exits.map(m => m.t.pnl_net >= 0 ? p.good : p.bad), pointBorderColor: p.card, pointBorderWidth: 1.5, order: 0 };
+        const dsEntries = { type: 'scatter', data: entries, showLine: false, fill: false, pointRadius: 2.5, pointHoverRadius: 5,
+            pointBackgroundColor: p.card, pointBorderColor: p.dim, pointBorderWidth: 1.5, order: 1 };
         // legenda: cada marca só aparece quando existe no período mostrado
-        $('lg-trade').hidden = !marks.length; $('lg-restart').hidden = !evs.some(e => e.ev.k === 'restart'); $('lg-burst').hidden = !evs.some(e => e.ev.k === 'burst');
+        $('lg-entry').hidden = !entries.length; $('lg-win').hidden = !exits.some(m => m.t.pnl_net >= 0); $('lg-loss').hidden = !exits.some(m => m.t.pnl_net < 0);
         let peak = -Infinity;
         const dd = pts.map(q => { peak = Math.max(peak, q.y); return { x: q.x, y: peak > 0 ? -((peak - q.y) / peak) * 100 : 0 }; });
         // piso do eixo em 2 degraus redondos (0 | −s | −2s): um piso quebrado (−7,4) virava um tick a mais colado no "5%"
@@ -584,23 +576,23 @@
         const xb = pts.length > 1 ? { min: t0, max: t1 } : {};
         if (charts.eq) {
             Object.assign(charts.eq.options.scales.x, { min: xb.min, max: xb.max }); Object.assign(charts.dd.options.scales.x, { min: xb.min, max: xb.max });
-            charts.eq.data.datasets = [dsEv, dsMarks, dsLine]; charts.eq.update('none');
+            charts.eq.data.datasets = [dsExits, dsEntries, dsLine]; charts.eq.update('none');
             charts.dd.data.datasets = [dsDD]; charts.dd.options.scales.y.min = ddMin; charts.dd.update('none');
             return;
         }
         charts.eq = new Chart(el, {
-            type: 'line', data: { datasets: [dsEv, dsMarks, dsLine] }, plugins: [evLines],
-            options: { responsive: true, maintainAspectRatio: false, parsing: false, animation: false, interaction: { mode: 'nearest', intersect: false, axis: 'x' },
+            type: 'line', data: { datasets: [dsExits, dsEntries, dsLine] }, plugins: [tradeLabels],
+            options: { responsive: true, maintainAspectRatio: false, parsing: false, animation: false, interaction: { mode: 'eqMark' },
                 plugins: { legend: { display: false }, tooltip: { ...tt, callbacks: {
                     title: (items) => fmt.dateTime(items[0].parsed.x),
-                    label: (it) => it.raw.ev ? evLabel(it.raw.ev, it.parsed.y) : it.raw.t ? `${it.raw.t.symbol} ${it.raw.t.side} ${fmt.money(it.raw.t.pnl_net, { signed: true })} (${fmt.r(it.raw.t.r_multiple)})` : `saldo total ${fmt.money(it.parsed.y)}`,
+                    label: (it) => it.raw.t ? tradeLabel(it.raw, it.dataset.exits) : `saldo total ${fmt.money(it.parsed.y)}`,
                 } } },
                 scales: { x: { ...timeScale(p, false), ...xb }, y: { position: 'right', ticks: { color: p.mut, font: tickFont, maxTicksLimit: 5, callback: v => (inBrl() ? 'R$ ' : '$') + fmt.num(fmt.cur(v), 0) }, grid: { color: p.grid } } } },
         });
         charts.dd = new Chart(elD, {
-            type: 'line', data: { datasets: [dsDD] }, plugins: [evLines],
-            // mesma área de plotagem do gráfico do saldo (borda esquerda e largura do eixo Y): a linha tracejada de um evento
-            // tem de cair no mesmo ponto nos dois gráficos
+            type: 'line', data: { datasets: [dsDD] },
+            // mesma área de plotagem do gráfico do saldo (borda esquerda e largura do eixo Y): o mesmo instante cai no mesmo
+            // ponto nos dois gráficos
             options: { responsive: true, maintainAspectRatio: false, parsing: false, animation: false, interaction: { mode: 'nearest', intersect: false, axis: 'x' },
                 layout: { autoPadding: false, padding: { left: () => (charts.eq && charts.eq.chartArea ? charts.eq.chartArea.left : 0) } },
                 plugins: { legend: { display: false }, tooltip: { ...tt, callbacks: { title: (items) => fmt.dateTime(items[0].parsed.x), label: (it) => `${fmt.pct(-it.parsed.y, 2, false)} abaixo do pico` } } },
@@ -1515,13 +1507,13 @@
         renderRHist(ft.r_histogram);
         renderExcursions(ft.excursions);
         renderCalendar(ft.calendar, ft);
-        if (state.hist) renderEquity(state.hist.portfolio_history, state.hist.recent_trades, state.hist.chart_events);
+        if (state.hist) renderEquity(state.hist.portfolio_history, state.hist.recent_trades);
         renderKpis();
         renderOverview(l);
     }
     function renderHistory(hs) {
         renderTrades(hs.recent_trades || []);
-        renderEquity(hs.portfolio_history || [], hs.recent_trades || [], hs.chart_events);
+        renderEquity(hs.portfolio_history || [], hs.recent_trades || []);
         renderKpis();
         renderOverviewHist(hs.recent_trades || []);
     }
@@ -1573,7 +1565,7 @@
             const group = b.parentElement;
             Array.from(group.children).forEach(x => { x.classList.remove('on'); x.setAttribute('aria-selected', 'false'); });
             b.classList.add('on'); b.setAttribute('aria-selected', 'true');
-            if (b.dataset.range) { state.chartRange = b.dataset.range; if (state.hist) renderEquity(state.hist.portfolio_history || [], state.hist.recent_trades || [], state.hist.chart_events); }
+            if (b.dataset.range) { state.chartRange = b.dataset.range; if (state.hist) renderEquity(state.hist.portfolio_history || [], state.hist.recent_trades || []); }
             if (b.dataset.agg) { state.agg = b.dataset.agg; if (state.live) renderCalendar(state.live.forward_test.calendar, state.live.forward_test); }
         }));
     }
