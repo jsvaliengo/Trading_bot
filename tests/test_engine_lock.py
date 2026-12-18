@@ -1,6 +1,7 @@
 """Lock de motor (etapa C do deploy): sem lock, sem ordem; dois processos nunca seguram o lock ao mesmo tempo."""
 
 import os
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -91,6 +92,7 @@ def test_wait_stops_on_request_and_try_once_fails_while_other_process_holds(tmp_
     finally:
         holder.terminate()
         holder.wait(10)
+    assert engine_lock.acquire(path, wait=True, should_stop=lambda: True) is None   # parada pedida: nem tenta
     assert engine_lock.acquire(path, wait=True, poll_s=0.01) is not None   # dono morreu: o kernel soltou o lock
 
 
@@ -135,3 +137,21 @@ def test_processes_never_hold_the_lock_at_the_same_time(tmp_path):
     assert len(lines) == 3 * 15 * 2
     for enter, leave in zip(lines[::2], lines[1::2]):
         assert enter.startswith("IN ") and leave == "OUT " + enter[3:]
+
+
+def test_lock_is_per_account_runtime_dir_not_per_network():
+    from trading_bot.core.config import config
+    if os.getenv("TRADING_BOT_LOCK_FILE_NAME"):
+        pytest.skip("nome do lock sobrescrito no ambiente")
+    assert config.LOCK_FILE_NAME == "engine.lock"
+    assert config.LOCK_FILE_PATH == os.path.join(config.RUNTIME_DIR, "engine.lock")
+
+
+@pytest.mark.skipif(not shutil.which("flock"), reason="flock(1) do util-linux (VM/CI Linux)")
+def test_update_server_probe_sees_the_python_lock(tmp_path, no_lock):
+    """update_server.sh usa `flock -n -E 75` para saber se o antigo segura o lock: mesmo flock(2) do bot."""
+    path = tmp_path / "engine.lock"
+    probe = ["flock", "-n", "-E", "75", str(path), "true"]
+    assert subprocess.run(probe).returncode == 0
+    engine_lock.acquire(str(path))
+    assert subprocess.run(probe).returncode == 75

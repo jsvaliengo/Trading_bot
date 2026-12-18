@@ -49,6 +49,8 @@ def acquire(path: str, wait: bool = False, should_stop: Callable[[], bool] = lam
             return _held[0]
         raise RuntimeError(f"este processo já segura outro lock de motor: {_held[1]}")
     while True:
+        if wait and should_stop():   # antes de tentar: standby mandado parar nunca pega o lock, nem se ele soltou agora
+            return None
         fh = open(path, "a+")
         try:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -64,7 +66,7 @@ def acquire(path: str, wait: bool = False, should_stop: Callable[[], bool] = lam
                 return fh
             fh.close()   # o dono anterior apagou o arquivo: tenta de novo no arquivo novo
             continue
-        if not wait or should_stop():
+        if not wait:
             return None
         time.sleep(poll_s)
 

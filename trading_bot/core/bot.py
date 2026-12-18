@@ -1208,8 +1208,7 @@ class TradingBot:
             # 1) Salva estado da rede atual
             self.save_state()
 
-            # 2) Libera lock da rede atual
-            self._release_instance_lock()
+            # 2) O lock de motor é da conta (RUNTIME_DIR), não da rede: segue seguro durante a troca
 
             # 3) Atualiza config + persiste escolha
             config.ENVIRONMENT = target_norm
@@ -1219,13 +1218,10 @@ class TradingBot:
             env_suffix = f"{config.APP_ENV}.{config.ENVIRONMENT}"
             runtime_dir = Path(config.RUNTIME_DIR)
             config.STATE_FILE_NAME = f"bot_state.{env_suffix}.json"
-            config.LOCK_FILE_NAME = f"trading_bot.{env_suffix}.lock"
             config.TRADE_DB_NAME = f"trades.{env_suffix}.db"
             config.STATE_FILE_PATH = str(runtime_dir / config.STATE_FILE_NAME)
-            config.LOCK_FILE_PATH = str(runtime_dir / config.LOCK_FILE_NAME)
             config.TRADE_DB_PATH = str(runtime_dir / config.TRADE_DB_NAME)
             self._state_file_path = config.STATE_FILE_PATH
-            self._instance_lock_path = config.LOCK_FILE_PATH
 
             # 5) Reset runtime state + reconecta exchange
             self._init_runtime_state()
@@ -1235,7 +1231,7 @@ class TradingBot:
                 lambda: self.exchange.get_daily_pnl_from_binance().get('total', 0.0)
             )
 
-            # 6) Re-adquire lock na nova rede
+            # 6) Religa o handle do lock que _init_runtime_state zerou (mesmo arquivo, já seguro)
             if not self._acquire_instance_lock():
                 return False, (
                     f"⚠️ Rede trocada para {target_norm.upper()}, mas falha ao adquirir lock. "
