@@ -27,6 +27,7 @@
     --good:#2fd08a; --good-soft:rgba(47,208,138,.12);
     --warn:#F2B13C; --warn-soft:rgba(242,177,60,.12);
     --bad:#ff5c61; --bad-soft:rgba(255,92,97,.12);
+    --line-equity:#5b9dff;   /* linha do Saldo total: azul, para não confundir com as bolinhas verde/vermelha de ganho/perda */
     --focus:#E8EEF6;
     --glass:var(--bg-card); --glass-border:var(--border);
     --glow-a:transparent; --glow-b:transparent;
@@ -49,6 +50,7 @@
     --good:#0b7a4b; --good-soft:rgba(11,122,75,.10);
     --warn:#8A5A00; --warn-soft:rgba(138,90,0,.10);
     --bad:#c8283a; --bad-soft:rgba(200,40,58,.09);
+    --line-equity:#1f66d1;
     --focus:#121820;
     --glow-a:transparent; --glow-b:transparent;
     --shadow-card:none;
