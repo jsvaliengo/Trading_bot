@@ -1140,3 +1140,5 @@ body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi-v { font-size
     .nav-h { padding:4px 10px 6px; font-size:12px; }
     .sidebar-foot { padding:12px 16px max(12px, env(safe-area-inset-bottom)); }
 }
+/* Aviso de deploy novo (main.js checkAppVersion): some no reload ~2 s depois */
+.update-toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:80; padding:10px 18px; border-radius:999px; background:var(--bg-solid); color:var(--text); border:1px solid var(--border-strong); box-shadow:0 8px 24px rgba(0,0,0,.25); font-size:13px; font-weight:500; }

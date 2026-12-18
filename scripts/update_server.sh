@@ -25,6 +25,11 @@ RUNTIME_DIR="${RUNTIME_DIR:-$PROJECT_DIR/runtime}"
 DEPLOY_SHA="${DEPLOY_SHA:-local}"
 DEPLOY_REF="${DEPLOY_REF:-manual}"
 DEPLOY_ACTOR="${DEPLOY_ACTOR:-manual}"
+# Teto da parada graciosa: no SIGTERM o bot termina o tick em andamento, salva o estado e sai.
+# Passou disso, SIGKILL (o estado não sai como clean_shutdown e a conta volta pausada).
+BOT_STOP_GRACE="${BOT_STOP_GRACE:-60}"
+FORCE_PAUSE="${FORCE_PAUSE:-false}"
+RESUME_MARKER="deploy_resume.lock"
 
 log() {
   printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
@@ -106,13 +111,6 @@ fi
 
 log "Reiniciando bot..."
 
-# Tenta parada graciosa via screen (Ctrl+C), sem fechar posições no bot.
-if screen -list | grep -q "[[:space:]]${SCREEN_NAME}[[:space:]]"; then
-  log "Enviando Ctrl+C para sessão screen '$SCREEN_NAME'..."
-  screen -S "$SCREEN_NAME" -X stuff $'\003'
-  sleep 3
-fi
-
 # Premissa operacional: UM bot por VM. BOT_PROCESS_PATTERN casa com QUALQUER
 # instância de trading_bot.core.bot — a rede (testnet/mainnet) vem do .env, não
 # da linha de comando. Se houver >1 instância (ex.: testnet e mainnet rodando ao
@@ -131,7 +129,30 @@ fi
 DEPLOY_LOCK="$RUNTIME_DIR/deploy.lock"
 mkdir -p "$RUNTIME_DIR"
 date +%s > "$DEPLOY_LOCK"
-trap 'rm -f "$DEPLOY_LOCK"' EXIT
+# Deploy que falha não deixa marcador de retomada: a conta sobe pausada (START_PAUSED), como antes.
+trap 'rc=$?; rm -f "$DEPLOY_LOCK"; [[ $rc -eq 0 ]] || rm -f "$RUNTIME_DIR/$RESUME_MARKER" "$RUNTIME_DIR"/accounts/*/"$RESUME_MARKER"' EXIT
+
+# Marcador de retomada (por conta): o bot, ao subir, restaura o `paused` salvo só se este marcador
+# for recente e o estado tiver sido salvo por uma parada limpa depois dele (trading_bot/core/bot_state_serde.py).
+# FORCE_PAUSE=true (input force_pause do workflow) = comportamento antigo: tudo sobe pausado.
+mark_resume() {
+  if [[ "$FORCE_PAUSE" == "1" || "$FORCE_PAUSE" == "true" ]]; then
+    rm -f "$1/$RESUME_MARKER"
+  else
+    date +%s > "$1/$RESUME_MARKER"
+  fi
+}
+if [[ "$FORCE_PAUSE" == "1" || "$FORCE_PAUSE" == "true" ]]; then
+  log "FORCE_PAUSE ativo: as contas sobem pausadas."
+fi
+mark_resume "$RUNTIME_DIR"
+
+# Tenta parada graciosa via screen (Ctrl+C), sem fechar posições no bot.
+if screen -list | grep -q "[[:space:]]${SCREEN_NAME}[[:space:]]"; then
+  log "Enviando Ctrl+C para sessão screen '$SCREEN_NAME'..."
+  screen -S "$SCREEN_NAME" -X stuff $'\003'
+  sleep 3
+fi
 
 # Mata o wrapper PRIMEIRO — senão ele relança o bot logo após o kill abaixo.
 # `|| log ...` evita que o set -e derrube o deploy se stop_pattern retornar !=0
@@ -144,7 +165,7 @@ stop_pattern "Wrapper de auto-restart antigo" "$WRAPPER_PROCESS_PATTERN" 5 \
 # nova aborta por lock duplicado — exatamente a falha que derrubou o Telegram.
 # Idem: não deixamos um straggler imortal abortar o deploy (o wrapper já foi
 # morto acima, então abortar aqui significaria bot 100% fora do ar).
-stop_pattern "Processo antigo do bot" "$BOT_PROCESS_PATTERN" 8 \
+stop_pattern "Processo antigo do bot" "$BOT_PROCESS_PATTERN" "$BOT_STOP_GRACE" \
   || log "AVISO: instância antiga sobreviveu ao SIGKILL — seguindo mesmo assim; bot novo pode entrar em crash-loop por lock duplicado até o straggler morrer (wrapper reinicia com backoff)."
 
 # Limpa órfãos de diagnóstico (one-liners BinanceConnection / pos_diag presos).
@@ -213,7 +234,13 @@ for acc_dir in "$RUNTIME_DIR"/accounts/[0-9]*/; do
   [[ -d "$acc_dir" && "$acc" =~ ^[0-9]+$ && "$acc" != "1" ]] || continue
   worker_screen="bot-acc${acc}"
   worker_pattern="python.*-m[[:space:]]+trading_bot\\.core\\.worker[[:space:]]+${acc}([[:space:]]|\$)"
-  stop_pattern "Worker da conta $acc" "$worker_pattern" 8 \
+  # Só conta com worker.enabled ganha marcador; o marcador nunca liga nem desliga worker.
+  if [[ -f "$acc_dir/worker.enabled" ]]; then
+    mark_resume "$acc_dir"
+  else
+    rm -f "$acc_dir/$RESUME_MARKER"
+  fi
+  stop_pattern "Worker da conta $acc" "$worker_pattern" "$BOT_STOP_GRACE" \
     || log "AVISO: worker da conta $acc sobreviveu ao SIGKILL — seguindo mesmo assim."
   screen -S "$worker_screen" -X quit >/dev/null 2>&1 || true
   if [[ ! -f "$acc_dir/worker.enabled" ]]; then

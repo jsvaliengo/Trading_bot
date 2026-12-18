@@ -24,7 +24,7 @@
          Mesa nasce recolhida (trilho de ícones), Órbita nasce aberta -->
     <script>try{var t=localStorage.getItem('tradingbot-theme');if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;var sd=localStorage.getItem('{{ 'orbe-side-orbita' if layout == 'orbita' else 'orbe-side' }}');if({{ 'sd==="folded"'|safe if layout == 'orbita' else 'sd!=="open"'|safe }})document.documentElement.dataset.side="folded";}catch(e){}</script>
 </head>
-<body data-environment="{{ environment }}" data-acct-env="{{ accounts[0].environment if accounts else '' }}" data-account-id="{{ accounts[0].id if accounts else '' }}" data-profile="{{ accounts[0].strategy_profile if accounts else 'aggressive' }}" data-profile-auto="{{ '1' if accounts and accounts[0].strategy_profile_auto else '0' }}" data-poll-interval="{{ poll_interval }}" data-strategy="{{ strategy }}" data-csrf="{{ csrf_token }}" data-push-key="{{ push_key }}" data-user-id="{{ user.id }}" data-role="{{ user.role }}" data-2fa="{{ '1' if user.totp_enabled else '0' }}" data-has-bot="{{ '1' if accounts and accounts[0].id in bots else '0' }}" data-proc="{{ '1' if accounts and accounts[0].id in proc else '0' }}">
+<body data-app-version="{{ config.STATIC_VERSION }}" data-environment="{{ environment }}" data-acct-env="{{ accounts[0].environment if accounts else '' }}" data-account-id="{{ accounts[0].id if accounts else '' }}" data-profile="{{ accounts[0].strategy_profile if accounts else 'aggressive' }}" data-profile-auto="{{ '1' if accounts and accounts[0].strategy_profile_auto else '0' }}" data-poll-interval="{{ poll_interval }}" data-strategy="{{ strategy }}" data-csrf="{{ csrf_token }}" data-push-key="{{ push_key }}" data-user-id="{{ user.id }}" data-role="{{ user.role }}" data-2fa="{{ '1' if user.totp_enabled else '0' }}" data-has-bot="{{ '1' if accounts and accounts[0].id in bots else '0' }}" data-proc="{{ '1' if accounts and accounts[0].id in proc else '0' }}">
 {# Botão "i" de informação: abre um balão com a explicação no mouse, no foco do teclado e no toque/clique (main.js: infoPop). O texto vai em data-info; nada de title nativo. #}
 {% macro info(text) %}<button type="button" class="info" aria-label="Mais informações" aria-expanded="false" data-info="{{ text }}">i</button>{% endmacro %}
 {% macro gauge_card() %}{% if layout == 'orbita' %}
@@ -286,7 +286,7 @@
         <!-- 2a. Desempenho da carteira: curva do saldo total + queda desde o pico (sempre visível). O número grande é a
              variação no período escolhido (o saldo em si fica só no card "Saldo total"); a decoração são as órbitas da marca. -->
         <section class="card c8 ov-perf" id="eq-card" aria-labelledby="eq-h">
-            <header class="card-head"><h2 id="eq-h">Desempenho da carteira{{ info("A linha é o saldo total ao longo do tempo e o número grande é quanto ele variou no período escolhido (1D, 7D, 1M...). A faixa vermelha embaixo mostra a queda em relação ao maior saldo já atingido. Triângulos marcam quando o robô reiniciou; losangos, quando muitas operações fecharam de uma vez.") }}</h2></header>
+            <header class="card-head"><h2 id="eq-h">Desempenho da carteira{{ info("A linha é o saldo total ao longo do tempo e o número grande é quanto ele variou no período escolhido (1D, 7D, 1M...). A faixa vermelha embaixo mostra a queda em relação ao maior saldo já atingido. Bolinha vazada é a entrada de uma operação; cheia é a saída, verde com ganho e vermelha com perda.") }}</h2></header>
             <div class="big-v"><b id="eq-big">—</b><span class="big-d" id="eq-delta">—</span></div>
             <p class="cs" id="eq-sub">—</p>
             <div class="chips" role="tablist" aria-label="Janela do gráfico">
@@ -300,7 +300,7 @@
             <div class="cv cv-eq"><canvas id="equity-chart" role="img" aria-label="Curva do saldo total"></canvas></div>
             <div class="cv cv-dd"><canvas id="drawdown-chart" role="img" aria-label="Queda do saldo total desde o pico"></canvas></div>
             <!-- cada item num <span>: marca e rótulo não se separam na quebra; as três últimas só aparecem quando há a marca no período -->
-            <p class="legend"><span><i class="sw sw-line"></i>Saldo total</span><span><i class="sw sw-area"></i>Queda desde o pico</span><span id="lg-trade" hidden><i class="sw sw-dot"></i>Operação fechada</span><span id="lg-restart" hidden><i class="sw sw-tri"></i>Robô reiniciou</span><span id="lg-burst" hidden><i class="sw sw-dia"></i>Muitos fechamentos de uma vez</span></p>
+            <p class="legend"><span><i class="sw sw-line"></i>Saldo total</span><span><i class="sw sw-area"></i>Queda desde o pico</span><span id="lg-entry" hidden><i class="sw sw-ring"></i>Entrada</span><span id="lg-win" hidden><i class="sw sw-dot sw-good"></i>Saída com ganho</span><span id="lg-loss" hidden><i class="sw sw-dot sw-bad"></i>Saída com perda</span></p>
         </section>
         <!-- 2b. Alocação: anel por par (∝ valor da posição), 100% no centro, lista bolinha + par + % e a divisão
              LONG × SHORT. Qualquer conta com posição aberta; sem posição o card some e o desempenho ocupa a linha. -->
