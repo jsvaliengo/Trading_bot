@@ -594,6 +594,8 @@ def test_healthz_is_public():
     r = client.get("/api/healthz")
     assert r.status_code == 200
     assert r.get_json() == {"ok": True}
+    # scripts/caddy/maintenance.html e o deployToast do main.js só tomam o app como de volta com este header
+    assert r.headers["X-App-Version"]
 
 
 def test_html_is_no_store_but_static_is_not():
