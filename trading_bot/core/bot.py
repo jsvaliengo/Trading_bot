@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .config import config, exchange_label
 from .equity import effective_equity, simulated_balance
-from .bot_state_serde import BotStatePersistence
+from .bot_state_serde import DEPLOY_RESUME_MARKER, BotStatePersistence, deploy_resume_paused
 from .scheduler import LoopScheduler, get_loop_timing_profile, timing_profile_changed
 from .double_first_policy import DoubleFirstPolicy
 from .position_tracker import PositionTracker
@@ -266,6 +266,7 @@ class TradingBot:
             signal.signal(signal.SIGHUP, self._signal_handler)
 
         self.load_state()
+        self._resume_after_deploy()
 
         # Inicia exporter Prometheus (opcional, idempotente)
         if getattr(config, "METRICS_ENABLED", True):
@@ -288,6 +289,10 @@ class TradingBot:
         Qualquer novo atributo de estado deve ser adicionado aqui.
         """
         self.running = False
+        # SIGTERM/SIGINT só pedem a parada: o loop termina o tick e chama stop() (nunca no meio de uma ordem).
+        self._stop_requested = False
+        # True só no estado salvo pelo stop() gracioso; o boot pós-deploy exige isso p/ restaurar `paused`.
+        self._clean_shutdown = False
         # START_PAUSED: inicia pausado (monitora posições abertas, NÃO abre novas).
         # Durável via env — sobrevive a restart, ao contrário do /pause em memória.
         # Usado p/ congelar o trading enquanto a estratégia é repensada (expectativa
@@ -698,6 +703,52 @@ class TradingBot:
             return False
         return self.state_manager.save(payload, self._state_file_path)
     
+    def _resume_after_deploy(self) -> None:
+        """Deploy limpo (update_server.sh) volta a conta como estava: rodando ou pausada.
+
+        Consome o marcador `deploy_resume.lock` do RUNTIME_DIR. Sem marcador, marcador velho,
+        estado sem clean_shutdown ou saved_at velho (queda, kill -9, restart manual) → mantém
+        START_PAUSED. O próximo save_state grava clean_shutdown=False.
+        """
+        marker = os.path.join(config.RUNTIME_DIR, DEPLOY_RESUME_MARKER)
+        try:
+            with open(marker, encoding="utf-8") as fh:
+                raw = fh.read().strip()
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            logger.warning(f"⚠️ Deploy: marcador ilegível ({exc}) — mantendo START_PAUSED")
+            return
+        try:
+            os.remove(marker)
+        except OSError as exc:
+            logger.warning(f"⚠️ Deploy: não consegui consumir o marcador ({exc}) — mantendo START_PAUSED")
+            return
+        try:
+            marker_ts: Optional[float] = float(raw)
+        except ValueError:
+            marker_ts = None
+        try:
+            state, source = self.state_manager.load(self._state_file_path)
+        except Exception as exc:
+            logger.warning(f"⚠️ Deploy: estado ilegível ({exc}) — mantendo START_PAUSED")
+            return
+        if source != self._state_file_path:   # backup é mais velho que a parada deste deploy
+            state = None
+        paused = deploy_resume_paused(state, marker_ts, time.time())
+        if paused is None:
+            logger.info("🚀 Deploy: estado não é de parada limpa recente — mantendo START_PAUSED "
+                        f"({'pausado' if self.paused else 'rodando'})")
+            return
+        self.paused = paused
+        msg = f"Deploy concluído: conta retomada como estava ({'pausada' if paused else 'rodando'})"
+        logger.info(f"🚀 {msg}")
+        try:
+            if getattr(self, "telegram", None) is not None:
+                self.telegram.send_message(f"🚀 {msg}.")
+        except Exception as exc:
+            logger.warning(f"⚠️ Deploy: aviso no Telegram falhou: {exc}")
+
     def load_state(self):
         """
         Carrega o estado salvo anteriormente do arquivo JSON.
@@ -1268,10 +1319,16 @@ class TradingBot:
     
     def _signal_handler(self, _signum, _frame):
         """
-        Handler para parada graceful do bot (CTRL+C).
+        Handler para parada graceful do bot (CTRL+C/SIGTERM/SIGHUP).
+
+        Só marca a parada: o loop principal termina o tick em andamento e chama
+        stop() ao sair. Chamar stop() daqui interrompia o tick no meio (ex.: entre
+        enviar a ordem e registrar o stop). O teto de espera fica com quem mandou
+        o sinal (update_server.sh escala p/ SIGKILL), e aí o estado não sai limpo.
         """
-        logger.info("\n⚠️  Sinal de parada recebido...")
-        self.stop()
+        logger.info("\n⚠️  Sinal de parada recebido — encerrando ao fim do tick em andamento...")
+        self._stop_requested = True
+        self.running = False
 
     def _filter_disabled_pairs(self, pairs: list) -> list:
         """
@@ -5698,7 +5755,7 @@ class TradingBot:
             self._release_instance_lock()
             return
         
-        self.running = True
+        self.running = not self._stop_requested   # sinal chegou durante o boot: não entra no loop
         analysis_cycle = 0  # contador exibido no log ao iniciar cada ciclo de análise
         if self.donchian is not None:
             self.donchian.start()
@@ -6024,6 +6081,9 @@ class TradingBot:
                 self._record_runtime_error(e)
                 time.sleep(2)  # Pausa curta antes de tentar novamente
 
+        if self._stop_requested:
+            # Sinal: tick terminou. Resumo + save_state(clean_shutdown) + exit determinístico (como antes).
+            self.stop()
         # Loop finalizado (parada normal/comando/sinal): libera lock
         self._release_instance_lock()
         # Fecha o store durável (checkpoint do WAL). Best-effort.
@@ -6117,6 +6177,7 @@ class TradingBot:
         logger.info("👋 Bot finalizado!")
         
         logger.info("💾 Salvando estado...")
+        self._clean_shutdown = True
         self.save_state()
 
         # Mensagem de shutdown é best-effort (send_message tem timeout=10 + retry).
