@@ -12,6 +12,7 @@ if [ -f /etc/caddy/Caddyfile ]; then
 fi
 sudo cp /etc/caddy/Caddyfile "/etc/caddy/Caddyfile.bak.$(date +%Y%m%d_%H%M%S)"
 sudo cp Caddyfile /etc/caddy/Caddyfile
+sudo mkdir -p /etc/caddy/orbe && sudo cp maintenance.html /etc/caddy/orbe/maintenance.html   # página do deploy (handle_errors)
 sudo caddy validate --config /etc/caddy/Caddyfile
 sudo systemctl reload caddy
 echo "OK: acesso publico ligado. Teste: curl -I https://app.orbe.trade"
