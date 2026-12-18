@@ -676,11 +676,17 @@ def test_static_version_vem_do_deploy_sha_lido_uma_vez_no_boot(monkeypatch, tmp_
     assert app.config["STATIC_VERSION"] == "b8740eb12345"
     client = app.test_client()
     _login(client)
-    assert b"/static/js/main.js?v=b8740eb12345" in client.get("/").data
+    page = client.get("/")
+    assert b"/static/js/main.js?v=b8740eb12345" in page.data
+    # Auto-atualização: a página guarda a versão e toda resposta (HTML e /api/*) a anuncia no header.
+    assert b'data-app-version="b8740eb12345"' in page.data
+    assert page.headers["X-App-Version"] == "b8740eb12345"
+    assert client.get("/api/live").headers["X-App-Version"] == "b8740eb12345"
     # Deploy novo no disco com o processo vivo: a versão NÃO muda até o restart.
     info.write_text('{"deploy_sha": "ffff00001111"}')
     dash._deploy_cache.update({"mtime": None, "data": {}})
     assert b"/static/js/main.js?v=b8740eb12345" in client.get("/").data
+    assert client.get("/api/live").headers["X-App-Version"] == "b8740eb12345"
 
     # Sem deploy_info (dev/testes): versão estável e não vazia.
     info.unlink()

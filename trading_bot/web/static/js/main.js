@@ -34,8 +34,37 @@
     window.fetch = async (url, opts) => {
         const r = await rawFetch(withAccount(url), opts);
         if (r.status === 401 && String(url).startsWith('/api/')) location.href = '/login?next=' + encodeURIComponent(location.pathname);
+        checkAppVersion(r.headers.get('X-App-Version'));
         return r;
     };
+
+    // Deploy novo: toda resposta traz X-App-Version; diferente da página → recarrega sozinho. 502/rede do deploy não trazem
+    // o header (ignorados). Espera modal/assistente fechar e o usuário parar de digitar; não repete o reload pra mesma
+    // versão por 5 min (evita loop se o HTML ainda vier velho).
+    const PAGE_VERSION = document.body.dataset.appVersion, RELOAD_KEY = 'tradingbot-reload';
+    let lastTyped = 0, updateTimer = null;
+    document.addEventListener('input', () => { lastTyped = Date.now(); }, true);
+    const userBusy = () => {
+        const a = document.activeElement;
+        return !!document.querySelector('[aria-modal="true"]:not([hidden]), #assistant:not([hidden])')
+            || !!(a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)))
+            || Date.now() - lastTyped < 30000;
+    };
+    function checkAppVersion(v) {
+        if (!v || !PAGE_VERSION || v === PAGE_VERSION || updateTimer) return;
+        try { const p = JSON.parse(sessionStorage.getItem(RELOAD_KEY) || 'null'); if (p && p.v === v && Date.now() - p.at < 5 * 60000) return; } catch (e) { /* storage bloqueado */ }
+        updateTimer = setInterval(() => {
+            if (userBusy() || document.getElementById('update-toast')) return;
+            const t = document.createElement('div');
+            t.id = 'update-toast'; t.className = 'update-toast'; t.setAttribute('role', 'status'); t.textContent = 'Nova versão disponível, atualizando…';
+            document.body.appendChild(t);
+            setTimeout(() => {
+                if (userBusy()) { t.remove(); return; }   // abriu um modal nos 2 s do aviso: volta a esperar
+                try { sessionStorage.setItem(RELOAD_KEY, JSON.stringify({ v, at: Date.now() })); } catch (e) { /* storage bloqueado */ }
+                location.reload();
+            }, 2000);
+        }, 1000);
+    }
 
     const $ = (id) => document.getElementById(id);
     // Conta demo: faixa fina em largura total no topo (ambiente vem do seletor de contas ou, com uma conta só, do body)
