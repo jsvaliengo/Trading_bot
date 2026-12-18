@@ -301,6 +301,26 @@
 #fills-table .nobot { color:var(--text-muted); }
 @media (max-width: 600px) { .fills-filters label { width:100%; } .fills-filters input { min-height:40px; } }
 
+/* Relatórios › Relatório Impostos: os 2 resultados do ano grandes na 1ª linha, os 5 componentes embaixo */
+#tax-kpis { grid-template-columns:repeat(10, minmax(0,1fr)); margin-top:12px; } #tax-kpis:empty { display:none; }
+#tax-kpis .kpi { grid-column:span 2; } #tax-kpis .tax-lead { grid-column:span 5; }
+#tax-kpis .kpi-v { white-space:normal; } #tax-kpis .tax-lead .kpi-v { font-size:clamp(24px, 2.6vw, 34px); }
+#tax-alert { margin:12px 0 0; }
+#tax-outlook:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin:12px 0 0; font-size:14px; line-height:1.45; } #tax-outlook .tag { font-size:13px; padding:3px 9px; } #tax-outlook > span:last-child { flex:1 1 320px; }
+.tax-dl { display:flex; flex-wrap:wrap; gap:8px; }
+#tax-h .tag { font-family:var(--font-sans); letter-spacing:0; }
+#tax-table td { white-space:nowrap; } #tax-table .tax-none td { color:var(--text-muted); }
+#tax-table tfoot td { border-top:1px solid var(--border-strong); }
+#tax-out { grid-template-columns:repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap:0 32px; } #tax-out dt small { display:block; color:var(--text-muted); margin-top:1px; } #tax-out dd { white-space:nowrap; }
+.tax-notes { grid-template-columns:repeat(2, minmax(0,1fr)); }
+.tax-notes ul { margin:12px 0 0; padding-left:18px; font-size:13px; line-height:1.5; color:var(--text-dim); max-width:80ch; } .tax-notes li + li { margin-top:6px; }
+@media (max-width: 1100px) { #tax-kpis { grid-template-columns:repeat(2, minmax(0,1fr)); } #tax-kpis .kpi { grid-column:auto; } #tax-kpis :is(.tax-lead, .kpi:last-child) { grid-column:1 / -1; } .tax-notes { grid-template-columns:1fr; } }
+@media (max-width: 760px) { .tax-dl, .tax-dl .btn, #tax-months-card .card-head > div:first-child { width:100%; } .tax-dl .btn { text-align:center; } }
+@media (max-width: 600px) {   /* celular: componentes em linha (rótulo à esquerda, valor à direita), o número não quebra */
+    #tax-kpis .kpi { grid-column:1 / -1; }
+    #tax-kpis .kpi:not(.tax-lead) .kpi-h { display:grid; grid-template-columns:1fr auto; column-gap:12px; align-items:baseline; } #tax-kpis .kpi:not(.tax-lead) :is(.kpi-v, .kpi-s) { grid-column:2; text-align:right; } #tax-kpis .kpi:not(.tax-lead) .kpi-v { font-size:17px; }
+}
+
 /* Trading › Simulações: formulário em linha, KPIs em grade auto-fit de mesma altura (sem buraco no celular) */
 .sim-form { margin-bottom:12px; align-items:center; justify-content:space-between; }
 .sim-fields { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }

@@ -133,7 +133,7 @@ pública (`/api-doc/contract/intro`) e em `GET /api/v2/mix/market/contracts` ao 
 | Conta | wallet / available / upl | `GET /account/accounts` → item `marginCoin==USDT`: `wallet = accountEquity − unrealizedPL`, `available`, `margin_balance = accountEquity`, `total_initial_margin = crossedMargin` |
 | Posições | lista normalizada | `GET /position/all-position?productType&marginCoin` → `holdSide`, `total`, `openPriceAvg`, `markPrice`, `unrealizedPL`, `leverage` |
 | Fill da ordem | `avgPrice`, `executedQty` | `POST /order/place-order` → `orderId`; `GET /order/detail` (3×) → `priceAvg`, `baseVolume`, `state`, `totalProfits` (gross do close), `fee` |
-| Income | `REALIZED_PNL` / `COMMISSION` / `FUNDING_FEE` | `GET /account/bill` (90 dias; janelas de ≤30 dias, paginação `idLessThan=endId`): `businessType` `close_*` → `REALIZED_PNL=amount` + `COMMISSION=fee`; `open_*` → `COMMISSION=fee`; `contract_settle_fee` → `FUNDING_FEE=amount`; transferências ignoradas. Sem filtro de símbolo na API → filtrado aqui |
+| Income | `REALIZED_PNL` / `COMMISSION` / `FUNDING_FEE` | `GET /account/bill` (90 dias; janelas de ≤30 dias, paginação `idLessThan=endId`): `businessType` `close_*`, liquidação (`burst_*`, `force_*`), ADL, entrega e o modo one-way (`buy`, `sell`) → `REALIZED_PNL=amount` + `COMMISSION=fee`; `open_*` → `COMMISSION=fee`; `contract_*settle_fee` → `FUNDING_FEE=amount`; `trans_*` → `TRANSFER`; margem da posição (`append_margin`, `reduce_margin`…) ignorada; qualquer outro tipo com valor sai com o próprio nome. Sem filtro de símbolo na API → filtrado aqui |
 | Fills (reconciler) | userTrades | `GET /order/fills` (3 meses) → `fillList`: `price`, `baseVolume`, `profit`, `totalFee` (abs), `tradeScope`; `positionSide` do `side` e BUY/SELL do `tradeSide` |
 | Taxas | `get_commission_rates` | do próprio contrato (`makerFeeRate 0.0002`, `takerFeeRate 0.0006`) — sem endpoint privado |
 | Funding | `get_funding_rate` | `GET /market/current-fund-rate` → `fundingRate`, `nextUpdate` |
@@ -151,5 +151,5 @@ moedas, então o teste de ponta a ponta com ADA/TRX só acontece em produção c
 Riscos específicos: `close_position` usa ordem market `tradeSide=close` (não `flash-close-position`) para ter
 `orderId`/fill; se o close exceder a posição por ordens limit pendentes a Bitget ajusta a quantidade. Sinais de
 `amount`/`fee` nos bills e `totalFee` nos fills foram assumidos pela doc (fee negativo) — validar no 1º dia. O
-mapeamento de `businessType` ignora tipos sem `open`/`close` (ADL `adl_close_*` e liquidação `force_close_*`
-entram como realizado). Formato de candles do demo não foi testado ao vivo.
+`balance` do bill é tratado como o saldo **depois** do lançamento (a doc só diz "balance"): o Relatório Impostos confere a
+soma com ele, então um aviso de diferença em toda conta significaria que essa leitura está errada. Formato de candles do demo não foi testado ao vivo.

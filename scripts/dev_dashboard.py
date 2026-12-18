@@ -10,6 +10,7 @@ bot em si não roda no Windows (usa fcntl), mas o Flask do dashboard roda em qua
 
 Logins (senha = usuário):
     cliente  conta DEMO com worker e 21 posições em hedge, sem snapshot do martingale: a tela que um cliente vê
+    real     conta REAL só leitura com o extrato e a PTAX de ~200 dias guardados: a página Relatório Impostos preenchida
     demo     admin; conta 1 = martingale deste processo (anel, pernas, controle rápido) + a conta do cliente como observador
 
 Tudo fica numa pasta temporária apagada na saída; nada toca runtime/ nem a rede. O preço oscila sozinho para o
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import itertools
 import json
 import math
 import os
@@ -254,6 +256,39 @@ def fill_store(path: str, ex: FakeExchange, capital: float, days: float = 34.0):
     return capital
 
 
+def seed_tax(store, account_id: int, env: str = "prod", days: int = 200):
+    """Extrato guardado há `days` dias e a PTAX de cada dia útil: os meses do Relatório Impostos (o 1º fica parcial)."""
+    rng, now = random.Random(17), datetime.now(timezone.utc)
+    first = now - timedelta(days=days)
+    rows, ptax = [], []
+    for d in range(-5, days):
+        day = first + timedelta(days=d)
+        for n in range(rng.randint(2, 7) if d >= 0 else 0):
+            t, sym = int((day + timedelta(minutes=rng.randint(0, 1200))).timestamp() * 1000), rng.choice(COINS)[0]
+            pnl = rng.uniform(1.5, 14.0) if rng.random() < 0.88 else -rng.uniform(15.0, 60.0)
+            rows += [{"tran_id": f"{d}-{n}", "type": k, "symbol": sym, "time_ms": t, "amount": round(v, 4), "asset": "USDT"}
+                     for k, v in (("REALIZED_PNL", pnl), ("COMMISSION", -abs(pnl) * 0.04 - 0.08), ("FUNDING_FEE", rng.uniform(-0.9, 0.4)))]
+        if day.weekday() < 5:
+            rate = round(5.4 + 0.15 * math.sin(d / 25.0), 4)
+            ptax.append({"day": f"{day:%Y-%m-%d}", "buy": rate - 0.0006, "sell": rate, "quoted_at": f"{day:%Y-%m-%d} 13:05:00"})
+    rows += [{"tran_id": f"t{i}", "type": "TRANSFER", "symbol": "", "time_ms": int((first + timedelta(days=d)).timestamp() * 1000),
+              "amount": v, "asset": "USDT"} for i, (d, v) in enumerate(((1, 2500.0), (90, -300.0)))]
+    rows += [{"tran_id": f"b{i}", "type": k, "symbol": "", "time_ms": int((first + timedelta(days=d)).timestamp() * 1000), "amount": v,
+              "asset": "USDT"} for i, (d, k, v) in enumerate(((40, "bonus_issue", 10.0), (70, "bonus_expired", -4.2)))]
+    rows = sorted((r for r in rows if r["time_ms"] <= now.timestamp() * 1000), key=lambda r: (r["time_ms"], r["tran_id"]))
+    seq, last, balance = 0, None, 1000.0   # como na Bitget: id crescente e o saldo depois do lançamento
+    for tran, group in itertools.groupby(rows, key=lambda r: r["tran_id"]):
+        group, seq = list(group), seq + 1
+        balance += sum(r["amount"] for r in group)
+        for r in group:
+            r.update(tran_id=str(10 ** 18 + seq), balance=round(balance, 8))
+    store.income_save(account_id, env, rows, "preview")
+    store.income_covered(account_id, env, "preview", int(first.timestamp() * 1000), int(now.timestamp() * 1000))
+    store.ptax_save(ptax)
+    if env == "prod":
+        store.add_credit(account_id, "topup", 27.9, "pix", "PIX", amount_brl=150.0, rate=5.38)
+
+
 def main() -> None:
     for stream in (sys.stdout, sys.stderr):   # console do Windows (cp1252) não imprime os acentos/emoji dos logs
         if hasattr(stream, "reconfigure"):
@@ -356,6 +391,10 @@ def main() -> None:
                    "known_positions": {k: {"symbol": v["symbol"], "side": v["side"], "entry_price": v["entry"], "quantity": v["qty"],
                                            "entry_time": v["opened"].isoformat(), "strategy_name": "martingale_hedge",
                                            "strategy_type": "martingale_hedge"} for k, v in legs2.items()}}, fh)
+    seed_tax(store, aid, "demo")   # conta demo: o Relatório Impostos aparece marcado como Teste
+    rid = store.create_user("real", "real", display_name="Cliente Real")
+    seed_tax(store, store.create_account(rid, "bitget", "Bitget real", environment="prod", api_key="bg_preview_key_0001",
+                                         api_secret="preview", passphrase="preview"))
     # 25 reinícios ontem: o "Resumo de ontem" mostra o selo de alerta crítico (Robô reiniciado 25 vezes)
     from trading_bot.ai import daily_report
     # ... e reinícios soltos em dias anteriores (hora local, como o run_bot_loop.sh grava): os triângulos do gráfico
@@ -385,6 +424,7 @@ def main() -> None:
 
     print(f"\n  Painel de pré-visualização em http://{args.host}:{args.port}/\n"
           "    cliente / cliente   conta DEMO com 21 posições em hedge (visão do cliente)\n"
+          "    real / real         conta real só leitura, com o Relatório Impostos preenchido\n"
           "    demo / demo         admin: martingale deste processo + conta do cliente como observador\n"
           "  Dados fictícios; Ctrl+C encerra.\n")
     socketio.run(app, host=args.host, port=args.port, debug=False, use_reloader=False, allow_unsafe_werkzeug=True)
