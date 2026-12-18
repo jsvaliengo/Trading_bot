@@ -30,9 +30,146 @@ DEPLOY_ACTOR="${DEPLOY_ACTOR:-manual}"
 BOT_STOP_GRACE="${BOT_STOP_GRACE:-60}"
 FORCE_PAUSE="${FORCE_PAUSE:-false}"
 RESUME_MARKER="deploy_resume.lock"
+# Troca sem buraco (etapa C): o processo novo sobe em standby (TRADING_BOT_STANDBY=1), pré-aquece e espera o
+# lock de motor da conta; só quando ele grava runtime/standby.ready o antigo recebe SIGTERM (termina o tick,
+# salva, sai e o kernel solta o lock). Sem "pronto" no prazo: o standby é encerrado e vale o caminho antigo.
+STANDBY_HANDOFF="${STANDBY_HANDOFF:-true}"
+STANDBY_READY_TIMEOUT="${STANDBY_READY_TIMEOUT:-180}"
+STANDBY_TAKEOVER_TIMEOUT="${STANDBY_TAKEOVER_TIMEOUT:-30}"
+READY_FILE="standby.ready"
+ENGINE_LOCK_NAME="${ENGINE_LOCK_NAME:-engine.lock}"   # config.LOCK_FILE_NAME (trading_bot/core/config.py)
 
 log() {
   printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
+}
+
+is_true() { [[ "$1" == "1" || "$1" == "true" ]]; }
+
+# Sessão screen pelo id exato "pid.nome": `screen -S nome` pode casar por prefixo (bot -> bot-next, bot-acc2).
+screen_id() { screen -ls 2>/dev/null | grep -Eo "[0-9]+\.${1}[[:space:]]" | head -n1 | tr -d '[:space:]' || true; }
+screen_exists() { [[ -n "$(screen_id "$1")" ]]; }
+# Args: <nome> <comando do -X...>
+screen_x() {
+  local id
+  id="$(screen_id "$1")"
+  shift
+  [[ -n "$id" ]] && screen -S "$id" -X "$@" >/dev/null 2>&1
+}
+
+# Encerra UM pid (SIGTERM -> espera -> SIGKILL). Por pid, nunca por padrão. Args: <label> <pid> [grace]
+stop_pid() {
+  local label="$1" pid="$2" grace="${3:-8}" waited=0
+  [[ "$pid" =~ ^[0-9]+$ && "$pid" -gt 1 ]] || return 0   # nunca `kill 0`/`kill -1` (grupo/tudo)
+  kill -0 "$pid" 2>/dev/null || return 0
+  log "$label (pid $pid): SIGTERM..."
+  kill -TERM "$pid" 2>/dev/null || true
+  while kill -0 "$pid" 2>/dev/null && [[ "$waited" -lt "$grace" ]]; do
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    log "$label (pid $pid) não saiu em ${grace}s. SIGKILL..."
+    kill -KILL "$pid" 2>/dev/null || true
+    sleep 1
+  fi
+  ! kill -0 "$pid" 2>/dev/null
+}
+
+# Troca sem buraco só se o processo vivo segura o lock de motor da conta (flock -n falha por conflito). Livre com
+# processo vivo = versão anterior (lock por rede) ou outro TRADING_BOT_LOCK_FILE_NAME: o standby pegaria o lock na
+# hora e operaria junto com o antigo, então vale o caminho antigo. Sem flock(1) instalado, idem. Args: <runtime_dir>
+engine_lock_held() {
+  local rc=0
+  command -v flock >/dev/null 2>&1 || return 1
+  flock -n -E 75 "$1/$ENGINE_LOCK_NAME" true 2>/dev/null || rc=$?
+  [[ "$rc" -eq 75 ]]
+}
+
+ready_pid() {
+  local p
+  p="$(tr -dc '0-9' 2>/dev/null < "$1/$READY_FILE" || true)"
+  if [[ -n "$p" && "$p" -gt 1 ]]; then echo "$p"; fi
+}
+
+# Standby de um deploy anterior que morreu no meio: ainda esperando o lock (nunca operou; o bot apaga o
+# standby.ready ao pegar o lock). Encerra antes de começar. Também devolve o nome certo a um screen
+# "<nome>-next" que assumiu mas não foi renomeado. Args: <runtime_dir> <screen>
+tidy_standby() {
+  local rt="$1" name="$2" spid
+  spid="$(ready_pid "$rt")"
+  if [[ -n "$spid" ]] && kill -0 "$spid" 2>/dev/null; then
+    log "Standby de deploy anterior (pid $spid) ainda esperando o lock — encerrando."
+    screen_x "${name}-next" quit || true
+    stop_pid "Standby antigo" "$spid" 10 || log "ALERTA: standby antigo (pid $spid) não morreu."
+  elif screen_exists "${name}-next" && ! screen_exists "$name"; then
+    screen_x "${name}-next" sessionname "$name" || true
+  fi
+  rm -f "$rt/$READY_FILE"
+}
+
+# Troca sem buraco de UMA conta. Args: <label> <screen> <runtime_dir> <pid_antigo> <comando que sobe o standby...>
+# 0 = antigo parado e o novo assume (ou assume assim que o lock soltar). 1 = standby não ficou pronto:
+# foi encerrado sem nunca ter o lock e o antigo segue operando intacto (o chamador cai no caminho antigo).
+handoff() {
+  local label="$1" name="$2" rt="$3" old_pid="$4" waited=0 spid="" wrapper
+  shift 4
+  rm -f "$rt/$READY_FILE"
+  log "$label: subindo o processo novo em standby (screen ${name}-next), antigo pid $old_pid segue operando..."
+  if ! "$@"; then
+    log "$label: falha ao subir o standby."
+  else
+    while [[ "$waited" -lt "$STANDBY_READY_TIMEOUT" ]]; do
+      spid="$(ready_pid "$rt")"
+      if [[ -n "$spid" ]] && kill -0 "$spid" 2>/dev/null; then
+        break
+      fi
+      spid=""
+      sleep 1
+      waited=$((waited + 1))
+    done
+  fi
+  if [[ -z "$spid" ]]; then
+    log "$label: standby não ficou pronto em ${STANDBY_READY_TIMEOUT}s — encerrando o standby e seguindo pelo caminho antigo (parar e subir)."
+    screen_x "${name}-next" quit || true
+    spid="$(ready_pid "$rt")"   # ficou pronto no último instante: SIGTERM antes do lock (ele sai sem operar)
+    [[ -n "$spid" ]] && { stop_pid "Standby" "$spid" 10 || true; }
+    rm -f "$rt/$READY_FILE"
+    return 1
+  fi
+  log "$label: standby pronto (pid $spid) em ${waited}s. Parando o processo antigo (pid $old_pid)..."
+  # o wrapper do antigo sai primeiro, senão relança o código velho; depois o antigo termina o tick e salva
+  wrapper="$(ps -o ppid= -p "$old_pid" 2>/dev/null | tr -dc '0-9' || true)"
+  if [[ -n "$wrapper" ]] && ps -o args= -p "$wrapper" 2>/dev/null | grep -Eq "$WRAPPER_PROCESS_PATTERN"; then
+    stop_pid "Wrapper do processo antigo" "$wrapper" 5 || true
+  fi
+  stop_pid "Processo antigo" "$old_pid" "$BOT_STOP_GRACE" \
+    || log "ALERTA: processo antigo (pid $old_pid) sobreviveu ao SIGKILL — o standby só assume quando ele soltar o lock."
+  waited=0
+  while [[ -f "$rt/$READY_FILE" && "$waited" -lt "$STANDBY_TAKEOVER_TIMEOUT" ]]; do
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if [[ -f "$rt/$READY_FILE" ]]; then
+    log "ALERTA: $label: standby (pid $spid) ainda sem o lock ${STANDBY_TAKEOVER_TIMEOUT}s após o antigo sair; ele assume quando o lock soltar."
+  elif kill -0 "$spid" 2>/dev/null; then
+    log "$label: processo novo (pid $spid) assumiu a conta."
+  else
+    log "AVISO: $label: o processo novo (pid $spid) saiu depois de pegar o lock; o wrapper dele reinicia."
+  fi
+  screen_x "$name" quit || true
+  screen_x "${name}-next" sessionname "$name" \
+    || log "AVISO: não renomeei o screen ${name}-next para $name (o próximo deploy corrige)."
+  return 0
+}
+
+start_main_standby() {
+  screen -dmS "${SCREEN_NAME}-next" bash -lc "TRADING_BOT_STANDBY=1 PROJECT_DIR='$PROJECT_DIR' PYTHON_BIN='$PYTHON_BIN' BOT_MODULE='$BOT_MODULE' '$BOT_WRAPPER'"
+}
+
+start_worker_standby() {
+  WORKER_STANDBY=1 PROJECT_DIR="$PROJECT_DIR" PYTHON_BIN="$PYTHON_BIN" BOT_WRAPPER="$BOT_WRAPPER" RUNTIME_DIR="$RUNTIME_DIR" \
+    bash "$(dirname "${BASH_SOURCE[0]}")/start_worker.sh" "$1" 2>&1 | while IFS= read -r line; do log "$line"; done
+  return "${PIPESTATUS[0]}"
 }
 
 # Encerra todos os processos que casam com um padrão, escalando SIGTERM -> SIGKILL.
@@ -117,6 +254,8 @@ log "Reiniciando bot..."
 # mesmo tempo), abortamos ANTES de matar qualquer coisa para não derrubar o
 # ambiente errado. O `|| true` é necessário: sob `set -o pipefail`, o pgrep sem
 # match retorna 1 e abortaria a atribuição.
+mkdir -p "$RUNTIME_DIR"
+tidy_standby "$RUNTIME_DIR" "$SCREEN_NAME"
 bot_instances="$(pgrep -f "$BOT_PROCESS_PATTERN" | wc -l | tr -d ' ' || true)"
 if [[ "${bot_instances:-0}" -gt 1 ]]; then
   log "ALERTA: $bot_instances instâncias de '$BOT_MODULE' rodando — esperado no máximo 1 (um bot por VM)."
@@ -147,37 +286,6 @@ if [[ "$FORCE_PAUSE" == "1" || "$FORCE_PAUSE" == "true" ]]; then
 fi
 mark_resume "$RUNTIME_DIR"
 
-# Tenta parada graciosa via screen (Ctrl+C), sem fechar posições no bot.
-if screen -list | grep -q "[[:space:]]${SCREEN_NAME}[[:space:]]"; then
-  log "Enviando Ctrl+C para sessão screen '$SCREEN_NAME'..."
-  screen -S "$SCREEN_NAME" -X stuff $'\003'
-  sleep 3
-fi
-
-# Mata o wrapper PRIMEIRO — senão ele relança o bot logo após o kill abaixo.
-# `|| log ...` evita que o set -e derrube o deploy se stop_pattern retornar !=0
-# (straggler imortal): preferimos seguir e relançar a deixar o bot fora do ar.
-stop_pattern "Wrapper de auto-restart antigo" "$WRAPPER_PROCESS_PATTERN" 5 \
-  || log "AVISO: wrapper sobreviveu ao SIGKILL — seguindo com o deploy mesmo assim."
-
-# Encerra processo(s) antigo(s) do bot com escalonamento até SIGKILL.
-# Sem isso, uma instância presa (event loop morto) sobrevive ao SIGTERM e a
-# nova aborta por lock duplicado — exatamente a falha que derrubou o Telegram.
-# Idem: não deixamos um straggler imortal abortar o deploy (o wrapper já foi
-# morto acima, então abortar aqui significaria bot 100% fora do ar).
-stop_pattern "Processo antigo do bot" "$BOT_PROCESS_PATTERN" "$BOT_STOP_GRACE" \
-  || log "AVISO: instância antiga sobreviveu ao SIGKILL — seguindo mesmo assim; bot novo pode entrar em crash-loop por lock duplicado até o straggler morrer (wrapper reinicia com backoff)."
-
-# Limpa órfãos de diagnóstico (one-liners BinanceConnection / pos_diag presos).
-if pgrep -f "$DIAG_PROCESS_PATTERN" >/dev/null; then
-  log "Órfãos de diagnóstico detectados. Encerrando (SIGKILL)..."
-  pkill -KILL -f "$DIAG_PROCESS_PATTERN" || true
-  sleep 1
-fi
-
-# Fecha sessão screen anterior (se sobrou) para evitar duplicidade.
-screen -S "$SCREEN_NAME" -X quit >/dev/null 2>&1 || true
-
 # Escrito ANTES de subir o bot: o dashboard lê deploy_sha uma vez no boot
 # (versão ?v= dos assets); escrever depois faria o processo novo ver o SHA antigo.
 mkdir -p "$RUNTIME_DIR"
@@ -193,9 +301,52 @@ cat > "$DEPLOY_INFO_FILE" <<EOF
 EOF
 log "Metadados de deploy salvos em $DEPLOY_INFO_FILE"
 
-log "Subindo nova sessão screen '$SCREEN_NAME' via wrapper de auto-restart..."
-chmod +x "$BOT_WRAPPER" 2>/dev/null || true
-screen -dmS "$SCREEN_NAME" bash -lc "PROJECT_DIR='$PROJECT_DIR' PYTHON_BIN='$PYTHON_BIN' BOT_MODULE='$BOT_MODULE' '$BOT_WRAPPER'"
+# Troca sem buraco da conta 1: só com exatamente um processo antigo vivo (0 = nada a trocar).
+main_handoff=0
+old_pid="$(pgrep -f "$BOT_PROCESS_PATTERN" | head -n1 || true)"
+if is_true "$STANDBY_HANDOFF" && [[ -n "$old_pid" ]] && ! engine_lock_held "$RUNTIME_DIR"; then
+  log "Conta 1: processo vivo (pid $old_pid) sem o lock de motor $ENGINE_LOCK_NAME — sem troca sem buraco desta vez."
+elif is_true "$STANDBY_HANDOFF" && [[ -n "$old_pid" ]]; then
+  handoff "Conta 1" "$SCREEN_NAME" "$RUNTIME_DIR" "$old_pid" start_main_standby && main_handoff=1
+fi
+
+if [[ "$main_handoff" -eq 0 ]]; then
+  # Caminho antigo (sem processo vivo, STANDBY_HANDOFF=false ou standby que não ficou pronto): parar e subir.
+  # Tenta parada graciosa via screen (Ctrl+C), sem fechar posições no bot.
+  if screen -list | grep -q "[[:space:]]${SCREEN_NAME}[[:space:]]"; then
+    log "Enviando Ctrl+C para sessão screen '$SCREEN_NAME'..."
+    screen -S "$SCREEN_NAME" -X stuff $'\003'
+    sleep 3
+  fi
+
+  # Mata o wrapper PRIMEIRO — senão ele relança o bot logo após o kill abaixo.
+  # `|| log ...` evita que o set -e derrube o deploy se stop_pattern retornar !=0
+  # (straggler imortal): preferimos seguir e relançar a deixar o bot fora do ar.
+  stop_pattern "Wrapper de auto-restart antigo" "$WRAPPER_PROCESS_PATTERN" 5 \
+    || log "AVISO: wrapper sobreviveu ao SIGKILL — seguindo com o deploy mesmo assim."
+
+  # Encerra processo(s) antigo(s) do bot com escalonamento até SIGKILL.
+  # Sem isso, uma instância presa (event loop morto) sobrevive ao SIGTERM e a
+  # nova aborta por lock duplicado — exatamente a falha que derrubou o Telegram.
+  # Idem: não deixamos um straggler imortal abortar o deploy (o wrapper já foi
+  # morto acima, então abortar aqui significaria bot 100% fora do ar).
+  stop_pattern "Processo antigo do bot" "$BOT_PROCESS_PATTERN" "$BOT_STOP_GRACE" \
+    || log "AVISO: instância antiga sobreviveu ao SIGKILL — seguindo mesmo assim; bot novo pode entrar em crash-loop por lock duplicado até o straggler morrer (wrapper reinicia com backoff)."
+
+  # Limpa órfãos de diagnóstico (one-liners BinanceConnection / pos_diag presos).
+  if pgrep -f "$DIAG_PROCESS_PATTERN" >/dev/null; then
+    log "Órfãos de diagnóstico detectados. Encerrando (SIGKILL)..."
+    pkill -KILL -f "$DIAG_PROCESS_PATTERN" || true
+    sleep 1
+  fi
+
+  # Fecha sessão screen anterior (se sobrou) para evitar duplicidade.
+  screen -S "$SCREEN_NAME" -X quit >/dev/null 2>&1 || true
+
+  log "Subindo nova sessão screen '$SCREEN_NAME' via wrapper de auto-restart..."
+  chmod +x "$BOT_WRAPPER" 2>/dev/null || true
+  screen -dmS "$SCREEN_NAME" bash -lc "PROJECT_DIR='$PROJECT_DIR' PYTHON_BIN='$PYTHON_BIN' BOT_MODULE='$BOT_MODULE' '$BOT_WRAPPER'"
+fi
 
 # Health check com polling. Em VM Micro o import do Python (logo após
 # pip install/pytest) costuma levar mais que 2s, então esperar uma checagem
@@ -224,9 +375,8 @@ else
 fi
 
 # Workers por conta (fase 3): um screen 'bot-accN' por runtime/accounts/N/worker.enabled
-# (marcador criado pelo painel ou à mão). O wrapper já foi encerrado acima (WRAPPER_PROCESS_PATTERN casa
-# todos os run_bot_loop.sh), então aqui só resta o python do worker. Diretório sem
-# marcador = worker parado e não relançado. Sem runtime/accounts/ nada acontece.
+# (marcador criado pelo painel ou à mão). Worker vivo com worker.enabled troca sem buraco (handoff, uma conta
+# por vez); sem isso, para e sobe como antes. Diretório sem marcador = worker parado e não relançado. Sem runtime/accounts/ nada acontece.
 # Fora do deploy quem liga/desliga é o supervisor em runtime (mesmo start_worker.sh).
 for acc_dir in "$RUNTIME_DIR"/accounts/[0-9]*/; do
   acc_dir="${acc_dir%/}"
@@ -240,9 +390,18 @@ for acc_dir in "$RUNTIME_DIR"/accounts/[0-9]*/; do
   else
     rm -f "$acc_dir/$RESUME_MARKER"
   fi
+  tidy_standby "$acc_dir" "$worker_screen"
+  if is_true "$STANDBY_HANDOFF" && [[ -f "$acc_dir/worker.enabled" ]]; then
+    worker_pids="$(pgrep -f "$worker_pattern" || true)"
+    if [[ -n "$worker_pids" && "$(wc -l <<< "$worker_pids" | tr -d ' ')" -eq 1 ]] && engine_lock_held "$acc_dir" \
+      && handoff "Worker da conta $acc" "$worker_screen" "$acc_dir" "$worker_pids" start_worker_standby "$acc"; then
+      continue
+    fi
+  fi
+  # screen primeiro: com a conta 1 trocada sem buraco o wrapper do worker ainda vive e relançaria o python
+  screen -S "$worker_screen" -X quit >/dev/null 2>&1 || true
   stop_pattern "Worker da conta $acc" "$worker_pattern" "$BOT_STOP_GRACE" \
     || log "AVISO: worker da conta $acc sobreviveu ao SIGKILL — seguindo mesmo assim."
-  screen -S "$worker_screen" -X quit >/dev/null 2>&1 || true
   if [[ ! -f "$acc_dir/worker.enabled" ]]; then
     log "Conta $acc sem worker.enabled — worker não relançado."
     continue
