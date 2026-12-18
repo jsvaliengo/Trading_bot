@@ -14,7 +14,7 @@ payload; dado o dict bruto do state, normaliza known_positions.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict
 
 from .config import config
@@ -82,7 +82,8 @@ class BotStatePersistence:
         bot = self._bot
         return {
             'version': '1.9',  # trade_history/portfolio_history movidos p/ SQLite (trade_store)
-            'saved_at': datetime.now().isoformat(),
+            'saved_at': datetime.now(timezone.utc).isoformat(),
+            'clean_shutdown': bool(getattr(bot, '_clean_shutdown', False)),   # só o stop() gracioso grava True
             'start_time': bot.start_time.isoformat() if isinstance(bot.start_time, datetime) else bot.start_time,
             'initial_capital': bot.initial_capital,
             'paused': bool(getattr(bot, 'paused', False)),   # lido pelo painel da conta (WorkerAccount)

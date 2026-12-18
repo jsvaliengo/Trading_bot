@@ -288,6 +288,10 @@ class TradingBot:
         Qualquer novo atributo de estado deve ser adicionado aqui.
         """
         self.running = False
+        # SIGTERM/SIGINT só pedem a parada: o loop termina o tick e chama stop() (nunca no meio de uma ordem).
+        self._stop_requested = False
+        # True só no estado salvo pelo stop() gracioso; o boot pós-deploy exige isso p/ restaurar `paused`.
+        self._clean_shutdown = False
         # START_PAUSED: inicia pausado (monitora posições abertas, NÃO abre novas).
         # Durável via env — sobrevive a restart, ao contrário do /pause em memória.
         # Usado p/ congelar o trading enquanto a estratégia é repensada (expectativa
@@ -1268,10 +1272,16 @@ class TradingBot:
     
     def _signal_handler(self, _signum, _frame):
         """
-        Handler para parada graceful do bot (CTRL+C).
+        Handler para parada graceful do bot (CTRL+C/SIGTERM/SIGHUP).
+
+        Só marca a parada: o loop principal termina o tick em andamento e chama
+        stop() ao sair. Chamar stop() daqui interrompia o tick no meio (ex.: entre
+        enviar a ordem e registrar o stop). O teto de espera fica com quem mandou
+        o sinal (update_server.sh escala p/ SIGKILL), e aí o estado não sai limpo.
         """
-        logger.info("\n⚠️  Sinal de parada recebido...")
-        self.stop()
+        logger.info("\n⚠️  Sinal de parada recebido — encerrando ao fim do tick em andamento...")
+        self._stop_requested = True
+        self.running = False
 
     def _filter_disabled_pairs(self, pairs: list) -> list:
         """
@@ -5698,7 +5708,7 @@ class TradingBot:
             self._release_instance_lock()
             return
         
-        self.running = True
+        self.running = not self._stop_requested   # sinal chegou durante o boot: não entra no loop
         analysis_cycle = 0  # contador exibido no log ao iniciar cada ciclo de análise
         if self.donchian is not None:
             self.donchian.start()
@@ -6024,6 +6034,9 @@ class TradingBot:
                 self._record_runtime_error(e)
                 time.sleep(2)  # Pausa curta antes de tentar novamente
 
+        if self._stop_requested:
+            # Sinal: tick terminou. Resumo + save_state(clean_shutdown) + exit determinístico (como antes).
+            self.stop()
         # Loop finalizado (parada normal/comando/sinal): libera lock
         self._release_instance_lock()
         # Fecha o store durável (checkpoint do WAL). Best-effort.
@@ -6117,6 +6130,7 @@ class TradingBot:
         logger.info("👋 Bot finalizado!")
         
         logger.info("💾 Salvando estado...")
+        self._clean_shutdown = True
         self.save_state()
 
         # Mensagem de shutdown é best-effort (send_message tem timeout=10 + retry).

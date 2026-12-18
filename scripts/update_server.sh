@@ -25,6 +25,9 @@ RUNTIME_DIR="${RUNTIME_DIR:-$PROJECT_DIR/runtime}"
 DEPLOY_SHA="${DEPLOY_SHA:-local}"
 DEPLOY_REF="${DEPLOY_REF:-manual}"
 DEPLOY_ACTOR="${DEPLOY_ACTOR:-manual}"
+# Teto da parada graciosa: no SIGTERM o bot termina o tick em andamento, salva o estado e sai.
+# Passou disso, SIGKILL (o estado não sai como clean_shutdown e a conta volta pausada).
+BOT_STOP_GRACE="${BOT_STOP_GRACE:-60}"
 
 log() {
   printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
@@ -144,7 +147,7 @@ stop_pattern "Wrapper de auto-restart antigo" "$WRAPPER_PROCESS_PATTERN" 5 \
 # nova aborta por lock duplicado — exatamente a falha que derrubou o Telegram.
 # Idem: não deixamos um straggler imortal abortar o deploy (o wrapper já foi
 # morto acima, então abortar aqui significaria bot 100% fora do ar).
-stop_pattern "Processo antigo do bot" "$BOT_PROCESS_PATTERN" 8 \
+stop_pattern "Processo antigo do bot" "$BOT_PROCESS_PATTERN" "$BOT_STOP_GRACE" \
   || log "AVISO: instância antiga sobreviveu ao SIGKILL — seguindo mesmo assim; bot novo pode entrar em crash-loop por lock duplicado até o straggler morrer (wrapper reinicia com backoff)."
 
 # Limpa órfãos de diagnóstico (one-liners BinanceConnection / pos_diag presos).
@@ -213,7 +216,7 @@ for acc_dir in "$RUNTIME_DIR"/accounts/[0-9]*/; do
   [[ -d "$acc_dir" && "$acc" =~ ^[0-9]+$ && "$acc" != "1" ]] || continue
   worker_screen="bot-acc${acc}"
   worker_pattern="python.*-m[[:space:]]+trading_bot\\.core\\.worker[[:space:]]+${acc}([[:space:]]|\$)"
-  stop_pattern "Worker da conta $acc" "$worker_pattern" 8 \
+  stop_pattern "Worker da conta $acc" "$worker_pattern" "$BOT_STOP_GRACE" \
     || log "AVISO: worker da conta $acc sobreviveu ao SIGKILL — seguindo mesmo assim."
   screen -S "$worker_screen" -X quit >/dev/null 2>&1 || true
   if [[ ! -f "$acc_dir/worker.enabled" ]]; then
