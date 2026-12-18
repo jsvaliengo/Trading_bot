@@ -432,7 +432,7 @@
 .tag.warn { background:var(--warn-soft); color:var(--warn); }
 .tag.env-demo { background:var(--warn-soft); color:var(--warn); } .tag.env-prod { background:var(--bad-soft); color:var(--bad); }
 .table tr.off td { opacity:.55; } .table tr.off td:last-child { opacity:1; }
-.table td.who b { display:block; font-family:var(--font-sans); font-weight:600; } .table td.who small { display:block; }
+.table td.who b { display:block; font-family:var(--font-sans); font-weight:600; } .table td.who > small { display:block; } .table td.who b small { font-weight:400; margin-left:4px; }   /* ">": o "(você)" dentro do nome fica ao lado dele, não numa linha própria */
 .form-card { width:min(460px,100%); display:flex; flex-direction:column; gap:12px; }
 .form-card h3 { margin:0; } .form-card .cs { margin:0; }
 .form-fields { display:flex; flex-direction:column; gap:10px; }

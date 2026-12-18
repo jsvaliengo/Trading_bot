@@ -1944,13 +1944,13 @@
         if (charts.mkFund) { charts.mkFund.data.labels = fl; charts.mkFund.data.datasets[0].data = fd; charts.mkFund.data.datasets[0].backgroundColor = fd.map(v => v < 0 ? p.bad : p.good); charts.mkFund.update('none'); }
         else if ($('mk-funding-chart') && typeof Chart !== 'undefined') charts.mkFund = new Chart($('mk-funding-chart'), { type: 'bar', data: { labels: fl, datasets: [{ data: fd, backgroundColor: fd.map(v => v < 0 ? p.bad : p.good), borderRadius: 2, maxBarThickness: 14 }] },
             options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: false }, tooltip: { ...tt, callbacks: { label: (it) => fmt.pct(it.parsed.y, 4) } } },
-                scales: { x: { ticks: { color: p.mut, font: tickFont, maxTicksLimit: 6 }, grid: { display: false } }, y: { ticks: { color: p.mut, font: tickFont, maxTicksLimit: 5, callback: v => fmt.pct(v, 3) }, grid: { color: p.grid } } } } });
+                scales: { x: { ticks: { color: p.mut, font: tickFont, maxTicksLimit: 6, maxRotation: 0, autoSkipPadding: 16 }, grid: { display: false } }, y: { ticks: { color: p.mut, font: tickFont, maxTicksLimit: 5, callback: v => fmt.pct(v, 3) }, grid: { color: p.grid } } } } });
         const lh = (ls && ls.history) || [], ll = lh.map(h => fmt.dateTime(h.t)), ld = lh.map(h => h.accounts_long_pct);
         $('mk-ls-sub').textContent = lh.length ? `últimas ${lh.length} h · Agora ${fmt.pct(ld[ld.length - 1], 1, false)} das contas long` : 'Sem dado';
         if (charts.mkLs) { charts.mkLs.data.labels = ll; charts.mkLs.data.datasets[0].data = ld; charts.mkLs.update('none'); }
         else if ($('mk-ls-chart') && typeof Chart !== 'undefined') charts.mkLs = new Chart($('mk-ls-chart'), { type: 'line', data: { labels: ll, datasets: [{ data: ld, borderColor: p.ac, backgroundColor: hexa(p.ac, 0.12), fill: true, borderWidth: 2, pointRadius: 0, tension: 0.3 }] },
             options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: false }, tooltip: { ...tt, callbacks: { label: (it) => `${fmt.pct(it.parsed.y, 1, false)} long` } } },
-                scales: { x: { ticks: { color: p.mut, font: tickFont, maxTicksLimit: 6 }, grid: { display: false } }, y: { ticks: { color: p.mut, font: tickFont, maxTicksLimit: 5, callback: v => fmt.pct(v, 0, false) }, grid: { color: p.grid } } } } });
+                scales: { x: { ticks: { color: p.mut, font: tickFont, maxTicksLimit: 6, maxRotation: 0, autoSkipPadding: 16 }, grid: { display: false } }, y: { ticks: { color: p.mut, font: tickFont, maxTicksLimit: 5, callback: v => fmt.pct(v, 0, false) }, grid: { color: p.grid } } } } });
     }
     async function fetchMarket() {
         try {
@@ -3243,7 +3243,8 @@
         const pair = [$('eq-card'), $('pulse-card')].filter(el => el && el.getClientRects().length);
         const tall = Math.max(0, ...pair.map(el => el.getBoundingClientRect().height));
         if (pair.length === 2) pair.forEach(el => { el.style.minHeight = tall + 'px'; });   // lado a lado: mesma altura
-        const span = (el) => { const h = el.getBoundingClientRect().height; if (h) el.style.gridRowEnd = `span ${Math.ceil((h + 1) / 4)}`; };
+        // o cartão preenche as linhas que ocupa menos 1px: sem isso sobravam 0 a 3px de fundo e a divisória variava de 1 a 4px
+        const span = (el) => { const h = el.getBoundingClientRect().height; if (!h) return; const n = Math.ceil((h + 1) / 4); el.style.gridRowEnd = `span ${n}`; el.style.minHeight = (n * 4 - 1) + 'px'; };
         items.forEach(span);
         // pilhas de alturas diferentes: o gráfico da pilha mais curta (Atividade de trading à esquerda, velas à direita)
         // cresce até igualar, com teto de 400px; o resto do vazio, se houver, fica no fim da pilha
