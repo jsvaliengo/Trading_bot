@@ -147,7 +147,7 @@
     function palette() {
         // ref = linha de referência ao lado de uma série em --warn: na Mesa o --accent é neutro (quase branco); na Órbita o
         // --accent é ouro e some ao lado do laranja do --warn, então a referência vai no cinza do texto
-        return { ac: cssv('--accent'), good: cssv('--good'), bad: cssv('--bad'), warn: cssv('--warn'), ref: cssv(ORBITA ? '--text-dim' : '--accent'),
+        return { ac: cssv('--accent'), good: cssv('--good'), bad: cssv('--bad'), warn: cssv('--warn'), eq: cssv('--line-equity'), ref: cssv(ORBITA ? '--text-dim' : '--accent'),
             dim: cssv('--text-dim'), mut: cssv('--text-muted'), grid: cssv('--grid'), el: cssv('--bg-elevated'), card: cssv('--bg-card') };
     }
     // legenda de séries [rótulo, dados, cor]: amostra e rótulo no mesmo <span> (soltos, o gap do flex separava a amostra do próprio rótulo)
@@ -557,8 +557,8 @@
           d.textContent = isNum(ch) ? `${sgn(ch) > 0 ? '↗' : sgn(ch) < 0 ? '↘' : '→'} ${fmt.pct(chp)} no período` : '—'; }
         const t0 = pts.length ? pts[0].x : 0, t1 = pts.length ? pts[pts.length - 1].x : 0;
         const exits = tradeMarks(trades, pts, 'exit_time'), entries = tradeMarks(trades, pts, 'timestamp');
-        const lineC = pts.length > 1 && pts[pts.length - 1].y < pts[0].y ? p.bad : p.good;   // a cor diz se o período ganhou ou perdeu
-        { const sw = document.querySelector('#eq-card .sw-line'); if (sw) sw.style.background = lineC; }   // a legenda acompanha a linha (era sempre a cor de destaque)
+        const lineC = p.eq;   // azul fixo: verde/vermelho fica só nas bolinhas de saída (ganho/perda) e no valor do período
+        { const sw = document.querySelector('#eq-card .sw-line'); if (sw) sw.style.background = lineC; }
         const dsLine = { data: pts, borderColor: lineC, backgroundColor: areaFill(lineC), fill: true, borderWidth: 1.5, pointRadius: 0, tension: 0, order: 2 };
         const dsExits = { type: 'scatter', data: exits, exits: true, showLine: false, fill: false, pointRadius: 4, pointHoverRadius: 6,
             pointBackgroundColor: exits.map(m => m.t.pnl_net >= 0 ? p.good : p.bad), pointBorderColor: p.card, pointBorderWidth: 1.5, order: 0 };
