@@ -73,7 +73,8 @@ echo "== Caddy placeholder (sem site público até existir DNS de app.dev.orbe.t
 if ! grep -q '^app\.dev\.orbe\.trade' /etc/caddy/Caddyfile 2>/dev/null; then
 	sudo tee /etc/caddy/Caddyfile >/dev/null <<'EOF'
 # orbe-dev: placeholder, nenhum site servido.
-# Quando o A record app.dev.orbe.trade -> IP desta VM existir, trocar por:
+# Quando o A record app.dev.orbe.trade -> IP desta VM existir, trocar pelo bloco app.orbe.trade de
+# scripts/caddy/Caddyfile com o host app.dev.orbe.trade (traz a página de deploy); o mínimo é:
 # app.dev.orbe.trade {
 # 	encode zstd gzip
 # 	reverse_proxy 127.0.0.1:8080

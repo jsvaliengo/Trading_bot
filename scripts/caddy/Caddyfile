@@ -2,6 +2,19 @@
 # ATENÇÃO: o Caddyfile da VM tem outros hosts (shows.adityve.com.br). Não copie este arquivo por cima sem mesclar.
 # Instalado em /etc/caddy/Caddyfile pelo scripts/caddy/enable_public.sh.
 # Só use depois que a tela de login (PR #256) estiver deployada na VM.
+#
+# Deploy sem 502 (etapa B). Enquanto scripts/update_server.sh reinicia o bot, o Flask some por ~1 min:
+#   - lb_try_duration: requisição que não conecta no 8080 é repetida por até 5 s (piscadas curtas nem aparecem).
+#     Só repete quando a CONEXÃO falhou (a requisição nem chegou ao app), então um POST nunca roda 2×.
+#   - depois disso, handle_errors: /api/* recebe JSON 503 "atualizando" (o main.js mostra o aviso e mantém os dados
+#     na tela); página recebe maintenance.html, que se recarrega sozinha quando /api/healthz volta.
+#   Ação de controle (pausar, fechar) clicada na janela falha com aviso na tela e NÃO fica na fila.
+# Atualizar uma VM que já tem o painel (mesclar à mão SÓ o bloco do host; dev usa o host app.dev.orbe.trade):
+#   sudo mkdir -p /etc/caddy/orbe && sudo cp scripts/caddy/maintenance.html /etc/caddy/orbe/maintenance.html
+#   sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak.$(date +%Y%m%d_%H%M%S)
+#   sudoedit /etc/caddy/Caddyfile
+#   sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+# maintenance.html fica em /etc/caddy porque o usuário caddy não lê /home/ubuntu (home 750). Mudou o HTML? Copie de novo.
 app.orbe.trade {
 	encode zstd gzip
 	header {
@@ -12,7 +25,28 @@ app.orbe.trade {
 		-Server
 	}
 	# Socket.IO (websocket) passa pelo reverse_proxy padrão.
-	reverse_proxy 127.0.0.1:8080
+	reverse_proxy 127.0.0.1:8080 {
+		lb_try_duration 5s
+		lb_try_interval 250ms
+	}
+
+	handle_errors {
+		@down expression `{err.status_code} in [502, 503, 504]`
+		handle @down {
+			header Cache-Control no-store
+			header Retry-After 5
+			@api path /api/*
+			handle @api {
+				header Content-Type application/json
+				respond `{"ok":false,"updating":true,"error":"O Orbe está atualizando. Tente de novo em instantes."}` 503
+			}
+			handle {
+				root * /etc/caddy/orbe
+				rewrite * /maintenance.html
+				file_server
+			}
+		}
+	}
 }
 
 # Domínio antigo: redireciona tudo pro novo (302 por ora; trocar para `permanent` após 1 semana estável).

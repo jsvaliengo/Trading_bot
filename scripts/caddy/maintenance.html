@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<!-- Página que o Caddy mostra enquanto o painel reinicia no deploy (ver scripts/caddy/orbe_site.caddy).
+     Autocontida: o Flask está fora do ar, então nada de /static. Volta sozinha quando /api/healthz responde. -->
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0C1016">
+<meta name="robots" content="noindex">
+<title>Atualizando · Orbe</title>
+<style>
+html, body { margin:0; height:100%; background:#0C1016; color:#DCE3EC; font:15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+main { min-height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:24px; box-sizing:border-box; text-align:center; }
+svg { width:72px; height:72px; animation:spin 2.4s linear infinite; }
+h1 { margin:6px 0 0; font-size:20px; font-weight:600; }
+p { margin:0; max-width:340px; color:#A3AEBD; }
+small { color:#7A8596; font-size:12px; }
+@keyframes spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { svg { animation:none; } }
+</style>
+</head>
+<body>
+<main role="status" aria-live="polite">
+    <svg viewBox="0 0 72 72" aria-hidden="true"><defs><linearGradient id="orbe-g" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs><circle cx="36" cy="36" r="24" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="9"/><circle cx="36" cy="36" r="24" fill="none" stroke="url(#orbe-g)" stroke-width="9" stroke-linecap="round" stroke-dasharray="113 151" transform="rotate(-90 36 36)"/><circle cx="36" cy="36" r="6" fill="#a78bfa"/></svg>
+    <h1>Atualizando o Orbe</h1>
+    <p>Estamos instalando uma nova versão. O painel volta sozinho em instantes, não precisa recarregar.</p>
+    <small id="m-hint">Verificando…</small>
+</main>
+<script>
+(function () {
+    var tries = 0, hint = document.getElementById('m-hint');
+    function check() {
+        tries += 1;
+        fetch('/api/healthz', { cache: 'no-store' }).then(function (r) {
+            // replace (GET) em vez de reload: um POST que caiu aqui (ex.: login) não é reenviado
+            if (r.ok && r.headers.get('X-App-Version')) { location.replace(location.href); return; }
+            wait();
+        }).catch(wait);
+    }
+    function wait() {
+        hint.textContent = tries > 20 ? 'Está demorando mais que o normal. Seguimos tentando.' : 'Tentando de novo em alguns segundos…';
+        setTimeout(check, 3000);
+    }
+    setTimeout(check, 3000);
+})();
+</script>
+</body>
+</html>

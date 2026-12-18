@@ -34,9 +34,21 @@
     window.fetch = async (url, opts) => {
         const r = await rawFetch(withAccount(url), opts);
         if (r.status === 401 && String(url).startsWith('/api/')) location.href = '/login?next=' + encodeURIComponent(location.pathname);
-        checkAppVersion(r.headers.get('X-App-Version'));
+        const v = r.headers.get('X-App-Version');
+        // 502/503/504 sem X-App-Version vem do Caddy (painel reiniciando no deploy), não do app: aviso até ele voltar
+        if (String(url).startsWith('/')) deployToast(!v && r.status >= 502 && r.status <= 504);
+        checkAppVersion(v);
         return r;
     };
+    function deployToast(on) {
+        const t = document.getElementById('deploy-toast');
+        if (!on) { if (t) t.remove(); return; }
+        if (t || document.getElementById('update-toast')) return;
+        const n = document.createElement('div');
+        n.id = 'deploy-toast'; n.className = 'update-toast'; n.setAttribute('role', 'status');
+        n.textContent = 'Atualizando o Orbe, volta em instantes…';
+        document.body.appendChild(n);
+    }
 
     // Deploy novo: toda resposta traz X-App-Version; diferente da página → recarrega sozinho. 502/rede do deploy não trazem
     // o header (ignorados). Espera modal/assistente fechar e o usuário parar de digitar; não repete o reload pra mesma
