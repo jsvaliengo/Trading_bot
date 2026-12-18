@@ -15,6 +15,7 @@ import logging
 import re
 import threading
 import time
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -33,6 +34,7 @@ FEED_TIMEOUT_S = 5.0
 MAX_HEADLINES, HEADLINE_HOURS, HEADLINE_CHARS = 15, 6, 160
 RESUMO_CHARS = 140
 STALE_OK_S = 3 * 3600.0   # falhou: o último valor bom ainda vale por 3 h
+RATE_LIMIT_BACKOFF_S = 6 * 3600.0   # 429 do feed: pula ele por max(Retry-After, 6 h); os outros feeds seguem
 BIASES = ("alta", "queda", "neutro")
 
 SYSTEM_PROMPT = """Você resume o clima do mercado de cripto para o painel de um robô de trading, em português do Brasil.
@@ -45,6 +47,7 @@ Sem conselho de investimento, sem previsão de preço, sem promessa, sem citar o
 
 _lock = threading.Lock()
 _state: Dict[str, Any] = {"tried": 0.0, "good_at": 0.0, "data": None}   # tried/good_at em time.time()
+_feed_retry_at: Dict[str, float] = {}   # feed → time.time() a partir do qual volta a ser lido (após 429)
 
 
 def _spawn(fn: Callable[[], None]) -> None:
@@ -76,8 +79,18 @@ def headlines(now: Optional[datetime] = None, fetch: Optional[Callable[[str], by
     now, fetch = now or datetime.now(timezone.utc), fetch or _http_get
     items: List[Dict[str, Any]] = []
     for source, url in FEEDS:
+        if time.time() < _feed_retry_at.get(source, 0.0):
+            continue
         try:
             items += parse_rss(fetch(url), source)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 429:
+                logger.warning(f"📰 RSS {source} indisponível: {redact(str(exc))[:200]}")
+                continue
+            retry = str((exc.headers or {}).get("Retry-After") or "")
+            wait = max(float(retry) if retry.isdigit() else 0.0, RATE_LIMIT_BACKOFF_S)
+            _feed_retry_at[source] = time.time() + wait
+            logger.info(f"📰 RSS {source} limitou (429): pulado por {wait / 3600:.1f} h, seguem os outros feeds")
         except Exception as exc:
             logger.warning(f"📰 RSS {source} indisponível: {redact(str(exc))[:200]}")
     recent = [i for i in items if now - timedelta(hours=HEADLINE_HOURS) <= i["at"] <= now + timedelta(minutes=5)]

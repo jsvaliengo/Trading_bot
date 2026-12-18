@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.bitget.com"
 TIMEOUT_S = 10.0
+POOL_MAXSIZE = 32
 OK = "00000"
 # Binance → Bitget. `1D` abre em UTC+8; `1Dutc` é o dia UTC como na Binance.
 BAR_MAP = {"1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "4h": "4H",
@@ -95,6 +96,9 @@ class BitgetConnection:
         self.product_type = "USDT-FUTURES"
         self.margin_coin = "USDT"
         self.session = requests.Session()
+        # monitor + dashboard (Flask threaded, rajadas de /api/live) dividem a sessão: o pool padrão de 10 descartava conexões
+        self.session.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=POOL_MAXSIZE))
+        self.account_read_error: Optional[str] = None
         self._lock = threading.Lock()
         self._contracts: Dict[str, Dict[str, Any]] = {}
         self._contracts_ts = float("-inf")  # 0.0 parece "fresco" se o host subiu há < TTL
@@ -361,10 +365,13 @@ class BitgetConnection:
 
     def get_account_balance(self, force_refresh: bool = False) -> float:
         try:
-            return self._fetch_account()["wallet"]
+            wallet = self._fetch_account()["wallet"]
         except Exception as e:
             logger.error(f"Erro ao obter account da Bitget: {e}")
+            self.account_read_error = str(e)   # 0.0 abaixo é falha, não saldo zero (o martingale distingue no log)
             return 0.0
+        self.account_read_error = None
+        return wallet
 
     def get_available_balance(self, force_refresh: bool = False) -> float:
         try:
