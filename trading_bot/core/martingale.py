@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 STRATEGY_TYPE = "martingale_hedge"
 SIDES = ("LONG", "SHORT")
 STALE_READ_GRACE_SECONDS = 30.0   # até aqui após um fill, leitura da exchange com qty menor é stale
+ZERO_EQUITY_LOG_SECONDS = 600.0   # equity 0 repetida (tick a cada ~2 s): 1 aviso por motivo, re-aviso a cada 10 min
 BASE_REJECT_LIMIT = 3             # bases rejeitadas seguidas (qualquer código) até tratar o par como indisponível
 ADD_RETRY_BACKOFF_S = 300.0       # adição de nível recusada pela exchange: espera antes de tentar de novo
 
@@ -238,6 +239,8 @@ class MartingaleRunner:
         self._breaker_logged: set = set()
         self.stops = 0
         self._no_candidate_logged_at = 0.0
+        self._zero_equity: Optional[str] = None   # motivo do último aviso de equity 0 (None = equity lida > 0)
+        self._zero_equity_logged_at = -math.inf
         self._no_credit_logged: set = set()   # pares já avisados de "sem crédito" (1 log por par até liberar)
         self._base_rejects: Dict[str, int] = {}   # rejeições seguidas da ordem base por par (zera ao abrir)
 
@@ -501,6 +504,15 @@ class MartingaleRunner:
         logger.error(f"❌ Martingale NÃO iniciada: {why}. Bot pausado.")
         self.bot.telegram.send_message(f"❌ <b>MARTINGALE NÃO INICIADA</b>\n{why}\nBot pausado.")
 
+    def _log_zero_equity(self, read_error: Optional[str]) -> None:
+        """Avisa equity 0 na troca de motivo (saldo zero × falha de leitura) e no máximo a cada 10 min."""
+        why = f"falha ao ler a conta: {read_error}" if read_error else "saldo zero na conta"
+        now = time.monotonic()
+        if why == self._zero_equity and now - self._zero_equity_logged_at < ZERO_EQUITY_LOG_SECONDS:
+            return
+        self._zero_equity, self._zero_equity_logged_at = why, now
+        logger.warning(f"⚠️ Martingale: equity 0 ({why}) — tick adiado")
+
     # ---- loop ----
     def tick(self) -> None:
         if not self.enabled:
@@ -513,8 +525,11 @@ class MartingaleRunner:
             logger.warning(f"⚠️ Martingale: exchange indisponível ({exc}) — tick adiado")
             return
         if equity <= 0:   # Bitget/OKX devolvem 0.0 em falha de API: 0 ≤ piso dispararia o stop de portfólio
-            logger.warning("⚠️ Martingale: equity 0 (falha ao ler a conta) — tick adiado")
+            self._log_zero_equity(getattr(ex, "account_read_error", None))
             return
+        if self._zero_equity is not None:
+            logger.info(f"✅ Martingale: equity ${equity:.2f} lida — ticks retomados")
+            self._zero_equity = None
         self.peak = max(self.peak, equity)
         self._breaker_tick()
         self._follow_sheet(equity)   # stop novo vale já neste tick; base nova só em ciclo novo (Leg.base)
