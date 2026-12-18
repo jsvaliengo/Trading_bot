@@ -900,10 +900,10 @@ def test_shell_sidebar_kpis_and_pages():
     assert 'id="sidebar"' in html and 'id="sidebar-toggle"' in html and 'id="sidebar-backdrop"' in html
     assert 'id="sidebar-collapse" type="button" aria-controls="sidebar" aria-expanded="true"' in html and 'nav-toggle' not in html   # menu recolhível (desktop), sem accordion
     assert "localStorage.getItem('orbe-side')" in html   # estado recolhido aplicado no <head>, antes do primeiro paint
-    assert html.count('class="nav-item" href=') == 12 and html.count('title="') >= 13   # 12 itens (admin: + Clientes, Créditos, Usuários); nome no tooltip (rail só com ícones)
+    assert html.count('class="nav-item" href=') == 13 and html.count('title="') >= 14   # 13 itens (admin: + Clientes, Créditos, Usuários); nome no tooltip (rail só com ícones)
     assert 'href="#system" data-page="system" title="Sistema"' in html and 'href="#system/eng-card"' not in html   # Motor Donchian fica oculto fora do Donchian: um tile só
     pages = re.findall(r'<div class="page" data-page="([^"]+)"', html)
-    assert pages == ["overview", "pnl", "sheet", "coins", "market", "fills", "sim", "accounts", "users", "clients", "credits", "system"]
+    assert pages == ["overview", "pnl", "sheet", "coins", "market", "fills", "tax", "sim", "accounts", "users", "clients", "credits", "system"]
     nav = html.split('<nav class="nav" id="nav">')[1].split("</nav>")[0]
     assert set(re.findall(r'data-page="([^"]+)"', nav)) == set(pages)
     # três seções com rótulo (Painel, Mercado, Administração), itens apontando para página/card existentes
