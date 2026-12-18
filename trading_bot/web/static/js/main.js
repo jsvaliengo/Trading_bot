@@ -145,9 +145,13 @@
 
     // ───────── Chart helpers ─────────
     function palette() {
-        return { ac: cssv('--accent'), good: cssv('--good'), bad: cssv('--bad'), warn: cssv('--warn'),
+        // ref = linha de referência ao lado de uma série em --warn: na Mesa o --accent é neutro (quase branco); na Órbita o
+        // --accent é ouro e some ao lado do laranja do --warn, então a referência vai no cinza do texto
+        return { ac: cssv('--accent'), good: cssv('--good'), bad: cssv('--bad'), warn: cssv('--warn'), ref: cssv(ORBITA ? '--text-dim' : '--accent'),
             dim: cssv('--text-dim'), mut: cssv('--text-muted'), grid: cssv('--grid'), el: cssv('--bg-elevated'), card: cssv('--bg-card') };
     }
+    // legenda de séries [rótulo, dados, cor]: amostra e rótulo no mesmo <span> (soltos, o gap do flex separava a amostra do próprio rótulo)
+    const legendHtml = (series) => series.map(([label, , color]) => `<span><i class="sw" style="background:${color}"></i>${esc(label)}</span>`).join('');
     // fontes do canvas = as que o site carrega (style.css). Uma família que não existe cai na serifada do navegador.
     // (a Órbita só carrega Hanken Grotesk: números tabulares da mesma família, sem mono)
     const MONO = ORBITA ? "'Hanken Grotesk', system-ui, sans-serif" : "'IBM Plex Mono', ui-monospace, monospace", SANS = ORBITA ? MONO : "'IBM Plex Sans Condensed', system-ui, sans-serif";
@@ -562,6 +566,7 @@
             return { x, y: best.y, t };
         }).filter(Boolean);
         const lineC = pts.length > 1 && pts[pts.length - 1].y < pts[0].y ? p.bad : p.good;   // a cor diz se o período ganhou ou perdeu
+        { const sw = document.querySelector('#eq-card .sw-line'); if (sw) sw.style.background = lineC; }   // a legenda acompanha a linha (era sempre a cor de destaque)
         const dsLine = { data: pts, borderColor: lineC, backgroundColor: areaFill(lineC), fill: true, borderWidth: 1.5, pointRadius: 0, tension: 0, order: 2 };
         const dsMarks = { type: 'scatter', data: marks, showLine: false, fill: false, pointRadius: 4.5, pointHoverRadius: 7, pointBackgroundColor: marks.map(m => m.t.pnl_net >= 0 ? p.good : p.bad), pointBorderColor: p.card, pointBorderWidth: 2, order: 1 };
         const evs = chartEvents(events, pts, p); eqEvents = evs;
@@ -571,7 +576,9 @@
         $('lg-trade').hidden = !marks.length; $('lg-restart').hidden = !evs.some(e => e.ev.k === 'restart'); $('lg-burst').hidden = !evs.some(e => e.ev.k === 'burst');
         let peak = -Infinity;
         const dd = pts.map(q => { peak = Math.max(peak, q.y); return { x: q.x, y: peak > 0 ? -((peak - q.y) / peak) * 100 : 0 }; });
-        const ddMin = Math.min(-2, Math.min(...dd.map(q => q.y), 0) * 1.3);
+        // piso do eixo em 2 degraus redondos (0 | −s | −2s): um piso quebrado (−7,4) virava um tick a mais colado no "5%"
+        const ddNeed = Math.max(2, -Math.min(...dd.map(q => q.y), 0) * 1.3), ddStep = [1, 2, 5, 10, 20, 50].find(s => 2 * s >= ddNeed) || 50;
+        const ddMin = -Math.min(100, 2 * ddStep);
         const dsDD = { data: dd, borderColor: p.bad, backgroundColor: hexa(p.bad, 0.18), fill: 'origin', borderWidth: 1.5, pointRadius: 0, tension: 0.15 };
         const tt = baseTooltip(p);
         const xb = pts.length > 1 ? { min: t0, max: t1 } : {};
@@ -1301,12 +1308,16 @@
         $('pnl-cal-prev').disabled = pnlState.month <= p.from.slice(0, 7); $('pnl-cal-next').disabled = pnlState.month >= p.to.slice(0, 7);
         $('pnl-cal-sub').textContent = 'extrato da conta: realizado + taxas + financiamento · Dia UTC (como na Bitget)';
         const first = new Date(Date.UTC(y, m - 1, 1)), nDays = new Date(Date.UTC(y, m, 0)).getUTCDate();
+        // a partir de 100 leva também a forma sem centavos: no celular a célula tem ~46px e "−$411,67" virava "−$411,…" (o valor cheio fica na dica)
+        const calVal = (n) => { const full = fmt.money(n, { signed: true }), x = fmt.cur(n); if (!isNum(x) || Math.abs(x) < 100) return `<b>${full}</b>`;
+            const r = Math.round(x), short = (r < 0 ? '−' : '+') + (inBrl() ? 'R$\u00a0' : '$') + Math.abs(r).toLocaleString('pt-BR');
+            return `<b><span class="cal-full">${full}</span><span class="cal-short">${short}</span></b>`; };
         let html = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(d => `<span class="wd">${d}</span>`).join('') + '<i></i>'.repeat(first.getUTCDay());
         for (let d = 1; d <= nDays; d++) {
             const key = `${pnlState.month}-${String(d).padStart(2, '0')}`, v = byDay.get(key);
             const out = key < p.from || key > p.to, future = key > p.today, today = key === p.today;
             const c = v ? (cls(v.net) || 'zero') : (out || future ? 'off' : 'zero');
-            html += `<span class="day ${c}${today ? ' today' : ''}" role="gridcell" title="${fmt.day(key)}${v ? `: ${fmt.money(v.net, { signed: true })} · ${pl(tradesOf.get(key) || 0, 'operação', 'operações')}` : ''}"><small>${today ? 'Hoje' : d}</small>${v ? `<b>${fmt.money(v.net, { signed: true })}</b>` : (out || future ? '' : '<b>0,00</b>')}</span>`;
+            html += `<span class="day ${c}${today ? ' today' : ''}" role="gridcell" title="${fmt.day(key)}${v ? `: ${fmt.money(v.net, { signed: true })} · ${pl(tradesOf.get(key) || 0, 'operação', 'operações')}` : ''}"><small>${today ? 'Hoje' : d}</small>${v ? calVal(v.net) : (out || future ? '' : '<b>0,00</b>')}</span>`;
         }
         // completa a última semana com células "off" pra grade não terminar com buraco
         html += '<span class="day off" aria-hidden="true"></span>'.repeat((7 - (first.getUTCDay() + nDays) % 7) % 7);
@@ -1351,9 +1362,9 @@
         const total = carry(days, new Map((p.cumulative || []).map(c => [c.day, c.value])), 0), realized = total;
         const unreal = carry(days, new Map((p.series || []).map(s => [s.day, s.unrealized])));
         const liveUnreal = p.account && p.account.ok ? p.account.unrealized : lastOf(unreal);
-        const series = [['P&L total', total, pal.warn, 2], ['P&L realizado', realized, pal.good], ['P&L não realizado', unreal, pal.ac]];
+        const series = [['P&L total', total, pal.warn, 2], ['P&L realizado', realized, pal.good], ['P&L não realizado', unreal, pal.ref]];
         [['pnl-tot-total', lastOf(total)], ['pnl-tot-real', lastOf(realized)], ['pnl-tot-unreal', liveUnreal]].forEach(([id, v]) => { const el = $(id); el.textContent = fmt.money(v, { signed: true }); el.className = cls(v); });
-        $('pnl-total-legend').innerHTML = series.map(([label, , color]) => `<i class="sw" style="background:${color}"></i>${label}`).join('');
+        $('pnl-total-legend').innerHTML = legendHtml(series);
         pnlLines(p, 'pnlTotal', 'pnl-total-chart', series.map(([l, d, c, w]) => lineDs(l, d, c, w)), v => fmt.money(v, { signed: true }));
     }
     function renderPnlRoi(p) {
@@ -1361,7 +1372,9 @@
         const roi = carry(days, new Map((p.cumulative || []).map(c => [c.day, c.value])), 0).map(v => eq > 0 ? v / eq * 100 : null);
         const btc = carry(days, new Map(((p.reference || {}).BTCUSDT || []).map(r => [r.day, r.pct])));
         [['pnl-roi', lastOf(roi)], ['pnl-roi-btc', lastOf(btc)]].forEach(([id, v]) => { const el = $(id); el.textContent = fmt.pct(v); el.className = cls(v); });
-        pnlLines(p, 'pnlRoi', 'pnl-roi-chart', [lineDs('Retorno', roi, pal.warn, 2), lineDs('BTC', btc, pal.ac)], v => fmt.pct(v));
+        const series = [['Retorno total', roi, pal.warn, 2], ['Variação do BTC', btc, pal.ref]];
+        $('pnl-roi-legend').innerHTML = legendHtml(series);
+        pnlLines(p, 'pnlRoi', 'pnl-roi-chart', series.map(([l, d, c, w]) => lineDs(l, d, c, w)), v => fmt.pct(v));
     }
     function renderPnlEquity(p) {
         const pal = palette(), days = dayRange(p.from, p.to);
@@ -2283,7 +2296,7 @@
         for (const t of ov.trades) { const k = dayKey(t.exit_time || t.timestamp); if (!k || !days.includes(k)) continue; const v = (Number(t.qty) || 0) * (t.entry_price || 0); (t.side === 'SHORT' ? S : L)[k] = ((t.side === 'SHORT' ? S : L)[k] || 0) + v; }
         const dl = days.map(d => L[d] || 0), ds = days.map(d => S[d] || 0), labels = days.map(d => fmt.day(d).slice(0, 5));
         const s = (state.live && state.live.summary) || {};
-        $('tact-legend').innerHTML = `<i class="sw" style="background:${p.good}"></i> LONG ${esc(fmt.money(sum(dl)))} <i class="sw" style="background:${p.bad}"></i> SHORT ${esc(fmt.money(sum(ds)))}`;
+        $('tact-legend').innerHTML = legendHtml([[`LONG ${fmt.money(sum(dl))}`, null, p.good], [`SHORT ${fmt.money(sum(ds))}`, null, p.bad]]);
         if (charts.tact) { charts.tact.data.labels = labels; charts.tact.data.datasets[0].data = dl; charts.tact.data.datasets[1].data = ds; charts.tact.update('none'); return; }
         if (!$('tact-chart') || typeof Chart === 'undefined') return;
         charts.tact = new Chart($('tact-chart'), { type: 'bar', data: { labels, datasets: [{ label: 'LONG', data: dl, backgroundColor: p.good, borderRadius: 0, maxBarThickness: 26 }, { label: 'SHORT', data: ds, backgroundColor: p.bad, borderRadius: 0, maxBarThickness: 26 }] },
@@ -2360,7 +2373,7 @@
             kpi(`1. Para sacar ${esc(meta)} por mês, sem tirar o que já tem na corretora, você precisa ganhar`, perDay(t.daily_usd, t.daily_brl, true),
                 `${esc(fmt._usd(t.monthly_usd))}/mês em ${d.days_per_month} dias${isNum(d.fx) ? ` · Câmbio R$ ${fmt.num(d.fx)}` : ''}`, '', 'sim-lead'),
             kpi(`2. O bot ganha hoje por dia, com ${esc(cap)}`, perDay(obs.daily_usd, obs.daily_brl),
-                `${fmt.pct(obs.daily_pct)} ao dia (média de ${st.sample_days} dias) · Pior quartil ${fmt._usd(sc[0].daily_usd)} · Melhor ${fmt._usd(sc[2].daily_usd)} · ${both(obs.monthly_usd, obs.monthly_brl)}/mês`, cls(obs.daily_usd)),
+                `${fmt.pct(obs.daily_pct)} ao dia (média de ${st.sample_days} dias) · Pior quartil ${fmt._usd(sc[0].daily_usd)} · Melhor ${fmt._usd(sc[2].daily_usd)} · ${esc(((a, b) => b ? `${a} (${b})` : a)(...pair(obs.monthly_usd, obs.monthly_brl)))}/mês`, cls(obs.daily_usd)),
             kpi('3. Capital necessário na corretora', isNum(req.capital) ? fmt._usd(req.capital) : '—',
                 isNum(req.capital) ? `para render ${fmt._usd(t.daily_usd)}/dia nessa taxa · ${fmt._usd(req.capital - d.capital, { signed: true })} em relação a hoje${req.sheet ? ` · Estratégia ${esc(req.sheet.label)}` : ''}`
                     + `<br>com reserva de segurança: ${esc(fmt._usd(req.reserve_floor))} <small>(capital + stop da faixa $${fmt.flat(req.sheet ? req.sheet.stop : 0)} + ${fmt.num(d.reserve_pct, 0)}%)</small>` : 'O retorno observado não é positivo: nenhum capital chega lá nesse ritmo'),

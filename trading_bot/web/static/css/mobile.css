@@ -91,4 +91,5 @@
     .pnl-cal { gap:2px; }
     .pnl-cal .day { min-height:38px; padding:3px 1px; }
     .pnl-cal .day b { font-size:12px; letter-spacing:-.03em; }
+    .pnl-cal .day .cal-full { display:none; } .pnl-cal .day .cal-short { display:inline; }   /* "−$412" cabe na célula; "−$411,67" virava "−$411,…" */
 }
