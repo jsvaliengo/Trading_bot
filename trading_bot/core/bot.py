@@ -19,7 +19,6 @@ from logging.handlers import RotatingFileHandler
 import signal
 import sys
 import os
-import fcntl
 import threading
 import concurrent.futures
 from collections import defaultdict
@@ -29,6 +28,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .config import config, exchange_label
 from .equity import effective_equity, simulated_balance
+from . import engine_lock
 from .bot_state_serde import DEPLOY_RESUME_MARKER, BotStatePersistence, deploy_resume_paused
 from .scheduler import LoopScheduler, get_loop_timing_profile, timing_profile_changed
 from .double_first_policy import DoubleFirstPolicy
@@ -439,67 +439,39 @@ class TradingBot:
             logger.exception("🗃️ Falha ao abrir TradeStore — seguindo sem histórico durável")
             return None
 
-    def _acquire_instance_lock(self) -> bool:
+    def _acquire_instance_lock(self, wait: bool = False) -> bool:
         """
-        Tenta adquirir lock exclusivo para garantir instância única.
-        Retorna False se já houver outro processo rodando o bot.
+        Pega o lock de motor da conta (engine_lock): só quem o segura manda ordem.
+        wait=False: retorna False se outro processo já roda o bot. wait=True (standby): espera o
+        dono atual sair, ou até um sinal de parada.
         """
         if self._instance_lock_handle is not None:
             return True
 
         try:
-            lock_handle = open(self._instance_lock_path, 'a+')
-
-            try:
-                fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                lock_handle.seek(0)
-                holder_info = lock_handle.read().strip() or "desconhecido"
-                logger.error("❌ Outra instância do bot já está em execução!")
-                logger.error(f"   Lock file: {self._instance_lock_path}")
-                logger.error(f"   Holder: {holder_info}")
-                lock_handle.close()
-                return False
-
-            lock_handle.seek(0)
-            lock_handle.truncate()
-            lock_handle.write(f"pid={os.getpid()} started_at={datetime.now().isoformat()}\n")
-            lock_handle.flush()
-
-            self._instance_lock_handle = lock_handle
-            logger.info(f"🔒 Lock de instância adquirido: {self._instance_lock_path}")
-            return True
-
+            handle = engine_lock.acquire(
+                self._instance_lock_path, wait=wait, should_stop=lambda: self._stop_requested
+            )
         except Exception as e:
             logger.error(f"❌ Erro ao adquirir lock de instância: {e}")
             return False
+        if handle is None:
+            if not wait:
+                logger.error("❌ Outra instância do bot já está em execução!")
+                logger.error(f"   Lock file: {self._instance_lock_path}")
+                logger.error(f"   Holder: {engine_lock.holder_info(self._instance_lock_path) or 'desconhecido'}")
+            return False
+        self._instance_lock_handle = handle
+        logger.info(f"🔒 Lock de instância adquirido: {self._instance_lock_path}")
+        return True
 
     def _release_instance_lock(self):
         """
-        Libera o lock de instância única.
+        Libera o lock de instância única (apaga o arquivo antes de soltar, ver engine_lock.release).
         """
         if self._instance_lock_handle is None:
             return
-
-        try:
-            fcntl.flock(self._instance_lock_handle.fileno(), fcntl.LOCK_UN)
-        except Exception:
-            pass
-
-        try:
-            self._instance_lock_handle.close()
-        except Exception:
-            pass
-
-        # Remove o arquivo de lock pra não deixar resíduo stale no disco.
-        # O flock já é liberado pelo SO no close/morte do processo, mas o
-        # arquivo permanece — e ferramentas que olham só a existência dele
-        # (scripts de manutenção) interpretariam como "bot rodando".
-        try:
-            os.unlink(self._instance_lock_path)
-        except OSError:
-            pass
-
+        engine_lock.release()
         self._instance_lock_handle = None
         logger.info("🔓 Lock de instância liberado")
 

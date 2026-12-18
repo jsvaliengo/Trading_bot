@@ -14,12 +14,16 @@ import threading
 from typing import Any, Callable, Dict, List, Optional
 from binance.client import Client
 from binance.exceptions import BinanceAPIException, BinanceRequestException
+from ..core import engine_lock
 from ..core.config import config
 from ..observability import metrics
 from .binance_streams import WebSocketKlineStore
 from .binance_user_stream import UserStreamMonitor
 
 logger = logging.getLogger(__name__)
+
+# Escritas na conta (ordem, cancelamento, alavancagem, modo): só com o lock de motor (engine_lock).
+_WRITE_LABELS = ("futures_create", "futures_cancel", "futures_change")
 
 
 # Códigos de erro da Binance que indicam rejeição estrutural — ou seja,
@@ -619,6 +623,8 @@ class BinanceConnection:
         """
         Executa chamada da Binance com retry exponencial + jitter.
         """
+        if label.startswith(_WRITE_LABELS) or getattr(fn, "__name__", "").startswith(_WRITE_LABELS):
+            engine_lock.require_held(f"Binance {label}")
         attempts = self.api_retry_attempts if retry else 1
         last_error = None
         self._record_retry_stat(label, calls=1)
