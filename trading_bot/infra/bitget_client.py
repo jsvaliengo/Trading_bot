@@ -46,7 +46,11 @@ PAGE = 100
 BILL_WINDOW_MS = 30 * 86_400_000  # /account/bill: startTime..endTime ≤ 30 dias; histórico total 90 dias
 CONTRACTS_TTL_S = 21_600.0
 DEMO_SYMBOLS_RETRY_S = 300.0   # lista do demo falhou: o dashboard pergunta a cada poll, não martela a API
-FUNDING_TYPE = "contract_settle_fee"
+# businessType do /account/bill (extrato)
+FUNDING_TYPES = ("contract_settle_fee", "contract_main_settle_fee", "contract_margin_settle_fee")
+MARGIN_TYPES = ("append_margin", "auto_append_margin", "adjust_down_lever_append_margin", "reduce_margin")  # margem da posição: não é ganho nem perda
+# operação cujo nome não traz open/close: liquidação (burst_long_loss_query), ADL, entrega e o modo one-way (buy, sell, force_buy…)
+TRADE_PREFIXES = ("burst_", "force_", "adl_", "delivery_", "buy", "sell")
 MISSING_FILE = "missing_symbols.json"   # RUNTIME_DIR, {"demo": [...], "prod": [...]}: sobrevive ao restart
 
 
@@ -611,27 +615,34 @@ class BitgetConnection:
     def get_income_history(self, income_type: str = None, limit: int = 100, symbol: str = None,
                            start_time: int = None, raise_errors: bool = False) -> list:
         """Lista Binance-like {incomeType, income, symbol, time, asset}, ascendente.
-        Bill de trade (open_*/close_*) vira COMMISSION (fee) e, nos close_*, REALIZED_PNL (amount);
-        contract_settle_fee vira FUNDING_FEE (amount); trans_* (depósito/saque entre carteiras,
-        ex. trans_from_exchange) vira TRANSFER (amount, sinal da Bitget)."""
+        Bill de trade vira COMMISSION (fee) e, se não é abertura, REALIZED_PNL (amount), inclusive liquidação
+        (burst_*_loss_query); contract_*settle_fee vira FUNDING_FEE (amount); trans_* (depósito/saque entre
+        carteiras, ex. trans_from_exchange) vira TRANSFER (amount, sinal da Bitget). Margem da posição é ignorada.
+        Qualquer outro tipo com valor (bônus, copy trade, tipo novo) sai com o próprio businessType: ninguém o soma
+        como P&L, mas ele não some. `balance` é o saldo que a Bitget informa no bill."""
         try:
             out = []
             for b in self._bills(start_time, limit):
                 sym = self.from_bitget(b.get("symbol") or "")
                 if symbol and sym != symbol:
                     continue
-                base = {"symbol": sym, "time": int(b.get("cTime") or 0), "asset": "USDT", "tranId": b.get("billId", "")}
+                base = {"symbol": sym, "time": int(b.get("cTime") or 0), "asset": b.get("coin") or "USDT",
+                        "tranId": b.get("billId", ""), "balance": b.get("balance")}
                 bt = str(b.get("businessType") or "")
                 items = []
-                if bt == FUNDING_TYPE:
+                if bt in FUNDING_TYPES:
                     items.append(("FUNDING_FEE", b.get("amount") or "0"))
                 elif bt.startswith("trans_"):
                     items.append(("TRANSFER", b.get("amount") or "0"))
-                elif "open" in bt or "close" in bt:
-                    if "close" in bt and _f(b.get("amount")) != 0:
+                elif "open" in bt or "close" in bt or bt.startswith(TRADE_PREFIXES):
+                    if "open" not in bt and _f(b.get("amount")) != 0:
                         items.append(("REALIZED_PNL", b.get("amount")))
                     if _f(b.get("fee")) != 0:
                         items.append(("COMMISSION", b.get("fee")))
+                elif bt not in MARGIN_TYPES:
+                    value = Decimal(str(b.get("amount") or 0)) + Decimal(str(b.get("fee") or 0))
+                    if value:
+                        items.append((bt or "unknown", value))
                 out.extend({**base, "incomeType": t, "income": str(v)} for t, v in items
                            if not income_type or t == income_type)
             return out if start_time is not None else out[:limit]

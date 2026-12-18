@@ -12,6 +12,10 @@ Regras (todas aqui, para trocar num lugar só se o contador pedir):
 - Ganhos, perdas, taxas e financiamento separados, e os dois resultados (`trading` = ganhos − perdas; `net` = com taxas
   e financiamento): não há posição oficial sobre descontar esses custos.
 - TRANSFER (entre carteiras da corretora) e recargas de crédito da plataforma são só informação, fora do resultado.
+- Tipo que não é operação (bônus, juros, copy trade) ou que o relatório não conhece fica fora do resultado, mas aparece em
+  `other` com valor e quantidade: quem decide o que fazer com ele é o contador.
+- `check` confere a soma de tudo que está guardado com o saldo que a corretora informa em cada lançamento; diferença acima
+  de CHECK_TOLERANCE vira aviso na tela. Sem saldo informado (Binance, OKX) não há conferência (None).
 - Mês sem o período inteiro lido (`income_coverage`) sai como parcial; o ano soma os meses já arredondados, então a
   tabela sempre fecha com o total.
 """
@@ -33,7 +37,15 @@ USD_ASSETS = ("USDT", "USDC", "USD", "BUSD", "FDUSD")
 PARTS = ("gains", "losses", "fees", "funding_paid", "funding_received")
 STATUS_LABEL = {"complete": "Completo", "open": "Em andamento", "partial": "Parcial", "none": "Sem dados"}
 TYPE_LABEL = {"REALIZED_PNL": "Resultado da operação", "COMMISSION": "Taxa da corretora", "FUNDING_FEE": "Financiamento",
-              "TRANSFER": "Transferência entre carteiras"}
+              "TRANSFER": "Transferência entre carteiras",
+              # fora do resultado (tipos da Bitget); o que não está aqui aparece com o código da corretora e gera aviso
+              "bonus_issue": "Bônus recebido", "bonus_recycle": "Bônus recolhido", "bonus_expired": "Bônus vencido",
+              "cash_gift_issue": "Cupom recebido", "cash_gift_recycle": "Cupom recolhido", "settle_interest": "Juros",
+              "tracking_follow_pay": "Copy trade: valor pago", "tracking_follow_back": "Copy trade: valor devolvido",
+              "tracking_trader_income": "Copy trade: ganho como trader", "user_exchange_buy": "Troca de moeda (compra)",
+              "user_exchange_sell": "Troca de moeda (venda)", "risk_captital_user_transfer": "Transferência do fundo de risco"}
+CHECK_TOLERANCE = 0.01   # dólar
+CHECK_DELAY_MS = 86_400_000   # o último dia fica fora da conferência: a corretora publica lançamento com atraso
 
 
 def _ms(d: date) -> int:
@@ -92,6 +104,15 @@ def _iso_day(ms: int) -> str:
     return datetime.fromtimestamp(ms / 1000, tz=TZ).date().isoformat()
 
 
+def _check(platform, acc: Dict[str, Any], env: str, coverage: List[List[int]], start: date, end: date) -> Optional[Dict[str, Any]]:
+    """A soma guardada contra o saldo da corretora, em cada período lido por inteiro do ano: {diff (US$), ok} ou None."""
+    gaps = [g for a, b in coverage for g in platform.income_balance_gaps(acc["id"], env, max(a, _ms(start)), min(b - CHECK_DELAY_MS, _ms(end)))]
+    if not gaps:
+        return None
+    diff = round(sum(abs(g) for g in gaps), 2) + 0.0
+    return {"diff": diff, "ok": diff <= CHECK_TOLERANCE}
+
+
 def source_env(platform, acc: Dict[str, Any]) -> str:
     """De que extrato sai o relatório: o real, sempre que a conta é real ou já foi; o demo (teste) só se nunca foi."""
     return "prod" if acc["environment"] == "prod" or platform.income_coverage(acc["id"], "prod") else "demo"
@@ -118,7 +139,7 @@ def build_report(platform, acc: Dict[str, Any], year: Optional[int] = None, now:
                                      "status": _status(_ms(m), _ms(_next_month(m)), now_ms, coverage)}
         m = _next_month(m)
     transfers = {"in": 0.0, "out": 0.0, "entries": 0}
-    other = {"usd": 0.0, "entries": 0}
+    other: Dict[str, Dict[str, Any]] = {}
     no_rate = other_assets = 0
     for r in platform.income_daily(acc["id"], env, _ms(start), _ms(end), int(TZ.utcoffset(None).total_seconds())):
         if r["asset"] not in USD_ASSETS:
@@ -130,8 +151,10 @@ def build_report(platform, acc: Dict[str, Any], year: Optional[int] = None, now:
             transfers["entries"] += r["n"]
             continue
         if _part(r["income_type"], True) is None:
-            other["usd"] += r["pos"] + r["neg"]
-            other["entries"] += r["n"]
+            o = other.setdefault(r["income_type"], {"type": r["income_type"], "label": TYPE_LABEL.get(r["income_type"], r["income_type"]),
+                                                    "known": r["income_type"] in TYPE_LABEL, "usd": 0.0, "entries": 0})
+            o["usd"] += r["pos"] + r["neg"]
+            o["entries"] += r["n"]
             continue
         month = months.get(r["day"][:7])
         if month is None:   # lançamento no futuro (relógio da corretora): não há mês para ele ainda
@@ -158,7 +181,8 @@ def build_report(platform, acc: Dict[str, Any], year: Optional[int] = None, now:
             "year_open": year == today.year, "months": rows, "total": total,
             "coverage": {"from": _iso_day(inside[0][0]), "to": _iso_day(inside[-1][1])} if inside else None,
             "transfers": {"in": round(transfers["in"], 2), "out": round(transfers["out"], 2), "entries": transfers["entries"]},
-            "other": {"usd": round(other["usd"], 2), "entries": other["entries"]},
+            "other": [{**o, "usd": round(o["usd"], 2)} for _, o in sorted(other.items())],
+            "check": _check(platform, acc, env, coverage, start, end),
             "credits": {"entries": len(topups), "brl": round(sum(t["amount_brl"] or 0.0 for t in topups), 2),
                         "usdt": round(sum(t["amount"] for t in topups if not t["amount_brl"]), 2)},
             "no_rate": no_rate, "other_assets": other_assets, "ptax_last": platform.ptax_last_day()}
@@ -206,6 +230,6 @@ def entries_csv(platform, acc: Dict[str, Any], year: int) -> str:
             yield [at.strftime("%d/%m/%Y"), at.strftime("%H:%M:%S"), TYPE_LABEL.get(r["income_type"], r["income_type"]), r["symbol"],
                    _n(r["amount"], 8), r["asset"], f"{quoted[8:]}/{quoted[5:7]}/{quoted[:4]}" if quoted else "", _n(rate, 4),
                    _n(r["amount"] * rate, 6) if rate is not None else "", "TESTE" if env == "demo" else "sim" if counts else "não",
-                   f"#{r['tran_id']}"]   # com # o Excel não vira o número em 1,2E+18
+                   _n(r["balance"], 8), f"#{r['tran_id']}"]   # com # o Excel não vira o número em 1,2E+18
     return _csv(["Data (Brasília)", "Hora", "Tipo", "Par", "Valor", "Moeda", "Dia da PTAX", "PTAX de venda", "Valor (R$)",
-                 "Entra no resultado", "ID na corretora"], lines())
+                 "Entra no resultado", "Saldo na corretora", "ID na corretora"], lines())

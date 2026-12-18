@@ -2357,6 +2357,9 @@
                 : 'A leitura do extrato está desligada neste servidor, então não há dados para mostrar.';
         }
         const out = d.test ? ['Conta demo: estes números são de teste e não servem para o imposto.'] : [], miss = d.months.filter(m => m.status === 'none' || m.status === 'partial').map(m => txMonth(m.month).toLowerCase());
+        if (d.check && !d.check.ok) out.push(`A soma dos lançamentos não bate com o saldo informado pela corretora: diferença de ${fmt._usd(d.check.diff)}. Confira com o extrato da corretora antes de usar.`);
+        const odd = d.other.filter(o => !o.known), oddN = sum(odd.map(o => o.entries));
+        if (odd.length) out.push(`${pl(oddN, 'lançamento de um tipo que não reconhecemos ficou', 'lançamentos de tipos que não reconhecemos ficaram')} fora do resultado: veja em “Fora da conta”.`);
         if (miss.length) out.push(`Total parcial: ${miss.length === 1 ? 'falta extrato em' : 'faltam extratos de'} ${miss.join(', ').replace(/, ([^,]*)$/, ' e $1')}.${d.test ? '' : ' Para completar, use o extrato baixado na corretora.'}`);
         if (d.year_open) out.push('O ano ainda não terminou.');
         if (d.no_rate) out.push(`${pl(d.no_rate, 'lançamento ficou', 'lançamentos ficaram')} fora dos valores em reais, por falta da cotação do Banco Central.`);
@@ -2381,12 +2384,12 @@
         const tag = (s) => `<span class="tag ${TAX_STATUS[s][1]}">${TAX_STATUS[s][0]}</span>`;
         $('tax-table').querySelector('tbody').innerHTML = d.months.map(m => `<tr class="${m.status === 'none' ? 'tax-none' : ''}"><td class="sans"><b>${esc(txMonth(m.month))}</b></td><td class="sans">${tag(m.status)}</td>${cells(m)}</tr>`).join('');
         $('tax-table').querySelector('tfoot').innerHTML = `<tr><td class="sans"><b>Total ${d.year}</b></td><td class="sans">${tag(t.status)}</td>${cells(t)}</tr>`;
-        $('tax-months-sub').textContent = `Valores em reais · ${fmt.num(t.entries, 0)} ${t.entries === 1 ? 'lançamento' : 'lançamentos'} no ano`;
+        $('tax-months-sub').textContent = `Valores em reais · ${fmt.num(t.entries, 0)} ${t.entries === 1 ? 'lançamento' : 'lançamentos'} no ano${d.check && d.check.ok ? ' · A soma confere com o saldo da corretora' : ''}`;
         ['csv', 'entries'].forEach(f => { $(`tax-${f}`).href = withAccount(`/api/tax_report?year=${d.year}&format=${f}`); });
         const row = (k, v, s) => `<div><dt>${k}<small>${s}</small></dt><dd>${v}</dd></div>`, c = d.credits, tr = d.transfers;
         $('tax-out').innerHTML = row('Transferências recebidas', esc(fmt._usd(tr.in)), 'dinheiro que entrou na carteira de futuros: não é lucro') + row('Transferências enviadas', esc(fmt._usd(tr.out)), 'dinheiro que saiu da carteira de futuros: não é perda')
             + row('Créditos comprados na plataforma', esc(`R$ ${fmt.num(c.brl)}`) + (c.usdt ? ` + ${esc(fmt._usd(c.usdt))}` : ''), 'o que você pagou para usar o robô: a lei não prevê desconto')
-            + (d.other.entries ? row('Outros lançamentos da corretora', esc(fmt._usd(d.other.usd, true)), `${pl(d.other.entries, 'lançamento', 'lançamentos')} sem tipo conhecido: confira no extrato`) : '');
+            + d.other.map(o => row(esc(o.label), esc(fmt._usd(o.usd, true)), `${pl(o.entries, 'lançamento', 'lançamentos')}${o.known ? ': mostre ao contador' : ' de um tipo que não reconhecemos: confira no extrato da corretora'}`)).join('');
     }
     async function fetchTax() {
         const err = $('tax-error');

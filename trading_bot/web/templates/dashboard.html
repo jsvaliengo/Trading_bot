@@ -832,7 +832,7 @@
             </div>
         </section>
         <section class="card" id="tax-out-card" aria-labelledby="tax-out-h" hidden>
-            <header class="ch card-head"><div><h2 id="tax-out-h">Fora da conta{{ info("Transferência é o seu dinheiro mudando de carteira dentro da corretora, então não é ganho nem perda. Créditos são o que você pagou à plataforma para usar o robô.") }}</h2><p class="cs">Mostrado só para informação: nada daqui entra nos resultados acima</p></div></header>
+            <header class="ch card-head"><div><h2 id="tax-out-h">Fora da conta{{ info("Transferência é o seu dinheiro mudando de carteira dentro da corretora, então não é ganho nem perda. Créditos são o que você pagou à plataforma para usar o robô. Bônus, juros e outros lançamentos da corretora que não são operação também ficam aqui.") }}</h2><p class="cs">Mostrado só para informação: nada daqui entra nos resultados acima</p></div></header>
             <dl class="kvl" id="tax-out"></dl>
         </section>
         <section class="two tax-notes">
@@ -842,6 +842,8 @@
                     <li>Cada lançamento vira reais pela PTAX de venda do Banco Central do dia dele. Em fim de semana e feriado, vale a do último dia útil anterior.</li>
                     <li>1 USDT conta como 1 dólar.</li>
                     <li>O dia e o mês fecham no horário de Brasília.</li>
+                    <li>Liquidação (quando a corretora fecha a posição à força) conta como perda.</li>
+                    <li>Conferimos a soma dos lançamentos com o saldo que a corretora informa em cada um. Se não bater, o aviso aparece no topo.</li>
                     <li>Entram só operações já fechadas; posição aberta fica de fora. Conta demo aparece só como teste e nunca se mistura com a conta real.</li>
                     <li>A corretora só informa os últimos 90 dias. Guardamos o extrato a partir daí; o que veio antes não aparece.</li>
                 </ul>
