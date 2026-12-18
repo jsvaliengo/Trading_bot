@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .config import config, exchange_label
 from .equity import effective_equity, simulated_balance
-from .bot_state_serde import BotStatePersistence
+from .bot_state_serde import DEPLOY_RESUME_MARKER, BotStatePersistence, deploy_resume_paused
 from .scheduler import LoopScheduler, get_loop_timing_profile, timing_profile_changed
 from .double_first_policy import DoubleFirstPolicy
 from .position_tracker import PositionTracker
@@ -266,6 +266,7 @@ class TradingBot:
             signal.signal(signal.SIGHUP, self._signal_handler)
 
         self.load_state()
+        self._resume_after_deploy()
 
         # Inicia exporter Prometheus (opcional, idempotente)
         if getattr(config, "METRICS_ENABLED", True):
@@ -702,6 +703,52 @@ class TradingBot:
             return False
         return self.state_manager.save(payload, self._state_file_path)
     
+    def _resume_after_deploy(self) -> None:
+        """Deploy limpo (update_server.sh) volta a conta como estava: rodando ou pausada.
+
+        Consome o marcador `deploy_resume.lock` do RUNTIME_DIR. Sem marcador, marcador velho,
+        estado sem clean_shutdown ou saved_at velho (queda, kill -9, restart manual) → mantém
+        START_PAUSED. O próximo save_state grava clean_shutdown=False.
+        """
+        marker = os.path.join(config.RUNTIME_DIR, DEPLOY_RESUME_MARKER)
+        try:
+            with open(marker, encoding="utf-8") as fh:
+                raw = fh.read().strip()
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            logger.warning(f"⚠️ Deploy: marcador ilegível ({exc}) — mantendo START_PAUSED")
+            return
+        try:
+            os.remove(marker)
+        except OSError as exc:
+            logger.warning(f"⚠️ Deploy: não consegui consumir o marcador ({exc}) — mantendo START_PAUSED")
+            return
+        try:
+            marker_ts: Optional[float] = float(raw)
+        except ValueError:
+            marker_ts = None
+        try:
+            state, source = self.state_manager.load(self._state_file_path)
+        except Exception as exc:
+            logger.warning(f"⚠️ Deploy: estado ilegível ({exc}) — mantendo START_PAUSED")
+            return
+        if source != self._state_file_path:   # backup é mais velho que a parada deste deploy
+            state = None
+        paused = deploy_resume_paused(state, marker_ts, time.time())
+        if paused is None:
+            logger.info("🚀 Deploy: estado não é de parada limpa recente — mantendo START_PAUSED "
+                        f"({'pausado' if self.paused else 'rodando'})")
+            return
+        self.paused = paused
+        msg = f"Deploy concluído: conta retomada como estava ({'pausada' if paused else 'rodando'})"
+        logger.info(f"🚀 {msg}")
+        try:
+            if getattr(self, "telegram", None) is not None:
+                self.telegram.send_message(f"🚀 {msg}.")
+        except Exception as exc:
+            logger.warning(f"⚠️ Deploy: aviso no Telegram falhou: {exc}")
+
     def load_state(self):
         """
         Carrega o estado salvo anteriormente do arquivo JSON.

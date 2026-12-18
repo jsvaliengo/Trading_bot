@@ -11,6 +11,11 @@ on:
         options:
           - 'false'
           - 'true'
+      force_pause:
+        description: 'Subir todas as contas pausadas (ignora o estado de antes do deploy)'
+        required: false
+        default: false
+        type: boolean
   push:
     branches:
       - main
@@ -286,9 +291,11 @@ jobs:
           # Dev é um Micro de 1 GB: o import do bot após o pip install demora mais que na prod.
           HC_TIMEOUT=20
           [[ "$TARGET" == "dev" ]] && HC_TIMEOUT=90
+          # Push não tem inputs: vazio = false (retoma cada conta como estava).
+          FORCE_PAUSE="${{ github.event.inputs.force_pause == 'true' && 'true' || 'false' }}"
 
           ssh -p "$PORT" "$OCI_USER@$OCI_HOST" \
-            "REMOTE_PATH='$REMOTE_PATH' DEPLOY_SHA='${GITHUB_SHA}' DEPLOY_REF='${GITHUB_REF_NAME}' DEPLOY_ACTOR='${GITHUB_ACTOR}' HEALTHCHECK_TIMEOUT='$HC_TIMEOUT' bash -s" <<'EOF'
+            "REMOTE_PATH='$REMOTE_PATH' DEPLOY_SHA='${GITHUB_SHA}' DEPLOY_REF='${GITHUB_REF_NAME}' DEPLOY_ACTOR='${GITHUB_ACTOR}' HEALTHCHECK_TIMEOUT='$HC_TIMEOUT' FORCE_PAUSE='$FORCE_PAUSE' bash -s" <<'EOF'
           set -euo pipefail
 
           cd "$REMOTE_PATH"
@@ -315,6 +322,7 @@ jobs:
           DEPLOY_SHA="${DEPLOY_SHA:-local}" \
           DEPLOY_REF="${DEPLOY_REF:-manual}" \
           DEPLOY_ACTOR="${DEPLOY_ACTOR:-manual}" \
+          FORCE_PAUSE="${FORCE_PAUSE:-false}" \
           SKIP_GIT_PULL=1 SKIP_TESTS=1 "./$SCRIPT_PATH"
           EOF
 
@@ -380,7 +388,8 @@ jobs:
           set -euo pipefail
           PORT="${OCI_PORT:-22}"
 
-          ssh -p "$PORT" "$OCI_USER@$OCI_HOST" "REMOTE_PATH='$REMOTE_PATH' BACKUP_DIR='$BACKUP_DIR' bash -s" <<'EOF'
+          FORCE_PAUSE="${{ github.event.inputs.force_pause == 'true' && 'true' || 'false' }}"
+          ssh -p "$PORT" "$OCI_USER@$OCI_HOST" "REMOTE_PATH='$REMOTE_PATH' BACKUP_DIR='$BACKUP_DIR' FORCE_PAUSE='$FORCE_PAUSE' bash -s" <<'EOF'
           set -euo pipefail
 
           if [[ -z "${BACKUP_DIR:-}" || ! -d "$BACKUP_DIR" ]]; then
@@ -412,7 +421,7 @@ jobs:
 
           if [[ -n "$SCRIPT_PATH" ]]; then
             chmod +x "$SCRIPT_PATH"
-            SKIP_GIT_PULL=1 SKIP_TESTS=1 "./$SCRIPT_PATH" || true
+            FORCE_PAUSE="${FORCE_PAUSE:-false}" SKIP_GIT_PULL=1 SKIP_TESTS=1 "./$SCRIPT_PATH" || true
           else
             echo "⚠️ update_server.sh não encontrado após rollback."
           fi
