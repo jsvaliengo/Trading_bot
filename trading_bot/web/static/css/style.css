@@ -383,7 +383,7 @@ details.card > :not(summary):first-of-type { margin-top:10px; }
 .hlist { list-style:none; display:flex; flex-direction:column; }
 .hlist li { display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:8px 0; border-top:1px solid var(--border); font-size:12.5px; }
 .hlist li:first-child { border-top:0; }
-.hlist .hl { color:var(--text-dim); }
+.hlist .hl { color:var(--text-dim); flex-shrink:0; white-space:nowrap; }   /* rótulo curto não encolhe: com texto longo à direita o ponto de status caía numa linha própria */
 .hlist .hv { text-align:right; font-weight:500; }
 .hlist .hv small { display:block; color:var(--text-muted); font-weight:400; font-size:12px; }
 .dotc { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:7px; vertical-align:middle; background:var(--text-muted); }
@@ -524,6 +524,7 @@ details.card > :not(summary):first-of-type { margin-top:10px; }
 .pnl-cal .day { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; min-height:46px; border-radius:10px; background:var(--bg-elevated); padding:4px 2px; min-width:0; }
 .pnl-cal .day small { font-size:12px; color:var(--text-muted); }
 .pnl-cal .day b { font-family:var(--font-mono); font-size:12px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
+.pnl-cal .day .cal-short { display:none; }   /* forma sem centavos (≥ 100): só no celular, ver mobile.css */
 .pnl-cal .day.pos { background:var(--good-soft); } .pnl-cal .day.pos b { color:var(--good); }
 .pnl-cal .day.neg { background:var(--bad-soft); } .pnl-cal .day.neg b { color:var(--bad); }
 .pnl-cal .day.zero b { color:var(--text-muted); }
