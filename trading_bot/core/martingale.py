@@ -310,7 +310,7 @@ class MartingaleRunner:
         self._zero_equity: Optional[str] = None   # motivo do último aviso de equity 0 (None = equity lida > 0)
         self._zero_equity_logged_at = -math.inf
         self._no_credit_logged: set = set()   # pares já avisados de "sem crédito" (1 log por par até liberar)
-        self._saved_levels: Optional[Dict[str, List[int]]] = None   # níveis no último save (_save_if_moved)
+        self._saved_legs: Optional[Dict[str, Any]] = None   # pernas no último save (_save_if_moved)
         self._base_rejects: Dict[str, int] = {}   # rejeições seguidas da ordem base por par (zera ao abrir)
 
     @property
@@ -546,6 +546,12 @@ class MartingaleRunner:
 
     # ---- loop ----
     def tick(self) -> None:
+        try:
+            self._tick()
+        finally:   # também no stop de portfólio e se o ciclo levantar depois de um fill
+            self._save_if_moved()
+
+    def _tick(self) -> None:
         if not self.enabled:
             return
         bot, ex, c = self.bot, self.bot.exchange, config
@@ -594,17 +600,16 @@ class MartingaleRunner:
                 continue
             for side in SIDES:
                 self._leg_tick(plan, plan.legs[side], by_key.get(f"{sym}_{side}"), price)
-        self._save_if_moved()
-
     def _save_if_moved(self) -> None:
-        """Grava o state quando uma perna abre, sobe de nível ou fecha: o painel da conta com worker lê a escada do
-        bot_state, e o save periódico (minutos) mostraria o degrau antigo. Nunca levanta pro tick."""
-        levels = {s: [leg.level for leg in p.legs.values()] for s, p in self.pairs.items()}
-        if levels == self._saved_levels:
+        """Grava o state quando uma perna abre, sobe de nível, reconcilia a quantidade ou fecha: o painel da conta com
+        worker lê posições e escada do bot_state, e o save periódico (minutos) as mostraria atrasadas. Nunca levanta
+        pro tick; gravação que falha é tentada de novo no próximo."""
+        legs = {s: [(leg.level, leg.qty, leg.last_fill) for leg in p.legs.values()] for s, p in self.pairs.items()}
+        if legs == self._saved_legs:
             return
-        self._saved_levels = levels
         try:
-            self.bot.save_state()
+            if self.bot.save_state() is not False:   # save_state loga o erro e devolve False
+                self._saved_legs = legs
         except Exception as exc:
             logger.warning(f"⚠️ Martingale: estado não salvo após mudança na escada: {exc}")
 
