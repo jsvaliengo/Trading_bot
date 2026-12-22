@@ -561,6 +561,26 @@ details.card > summary .cs { font-family:var(--font-sans); }
 
 /* modais e balões */
 .modal-card, .info-pop, .assistant { border-radius:20px; border:0; background:var(--bg-elevated); box-shadow:var(--shadow-pop); }
+.modal-card .modal-actions { border-radius:0 0 20px 20px; }   /* o rodapé usava o raio 22 do painel num cartão de raio 20 */
+/* Comprar créditos: valor na fonte de título, campos fundos (bg-app) sobre o cartão, aviso em caixa âmbar macia, QR em cartão branco */
+.buy-modal .form-fields input { background:var(--bg-app); border-color:var(--border-strong); border-radius:var(--radius-sm); }
+.buy-modal .form-fields input:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+.buy-modal .buy-in input { min-height:56px; padding-left:54px; border-radius:var(--radius-in); font-family:var(--font-display); font-size:24px; font-weight:500; letter-spacing:-.02em; }
+.buy-cur { left:18px; font-family:var(--font-display); font-size:16px; font-weight:500; }
+.buy-quick { background:var(--bg-app); }
+.buy-quick .chip { min-height:32px; }
+.buy-conv-v { font-family:var(--font-display); font-size:18px; font-weight:500; letter-spacing:-.01em; }
+.buy-warn { padding:14px 16px; background:var(--warn-soft); border-radius:var(--radius-in); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--warn) 22%, transparent); }
+.buy-qr { padding:10px; border-radius:14px; box-shadow:0 10px 24px -12px rgba(0,0,0,.6); }
+.buy-who b { font-family:var(--font-display); font-weight:500; letter-spacing:-.01em; }
+/* PIX a caminho: ouro enquanto espera (o que pede o olho), verde quando entrou; cartão macio com luz de 1px no topo */
+.pix-note { --pix-c:var(--accent); }
+.banner.pix-banner { padding:12px 16px; border:0; font-size:13.5px; background:color-mix(in srgb, var(--pix-c) 8%, var(--bg-card)); box-shadow:inset 0 1px 0 var(--hl), inset 0 0 0 1px color-mix(in srgb, var(--pix-c) 26%, transparent); }
+.tile-credits .cr-pend { padding:9px 14px; border-radius:12px; }
+.buy-pend { padding:12px 14px; border:0; border-radius:var(--radius-in); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--pix-c) 26%, transparent); }
+.form-fields .buy-ack { padding:13px 14px; background:var(--bg-app); border-color:transparent; border-radius:var(--radius-in); box-shadow:inset 0 0 0 1px var(--border-strong); }
+.form-fields .buy-ack:hover { border-color:transparent; box-shadow:inset 0 0 0 1px var(--border-hover); }
+.form-fields .buy-ack:has(input:checked) { border-color:transparent; background:var(--accent-soft); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
 
 /* ───────── celular e tablet ───────── */
 @media (max-width: 1180px) {
