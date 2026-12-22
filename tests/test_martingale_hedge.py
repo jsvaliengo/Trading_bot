@@ -887,11 +887,13 @@ def test_worker_state_rebuilds_the_same_ladder_and_is_saved_on_level_change(monk
     bot.save_state = MagicMock()
     r.tick()
     r.tick()
-    assert bot.save_state.call_count == 1                        # abriu as bases; o 2º tick não mudou nada
+    n = bot.save_state.call_count
+    r.tick()
+    assert n >= 1 and bot.save_state.call_count == n             # abriu as bases; tick sem mudança não grava
     ex.price = 98.4                                              # 1ª adição da LONG (passo 1,5%)
     monkeypatch.setattr(config, "MARTINGALE_MIN_ADD_INTERVAL_SECONDS", 0)
     r.tick()
-    assert r.pairs["ADAUSDT"].legs["LONG"].level == 2 and bot.save_state.call_count == 2
+    assert r.pairs["ADAUSDT"].legs["LONG"].level == 2 and bot.save_state.call_count == n + 1
     state = json.loads(json.dumps({"martingale_view": {k: v for k, v in r.snapshot().items() if k != "pairs"},
                                    "martingale_legs": r.snapshot()["pairs"]}))
     positions = [{"symbol": p["symbol"], "side": p["side"], "entry_price": p["entry_price"], "quantity": p["quantity"],
@@ -901,6 +903,48 @@ def test_worker_state_rebuilds_the_same_ladder_and_is_saved_on_level_change(monk
     bot.save_state.side_effect = OSError("disco cheio")          # falha ao gravar não derruba o tick
     ex.price = 110.0
     r.tick()
+
+
+def test_state_file_follows_open_add_close_and_failed_save_never_stops_the_tick(monkeypatch, tmp_path):
+    """O arquivo que o painel lê acompanha cada evento no MESMO tick; gravação que falha é refeita no próximo tick e uma
+    exceção depois do fill não deixa a posição de fora."""
+    import json
+    f = tmp_path / "bot_state.json"
+    ex = _Ex(price=100.0, balance=300.0, min_notional=1.0)
+    bot = _bot(ex)
+    r = bot.martingale = mg.MartingaleRunner(bot)
+    assert r.start()
+    monkeypatch.setattr(config, "MARTINGALE_MIN_ADD_INTERVAL_SECONDS", 0)
+    ok = [True]
+
+    def save():
+        if ok[0]:
+            f.write_text(json.dumps(r.snapshot()["pairs"]))
+        return ok[0]
+    bot.save_state = save
+    levels = lambda: {s: x["level"] for s, x in json.loads(f.read_text())["ADAUSDT"].items()}   # noqa: E731
+    r.tick()
+    assert levels() == {"LONG": 1, "SHORT": 1}                   # abriu
+    ex.price = 98.4
+    ok[0] = False
+    r.tick()                                                     # adicionou, mas o disco falhou: o ciclo segue
+    assert r.pairs["ADAUSDT"].legs["LONG"].level == 2 and levels()["LONG"] == 1
+    ok[0] = True
+    r.tick()
+    assert levels()["LONG"] == 2                                 # refeito no tick seguinte
+    ex.price = 110.0
+    r.tick()
+    assert levels()["LONG"] == 0                                 # fechou no alvo
+    real = r._leg_tick
+
+    def boom(plan, leg, pos, price):
+        real(plan, leg, pos, price)
+        if leg.side == "LONG":
+            raise RuntimeError("falha depois do fill")
+    monkeypatch.setattr(r, "_leg_tick", boom)
+    with pytest.raises(RuntimeError):
+        r.tick()
+    assert levels()["LONG"] == 1
 
 
 def test_leg_pnl_at_nets_round_trip_taker_long_and_short():

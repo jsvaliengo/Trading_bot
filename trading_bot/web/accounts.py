@@ -99,12 +99,16 @@ class ReadOnlyAccount:
 
     @property
     def known_positions(self) -> Dict[str, Dict[str, Any]]:
+        return self.exchange_positions()
+
+    def exchange_positions(self) -> Dict[str, Dict[str, Any]]:
+        """Posições na corretora agora (cache de 5 s; {} se ela não respondeu)."""
         with self._lock:
             if time.monotonic() - self._positions_at > POSITIONS_TTL_S:
                 try:
                     live = self.exchange.get_open_positions() or []
                 except Exception as exc:
-                    logger.warning(f"Posições da conta só-leitura indisponíveis: {exc}")
+                    logger.warning(f"Posições da conta indisponíveis na corretora: {exc}")
                     live = []
                 self._positions = {f"{p['symbol']}_{p['side']}": {"symbol": p["symbol"], "side": p["side"],
                                    "entry_price": p.get("entry_price"), "quantity": p.get("quantity"),
@@ -231,7 +235,8 @@ class WorkerAccount(ReadOnlyAccount):
 
     @property
     def known_positions(self) -> Dict[str, Dict[str, Any]]:
-        return BotStatePersistence.deserialize_known_positions(self._state.get("known_positions"))
+        """Posições do bot_state + as que a corretora já mostra e o worker ainda não gravou."""
+        return {**self.exchange_positions(), **BotStatePersistence.deserialize_known_positions(self._state.get("known_positions"))}
 
     @property
     def start_time(self) -> Optional[datetime]:
@@ -263,7 +268,7 @@ class WorkerAccount(ReadOnlyAccount):
             if ack is not None:
                 if not ack.get("ok"):
                     raise RuntimeError(str(ack.get("error") or "o worker recusou o comando"))
-                self._state_at = float("-inf")   # o worker já gravou o efeito: a próxima leitura não usa o cache
+                self._state_at = self._positions_at = float("-inf")   # o worker já gravou o efeito: a próxima leitura não usa o cache
                 return
             if time.monotonic() >= deadline:
                 raise TimeoutError(f"o worker da conta não respondeu em {ACK_TIMEOUT_S:.0f} s (comando {cmd} fica na fila)")

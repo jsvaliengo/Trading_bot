@@ -260,12 +260,9 @@ def collect_ladder(bot, positions: List[Dict[str, Any]], summary: Dict[str, Any]
     `martingale_view`) ou conta só leitura: as posições, com degrau/alvo None. None fora do martingale."""
     if getattr(bot, "readonly", None) is None or getattr(config, "STRATEGY", "") != MARTINGALE_STRATEGY:
         return None
-    try:   # média e quantidade da corretora (cache de 5 s): as do state são do último save do worker
-        live = {(x["symbol"], x["side"]): x for x in bot.exchange.get_open_positions() or []}
-    except Exception:
-        live = {}
-    positions = [{**p, **{k: live[p["symbol"], p["side"]].get(k) or p[k] for k in ("entry_price", "quantity")}}
-                 if (p["symbol"], p["side"]) in live else p for p in positions]
+    live = bot.exchange_positions()   # média e quantidade da corretora: as do state são do último save do worker
+    positions = [{**p, **{k: live.get(f"{p['symbol']}_{p['side']}", {}).get(k) or p[k] for k in ("entry_price", "quantity")}}
+                 for p in positions]
     pairs = {s: dict(sides) for s, sides in (getattr(bot, "martingale_legs", None) or {}).items()}
     for p in positions:   # posição que a escada salva não tem (só leitura, aberta à mão): só o que a corretora diz
         pairs.setdefault(p["symbol"], {}).setdefault(p["side"], {})
