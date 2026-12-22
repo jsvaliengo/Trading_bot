@@ -437,14 +437,19 @@ outro system e outras ferramentas, no modelo `claude-haiku-5-5` (thinking adapta
 1500). Não-admin com `scope=operator` → 403 antes de tocar no modelo. Conversas gravadas nas mesmas tabelas com
 `account_id = 0`; a cota de 20 mensagens/dia é a mesma do usuário admin. Tudo atrás de `TRADING_BOT_ASSISTANT_ENABLED`.
 
-**Ferramentas (só-leitura, arquivos de `RUNTIME_DIR` com nomes fixos; a conta é um inteiro validado no `platform.db`,
-o modelo nunca passa caminho).** `contas` (id, usuário, ambiente, ativa, pasta/`worker.enabled`, pausada pelo
-`bot_state`, rodando = log do bot escrito há < 5 min, saldo de créditos); `log_bot(conta, linhas≤200, filtro?)` (cauda
+**Escopo: uma conta por pedido.** O agente diagnostica só a conta exibida no painel (`?account=N`, que o `fetch` do
+painel já anexa; sem ela, a 1ª conta ativa do usuário). A rota valida no servidor que a conta existe e é do usuário
+(admin: qualquer uma) — 404 senão — e amarra o id em `OperatorTools(platform, N)`; nenhuma ferramenta recebe conta do
+modelo. No navegador a conversa do operador fica separada por conta.
+
+**Ferramentas (só-leitura, arquivos de `RUNTIME_DIR` com nomes fixos da conta amarrada; o modelo nunca passa conta nem
+caminho).** `conta` (id, usuário, ambiente, ativa, pasta/`worker.enabled`, pausada pelo
+`bot_state`, rodando = log do bot escrito há < 5 min, saldo de créditos); `log_bot(linhas≤200, filtro?)` (cauda
 de `trading_bot.*.log` da conta — `runtime/` para a 1, `runtime/accounts/N/` para as outras — com filtro de substring
-antes da cauda); `log_worker_out(conta, linhas≤200)` (`worker.out.log` do wrapper; conta 1 → `restart.log`);
-`reinicios(conta)` (entradas do `restart.log` das últimas 48 h + contagem de "Iniciando bot"); `heartbeat`
-(`heartbeat_state.json` + 20 linhas de `heartbeat.log`); `controle(conta>1)` (`control.json` via `read_control` +
-últimos acks); `deploy` (`deploy_info.json`); `erros(conta, horas≤48)` (linhas ERROR/Traceback/WARNING na janela,
+antes da cauda); `log_worker_out(linhas≤200)` (`worker.out.log` do wrapper; conta 1 → `restart.log`);
+`reinicios` (entradas do `restart.log` das últimas 48 h + contagem de "Iniciando bot"); `heartbeat`
+(só a fatia da conta em `heartbeat_state.json` + 20 linhas dela em `heartbeat.log`); `controle` (conta>1: `control.json` via `read_control` +
+últimos acks); `deploy` (`deploy_info.json`); `erros(horas≤48)` (linhas ERROR/Traceback/WARNING na janela,
 agrupadas pelos 80 primeiros chars da mensagem, top 15 com contagem e último horário; horário do log = hora local da
 VM). Toda saída passa por `redact()` de novo (arquivos antigos podem ser anteriores ao filtro) e é cortada pela cauda em
 6k chars.
