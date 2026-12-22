@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 import math
 from datetime import date, datetime, timedelta, timezone
@@ -469,16 +470,31 @@ _BINANCE_TTL = 15.0
 _BINANCE_MIN_GAP = 5.0
 # por objeto exchange (= por conta: o bot e cada handle só-leitura têm o seu): {id(exchange): {exchange, at, data}}
 _binance_cache: Dict[int, Dict[str, Any]] = {}
+# single-flight por (cache, conta): na rajada de /api/live (celular acordando, 22/12/26) cada thread achava o cache
+# vencido e chamava a Bitget → 429 e pool cheio, que também atinge o monitor (mesmo rate limit e sessão HTTP).
+_account_locks: Dict[tuple, threading.Lock] = {}
+_account_locks_guard = threading.Lock()
+
+
+def _account_lock(kind: str, exchange) -> threading.Lock:
+    with _account_locks_guard:
+        return _account_locks.setdefault((kind, id(exchange)), threading.Lock())
 
 
 def _binance_summary(exchange, store) -> Dict[str, float]:
+    """Só uma thread por conta renova; as outras esperam e leem o cache recém-gravado (inclusive a falha)."""
+    with _account_lock("summary", exchange):
+        return _binance_summary_locked(exchange, store)
+
+
+def _binance_summary_locked(exchange, store) -> Dict[str, float]:
     """As 3 chamadas REST da exchange do card de KPIs, uma vez a cada 15s POR CONTA: com o
     poll de 5s eram ~0,6s de latência em TODA resposta. Guarda a referência da exchange
     (não só o id) para o cache não vazar entre objetos diferentes. Rate limit por conta:
     mesmo com falha, no mínimo 5s entre rajadas de chamadas privadas da mesma conta."""
     now = time.monotonic()
-    for key in [k for k, v in _binance_cache.items() if now - v["at"] > _BINANCE_TTL]:
-        del _binance_cache[key]
+    for key in [k for k, v in list(_binance_cache.items()) if now - v["at"] > _BINANCE_TTL]:
+        _binance_cache.pop(key, None)
     c = _binance_cache.get(id(exchange))
     if c is not None and c["exchange"] is exchange and now - c["at"] < (_BINANCE_TTL if c["ok"] else _BINANCE_MIN_GAP):
         return c["data"]
@@ -497,18 +513,12 @@ def _binance_summary(exchange, store) -> Dict[str, float]:
         out["realized_pnl"] = _safe_float(daily.get("realized_pnl"))
     except Exception:
         ok = False
-    try:
-        # Funding/comissão ACUMULADOS do PERÍODO ATUAL — alinhados ao P&L realizado
-        # (que recomeça no reset do DB). Âncora = 1º trade do trade_store.
-        start_ms = store.first_trade_time_ms() if store is not None else None
-        if start_ms is not None:
-            cum = exchange.get_cumulative_income_from_binance(start_ms=max(start_ms, pnl_since_ms() or 0))
-            out["funding_total"] = _safe_float(cum.get("funding_fee"))
-            out["commission_total"] = _safe_float(cum.get("commission"))
-    except Exception:
-        ok = False
+    # Funding/comissão acumulados vêm do extrato (income_since em collect_summary): o get_cumulative_income daqui
+    # baixava o mesmo histórico de bills uma 2ª vez a cada cache frio e era sobrescrito.
     try:
         info = exchange.get_account_info()
+        if info.get("error"):   # o client devolve zeros na falha: não é saldo $0
+            raise RuntimeError(info["error"])
         if "wallet_balance" in info:
             out["wallet_balance"] = _safe_float(info.get("wallet_balance"))
         out["unrealized"] = _safe_float(info.get("unrealized_pnl"))
@@ -536,7 +546,12 @@ def income_since(exchange, since_ms: Optional[int]) -> Optional[List[Dict[str, A
     → fallback); revisar se alguma conta real passar de 90 dias."""
     if since_ms is None or not hasattr(exchange, "get_income_history"):
         return None
-    since = max(int(since_ms), pnl_since_ms() or 0)
+    with _account_lock("income", exchange):
+        return _income_since_locked(exchange, int(since_ms))
+
+
+def _income_since_locked(exchange, since_ms: int) -> Optional[List[Dict[str, Any]]]:
+    since = max(since_ms, pnl_since_ms() or 0)
     now = time.monotonic()
     c = _income_cache.get(id(exchange))
     if c is not None and c["exchange"] is exchange and c["since"] == since and now - c["at"] < (_INCOME_TTL if c["rows"] is not None else 60.0):

@@ -312,7 +312,7 @@ class OkxConnection:
         except Exception as e:
             logger.error(f"Erro ao obter info da conta: {e}")
             return {"wallet_balance": 0, "available_balance": 0, "unrealized_pnl": 0,
-                    "margin_balance": 0, "total_initial_margin": 0}
+                    "margin_balance": 0, "total_initial_margin": 0, "error": str(e)}   # falha, não saldo $0
 
     def invalidate_balance_cache(self) -> None:
         pass
