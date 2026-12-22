@@ -241,7 +241,7 @@
             <header class="card-head"><h2 id="ctl-h">Controle rápido{{ info("Comandos do robô. Pausar: ele não abre operações novas, mas as posições abertas continuam. Retomar: volta a operar. Modo defensivo: mantém as posições e não começa rodadas novas. Fechar tudo encerra todas as posições pelo preço de mercado.") }}</h2></header>
             <div class="seg" role="group" aria-label="Entradas">
                 <button class="seg-b" id="ctl-pause" data-action="pause" type="button">Pausar</button>
-                <button class="seg-b" id="ctl-resume" data-action="resume" type="button"{% if layout == 'orbita' %} title="Retomar: volta a abrir operações"{% endif %}>{{ 'Funcionando' if layout == 'orbita' else 'Retomar' }}</button>
+                <button class="seg-b" id="ctl-resume" data-action="resume" type="button">Retomar</button>
                 <button class="seg-b defensive" id="ctl-defensive" data-action="defensive" type="button" title="Freio de mercado: sem rodadas novas; escadas abertas seguem">{{ 'Defensivo' if layout == 'orbita' else 'Modo defensivo' }}</button>
             </div>
             <dl class="ctl-kv">
