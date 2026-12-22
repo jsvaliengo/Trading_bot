@@ -689,8 +689,21 @@ body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi-v { font-size
 .demo-strip:not([hidden]) + .shell { min-height:calc(100vh - 27px); }
 
 /* ───────── Alocação: linha "outros" e divisão LONG × SHORT ───────── */
-/* Resumo em linguagem simples (topo do Dashboard) e a visão Simples, que esconde o resto da página */
-body[data-view="simple"] .page[data-page="overview"] > :not(#sum-card):not(#report-card) { display:none; }
+/* Resumo em linguagem simples (topo do Dashboard) e a visão Simples, que esconde o resto da página: do Controle rápido ficam
+   só Pausar/Retomar, moeda inicial e Fechar tudo (parâmetros e modo defensivo são do Completo); observador não tem controles */
+body[data-view="simple"] .page[data-page="overview"] > :not(#sum-card):not(#report-card):not(.ov-grid),
+body[data-view="simple"] .ov-grid > :not(.ov-strip), body[data-view="simple"] .ov-strip > :not(#ctl-card),
+body[data-view="simple"] .ov-grid:has(#ctl-card[hidden]), body[data-view="simple"]:is(.observer, .readonly) .ov-grid,
+body[data-view="simple"] #ctl-card .ctl-kv, body[data-view="simple"] #ctl-defensive, body:not([data-view="simple"]) #ctl-def-tag { display:none !important; }
+body[data-view="simple"] #ctl-card { flex-flow:row wrap; align-items:center; gap:8px; }
+body[data-view="simple"] #ctl-card .seg { grid-template-columns:repeat(2, minmax(0,1fr)); margin:0; }
+body[data-view="simple"] #ctl-card .ctl-start-coin, body[data-view="simple"] #ctl-card .ctl-close { width:auto; margin:0; padding-inline:16px; }
+body[data-view="simple"] #ctl-card .ctl-close { margin-left:auto; }
+@media (max-width: 760px) {
+    body[data-view="simple"] #ctl-card > * { flex:1 1 100%; }
+    body[data-view="simple"] #ctl-card :is(.seg-b, .ctl-start-coin, .ctl-close) { min-height:44px; }
+    body[data-view="simple"] #ctl-def-tag { text-align:center; }
+}
 .sum { display:flex; flex-direction:column; gap:12px; }
 .sum .card-head { align-items:center; } .sum-view { margin:0 0 0 auto; }
 .sum-robot, .sum-robot.ok, .sum-robot.warn, .sum-robot.bad { display:flex; align-items:center; gap:9px; font-size:15px; font-weight:600; color:var(--text); }   /* a cor fica na bolinha; o texto usa a tinta de texto */

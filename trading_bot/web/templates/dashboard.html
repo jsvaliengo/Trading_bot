@@ -178,7 +178,7 @@
          se há algo a fazer. O seletor Simples | Completo esconde ou mostra o resto do Dashboard (preferência por usuário;
          cliente começa no Simples, admin no Completo). Preenchido pelo main.js (renderSummary). -->
     <section class="card sum" id="sum-card" aria-labelledby="sum-h">
-        <header class="card-head"><h2 id="sum-h">Resumo de agora{{ info("O essencial em linguagem simples: se o robô está funcionando, qual é o risco agora e se você precisa fazer alguma coisa. O risco mostrado é sempre o pior item do painel Risco da conta. Simples mostra só este resumo; Completo mostra o painel inteiro.") }}</h2>
+        <header class="card-head"><h2 id="sum-h">Resumo de agora{{ info("O essencial em linguagem simples: se o robô está funcionando, qual é o risco agora e se você precisa fazer alguma coisa. O risco mostrado é sempre o pior item do painel Risco da conta. Simples mostra este resumo e os botões principais do robô; Completo mostra o painel inteiro.") }}</h2>
             <div class="chips sum-view" role="group" aria-label="Quanto do painel mostrar">
                 <button class="chip" type="button" data-view-set="simple" aria-pressed="false" title="Só o essencial: saldo, robô, risco e o que fazer">Simples</button>
                 <button class="chip" type="button" data-view-set="full" aria-pressed="false" title="O resumo e o painel inteiro: risco detalhado, gráficos e posições">Completo</button>
@@ -241,9 +241,10 @@
             <header class="card-head"><h2 id="ctl-h">Controle rápido{{ info("Comandos do robô. Pausar: ele não abre operações novas, mas as posições abertas continuam. Retomar: volta a operar. Modo defensivo: mantém as posições e não começa rodadas novas. Fechar tudo encerra todas as posições pelo preço de mercado.") }}</h2></header>
             <div class="seg" role="group" aria-label="Entradas">
                 <button class="seg-b" id="ctl-pause" data-action="pause" type="button">Pausar</button>
-                <button class="seg-b" id="ctl-resume" data-action="resume" type="button"{% if layout == 'orbita' %} title="Retomar: volta a abrir operações"{% endif %}>{{ 'Funcionando' if layout == 'orbita' else 'Retomar' }}</button>
+                <button class="seg-b" id="ctl-resume" data-action="resume" type="button">Retomar</button>
                 <button class="seg-b defensive" id="ctl-defensive" data-action="defensive" type="button" title="Freio de mercado: sem rodadas novas; escadas abertas seguem">{{ 'Defensivo' if layout == 'orbita' else 'Modo defensivo' }}</button>
             </div>
+            <span class="badge warn" id="ctl-def-tag" hidden>Modo defensivo ativo</span>
             <dl class="ctl-kv">
                 <div title="Ligado quando o robô não está pausado e há crédito; sem botão: depende do crédito e da pausa"><dt>Novos ciclos</dt><dd id="ctl-cycles">—</dd></div>
                 <div><dt>Alavancagem</dt><dd id="ctl-lev">—</dd></div>
