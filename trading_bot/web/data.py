@@ -24,6 +24,7 @@ from ..core.config import config, exchange_label
 from ..core.donchian import r_multiple_now
 from ..core.equity import effective_equity, simulated_balance
 from ..core.martingale import STRATEGY_TYPE as MARTINGALE_STRATEGY
+from ..core.martingale import build_ladder
 from ..core.trade_store import pnl_since_ms, trading_day_start
 from ..services.martingale_pair_score import (COINTECH2U_GREEN, COINTECH2U_RED, COINTECH2U_SHEET, PairScoreCache, rank_pairs, rank_score,
                                               sheet_coins, sheet_row_index, strategy_universe)
@@ -71,6 +72,9 @@ def collect_live(bot) -> Dict[str, Any]:
         "positions": positions,
         "forward_test": collect_forward_test(bot, summary),
         "martingale": martingale,
+        # a mesma escada numa conta fora deste processo (worker / só leitura); chave à parte porque `martingale` também
+        # liga anel do stop, planilha com score, gráfico e simulação, que dependem do runner em memória
+        "ladder": collect_ladder(bot, positions, summary),
         # planilha sempre presente (a página Planilha não depende do runner)
         "sheet": martingale["sheet"] if martingale else collect_sheet(
             bot, _safe_float(summary.get("last_balance")) or None, set(), with_scores=False),
@@ -247,6 +251,38 @@ def collect_martingale(bot, positions: List[Dict[str, Any]], summary: Dict[str, 
     except Exception:
         return None
     out["sheet"] = collect_sheet(bot, equity, set(out.get("pairs") or {}), with_scores=True)
+    return out
+
+
+def collect_ladder(bot, positions: List[Dict[str, Any]], summary: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Escada do card Posições abertas numa conta SEM runner neste processo: o worker grava o snapshot no bot_state e a
+    conta é a mesma do runner (build_ladder), com preço e P&L das posições de agora. State antigo (sem
+    `martingale_view`) ou conta só leitura: as posições, com degrau/alvo None. None fora do martingale."""
+    if getattr(bot, "readonly", None) is None or getattr(config, "STRATEGY", "") != MARTINGALE_STRATEGY:
+        return None
+    try:   # média e quantidade da corretora (cache de 5 s): as do state são do último save do worker
+        live = {(x["symbol"], x["side"]): x for x in bot.exchange.get_open_positions() or []}
+    except Exception:
+        live = {}
+    positions = [{**p, **{k: live[p["symbol"], p["side"]].get(k) or p[k] for k in ("entry_price", "quantity")}}
+                 if (p["symbol"], p["side"]) in live else p for p in positions]
+    pairs = {s: dict(sides) for s, sides in (getattr(bot, "martingale_legs", None) or {}).items()}
+    for p in positions:   # posição que a escada salva não tem (só leitura, aberta à mão): só o que a corretora diz
+        pairs.setdefault(p["symbol"], {}).setdefault(p["side"], {})
+    view = dict((getattr(bot, "_state", None) or {}).get("martingale_view") or {})
+    equity = _safe_float(summary.get("last_balance")) or None
+    if view:
+        view["peak_equity"] = max(_safe_float(view.get("peak_equity")), equity or 0.0)   # o runner sobe o pico a cada tick
+    try:
+        out = build_ladder({**view, "pairs": pairs}, positions, equity)
+    except Exception as exc:
+        logger.warning(f"Escada da conta fora do processo: snapshot ilegível, só posições ({exc})")
+        out = build_ladder({"pairs": pairs}, positions, equity)
+    for row in out["legs"]:
+        saved = _safe_float(pairs[row["symbol"]][row["side"]].get("qty"))
+        if row["quantity"] and abs(row["quantity"] - saved) > 0.005 * row["quantity"]:
+            # a perna andou depois do último save do worker (ou não é dele): o degrau salvo não vale para esta quantidade
+            row.update(level=None, next_add_price=None, next_add_pct=None, next_add_pnl_usd=None)
     return out
 
 

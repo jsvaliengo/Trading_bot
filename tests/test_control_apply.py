@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -132,3 +133,28 @@ def test_defensive_without_martingale_is_409_material(bot):
     assert bot.breaker is None and bot.defensive is False
     with pytest.raises(LookupError):
         bot.defensive = True
+
+
+def _drain_bot(bot):
+    bot.martingale = SimpleNamespace(pairs={"ADAUSDT": {}, "BCHUSDT": {}}, drain={"BCHUSDT"}, _announce=MagicMock())
+    bot.save_state = MagicMock()
+    return bot.martingale
+
+
+def test_drain_and_undrain_commands_ack_persist_and_never_close(bot, tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "PAIR_BLACKLIST", ["BCHUSDT"])
+    runner = _drain_bot(bot)
+    drain = {"id": "d1", "cmd": "drain", "symbol": "ADAUSDT"}
+    cf.write_control(str(tmp_path), commands=[drain, {**drain, "id": "d2"}])   # repetido: mesmo resultado
+    bot._apply_control_file()
+    assert runner.drain == {"ADAUSDT", "BCHUSDT"} and bot.save_state.called and _control(tmp_path)["commands"] == []
+    cf.write_control(str(tmp_path), commands=[
+        {"id": "u1", "cmd": "undrain", "symbol": "ADAUSDT"}, {"id": "u2", "cmd": "undrain", "symbol": "BCHUSDT"},
+        {"id": "u3", "cmd": "drain", "symbol": "XRPUSDT"}, {"id": "u4", "cmd": "drain"}, {"id": "u5", "cmd": "drenar", "symbol": "ADAUSDT"}])
+    bot._apply_control_file()
+    acks = {a["id"]: a for a in _acks(tmp_path)}
+    assert runner.drain == {"BCHUSDT"} and acks["u1"]["ok"] is True
+    assert "blacklist" in acks["u2"]["error"] and "par ativo" in acks["u3"]["error"] and acks["u4"]["ok"] is False
+    assert "u5" not in acks                                              # comando desconhecido: ignorado, sem efeito
+    bot.close_position_manual.assert_not_called()
+    bot._close_all_positions_daily_target.assert_not_called()

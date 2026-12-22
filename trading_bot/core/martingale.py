@@ -182,6 +182,74 @@ class PairPlan:
     since: float = 0.0        # epoch em que ocupou a vaga (cooldown de troca); 0 = par inicial
 
 
+def build_ladder(snap: Dict[str, Any], positions: List[Dict[str, Any]], equity: Optional[float] = None) -> Dict[str, Any]:
+    """`snap` (MartingaleRunner.snapshot(), do runner ou do bot_state de um worker) + escada por perna pro dashboard:
+    nível, média, próxima adição e TP (com % até o mark), stop de portfólio em $ e folga em %. `positions` no formato
+    do dashboard (symbol, side, entry_price, quantity, mark_price, unrealized_pnl_usd). Sem `params` (conta sem robô,
+    state antigo) degrau/alvo/stop saem None: só o que a posição e o nível salvo dizem."""
+    out, p = dict(snap), snap.get("params") or {}
+    step, tp_pct, max_levels = p.get("step_percent"), p.get("tp_percent"), p.get("max_levels")
+    room = None
+    if p:
+        stop_eq = portfolio_stop_floor(snap["peak_equity"], p["portfolio_stop_percent"], p["stop_loss_usdt"])
+        out["portfolio_stop_equity"] = stop_eq
+        out["portfolio_stop_room_pct"] = (equity - stop_eq) / equity * 100.0 if equity else None
+        room = equity - stop_eq if equity else None
+    fee = float(p.get("taker_rate", 0.0005))
+    by_key = {f"{x.get('symbol')}_{x.get('side')}": x for x in positions}
+    legs = []
+    for sym, sides in (snap.get("pairs") or {}).items():
+        for side in SIDES:
+            if side not in sides:
+                continue
+            leg, pos = sides[side], by_key.get(f"{sym}_{side}")
+            row: Dict[str, Any] = {"symbol": sym, "side": side, "level": leg.get("level"), "max_levels": max_levels,
+                                   "avg_price": None, "quantity": None, "notional": None, "mark_price": None,
+                                   "unrealized_pnl_usd": None, "next_add_price": None, "next_add_pct": None,
+                                   "tp_price": None, "tp_pct": None, "breakeven_price": None, "stop_price": None,
+                                   "tp_pnl_usd": None, "next_add_pnl_usd": None}
+            if pos is not None:
+                avg, qty = float(pos.get("entry_price") or 0), float(pos.get("quantity") or 0)
+                mark = float(pos.get("mark_price") or 0) or None
+                row.update(avg_price=avg or None, quantity=qty or None, notional=qty * (mark or avg) if qty else None,
+                           mark_price=mark, unrealized_pnl_usd=pos.get("unrealized_pnl_usd"))
+                if p:
+                    other = by_key.get(f"{sym}_{'SHORT' if side == 'LONG' else 'LONG'}") or {}
+                    oqty = float(other.get("quantity") or 0)
+                    level = leg.get("level") or infer_level(avg * qty, snap["base_notional"], p["multiplier"], max_levels,
+                                                            p["double_first"])
+                    tp = tp_price(avg, side, tp_pct) if avg else None
+                    nxt = next_trigger(leg.get("last_fill") or avg, side, step) if avg and level < max_levels else None
+                    row.update(level=level, next_add_price=nxt, next_add_pct=_pct_away(nxt, mark),
+                               tp_price=tp, tp_pct=_pct_away(tp, mark),
+                               breakeven_price=breakeven_price(avg, side, fee) if avg else None,
+                               stop_price=leg_stop_price(mark, side, room, *((qty, oqty) if side == "LONG" else (oqty, qty))),
+                               tp_pnl_usd=leg_pnl_at(tp, avg, qty, side, fee) if tp and qty else None,
+                               next_add_pnl_usd=leg_pnl_at(nxt, avg, qty, side, fee) if nxt and qty else None)
+            legs.append(row)
+    out["legs"] = legs
+    return out
+
+
+def set_pair_drain(bot: Any, symbol: str, on: bool, via: str) -> List[str]:
+    """Drena/mantém um par ATIVO do martingale e grava o state na hora (painel da conta 1 e control.json do worker).
+    LookupError sem martingale; ValueError se o par não é ativo ou se a blacklist da plataforma o segura."""
+    runner = getattr(bot, "martingale", None)
+    if runner is None or not hasattr(runner, "drain"):
+        raise LookupError("martingale não ativo nesta conta")
+    if symbol not in runner.pairs:
+        raise ValueError("símbolo não é um par ativo do martingale")
+    if not on and symbol in (config.PAIR_BLACKLIST or []):
+        raise ValueError(f"{symbol} está na blacklist da plataforma: não sai da drenagem")
+    (runner.drain.add if on else runner.drain.discard)(symbol)
+    try:
+        bot.save_state()
+    except Exception as exc:
+        logger.warning(f"⚠️ Falha ao salvar estado após drain via {via}: {exc}")
+    runner._announce(f"{symbol} {'entrou na' if on else 'saiu da'} drenagem ({via})")
+    return sorted(runner.drain)
+
+
 class _AllSymbols(frozenset):
     """`in` sempre verdadeiro: marca "bloquear todas, inclusive as novas" (vale até pra moeda que entrar depois)."""
 
@@ -242,6 +310,7 @@ class MartingaleRunner:
         self._zero_equity: Optional[str] = None   # motivo do último aviso de equity 0 (None = equity lida > 0)
         self._zero_equity_logged_at = -math.inf
         self._no_credit_logged: set = set()   # pares já avisados de "sem crédito" (1 log por par até liberar)
+        self._saved_levels: Optional[Dict[str, List[int]]] = None   # níveis no último save (_save_if_moved)
         self._base_rejects: Dict[str, int] = {}   # rejeições seguidas da ordem base por par (zera ao abrir)
 
     @property
@@ -266,6 +335,8 @@ class MartingaleRunner:
                 "first_order_usdt": self.first_order, "double_first": self.double_first,
                 "stop_loss_usdt": self.stop_usdt, "follow_sheet": c.MARTINGALE_FOLLOW_SHEET,
                 "profile": self._profile,
+                # cache do bot, não get_taker_fee_rate(): roda na thread do dashboard e o getter pode bater na API
+                "taker_rate": float((getattr(self.bot, "commission_rates", None) or {}).get("taker_rate", 0.0005)),
             },
         }
 
@@ -274,48 +345,8 @@ class MartingaleRunner:
         return portfolio_stop_floor(self.peak, self.stop_pct, self.stop_usdt)
 
     def ladder(self, positions: List[Dict[str, Any]], equity: Optional[float] = None) -> Dict[str, Any]:
-        """snapshot() + escada por perna pro dashboard: nível, média, próxima adição e TP
-        (com % até o mark), stop de portfólio em $ e folga em %. `positions` no formato do
-        dashboard (symbol, side, entry_price, quantity, mark_price, unrealized_pnl_usd)."""
-        c = config
-        out = self.snapshot()
-        stop_eq = self.stop_floor()
-        out["portfolio_stop_equity"] = stop_eq
-        out["portfolio_stop_room_pct"] = (equity - stop_eq) / equity * 100.0 if equity else None
-        room = equity - stop_eq if equity else None
-        # cache do bot, não get_taker_fee_rate(): este método roda na thread do dashboard e o getter pode bater na API
-        fee = float((getattr(self.bot, "commission_rates", None) or {}).get("taker_rate", 0.0005))
-        by_key = {f"{p.get('symbol')}_{p.get('side')}": p for p in positions}
-        legs = []
-        for sym, plan in list(self.pairs.items()):
-            for side in SIDES:
-                leg, pos = plan.legs[side], by_key.get(f"{sym}_{side}")
-                row: Dict[str, Any] = {"symbol": sym, "side": side, "level": leg.level, "max_levels": c.MARTINGALE_MAX_LEVELS,
-                                       "avg_price": None, "quantity": None, "notional": None, "mark_price": None,
-                                       "unrealized_pnl_usd": None, "next_add_price": None, "next_add_pct": None,
-                                       "tp_price": None, "tp_pct": None, "breakeven_price": None, "stop_price": None,
-                                       "tp_pnl_usd": None, "next_add_pnl_usd": None}
-                if pos is not None:
-                    avg, qty = float(pos.get("entry_price") or 0), float(pos.get("quantity") or 0)
-                    mark = float(pos.get("mark_price") or 0) or None
-                    other = by_key.get(f"{sym}_{'SHORT' if side == 'LONG' else 'LONG'}") or {}
-                    oqty = float(other.get("quantity") or 0)
-                    level = leg.level or infer_level(avg * qty, self.base, c.MARTINGALE_MULTIPLIER, c.MARTINGALE_MAX_LEVELS,
-                                                     self.double_first)
-                    tp = tp_price(avg, side, c.MARTINGALE_TP_PERCENT) if avg else None
-                    nxt = (next_trigger(leg.last_fill or avg, side, c.MARTINGALE_STEP_PERCENT)
-                           if avg and level < c.MARTINGALE_MAX_LEVELS else None)
-                    row.update(level=level, avg_price=avg or None, quantity=qty or None,
-                               notional=qty * (mark or avg) if qty else None, mark_price=mark,
-                               unrealized_pnl_usd=pos.get("unrealized_pnl_usd"),
-                               next_add_price=nxt, next_add_pct=_pct_away(nxt, mark), tp_price=tp, tp_pct=_pct_away(tp, mark),
-                               breakeven_price=breakeven_price(avg, side, fee) if avg else None,
-                               stop_price=leg_stop_price(mark, side, room, *((qty, oqty) if side == "LONG" else (oqty, qty))),
-                               tp_pnl_usd=leg_pnl_at(tp, avg, qty, side, fee) if tp and qty else None,
-                               next_add_pnl_usd=leg_pnl_at(nxt, avg, qty, side, fee) if nxt and qty else None)
-                legs.append(row)
-        out["legs"] = legs
-        return out
+        """snapshot() + escada por perna pro dashboard (build_ladder)."""
+        return build_ladder(self.snapshot(), positions, equity)
 
     # ---- startup ----
     def start(self) -> bool:
@@ -563,6 +594,19 @@ class MartingaleRunner:
                 continue
             for side in SIDES:
                 self._leg_tick(plan, plan.legs[side], by_key.get(f"{sym}_{side}"), price)
+        self._save_if_moved()
+
+    def _save_if_moved(self) -> None:
+        """Grava o state quando uma perna abre, sobe de nível ou fecha: o painel da conta com worker lê a escada do
+        bot_state, e o save periódico (minutos) mostraria o degrau antigo. Nunca levanta pro tick."""
+        levels = {s: [leg.level for leg in p.legs.values()] for s, p in self.pairs.items()}
+        if levels == self._saved_levels:
+            return
+        self._saved_levels = levels
+        try:
+            self.bot.save_state()
+        except Exception as exc:
+            logger.warning(f"⚠️ Martingale: estado não salvo após mudança na escada: {exc}")
 
     def _leg_tick(self, plan: PairPlan, leg: Leg, pos: Optional[Dict[str, Any]], price: float) -> None:
         c = config

@@ -780,7 +780,7 @@
     }
     // Fechar posição: o botão vira Confirmar/Cancelar inline; o próximo poll remove o card.
     const closing = new Set();
-    const closeCell = (p) => `<span class="pr-close" data-symbol="${esc(p.symbol)}" data-side="${esc(p.side)}" data-pnl="${esc(fmt.money(p.unrealized_pnl_usd, { signed: true }))}">${
+    const closeCell = (p) => !accountHasBot() ? '' : `<span class="pr-close" data-symbol="${esc(p.symbol)}" data-side="${esc(p.side)}" data-pnl="${esc(fmt.money(p.unrealized_pnl_usd, { signed: true }))}">${
         closing.has(p.symbol) ? '<small class="dim">fechando…</small>' : '<button type="button" class="btn btn-quiet btn-xs" data-close="ask">Fechar</button>'
     }</span>`;
     const onClose = async (e) => {
@@ -835,10 +835,13 @@
     }
 
     // ───────── Escada martingale ─────────
-    function renderMartingale(m, s, positions, sheet) {
+    // `m` = runner deste processo; `ladder` = a mesma escada de uma conta com worker / só leitura (só o card Posições abertas)
+    function renderMartingale(m, s, positions, sheet, ladder) {
+        const legsOf = m || ladder;
         // Equity × Performance ficam em qualquer estratégia (abaixo do anel/pernas no martingale)
-        // posições têm um lugar só: escadas (#legs-card) com snapshot do martingale, tabela agrupada (#hold-card) sem ele
-        $('ft-card').hidden = $('hold-card').hidden = $('rdist-row').hidden = !!m; $('legs-card').hidden = $('tile-stop').hidden = !m;
+        // posições têm um lugar só: escadas (#legs-card) em qualquer conta do martingale, tabela agrupada (#hold-card) nas outras estratégias
+        $('ft-card').hidden = $('rdist-row').hidden = !!m; $('tile-stop').hidden = !m;
+        $('hold-card').hidden = !!legsOf; $('legs-card').hidden = !legsOf; $('legs-card').classList.toggle('no-bot', !accountHasBot());
         $('tile-equity').hidden = $('tile-unreal').hidden = $('tile-today').hidden = true;   // equity/não realizado/realizado hoje já são KPIs do topo
         $$('.mg-only').forEach(el => { el.hidden = !m; });
         // worker não tem snapshot do martingale (m = null), mas pausar/retomar/defensivo/fechar tudo aceitam o WorkerAccount do dono
@@ -851,8 +854,8 @@
         const rc = $('ring-stats'), st = $('status'); if (st.parentElement !== rc) rc.appendChild(st);
         renderRing(m, s, positions);   // alocação por par em qualquer conta (sem `m`, das posições abertas)
         pageEmpties();
-        if (!m) return;
-        legsLast = [m, s, positions]; renderLegs(m, s, positions);
+        if (!legsOf) return;
+        legsLast = [legsOf, s, positions]; renderLegs(legsOf, s, positions);
     }
 
     // Pernas: Compacto (padrão) = uma linha por par com LONG | SHORT, toque abre o card detalhado de UMA perna;
@@ -918,12 +921,16 @@
             <div class="ruler-legend" title="P&L da perna em cada ponto · Máx ${pnlAt(tp)} no alvo">${legend}</div>`;
         };
         const unreal = (positions || []).map(p => p.unrealized_pnl_usd).filter(isNum);
-        $('legs-sum').textContent = unreal.length ? `não realizado ${fmt.money(sum(unreal), { signed: true })}` : '';
+        // worker parado: os degraus são os do último registro dele (preço e resultado seguem ao vivo)
+        $('legs-sum').textContent = [accountHasBot() && !s.running ? 'robô parado, degraus do último registro' : '', unreal.length ? `não realizado ${fmt.money(sum(unreal), { signed: true })}` : ''].filter(Boolean).join(' · ');
+        // conta sem robô ou perna que andou desde o último registro: degrau/teto desconhecidos aparecem como "—"
+        const atTop = (l) => l.max_levels > 0 && l.level >= l.max_levels, n0 = (v) => isNum(v) ? v : '—';
+        const fill = (l) => l.max_levels > 0 && isNum(l.level) ? (l.level / l.max_levels * 100).toFixed(1) : 0;
         const draining = new Set(m.draining || []), blk = blockedCoins();
         // par fora de operação: "bloqueada" = o dono tirou na página Moedas; "drenando" = o operador tirou (Drenar)
         const outBadge = (sym) => blk.has(coinBase(sym)) ? '<span class="badge warn">bloqueada</span>' : draining.has(sym) ? '<span class="badge warn">drenando</span>' : '';
-        // Drenar/Manter (admin): um botão por par, na primeira perna renderizada dele (moeda bloqueada pelo dono não tem: quem desfaz é ele)
-        const canDrain = document.body.dataset.role === 'admin', drainSeen = new Set();
+        // Drenar/Manter (dono da conta): um botão por par, na primeira perna renderizada dele (moeda bloqueada na página Moedas não tem: desfaz-se lá)
+        const canDrain = accountHasBot() && !observer, drainSeen = new Set();
         const drainBtn = (l) => {
             if (!canDrain || blk.has(coinBase(l.symbol)) || !(l.symbol in (m.pairs || {})) || drainSeen.has(l.symbol)) return '';
             drainSeen.add(l.symbol); const dr = draining.has(l.symbol);
@@ -942,7 +949,7 @@
         const byRisk = (a, b) => rank(a) - rank(b) || pnl(a) - pnl(b);   // atenção (vermelho, amarelo) → mais negativo → aguardando
         const head = (l, pos, flag, toggle) => {
             const long = l.side === 'LONG', lev = pos && isNum(pos.leverage) ? `<span class="leg-lev">${pos.leverage}×</span>` : '';
-            const flagBadge = flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}: ${l.level}ª entrada, ${fmt.money(l.unrealized_pnl_usd, { signed: true })}</span>` : '';
+            const flagBadge = flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}: ${isNum(l.level) ? `${l.level}ª entrada, ` : ''}${fmt.money(l.unrealized_pnl_usd, { signed: true })}</span>` : '';
             return `<header class="leg-h${toggle ? ' leg-row' : ''}"${toggle ? ` role="button" tabindex="0" aria-expanded="true" data-leg="${esc(legKey(l))}" title="Toque para recolher"` : ''}>
                 <div class="leg-id"><button type="button" class="sym-btn leg-sym" data-chart="${esc(l.symbol)}">${esc(coinBase(l.symbol))}<small>USDT perp</small></button><span class="side ${long ? 'l' : 's'}">${esc(l.side)}</span>${lev}${outBadge(l.symbol)}${flagBadge}${drainBtn(l)}</div>
                 ${pos ? `<div class="leg-pnl ${cls(l.unrealized_pnl_usd)}"><b>${fmt.money(l.unrealized_pnl_usd, { signed: true })}</b><small>${isNum(pos.roe_percent) ? `retorno ${fmt.pct(pos.roe_percent, 1)}` : fmt.pct(pos.unrealized_pnl_percent)}</small></div>` : ''}
@@ -952,10 +959,10 @@
         const card = (l, toggle) => {
             const pos = posOf(l), long = l.side === 'LONG';
             if (!pos) return `<article class="leg wait">${head(l, null, '', false)}
-                <p class="leg-wait">Aguardando entrada<small>${l.level >= l.max_levels ? 'teto da escada' : `Próx. Adição @ ${away(l.next_add_price, l.next_add_pct)}`} · Alvo @ ${away(l.tp_price, l.tp_pct)}</small></p>
+                <p class="leg-wait">Aguardando entrada<small>${atTop(l) ? 'teto da escada' : `Próx. Adição @ ${away(l.next_add_price, l.next_add_pct)}`} · Alvo @ ${away(l.tp_price, l.tp_pct)}</small></p>
             </article>`;
             const age = pos.entry_time ? (Date.now() - new Date(pos.entry_time).getTime()) / 36e5 : null, flag = legFlag(l, s.last_balance);
-            const ladder = `<div class="leg-ladder"><span>Escada <b>${l.level} de ${l.max_levels}</b> ordens</span><div class="meter"><i style="width:${(l.level / l.max_levels * 100).toFixed(0)}%"></i></div><span>${l.level >= l.max_levels ? 'teto' : `Próx. Degrau @ ${away(l.next_add_price, l.next_add_pct)}`}</span></div>`;
+            const ladder = `<div class="leg-ladder"><span>Escada <b>${n0(l.level)} de ${n0(l.max_levels)}</b> ordens</span><div class="meter"><i style="width:${fill(l)}%"></i></div><span>${atTop(l) ? 'teto' : `Próx. Degrau @ ${away(l.next_add_price, l.next_add_pct)}`}</span></div>`;
             const grid = `<dl class="leg-grid">
                 ${kv('Contratos', fmt.price(l.quantity))}${kv('Valor', fmt.money(l.notional))}${kv('Margem', fmt.money(pos.margin_usd))}
                 ${kv('Média', fmt.price(l.avg_price))}${kv('Marca', fmt.price(l.mark_price))}${kv('Liquidação', liqCell(pos.liquidation_price, pos.mark_price))}
@@ -975,7 +982,7 @@
         // SHORT; degrau 3+ em dourado) + painel do par escolhido com as duas pernas, Drenar e Fechar. Compacto = resumo de
         // cada perna; Detalhado = o card completo (régua de saída e grade) das duas. Mesmos botões/handlers da Mesa.
         function orbitLegs(groups) {
-            if (!groups.length) return '<p class="empty">Nenhum par na escada (estratégia não iniciou ou nenhum par cabe na ordem base).</p>';
+            if (!groups.length) return `<p class="empty">${accountHasBot() ? 'Nenhum par na escada (estratégia não iniciou ou nenhum par cabe na ordem base).' : 'Sem posições abertas.'}</p>`;
             if (!groups.some(ls => ls[0].symbol === orbSel)) orbSel = groups[0][0].symbol;   // padrão: o par mais crítico (ordem byRisk)
             const pt = (a, r) => `${(60 + r * Math.sin(a * Math.PI / 180)).toFixed(2)} ${(60 - r * Math.cos(a * Math.PI / 180)).toFixed(2)}`;
             const seg = (a0, a1) => `M${pt(a0, 48)}A48 48 0 0 1 ${pt(a1, 48)}`;
@@ -997,7 +1004,7 @@
                 const live = ls.filter(l => posOf(l)); live.forEach(l => { tot[l.side] += pnl(l); });
                 const net = live.length ? sum(live.map(pnl)) : null, flags = live.map(l => legFlag(l, s.last_balance));
                 const worst = flags.includes('bad') ? 'bad' : flags.includes('warn') ? 'warn' : '', on = sym === orbSel;
-                const say = `${coinBase(sym)}: ${isNum(net) ? fmt.money(net, { signed: true }) : 'aguardando entrada'}; LONG degrau ${L ? L.level : 0}, SHORT degrau ${S ? S.level : 0}${worst ? `; ${worst === 'bad' ? 'risco' : 'atenção'}` : ''}`;
+                const say = `${coinBase(sym)}: ${isNum(net) ? fmt.money(net, { signed: true }) : 'aguardando entrada'}; LONG degrau ${L ? n0(L.level) : 0}, SHORT degrau ${S ? n0(S.level) : 0}${worst ? `; ${worst === 'bad' ? 'risco' : 'atenção'}` : ''}`;
                 return `<button type="button" class="orb${on ? ' sel' : ''}${worst ? ` flag-${worst}` : ''}" data-orb="${esc(sym)}" aria-pressed="${on}" aria-label="${esc(say)}">${ring(L, S)}
                     <span class="oc"><b>${esc(coinBase(sym))}</b><span class="${cls(net)}">${isNum(net) ? fmt.money(net, { signed: true }) : '—'}</span></span>
                     <span class="ol"><span>L ${pnlOf(L)}</span><span>S ${pnlOf(S)}</span></span>${worst ? `<span class="badge leg-flag ${worst}">${worst === 'bad' ? 'risco' : 'atenção'}</span>` : ''}${outBadge(sym)}</button>`;
@@ -1009,12 +1016,12 @@
                 const pos = posOf(l), flag = pos ? legFlag(l, s.last_balance) : '', long = l.side === 'LONG';
                 // P&L líquido (taker de ida e volta, calculado no /api/live) se o preço chegar no degrau / no alvo
                 const pa = (v, txt) => pos && isNum(v) ? `<span class="pa ${cls(v)}">${fmt.money(v, { signed: true })} ${txt}</span>` : '';
-                const nx = l.level >= l.max_levels ? '<span class="dim">teto da escada</span>' : `${fmt.price(l.next_add_price)} ${pctS(l.next_add_pct)}${pa(l.next_add_pnl_usd, 'se chegar')}`;
+                const nx = atTop(l) ? '<span class="dim">teto da escada</span>' : `${fmt.price(l.next_add_price)} ${pctS(l.next_add_pct)}${pa(l.next_add_pnl_usd, 'se chegar')}`;
                 return `<div class="orb-leg ${long ? 'long' : 'short'}${flag ? ` flag-${flag}` : ''}">
-                    <div class="lh"><span class="tag">${long ? 'Long' : 'Short'}</span>${pos ? `<b class="${cls(pnl(l))}">${fmt.money(pnl(l), { signed: true })}</b>` : '<small class="dim">aguardando entrada</small>'}${flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}: ${l.level}ª entrada</span>` : ''}<span class="stp">Degrau ${l.level} de ${l.max_levels}</span></div>
-                    <div class="lb" role="img" aria-label="Escada ${l.level} de ${l.max_levels}"><i style="width:${(l.level / l.max_levels * 100).toFixed(1)}%"></i></div>
+                    <div class="lh"><span class="tag">${long ? 'Long' : 'Short'}</span>${pos ? `<b class="${cls(pnl(l))}">${fmt.money(pnl(l), { signed: true })}</b>` : '<small class="dim">aguardando entrada</small>'}${flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}${isNum(l.level) ? `: ${l.level}ª entrada` : ''}</span>` : ''}<span class="stp">Degrau ${n0(l.level)} de ${n0(l.max_levels)}</span></div>
+                    <div class="lb" role="img" aria-label="Escada ${n0(l.level)} de ${n0(l.max_levels)}"><i style="width:${fill(l)}%"></i></div>
                     <dl><div><dt>Próx. degrau</dt><dd>${nx}</dd></div><div><dt>Alvo</dt><dd>${fmt.price(l.tp_price)} ${pctS(l.tp_pct)}${pa(l.tp_pnl_usd, 'no alvo')}</dd></div>${pos && isNum(pos.leverage) ? `<div><dt>Alavancagem</dt><dd>${pos.leverage}×</dd></div>` : ''}</dl>
-                    ${pos ? `<div class="la">${closeCell(pos)}</div>` : ''}</div>`;
+                    ${pos && accountHasBot() ? `<div class="la">${closeCell(pos)}</div>` : ''}</div>`;
             };
             const drain = ls.map(drainBtn).join('');
             const det = `<aside class="orb-det" aria-label="Detalhe de ${esc(coinBase(sym))}">
@@ -1023,16 +1030,16 @@
             return `<div class="orb-pos"><div class="orb-grid-w"><div class="orbs">${orbs}</div>
                 <p class="orb-key"><span><i class="k-long"></i>Degraus Long</span><span><i class="k-short"></i>Degraus Short</span><span><i class="k-hot"></i>3 degraus ou mais</span><span class="sp"></span><span>LONG <b class="${cls(tot.LONG)}">${fmt.money(tot.LONG, { signed: true })}</b></span><span>SHORT <b class="${cls(tot.SHORT)}">${fmt.money(tot.SHORT, { signed: true })}</b></span></p></div>${det}</div>`;
         }
-        const lad = (l, flag) => { let h = ''; for (let i = 1; i <= l.max_levels; i++) h += `<i${i <= l.level ? ` class="on${flag ? ' ' + flag : ''}"` : ''}></i>`; return `<span class="bk-lad" aria-hidden="true">${h}</span><em>${l.level}/${l.max_levels}</em>`; };
+        const lad = (l, flag) => { let h = ''; for (let i = 1; i <= l.max_levels; i++) h += `<i${i <= l.level ? ` class="on${flag ? ' ' + flag : ''}"` : ''}></i>`; return `<span class="bk-lad" aria-hidden="true">${h}</span><em>${n0(l.level)}/${n0(l.max_levels)}</em>`; };
         const half = (l, long) => {
             const cells = (act, nx, tp, ld, pn, leg) => { const d = leg ? ` data-leg="${esc(leg)}"` : '', c = [`<td class="bk-act">${act}</td>`, `<td class="r bk-nx"${d}>${nx}</td>`, `<td class="r bk-tp"${d}>${tp}</td>`, `<td class="bk-ld"${d}>${ld}</td>`, `<td class="r bk-pnl"${d}>${pn}</td>`]; return (long ? c : c.reverse()).join(''); };
             if (!l) return cells('', '', '', '<span class="dim">—</span>', '', '');
             const pos = posOf(l), flag = pos ? legFlag(l, s.last_balance) : '', k = legKey(l), open = legsMode === 'detailed' || legOpen === k;
-            const nx = l.level >= l.max_levels ? '<span class="dim">teto</span>' : `${fmt.price(l.next_add_price)}${pctS(l.next_add_pct)}`, tp = `${fmt.price(l.tp_price)}${pctS(l.tp_pct)}`;
+            const nx = atTop(l) ? '<span class="dim">teto</span>' : `${fmt.price(l.next_add_price)}${pctS(l.next_add_pct)}`, tp = `${fmt.price(l.tp_price)}${pctS(l.tp_pct)}`;
             const fl = flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}</span>` : '';
             if (!pos) return cells(drainBtn(l), nx, tp, `<span class="bk-wait">${lad(l, '')}</span>`, '<small class="dim">aguardando entrada</small>', '');
             return cells(`${drainBtn(l)}${closeCell(pos)}`, nx, tp,
-                `<div class="leg-row" role="button" tabindex="0" aria-expanded="${open}" data-leg="${esc(k)}" title="${open ? 'Recolher' : 'Ver régua e detalhes de'} ${esc(coinBase(l.symbol))} ${esc(l.side)}" aria-label="${esc(coinBase(l.symbol))} ${esc(l.side)}: escada ${l.level} de ${l.max_levels}">${lad(l, flag)}</div>`,
+                `<div class="leg-row" role="button" tabindex="0" aria-expanded="${open}" data-leg="${esc(k)}" title="${open ? 'Recolher' : 'Ver régua e detalhes de'} ${esc(coinBase(l.symbol))} ${esc(l.side)}" aria-label="${esc(coinBase(l.symbol))} ${esc(l.side)}: escada ${n0(l.level)} de ${n0(l.max_levels)}">${lad(l, flag)}</div>`,
                 `<b class="${cls(l.unrealized_pnl_usd)}">${fmt.money(l.unrealized_pnl_usd, { signed: true })}</b>${fl}`, k);
         };
         const legs = (m.legs || []).slice().sort(byRisk), list = $('mg-list');
@@ -1058,7 +1065,7 @@
             <tr><th><span class="sr-only">Ações</span></th><th class="r">Próx. degrau</th><th class="r">Alvo</th><th>Escada</th><th class="r">P&amp;L</th><th class="bk-pair">Preço</th><th class="r">P&amp;L</th><th>Escada</th><th class="r">Alvo</th><th class="r">Próx. degrau</th><th><span class="sr-only">Ações</span></th></tr></thead>
             <tbody>${rows.join('')}</tbody>
             <tfoot><tr><td colspan="5" class="r">LONG <b class="${cls(tot.LONG)}">${fmt.money(tot.LONG, { signed: true })}</b></td><td class="bk-pair"></td><td colspan="5">SHORT <b class="${cls(tot.SHORT)}">${fmt.money(tot.SHORT, { signed: true })}</b></td></tr></tfoot></table>`
-            : '<p class="empty">Nenhum par na escada (estratégia não iniciou ou nenhum par cabe na ordem base).</p>';
+            : `<p class="empty">${accountHasBot() ? 'Nenhum par na escada (estratégia não iniciou ou nenhum par cabe na ordem base).' : 'Sem posições abertas.'}</p>`;
     }
 
     // ───────── Anel da carteira ─────────
@@ -1657,7 +1664,7 @@
         renderForwardTest(ft);
         renderPerf(ft);
         for (const sym of closing) if (!pos.some(p => p.symbol === sym)) closing.delete(sym);   // símbolo já saiu: libera o botão numa reentrada
-        renderMartingale(l.martingale, s, pos, l.sheet);
+        renderMartingale(l.martingale, s, pos, l.sheet, l.ladder);
         renderMarketPairs(l);
         renderEngine(e, pos);
         renderHealth(h, s);
@@ -2431,7 +2438,7 @@
         renderHold(((state.live || {}).positions) || []);
         const b = Array.from($('hold-table').querySelectorAll('tr[data-hold]')).find(r => r.dataset.hold === k); if (b) b.querySelector('.hold-tgl').focus({ preventScroll: true });
     });
-    // Drenar/Manter (admin, card das escadas): POST /api/control/drain com CSRF; o snapshot seguinte traz `draining` atualizado
+    // Drenar/Manter (dono da conta, card das escadas): POST /api/control/drain com CSRF; o snapshot seguinte traz `draining` atualizado
     $('mg-list').addEventListener('click', async (e) => {
         const btn = e.target.closest('[data-drain]'); if (!btn) return;
         const sym = btn.dataset.drain, on = btn.dataset.on === '1';

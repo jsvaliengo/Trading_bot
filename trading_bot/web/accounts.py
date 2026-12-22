@@ -18,7 +18,7 @@ import os
 import threading
 import time
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from flask import Flask, current_app, jsonify, request
 
@@ -263,6 +263,7 @@ class WorkerAccount(ReadOnlyAccount):
             if ack is not None:
                 if not ack.get("ok"):
                     raise RuntimeError(str(ack.get("error") or "o worker recusou o comando"))
+                self._state_at = float("-inf")   # o worker já gravou o efeito: a próxima leitura não usa o cache
                 return
             if time.monotonic() >= deadline:
                 raise TimeoutError(f"o worker da conta não respondeu em {ACK_TIMEOUT_S:.0f} s (comando {cmd} fica na fila)")
@@ -274,6 +275,11 @@ class WorkerAccount(ReadOnlyAccount):
     def close_position_manual(self, symbol: str, reason: str = "Manual (dashboard)", side: Optional[str] = None) -> bool:
         self._command("close_position", symbol=symbol, side=side, reason=reason)
         return True
+
+    def drain_pair(self, symbol: str, on: bool) -> List[str]:
+        """Drenar/Manter no worker (validação e save do lado de lá); devolve os pares drenando."""
+        self._command("drain" if on else "undrain", symbol=symbol)
+        return list((self._state.get("martingale_view") or {}).get("draining") or [])
 
 
 def _owned(store, account_id: int) -> Optional[Dict[str, Any]]:
