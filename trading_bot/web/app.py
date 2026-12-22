@@ -22,6 +22,7 @@ from flask import Flask, Response, abort, jsonify, redirect, render_template, re
 from flask_socketio import SocketIO, emit
 
 from ..core.config import config, exchange_label
+from ..core.martingale import set_pair_drain
 from . import accounts, asaas, assistant_routes, auth, credits, forward_test, klines, twofa, users, webpush, worker_supervisor
 from .auth import login_required
 from .data import (_deploy_info, collect_forward_test, collect_history, collect_live, collect_martingale, collect_positions,
@@ -682,30 +683,31 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         return jsonify({"ok": True, "reason": reason})
 
     @app.route("/api/control/drain", methods=["POST"])
-    @auth.admin_required
+    @login_required
     def drain():
         """Drenar/Manter um par do martingale pelo painel (mesmo efeito do /drain do Telegram): JSON {symbol, on}.
-        Persiste na hora em `martingale_drain_pairs` do bot_state; só admin e com CSRF (POST JSON do painel)."""
+        Persiste na hora em `martingale_drain_pairs` do bot_state; só o dono da conta e com CSRF (POST JSON do painel).
+        Conta com worker: comando no control.json, aplicado e validado pelo worker (ack)."""
         if not auth.csrf_ok():
             return jsonify({"ok": False, "error": "Sessão expirada, recarregue a página."}), 400
         bot = account_bot(control=True)
-        runner = getattr(bot, "martingale", None)
-        if runner is None or not hasattr(runner, "drain"):
-            return jsonify({"ok": False, "error": "martingale não ativo nesta conta"}), 409
         payload = request.get_json(silent=True) or {}
         symbol = str(payload.get("symbol") or "").upper()
-        if symbol not in runner.pairs:
-            return jsonify({"ok": False, "error": "símbolo não é um par ativo do martingale"}), 400
         on = bool(payload.get("on"))
-        if not on and symbol in (config.PAIR_BLACKLIST or []):
-            return jsonify({"ok": False, "error": f"{symbol} está na blacklist da plataforma: não sai da drenagem"}), 400
-        (runner.drain.add if on else runner.drain.discard)(symbol)
         try:
-            bot.save_state()
-        except Exception as exc:
-            logger.warning(f"⚠️ Falha ao salvar estado após drain via dashboard: {exc}")
-        runner._announce(f"{symbol} {'entrou na' if on else 'saiu da'} drenagem (dashboard)")
-        return jsonify({"ok": True, "symbol": symbol, "on": on, "draining": sorted(runner.drain)})
+            if isinstance(bot, accounts.WorkerAccount):
+                if symbol not in bot.martingale_legs:   # nem enfileira: o worker recusaria
+                    raise ValueError("símbolo não é um par ativo do martingale")
+                draining = bot.drain_pair(symbol, on)
+            else:
+                draining = set_pair_drain(bot, symbol, on, "dashboard")
+        except LookupError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 409
+        except TimeoutError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 504
+        except (ValueError, RuntimeError) as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+        return jsonify({"ok": True, "symbol": symbol, "on": on, "draining": draining})
 
     @app.route("/api/positions/<symbol>/close", methods=["POST"])
     @login_required

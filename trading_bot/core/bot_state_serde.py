@@ -170,6 +170,11 @@ class BotStatePersistence:
             'martingale_legs': (
                 bot.martingale.snapshot()["pairs"] if getattr(bot, 'martingale', None) is not None else None
             ),
+            # resto do snapshot (params em uso, base, pico, drenagem): o painel monta a escada da conta com worker daqui
+            'martingale_view': (
+                {k: v for k, v in bot.martingale.snapshot().items() if k != "pairs"}
+                if getattr(bot, 'martingale', None) is not None else None
+            ),
             # conjunto atual de pares (seleção automática pelo ranking): prevalece sobre a env no boot
             'martingale_pairs': (
                 list(bot.martingale.pairs) if getattr(bot, 'martingale', None) is not None else None

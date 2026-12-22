@@ -9,7 +9,7 @@ Serve para mexer no visual (templates/dashboard.html, static/css, static/js) e r
 bot em si não roda no Windows (usa fcntl), mas o Flask do dashboard roda em qualquer sistema.
 
 Logins (senha = usuário):
-    cliente  conta DEMO com worker e 21 posições em hedge, sem snapshot do martingale: a tela que um cliente vê
+    cliente  conta DEMO com worker e 21 posições em hedge (escada lida do bot_state do worker): a tela que um cliente vê
     real     conta REAL só leitura com o extrato e a PTAX de ~200 dias guardados: a página Relatório Impostos preenchida
     demo     admin; conta 1 = martingale deste processo (anel, pernas, controle rápido) + a conta do cliente como observador
 
@@ -369,7 +369,7 @@ def main() -> None:
     app, socketio = create_app(bot)
     store = app.config["PLATFORM"]
 
-    # ── conta 2 (usuário "cliente"): worker em conta DEMO, 21 pernas, sem snapshot do martingale ──
+    # ── conta 2 (usuário "cliente"): worker em conta DEMO, 21 pernas, escada no bot_state ──
     legs2 = make_legs(random.Random(3), [s for s, _, _ in COINS])
     ex2 = FakeExchange(legs2, wallet=9980.0, seed=5)
     acc_mod.exchange_client = lambda exchange, creds, environment="demo", runtime_dir=None: ex2
@@ -386,7 +386,11 @@ def main() -> None:
     with open(os.path.join(wdir, "bot_state.demo.json"), "w", encoding="utf-8") as fh:
         json.dump({"paused": False, "initial_capital": 9500.0, "total_pnl": 480.0, "closed_trades_count": 0, "martingale_peak_equity": 10970.45,
                    "start_time": (datetime.now(timezone.utc) - timedelta(days=9)).isoformat(),
-                   "martingale_legs": {s: {sd: {"level": legs2[f"{s}_{sd}"]["level"], "qty": legs2[f"{s}_{sd}"]["qty"]}
+                   # como o worker grava: params em uso (os do runner acima) + nível/último fill por perna
+                   "martingale_view": {**{k: v for k, v in runner.snapshot().items() if k != "pairs"}, "draining": [], "peak_equity": 10970.45},
+                   "martingale_pairs": [s for s, _, _ in COINS],   # sem isto o painel abre o aviso da moeda inicial
+                   "martingale_legs": {s: {sd: {"level": legs2[f"{s}_{sd}"]["level"], "qty": legs2[f"{s}_{sd}"]["qty"],
+                                                "last_fill": legs2[f"{s}_{sd}"]["entry"], "avg": legs2[f"{s}_{sd}"]["entry"]}
                                            for sd in ("LONG", "SHORT") if f"{s}_{sd}" in legs2} for s, _, _ in COINS},
                    "known_positions": {k: {"symbol": v["symbol"], "side": v["side"], "entry_price": v["entry"], "quantity": v["qty"],
                                            "entry_time": v["opened"].isoformat(), "strategy_name": "martingale_hedge",

@@ -39,7 +39,7 @@ from .trade_ledger import TradeLedger
 from .trade_store import trading_day, trading_day_start
 from .trade_store import TradeStore
 from .donchian import STRATEGY_TYPE as DONCHIAN, DonchianRunner
-from .martingale import STRATEGY_TYPE as MARTINGALE, MartingaleRunner
+from .martingale import STRATEGY_TYPE as MARTINGALE, MartingaleRunner, set_pair_drain
 from ..ai.consultive_engine import ConsultiveEngine
 from ..observability.log_redaction import install_on_root_handlers
 from ..execution import ExecutionEngine
@@ -4810,7 +4810,7 @@ class TradingBot:
 
     def _apply_control_file(self) -> None:
         """Aplica RUNTIME_DIR/control.json (escrito pelo dashboard pro worker da conta): pausa,
-        crédito (new_cycles) e comandos close_all/close_position, com ack em control_ack.json.
+        crédito (new_cycles) e comandos close_all/close_position/drain/undrain, com ack em control_ack.json.
         `paused` e os comandos são consumidos do arquivo (stop de portfólio/kill switch pausam
         sem o arquivo religar no ciclo seguinte); new_cycles fica. Nunca levanta pro loop."""
         from .control_file import consume_commands, read_control, write_ack
@@ -4842,6 +4842,8 @@ class TradingBot:
                 try:
                     if cmd["cmd"] == "close_all":
                         self._close_all_positions_daily_target(cmd["reason"])
+                    elif cmd["cmd"] in ("drain", "undrain"):
+                        set_pair_drain(self, cmd["symbol"], cmd["cmd"] == "drain", "dashboard")
                     else:
                         self.close_position_manual(cmd["symbol"], cmd["reason"], cmd["side"])
                 except Exception as exc:

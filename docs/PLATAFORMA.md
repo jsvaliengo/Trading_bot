@@ -141,7 +141,7 @@ imprime o env com os segredos mascarados e sai sem importar o bot. Não subir na
 **Feito (PR 2): canal de controle `control.json`.** O dashboard escreve `runtime/accounts/N/control.json`
 (`trading_bot/core/control_file.py: write_control`); o worker lê a cada ciclo do monitor
 (`TradingBot._apply_control_file`, só com `TRADING_BOT_CONTROL_FILE_ENABLED=true` — a conta 1 nunca lê).
-Formato: `{"paused": bool, "new_cycles": bool, "commands": [{"id", "cmd": "close_all"|"close_position",
+Formato: `{"paused": bool, "new_cycles": bool, "commands": [{"id", "cmd": "close_all"|"close_position"|"drain"|"undrain",
 "symbol", "side", "reason"}]}`. `paused` e os comandos são consumidos (somem do arquivo depois de
 aplicados; assim o stop de portfólio/kill switch pausam sem o arquivo religar); cada comando ganha um ack
 `{"id", "ok", "error", "at"}` em `control_ack.json`. `new_cycles` é estado e fica: `false` = conta
@@ -200,7 +200,9 @@ Estado (`paused`, posições, capital inicial, pico, contadores, `start_time`) v
 do diretório (releitura a cada 2 s); trades/P&L/calendário/ranking do `trades.*.db` do worker (mesmo
 `TradeStore` da conta 1, aberto no processo do dashboard — SQLite em WAL aceita o leitor); saldo, mark price e
 extrato continuam vindo da Bitget com as chaves da conta, como na só-leitura. `running` = log
-`trading_bot.*.log` do worker escrito há < 5 min. Controles: Pausar/Retomar escrevem `paused` no `control.json`
+`trading_bot.*.log` do worker escrito há < 5 min. Escada do card Posições abertas: `ladder` no `/api/live`, montada por
+`core/martingale.build_ladder` (a mesma da conta 1) com `martingale_view` + `martingale_legs` do `bot_state` (gravados a cada
+mudança de nível) e as posições da corretora; conta só leitura recebe as posições com degrau e alvo "—". Controles: Pausar/Retomar escrevem `paused` no `control.json`
 (merge; `new_cycles` preservado) e voltam na hora — o worker aplica no ciclo seguinte e agora salva o state
 imediatamente (o payload do state ganhou a chave `paused`), então o painel reflete a pausa em segundos; Fechar
 posição / Fechar tudo acrescentam um comando com id e esperam o ack em `control_ack.json` por até 15 s
@@ -550,7 +552,7 @@ bloquear **nesta conta** (regra do robô em `docs/MARTINGALE_HEDGE.md`, "Moedas 
   moedas que entrarem depois. O robô não abre ciclos novos."; moeda nova aparece desmarcada); liberar qualquer moeda (uma
   ou **Liberar todas**) desliga a marca e grava a lista explícita; **Desfazer** volta ao salvo, marca incluída.
 - **Onde mais aparece**: selo "bloqueada" nas posições do Início (tabela, pernas e anel) e moeda riscada na lista da
-  página Estratégia. O botão Drenar/Manter do admin some na moeda bloqueada pelo dono (quem desfaz é ele).
+  página Estratégia. O botão Drenar/Manter some na moeda bloqueada na página Moedas (desfaz-se lá).
 
 ## 10. Extrato guardado e PTAX — base do Relatório Impostos
 

@@ -875,6 +875,34 @@ def test_ladder_exposes_next_add_tp_and_portfolio_stop(monkeypatch):
     assert all(leg["avg_price"] is None and leg["level"] == lvl for leg, lvl in zip(empty["legs"], (3, 1)))
 
 
+def test_worker_state_rebuilds_the_same_ladder_and_is_saved_on_level_change(monkeypatch):
+    """O painel da conta com worker monta a escada só com o bot_state (JSON): igual à do runner, e o state é gravado
+    quando uma perna muda de nível, não a cada tick."""
+    import json
+    from trading_bot.core.bot_state_serde import BotStatePersistence
+    ex = _Ex(price=100.0, balance=300.0, min_notional=1.0)
+    bot = _bot(ex)
+    r = bot.martingale = mg.MartingaleRunner(bot)
+    assert r.start()
+    bot.save_state = MagicMock()
+    r.tick()
+    r.tick()
+    assert bot.save_state.call_count == 1                        # abriu as bases; o 2º tick não mudou nada
+    ex.price = 98.4                                              # 1ª adição da LONG (passo 1,5%)
+    monkeypatch.setattr(config, "MARTINGALE_MIN_ADD_INTERVAL_SECONDS", 0)
+    r.tick()
+    assert r.pairs["ADAUSDT"].legs["LONG"].level == 2 and bot.save_state.call_count == 2
+    state = json.loads(json.dumps({"martingale_view": {k: v for k, v in r.snapshot().items() if k != "pairs"},
+                                   "martingale_legs": r.snapshot()["pairs"]}))
+    positions = [{"symbol": p["symbol"], "side": p["side"], "entry_price": p["entry_price"], "quantity": p["quantity"],
+                  "mark_price": 98.4, "unrealized_pnl_usd": -0.1} for p in ex.positions]
+    assert mg.build_ladder({**state["martingale_view"], "pairs": state["martingale_legs"]}, positions, 300.0) == r.ladder(positions, 300.0)
+    assert BotStatePersistence(bot).build_payload()["martingale_view"]["params"]["taker_rate"] > 0
+    bot.save_state.side_effect = OSError("disco cheio")          # falha ao gravar não derruba o tick
+    ex.price = 110.0
+    r.tick()
+
+
 def test_leg_pnl_at_nets_round_trip_taker_long_and_short():
     # média 100, 0,5 moeda, taker 0,06%: empate LONG 100,12 / SHORT 99,88
     assert mg.leg_pnl_at(101.0, 100.0, 0.5, "LONG", 0.0006) == pytest.approx(0.44)      # alvo acima: (101 − 100,12) × 0,5

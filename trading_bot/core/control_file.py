@@ -5,7 +5,7 @@ ciclo do monitor (bot._apply_control_file), aplica e responde em `control_ack.js
 
 Formato do control.json:
     {"paused": bool, "new_cycles": bool, "defensive": bool,
-     "commands": [{"id": str, "cmd": "close_all"|"close_position", "symbol": str|None,
+     "commands": [{"id": str, "cmd": "close_all"|"close_position"|"drain"|"undrain", "symbol": str|None,
                    "side": str|None, "reason": str}]}
 
 `paused`, `defensive` (freio de mercado manual) e os comandos são consumidos pelo worker (somem do arquivo depois de aplicados);
@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 CONTROL_FILE = "control.json"
 ACK_FILE = "control_ack.json"
-COMMANDS = ("close_all", "close_position")
+COMMANDS = ("close_all", "close_position", "drain", "undrain")
 ACK_KEEP = 50          # acks guardados no arquivo (o dashboard procura o seu por id)
 
 _warned: Dict[str, str] = {}   # path → conteúdo inválido já avisado (1 warning por conteúdo, não por ciclo)

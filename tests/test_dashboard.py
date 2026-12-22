@@ -717,7 +717,7 @@ def test_martingale_dashboard_is_ring_legs_sheet_pnl_health():
     # Equity/Não realizado/Realizado hoje somem em qualquer conta (duplicam os KPIs do topo); stop só com martingale
     # posições têm um lugar só: escadas (#legs-card) com martingale, tabela agrupada (#hold-card) sem; a lista #pos-card saiu.
     # O anel de alocação vale para qualquer conta com posição (renderRing decide), não só com martingale.
-    assert "$('ft-card').hidden = $('hold-card').hidden = $('rdist-row').hidden = !!m; $('legs-card').hidden = $('tile-stop').hidden = !m;" in js
+    assert "$('hold-card').hidden = !!legsOf; $('legs-card').hidden = !legsOf;" in js and "$('tile-stop').hidden = !m;" in js
     assert 'id="pos-card"' not in html and "function renderPositions(" not in js and "$('ring-card').hidden = !m && !list.length;" in js
     assert "$('tile-equity').hidden = $('tile-unreal').hidden = $('tile-today').hidden = true;" in js
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
@@ -1193,14 +1193,15 @@ def test_drain_route_admin_csrf_symbol_and_persist():
     assert bot.martingale.drain == {"ADAUSDT"}
 
 
-def test_drain_route_non_admin_403_and_no_runner_409():
+def test_drain_route_only_owner_and_no_runner_409():
     from trading_bot.web.app import create_app
     bot = _drain_bot()
     app, _ = create_app(bot)
     app.config["PLATFORM"].create_user("maria", "senha-forte")
     maria = app.test_client()
     _login(maria, user="maria", pw="senha-forte")
-    assert _post(maria, "/api/control/drain", {"symbol": "ADAUSDT", "on": True}).status_code == 403
+    assert _post(maria, "/api/control/drain?account=1", {"symbol": "ADAUSDT", "on": True}).status_code == 404   # conta alheia é invisível
+    assert app.test_client().post("/api/control/drain", json={"symbol": "ADAUSDT", "on": True}).status_code == 401
     assert bot.martingale.drain == {"BNBUSDT"}
     del bot.martingale   # conta sem martingale (ex.: Donchian) → 409
     admin = app.test_client()
@@ -1227,10 +1228,10 @@ def test_overview_tables_have_filters_sort_and_drain_button():
     assert [m for m in re.findall(r'data-sort="([^"]+)"', watch)] == ["symbol", "last", "change", "star"]
     maria = app.test_client()
     _login(maria, user="maria", pw="senha-forte")
-    assert 'data-role="admin"' in html and 'data-role="admin"' not in maria.get("/").data.decode()   # botão Drenar só pro admin
+    assert 'data-role="admin"' in html and 'data-role="admin"' not in maria.get("/").data.decode()
     js = client.get("/static/js/main.js").data.decode()
     legs_js = js.split("function renderLegs(")[1].split("// ───────── Anel da carteira")[0]
-    assert "const canDrain = document.body.dataset.role === 'admin'" in legs_js and "data-drain=" in legs_js
+    assert "const canDrain = accountHasBot() && !observer" in legs_js and "data-drain=" in legs_js
     assert "$('mg-list').addEventListener('click', async (e) => {\n        const btn = e.target.closest('[data-drain]')" in js
     assert js.count("function tableView(") == 1 and "tableView('hold'" in js and "tableView('watch'" in js
     assert "data-drain=" in js and "'/api/control/drain'" in js and "confirm(on ?" in js and "'Manter' : 'Drenar'" in js
@@ -3705,11 +3706,87 @@ def test_kpi_row_and_credits_tile_in_worker_account_without_martingale(monkeypat
     assert [p["symbol"] for p in live["positions"]] == ["ADAUSDT"]
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     mg = js.split("function renderMartingale(")[1].split("\n    }\n")[0]
-    assert mg.index("rc.appendChild(st)") < mg.index("pageEmpties();") < mg.index("if (!m) return;")   # linha de KPIs antes do early return
+    assert mg.index("rc.appendChild(st)") < mg.index("pageEmpties();") < mg.index("if (!legsOf) return;")   # linha de KPIs antes do early return
     assert "$('tile-stop').hidden = !m" in mg
     ap = js.split("const activePairs = ")[1].split("\n")[0]
     assert "l.martingale && l.martingale.pairs" in ap and "(l.positions || []).map(p => p.symbol)" in ap
     assert "t.hidden = !c || c.level === 'exempt'; if (t.hidden) return;" in js   # tile Créditos só p/ conta que consome crédito (worker inclusive); isenta oculta
+
+
+def _worker_view(**params):
+    return {"base_notional": 5.0, "peak_equity": 160.0, "draining": [],
+            "params": {"step_percent": 1.0, "multiplier": 2.0, "tp_percent": 2.0, "max_levels": 9, "portfolio_stop_percent": 20.0,
+                       "double_first": False, "stop_loss_usdt": 0.0, "taker_rate": 0.0006, **params}}
+
+
+def _edit_state(d, **fields):
+    import json
+    p = d / "bot_state.prod.mainnet.json"
+    p.write_text(json.dumps({**json.loads(p.read_text()), **fields}))
+
+
+def test_live_ladder_for_worker_old_state_stale_leg_and_readonly(monkeypatch, tmp_path):
+    """Card Posições abertas em conta fora do processo: `ladder` com a conta do runner a partir do bot_state do worker;
+    state antigo, perna que andou ou conta só leitura mostram a posição com degrau/alvo None. `martingale` segue None."""
+    from trading_bot.web import accounts as acc_mod
+    app, client, aid, plain, d, made = _worker_account(monkeypatch, tmp_path)
+    monkeypatch.setattr(acc_mod, "STATE_TTL_S", 0.0)
+    url = f"/api/live?account={aid}"
+    assert client.get(url).get_json()["ladder"] is None               # outra estratégia: tabela agrupada, como antes
+    monkeypatch.setattr(global_config, "STRATEGY", "martingale_hedge")
+    legs = lambda live: {row["side"]: row for row in live["ladder"]["legs"]}   # noqa: E731
+    old = client.get(url).get_json()                                  # state antigo, sem martingale_view
+    assert old["martingale"] is None and legs(old)["LONG"]["quantity"] and legs(old)["LONG"]["tp_price"] is None
+    live_qty = legs(old)["LONG"]["quantity"]
+    saved = {"ADAUSDT": {"LONG": {"level": 3, "last_fill": 0.49, "qty": live_qty}, "SHORT": {"level": 0, "last_fill": 0.0, "qty": 0.0}}}
+    _edit_state(d, martingale_view=_worker_view(), martingale_legs=saved)
+    live = client.get(url).get_json()
+    long, short = legs(live)["LONG"], legs(live)["SHORT"]
+    assert live["martingale"] is None and (long["level"], long["max_levels"]) == (3, 9) and long["mark_price"] == 0.51
+    assert long["next_add_price"] == pytest.approx(0.49 * 0.99) and long["tp_price"] == pytest.approx(long["avg_price"] * 1.02)
+    assert long["tp_pnl_usd"] > 0 > long["next_add_pnl_usd"] and short["quantity"] is None and short["level"] == 0
+    saved["ADAUSDT"]["LONG"]["qty"] = live_qty / 2                     # adição depois do último save: degrau salvo não vale
+    _edit_state(d, martingale_legs=saved)
+    moved = legs(client.get(url).get_json())["LONG"]
+    assert moved["level"] is None and moved["next_add_price"] is None and moved["tp_price"] == pytest.approx(long["tp_price"])
+    _edit_state(d, martingale_view={"params": {"tp_percent": "x"}})    # snapshot ilegível não derruba o /api/live
+    broken = legs(client.get(url).get_json())["LONG"]
+    assert broken["quantity"] and broken["tp_price"] is None
+    ro = client.get(f"/api/live?account={plain}").get_json()
+    assert ro["martingale"] is None and [(r["symbol"], r["side"], r["level"], r["tp_price"]) for r in ro["ladder"]["legs"]] == [("ADAUSDT", "LONG", None, None)]
+
+
+def test_drain_route_on_worker_account(monkeypatch, tmp_path):
+    """Dono (não admin) drena na conta com worker: vira comando no control.json; par fora da escada nem enfileira;
+    recusa do worker → 400; sem resposta → 504; admin em conta alheia → 403; conta sem robô → 409; sem CSRF → 400."""
+    from trading_bot.web import accounts as acc_mod
+    app, maria, aid, plain, d, _ = _worker_account(monkeypatch, tmp_path)
+    url, body = f"/api/control/drain?account={aid}", {"symbol": "adausdt", "on": True}
+    sent = []
+
+    def worker(answer):
+        def append(runtime_dir, cmd, **kw):
+            sent.append((runtime_dir, cmd, kw))
+            return "x"
+        monkeypatch.setattr(acc_mod.control_file, "append_command", append)
+        monkeypatch.setattr(acc_mod.control_file, "find_ack", lambda *a: answer)
+    worker({"id": "x", "ok": True, "error": ""})
+    _edit_state(d, martingale_view={**_worker_view(), "draining": ["ADAUSDT"]})
+    assert _post(maria, url, body).get_json() == {"ok": True, "symbol": "ADAUSDT", "on": True, "draining": ["ADAUSDT"]}
+    assert _post(maria, url, {"symbol": "ADAUSDT", "on": False}).status_code == 200
+    assert sent == [(str(d), "drain", {"symbol": "ADAUSDT"}), (str(d), "undrain", {"symbol": "ADAUSDT"})]
+    assert _post(maria, url, {"symbol": "XRPUSDT", "on": True}).status_code == 400
+    assert maria.post(url, json=body).status_code == 400                                     # sem CSRF
+    assert _post(maria, f"/api/control/drain?account={plain}", body).status_code == 409
+    admin = app.test_client()
+    _login(admin)
+    assert _post(admin, url, body).status_code == 403 and len(sent) == 2
+    worker({"id": "x", "ok": False, "error": "ADAUSDT está na blacklist"})
+    r = _post(maria, url, {"symbol": "ADAUSDT", "on": False})
+    assert r.status_code == 400 and "blacklist" in r.get_json()["error"]
+    monkeypatch.setattr(acc_mod, "ACK_TIMEOUT_S", 0.0)
+    worker(None)
+    assert _post(maria, url, body).status_code == 504
 
 
 def test_admin_clients_endpoint_one_row_per_account_and_user_403(monkeypatch, tmp_path):
