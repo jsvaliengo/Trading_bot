@@ -2969,6 +2969,63 @@ def test_binance_summary_is_cached_per_account_and_rate_limits_failures(monkeypa
     assert calls["a"] == 2 and id(b) not in dash._binance_cache   # entradas velhas são descartadas
 
 
+def test_burst_of_live_polls_hits_exchange_once_per_account(monkeypatch):
+    """Rajada de /api/live (celular acordando, 22/12/26): N threads com cache frio = 1 chamada por endpoint na corretora,
+    não N (eram 429 e "Connection pool is full", que também derrubavam o tick do monitor)."""
+    import threading
+    import time as _time
+    from trading_bot.web import data as dash
+    monkeypatch.setattr(global_config, "PNL_SINCE_UTC", "", raising=False)
+    calls = {"daily": 0, "info": 0, "income": 0}
+
+    def slow(name, value):
+        def f(**kw):
+            calls[name] += 1
+            _time.sleep(0.05)   # janela para as outras threads chegarem com o cache ainda frio
+            return value
+        return f
+    ex = SimpleNamespace(get_daily_pnl_from_binance=slow("daily", {"total": 1.0}),
+                         get_account_info=slow("info", {"wallet_balance": 10.0, "unrealized_pnl": 0.0}),
+                         get_income_history=slow("income", [_inc(1_500, "REALIZED_PNL", 2.0)]))
+    dash._binance_cache.clear()
+    dash._income_cache.clear()
+    start, results = threading.Barrier(20), []
+
+    def poll():
+        start.wait()
+        results.append((dash._binance_summary(ex, None)["wallet_balance"], dash.income_since(ex, 1_000)))
+    threads = [threading.Thread(target=poll) for _ in range(20)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert calls == {"daily": 1, "info": 1, "income": 1}
+    assert len(results) == 20 and all(w == 10.0 and rows and rows[0]["value"] == 2.0 for w, rows in results)
+
+
+def test_failed_account_fetch_is_not_shown_or_cached_as_zero_balance(monkeypatch):
+    """Client devolve zeros + `error` quando a Bitget falha: o painel trata como falha (cai no último saldo conhecido do
+    bot, gap mínimo de 5 s), não como saldo $0 cacheado por 15 s."""
+    from trading_bot.infra.bitget_client import BitgetConnection
+    from trading_bot.web import data as dash
+    from trading_bot.web import pnl_report
+    conn = BitgetConnection.__new__(BitgetConnection)
+    conn._fetch_account = lambda: (_ for _ in ()).throw(RuntimeError("429 Too Many Requests"))
+    info = conn.get_account_info()
+    assert info["wallet_balance"] == 0 and "429" in info["error"]   # trading segue recebendo zeros como antes
+    ex = SimpleNamespace(get_daily_pnl_from_binance=lambda: {"total": 1.0}, get_account_info=conn.get_account_info)
+    t = [1000.0]
+    monkeypatch.setattr(dash.time, "monotonic", lambda: t[0])
+    dash._binance_cache.clear()
+    b = dash._binance_summary(ex, None)
+    assert "wallet_balance" not in b and "available" not in b and dash._binance_cache[id(ex)]["ok"] is False
+    assert pnl_report._account(ex)["ok"] is False
+    monkeypatch.setattr(global_config, "SIMULATED_BALANCE_USD", 0.0, raising=False)
+    bot = _make_bot(last_known_balance=77.0)
+    bot.exchange = ex
+    t[0] += 1   # ainda no gap: o card mostra o último saldo do bot, não $0
+    assert dashboard_data.collect_summary(bot)["last_balance"] == 77.0
+
 def test_platform_store_reads_are_thread_safe(tmp_path):
     """Flask atende em threads com UMA conexão sqlite: leituras paralelas sem lock devolviam None (401 aleatório)."""
     import threading
