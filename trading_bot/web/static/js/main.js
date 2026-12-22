@@ -447,6 +447,7 @@
         const pause = $('ctl-pause'), resume = $('ctl-resume');
         pause.disabled = !!s.paused; resume.disabled = !s.paused; pause.classList.toggle('on', !s.paused); resume.classList.toggle('on', !!s.paused);
         pause.classList.toggle('now', !!s.paused); resume.classList.toggle('now', run && !brk.active);
+        $('ctl-def-tag').hidden = !brk.active;   // só na visão Simples, que não tem o botão do modo defensivo
         resume.textContent = ORBITA && run ? 'Funcionando' : 'Retomar';
         resume.title = !ORBITA ? '' : run ? 'O robô está funcionando' : 'Retomar: volta a abrir operações';
     }
