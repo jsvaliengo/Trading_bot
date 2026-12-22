@@ -1768,18 +1768,24 @@
     // ───────── Conexão ─────────
     const pollInterval = (parseInt(document.body.dataset.pollInterval, 10) || 5) * 1000;
     const HISTORY_INTERVAL = 120 * 1000;
-    let pollTimer = null, socket = null, conn = 'connecting';
-    async function pollOnce() { try { const r = await fetch('/api/live', { credentials: 'include' }); if (!r.ok) throw new Error('HTTP ' + r.status); applyLive(await r.json()); } catch (e) { console.warn('Poll falhou:', e); setConn('down'); } }
+    let polling = false, socket = null, conn = 'connecting';
+    // 1 poll por vez, com timeout e nada com a aba escondida: o celular acordando despejava ~50 /api/live presos (22/12/26)
+    async function pollOnce() {
+        if (polling || document.hidden) return;
+        polling = true;
+        const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 10000);
+        try { const r = await fetch('/api/live', { credentials: 'include', signal: ctl.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); applyLive(await r.json()); } catch (e) { console.warn('Poll falhou:', e); setConn('down'); } finally { clearTimeout(t); polling = false; }
+    }
     setTimeout(() => document.body.classList.add('loaded'), 6000);   // sem resposta nenhuma: volta ao "—" em vez de brilhar para sempre
-    function startPolling() { if (pollTimer) return; pollOnce(); pollTimer = setInterval(pollOnce, pollInterval); }
-    function stopPolling() { if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
+    function startPolling() { pollOnce(); }   // a repetição é o contador de 1 s abaixo (reqRefresh): um poller só
     const connLabel = () => conn === 'connected' ? 'Ao vivo' : conn === 'polling' ? 'polling' : conn === 'down' ? 'Sem resposta' : 'conectando';
     function setConn(st) { conn = st; }
 
     const REFRESH = Math.max(1, Math.round(pollInterval / 1000));
     let left = REFRESH;
     function resetCountdown() { left = REFRESH; }
-    function reqRefresh() { if (socket && socket.connected) socket.emit('request_snapshot'); else pollOnce(); }
+    function reqRefresh() { if (document.hidden) return; if (socket && socket.connected) socket.emit('request_snapshot'); else pollOnce(); }
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { reqRefresh(); resetCountdown(); } });
     setInterval(() => { left -= 1; if (left <= 0) { reqRefresh(); left = REFRESH; } if (state.live) renderNext(); }, 1000);
     setInterval(fetchHistory, HISTORY_INTERVAL);
 
@@ -3322,7 +3328,7 @@
     // socket só na conta do bot deste processo: o `snapshot` é broadcast dele e sobrescreveria o polling de outra conta
     if (typeof io !== 'undefined' && accountIsProc()) {
         socket = io({ transports: ['polling', 'websocket'], reconnectionDelayMax: 10000 });
-        socket.on('connect', () => { setConn('connected'); stopPolling(); socket.emit('request_snapshot'); });
+        socket.on('connect', () => { setConn('connected'); socket.emit('request_snapshot'); });
         socket.on('disconnect', () => { setConn('polling'); startPolling(); });
         socket.on('connect_error', () => { setConn('polling'); startPolling(); });
         socket.on('snapshot', applyLive);

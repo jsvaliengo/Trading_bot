@@ -373,6 +373,8 @@ def _account(exchange) -> Dict[str, Any]:
         return {"ok": False, "equity": None, "unrealized": 0.0}
     try:
         info = exchange.get_account_info() or {}
+        if info.get("error"):   # zeros de falha do client, não saldo $0
+            return {"ok": False, "equity": None, "unrealized": 0.0}
         return {"ok": True, "wallet": _f(info.get("wallet_balance")), "unrealized": round(_f(info.get("unrealized_pnl")), 4)}
     except Exception:
         return {"ok": False, "equity": None, "unrealized": 0.0}

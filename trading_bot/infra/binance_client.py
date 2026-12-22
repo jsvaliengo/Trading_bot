@@ -944,6 +944,7 @@ class BinanceConnection:
                 'unrealized_pnl': 0,
                 'margin_balance': 0,
                 'total_initial_margin': 0,
+                'error': str(e),   # falha, não saldo $0 (o painel não exibe como saldo)
             }
     
     def get_income_history(
