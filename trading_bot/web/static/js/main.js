@@ -727,6 +727,8 @@
         $('ft-card').hidden = $('hold-card').hidden = $('rdist-row').hidden = !!m; $('legs-card').hidden = $('tile-stop').hidden = !m;
         $('tile-equity').hidden = $('tile-unreal').hidden = $('tile-today').hidden = true;   // equity/não realizado/realizado hoje já são KPIs do topo
         $$('.mg-only').forEach(el => { el.hidden = !m; });
+        // worker não tem snapshot do martingale (m = null), mas pausar/retomar/defensivo/fechar tudo aceitam o WorkerAccount do dono
+        if (!m) $('ctl-card').hidden = !accountHasBot() || observer;
         $('trades-card').hidden = !!m;
         // a planilha é estática: renderiza sempre, com a faixa da equity atual (o runner só acrescenta score/pares ativos)
         $('sheet-card').hidden = !sheet; renderSheet(sheet, Object.keys((m && m.pairs) || {}));
@@ -2050,6 +2052,7 @@
         const m = l.martingale, s = l.summary || {}, pos = l.positions || [];
         renderHold(pos);
         if (m) { renderCtl(m, s, l.credits); renderGauge(m, l.forward_test || {}); }
+        else if (accountHasBot()) renderCtl({ sheet: l.sheet }, s, l.credits);   // worker: faixa pela planilha, parâmetros do runner ficam "—"
         renderOvSyms(); renderWatch();
         const k = [...miniSyms(), ...watchSyms()].join(); if (ov.miniTimer && k !== ov.miniKey) { ov.miniKey = k; ovFetchMini(); }
         tickerTick(false);

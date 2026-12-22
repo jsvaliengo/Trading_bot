@@ -3835,6 +3835,9 @@ def test_worker_account_pause_resume_write_control_and_plain_account_still_409(m
     assert cf.read_control(str(d))["paused"] is True
     for path in ("/api/control/pause", "/api/control/resume", "/api/control/close_all"):
         assert client.post(f"{path}?account={plain}").status_code == 409
+    # sem snapshot do martingale (m = null) o Controle rápido ainda aparece pro dono da conta com worker
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert "if (!m) $('ctl-card').hidden = !accountHasBot() || observer;" in js
 
 
 def test_worker_account_close_commands_wait_for_ack(monkeypatch, tmp_path):
