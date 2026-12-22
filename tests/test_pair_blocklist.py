@@ -25,6 +25,20 @@ def test_normalize_rejects_coins_outside_the_strategy_and_non_lists(bad):
         normalize(bad, UNIVERSE)
 
 
+def test_normalize_accepts_non_ascii_base_listed_by_the_exchange():
+    # Bitget lista perpétuo cripto com nome chinês ("龙虾USDT", 22/12/26): o painel o mostra, então tem que salvar
+    assert normalize(["龙虾"], UNIVERSE + ["龙虾"]) == ["龙虾"]
+    assert normalize(["龙虾USDT"]) == ["龙虾"]                                 # robô relendo o banco: mesmo formato
+    for bad in (["螃蟹"], ["龙,虾"], ["龙 虾"]):                                   # fora do universo / separador da coluna
+        with pytest.raises(ValueError):
+            normalize(bad, UNIVERSE + ["龙虾"])
+
+
+def test_account_blocklist_enforces_non_ascii_base():
+    bl = AccountBlocklist(lambda: SimpleNamespace(account_blocked=lambda _id: ["龙虾"], account_blocked_all=lambda _id: False), 1)
+    assert bl.get() == {"龙虾USDT"}                                              # o símbolo que o runner opera
+
+
 def test_normalize_has_no_cap_the_owner_can_block_every_coin():
     assert normalize(UNIVERSE, UNIVERSE) == sorted(UNIVERSE)                  # todas: sem teto (era 10)
     assert not set(COINTECH2U_GREEN) & set(COINTECH2U_RED)
