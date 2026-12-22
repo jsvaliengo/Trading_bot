@@ -225,10 +225,10 @@ def fallback_text(facts: Dict[str, Any]) -> str:
     elif cred and cred.get("low"):
         atencao.append(f"Créditos baixos: {_br(cred.get('balance'))} USDT.")
     # reinícios e dia negativo não entram na prosa: são selos de alerta no topo do card (alerts())
-    hoje = ["O robô está pausado: o botão Retomar no painel religa as entradas." if facts.get("paused") else
+    hoje = ["O robô está pausado: o botão Retomar (no painel novo, Funcionando) religa as entradas." if facts.get("paused") else
             "Nada a fazer hoje; o robô segue sozinho. Se quiser, veja as posições em aberto no painel."]
     if cred and (cred.get("low") or cred.get("exhausted")):
-        hoje.append("Confira o saldo de créditos no painel e peça recarga ao operador.")
+        hoje.append("Confira o saldo de créditos no painel e recarregue pelo botão Comprar créditos (PIX).")
     return "\n".join(["ONTEM", *ontem, "ATENÇÃO", *(atencao or ["Nada de especial."]), "HOJE", *hoje])
 
 
