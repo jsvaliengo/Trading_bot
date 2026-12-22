@@ -228,7 +228,7 @@ def fallback_text(facts: Dict[str, Any]) -> str:
     hoje = ["O robô está pausado: o botão Retomar no painel religa as entradas." if facts.get("paused") else
             "Nada a fazer hoje; o robô segue sozinho. Se quiser, veja as posições em aberto no painel."]
     if cred and (cred.get("low") or cred.get("exhausted")):
-        hoje.append("Confira o saldo de créditos no painel e peça recarga ao operador.")
+        hoje.append("Confira o saldo de créditos no painel e recarregue pelo botão Comprar créditos (PIX).")
     return "\n".join(["ONTEM", *ontem, "ATENÇÃO", *(atencao or ["Nada de especial."]), "HOJE", *hoje])
 
 
