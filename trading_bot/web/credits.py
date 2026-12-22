@@ -114,6 +114,18 @@ def gauge(ledger: List[Dict[str, Any]], balance: float, pct: float, topup: Optio
             "last_topup_usd": topup, "pct_of_topup": frac, "level": level}
 
 
+def _charge_open(c: Dict[str, Any]) -> bool:
+    """PIX ainda "a caminho" no painel: `paid_pending_fx` (pago, crédito sai com a cotação) sempre; `pending` só dentro
+    da validade (o daemon marca `expired` em até DAEMON_EVERY_S; pagamento atrasado ainda é creditado pelo webhook)."""
+    if c.get("status") != "pending":
+        return True
+    try:
+        exp = datetime.fromisoformat(str(c.get("expires_at")))
+    except ValueError:
+        return True
+    return (exp if exp.tzinfo else exp.replace(tzinfo=timezone.utc)) > datetime.now(timezone.utc)
+
+
 def summary(platform, account_id: int) -> Dict[str, Any]:
     """{balance, credit_pct, demo, exhausted, low, ledger (últimos 50), pending_charges (PIX em aberto)} da conta + gauge()."""
     acc = platform.account(account_id) or {}
@@ -122,8 +134,9 @@ def summary(platform, account_id: int) -> Dict[str, Any]:
     ledger = platform.credit_ledger(account_id)
     last = next((e["amount"] for e in ledger if e["kind"] == "consume"), 0.0)
     exhausted = pct > 0 and balance <= 0
-    pending = [{"id": c["id"], "ts": c.get("created_at"), "amount_brl": c.get("amount_brl"), "status": c.get("status")}
-               for c in platform.pix_charges_open() if c.get("account_id") == account_id]
+    pending = [{"id": c["id"], "ts": c.get("created_at"), "amount_brl": c.get("amount_brl"), "status": c.get("status"),
+                "expires_at": c.get("expires_at")}
+               for c in platform.pix_charges_open() if c.get("account_id") == account_id and _charge_open(c)]
     return {"balance": balance, "credit_pct": pct, "demo": _is_demo(acc), "exhausted": exhausted,
             "low": pct > 0 and not exhausted and balance < max(LOW_FLOOR_USD, 2 * last), "ledger": ledger,
             "pending_charges": pending, **gauge(ledger, balance, pct, platform.last_topup(account_id))}

@@ -132,6 +132,8 @@
 <div class="demo-strip" id="demo-strip" hidden role="note"><b>Conta DEMO</b>, valores fictícios<span id="demo-strip-x" hidden> · Créditos não são consumidos</span></div>
 
 <div class="banner" id="pause-banner" hidden role="status"></div>
+<!-- PIX a caminho (main.js renderPixPending): cobrança Asaas em aberto até o crédito cair; depois "Crédito lançado" por alguns segundos -->
+<div class="banner pix-note pix-banner" id="pix-banner" hidden role="status" aria-live="polite"></div>
 {% if require_2fa_admin and user.role == 'admin' and not user.totp_enabled %}
 <div class="twofa-gate" id="twofa-gate" role="dialog" aria-modal="true" aria-labelledby="twofa-gate-title">
     <div class="modal-card">
@@ -410,6 +412,7 @@
         <!-- Créditos (conta com worker): saldo, rodadas restantes e semáforo pela fração da última recarga (15% amarelo, 10% vermelho).
              Para o dono da conta o card inteiro abre "Comprar créditos" (o main.js liga .is-link, role=button e o selo da direita). -->
         <div class="tile tile-credits" id="tile-credits" hidden title="Créditos pré-pagos: 20% do líquido de cada rodada positiva">
+            <p class="pix-note cr-pend" id="st-credits-pend" hidden></p>
             <span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg></span>
             <div class="cr-head">
                 <span class="tl">Créditos</span>

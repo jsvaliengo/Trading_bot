@@ -207,7 +207,13 @@ def test_low_balance_flag_and_settle_all_skips_account_one(monkeypatch, tmp_path
     store.create_pix_charge(aid, "pay_1", 50.0, "ref1", "payload", "", "2099-01-01T00:00:00+00:00")
     store.create_pix_charge(plain, "pay_2", 70.0, "ref2", "payload", "", "2099-01-01T00:00:00+00:00")
     pend = credits.summary(store, aid)["pending_charges"]
-    assert [(c["amount_brl"], c["status"]) for c in pend] == [(50.0, "pending")]
+    assert [(c["amount_brl"], c["status"], c["expires_at"]) for c in pend] == [(50.0, "pending", "2099-01-01T00:00:00+00:00")]
+    # vencida e ainda não marcada pelo daemon: some do painel; paga esperando cotação fica (o crédito está a caminho)
+    store.create_pix_charge(aid, "pay_3", 60.0, "ref3", "payload", "", "2000-01-01T00:00:00+00:00")
+    paid = store.create_pix_charge(aid, "pay_4", 80.0, "ref4", "payload", "", "2000-01-01T00:00:00+00:00")
+    store.update_pix_charge(paid, status="paid_pending_fx", net_brl=78.01)
+    pend = credits.summary(store, aid)["pending_charges"]
+    assert [(c["amount_brl"], c["status"]) for c in pend] == [(50.0, "pending"), (80.0, "paid_pending_fx")]
 
 
 # ---- compra de créditos pelo cliente: BR Code PIX + QR (trading_bot/web/pix.py, GET /api/pix/credits) ----
@@ -286,6 +292,27 @@ def test_buy_credits_modal_warns_purpose_and_no_refund():
     for layout in ("orbita", "mesa"):
         css = open(f"trading_bot/web/static/css/{layout}.css", encoding="utf-8").read()
         assert ".buy-warn {" in css and ".buy-modal .buy-in input {" in css and ".form-fields .buy-ack" in css
+
+
+def test_pix_on_the_way_notices_until_the_credit_lands():
+    """Cobrança Asaas em aberto (pending na validade ou paid_pending_fx): aviso no topo da página, no topo do card
+    Créditos e no modal de compra; o selo do topo e o Resumo de agora trocam "Comprar créditos" por "PIX a caminho".
+    Quando a cobrança sai da lista com recarga `asaas:` no extrato, o aviso vira "Crédito lançado" por 12 s."""
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
+    assert 'id="pix-banner" hidden role="status" aria-live="polite"' in html and html.index('id="pause-banner"') < html.index('id="pix-banner"')
+    tile = html[html.index('id="tile-credits"'):]
+    assert tile.index('id="st-credits-pend" hidden') < tile.index('class="kpi-ic"')   # faixa no topo do card
+    assert "renderCreditsTile(c); renderPixPending(c);" in js and "const n = observer ? null : (pixNote(c) || pixDone);" in js
+    assert "Se você já pagou, o crédito entra em alguns minutos, assim que o banco confirmar." in js
+    assert "head: `Pagamento de ${brl} recebido.`, body: 'O crédito entra na sua conta em alguns minutos.'" in js
+    assert "head: 'Crédito lançado!'" in js and "String(e.ref || '').startsWith('asaas:')" in js and "until: Date.now() + 12000" in js
+    assert "Se você já pagou, não pague de novo" in js and js.count("const body = buyPending() + buyPick(") == 2
+    assert "`créditos ${bal} · PIX a caminho`" in js and "mas o seu PIX já está a caminho: o crédito entra em alguns minutos" in js
+    assert "'PIX recebido: crédito em minutos'" in js
+    for layout in ("orbita", "mesa"):
+        css = open(f"trading_bot/web/static/css/{layout}.css", encoding="utf-8").read()
+        assert ".banner.pix-banner {" in css and ".tile-credits .cr-pend {" in css and ".buy-pend {" in css
 
 
 def test_buy_credits_pix_only_after_confirming_the_three_points():

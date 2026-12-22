@@ -265,6 +265,14 @@ input[type=checkbox], input[type=radio] { accent-color:var(--accent); }
 .buy-status::before { border-radius:0; }
 .form-fields .buy-ack { border-radius:0; background:var(--bg-app); }
 .form-fields .buy-ack:has(input:checked) { border-color:var(--text-dim); background:var(--bg-elevated); }
+/* PIX a caminho: faixa colada no topo como os outros .banner, filete de 2px na cor do estado e ponto quadrado piscando */
+.banner.pix-banner { background:var(--bg-solid); border-color:var(--border); border-left:2px solid var(--pix-c); }
+.tile-credits .cr-pend { padding:6px 10px; border-radius:0; background:var(--bg-app); border-left:2px solid var(--pix-c); }
+.buy-pend { border-radius:0; background:var(--bg-app); border-color:var(--border-strong); border-left:2px solid var(--pix-c); }
+.pix-dot { border-radius:0; animation:buy-pulse 1.4s ease-in-out infinite; }
+.pix-dot::after { display:none; }
+.pix-note[data-k="done"] .pix-dot { animation:none; }
+@media (prefers-reduced-motion: reduce) { .pix-dot { animation:none; } }
 
 /* ═════════════ Início: grade da referência ═════════════
    A ordem do DOM não muda (testes e leitor de tela seguem a hierarquia do que se age primeiro); a grade posiciona

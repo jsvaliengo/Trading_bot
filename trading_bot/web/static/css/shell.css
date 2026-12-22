@@ -512,6 +512,24 @@
 .buy-status[data-s="ok"] { color:var(--good); } .buy-status[data-s="bad"] { color:var(--bad); }
 @keyframes buy-pulse { 50% { opacity:.25; } }
 @media (prefers-reduced-motion: reduce) { .buy-status::before { animation:none; } }
+/* PIX a caminho (main.js renderPixPending): faixa no topo da página (#pix-banner, herda o encaixe do .banner), no topo
+   do card Créditos (.cr-pend) e no modal de compra (.buy-pend). Ponto que pulsa enquanto espera; verde quando o
+   pagamento entrou ou o crédito caiu. A cor do estado fica em --pix-c; a pele de cada layout no orbita.css e no mesa.css. */
+.pix-note { --pix-c:var(--warn); display:flex; align-items:flex-start; gap:10px; font-size:13px; font-weight:400; line-height:1.45; color:var(--text-dim); }
+.pix-note[hidden] { display:none; }
+.pix-note[data-k="paid"], .pix-note[data-k="done"] { --pix-c:var(--good); }
+.pix-note b { color:var(--text); font-weight:600; }
+.pix-t { min-width:0; }
+.pix-more { margin-left:6px; color:var(--text-muted); white-space:nowrap; }
+.pix-dot { position:relative; flex:none; width:8px; height:8px; margin-top:6px; border-radius:50%; background:var(--pix-c); }
+.pix-dot::after { content:""; position:absolute; inset:-5px; border-radius:50%; border:2px solid var(--pix-c); opacity:0; animation:pix-ring 1.8s ease-out infinite; }
+.pix-note[data-k="done"] .pix-dot::after { animation:none; }
+@keyframes pix-ring { 0% { transform:scale(.3); opacity:.8; } 100% { transform:scale(1.2); opacity:0; } }
+@media (prefers-reduced-motion: reduce) { .pix-dot::after { animation:none; } }
+.banner.pix-banner { align-items:center; color:var(--text-dim); background:color-mix(in srgb, var(--pix-c) 9%, var(--bg-card)); border-color:color-mix(in srgb, var(--pix-c) 30%, transparent); }
+.pix-banner .pix-dot { margin-top:0; }
+.tile-credits .cr-pend { flex:1 0 100%; margin:0; padding:8px 12px; border-radius:var(--radius-sm); background:color-mix(in srgb, var(--pix-c) 10%, transparent); font-size:12.5px; }
+.buy-pend { margin:0; padding:10px 12px; border-radius:var(--radius-sm); background:color-mix(in srgb, var(--pix-c) 10%, transparent); border:1px solid color-mix(in srgb, var(--pix-c) 30%, transparent); }
 /* confirmação antes de gerar o PIX (#buy-confirm): por cima do "Comprar créditos"; cada ponto é uma caixa a marcar */
 .modal.buy-confirm { z-index:101; }
 .buy-confirm .buy-modal { width:min(460px,100%); }

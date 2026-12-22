@@ -220,15 +220,16 @@
     // ───────── Topo + status ─────────
     // Créditos pré-pagos (conta com worker e credit_pct > 0): verde ok, amarelo baixo, vermelho esgotado (ciclos novos não abrem)
     function renderCredits(c) {
-        renderCreditsTile(c);
+        renderCreditsTile(c); renderPixPending(c);
         const el = $('credits-tag'); if (!el) return;
         // conta demo isenta de créditos: o aviso entra na faixa DEMO do topo (uma vez só), não num selo espremido no título
         const dx = $('demo-strip-x'); if (dx) dx.hidden = !(c && c.demo && !(c.credit_pct > 0));
         if (!c || !(c.credit_pct > 0)) { el.hidden = true; return; }
         el.hidden = false;
         const bal = fmt._usd(c.balance) + (inBrl() ? ` (≈ ${fmt._brl(c.balance)})` : '');   // saldo em USDT; com o toggle em R$, o equivalente
-        el.textContent = c.exhausted ? `sem crédito — ciclos novos não abrem · ${bal}` : `créditos ${bal} · ${c.credit_pct}%`;
-        el.className = 'tag ' + (c.exhausted ? 'off' : c.low ? 'warn' : 'on');
+        const pix = !observer && pixNote(c);   // PIX a caminho: o selo avisa e, zerado, fica âmbar (o crédito já vem)
+        el.textContent = pix ? `créditos ${bal} · PIX a caminho` : c.exhausted ? `sem crédito — ciclos novos não abrem · ${bal}` : `créditos ${bal} · ${c.credit_pct}%`;
+        el.className = 'tag ' + (c.exhausted ? (pix ? 'warn' : 'off') : c.low ? 'warn' : 'on');
         el.style.cursor = observer ? '' : 'pointer'; el.title = observer ? 'Saldo de créditos do cliente' : 'Comprar créditos: chave PIX, QR code e copia-e-cola';
     }
     // Card "Créditos" na linha de KPIs: saldo, rodadas restantes (saldo ÷ média das últimas rodadas cobradas) e semáforo
@@ -251,6 +252,40 @@
     }
     const MIN_TOPUP_BRL = 50, MAX_TOPUP_BRL = 5000, QUICK_BRL = [50, 100, 200, 500];
     const fmtBrl = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    // PIX a caminho: cobrança Asaas em aberto (credits.pending_charges: `pending` dentro da validade ou `paid_pending_fx`).
+    // Aviso no topo da página (#pix-banner), no topo do card Créditos (#st-credits-pend) e no modal de compra até o
+    // crédito cair; quando a cobrança sai da lista com recarga `asaas:` no extrato, vira "Crédito lançado" por 12 s.
+    // Observador (admin vendo conta de cliente) não vê: o texto fala com quem pagou.
+    function pixNote(c) {
+        const open = (c && c.pending_charges) || [];
+        const paid = open.find(p => p.status === 'paid_pending_fx'), p = paid || open[open.length - 1];
+        if (!p) return null;
+        const brl = esc(fmtBrl(p.amount_brl || 0)), more = open.length > 1 ? ` <span class="pix-more">+${open.length - 1} PIX em aberto</span>` : '';
+        if (paid) return { k: 'paid', head: `Pagamento de ${brl} recebido.`, body: 'O crédito entra na sua conta em alguns minutos.', short: 'O crédito entra em alguns minutos.', more };
+        const until = p.expires_at ? ` A cobrança vale até ${esc(fmt.time(p.expires_at))}.` : '';
+        return { k: 'wait', head: `PIX de ${brl} em andamento.`, body: `Se você já pagou, o crédito entra em alguns minutos, assim que o banco confirmar.${until}`, short: 'Se já pagou, o crédito entra em alguns minutos.', more };
+    }
+    const pixHtml = (n, short) => `<span class="pix-dot" aria-hidden="true"></span><span class="pix-t"><b>${n.head}</b> ${short ? n.short : n.body}${n.more || ''}</span>`;
+    let pixSeen = new Map(), pixDone = null, pixDoneTimer = null;
+    function renderPixPending(c) {
+        const open = (c && c.pending_charges) || [], ids = new Set(open.map(p => p.id));
+        for (const [id, p] of pixSeen) {   // saiu da lista: lançada se há recarga do Asaas no extrato depois da cobrança (vencida some calada)
+            if (ids.has(id)) continue;
+            const top = ((c && c.ledger) || []).find(e => e.kind === 'topup' && String(e.ref || '').startsWith('asaas:') && new Date(e.ts) >= new Date(p.ts));
+            if (top) {
+                pixDone = { k: 'done', head: 'Crédito lançado!', body: `${esc(fmt.num(top.amount, 2))} USDT do seu PIX já estão no saldo.`, short: `+${esc(fmt.num(top.amount, 2))} USDT no saldo.`, until: Date.now() + 12000 };
+                clearTimeout(pixDoneTimer); pixDoneTimer = setTimeout(() => renderPixPending(state.live && state.live.credits), 12100);
+            }
+        }
+        pixSeen = new Map(open.map(p => [p.id, p]));
+        if (pixDone && Date.now() > pixDone.until) pixDone = null;
+        const n = observer ? null : (pixNote(c) || pixDone);
+        for (const [id, short] of [['pix-banner', false], ['st-credits-pend', true]]) {
+            const el = $(id); if (!el) continue;
+            el.hidden = !n; if (!n) continue;
+            el.dataset.k = n.k; el.innerHTML = pixHtml(n, short);
+        }
+    }
     const brlIn = (s) => Number(String(s).trim().replace(',', '.')) || 0;
     // "Comprar créditos" (modal .buy-modal, visual próprio no orbita.css e no mesa.css): valor em R$ com atalhos e o
     // equivalente em USDT, o aviso do que o crédito é (TERMOS §4 e §8: paga o serviço, não é saldo da Bitget, sem
@@ -288,6 +323,13 @@
         bc.addEventListener('click', (e) => { if (e.target === bc) closeBuyConfirm(false); });
         bc.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeBuyConfirm(false); } });
         $('buy-confirm-form').addEventListener('submit', (e) => { e.preventDefault(); if (!bcOk.disabled) closeBuyConfirm(true); });
+    }
+    // Modal de compra aberto com PIX já em andamento: aviso no topo para a pessoa não pagar duas vezes
+    function buyPending() {
+        const n = pixNote(state.live && state.live.credits); if (!n) return '';
+        const body = n.k === 'paid' ? 'O crédito entra em alguns minutos. Só compre de novo se quiser mais créditos.'
+            : 'Se você já pagou, não pague de novo: o crédito entra em alguns minutos, assim que o banco confirmar.';
+        return `<p class="pix-note buy-pend" data-k="${n.k}">${pixHtml({ ...n, body, more: '' }, false)}</p>`;
     }
     function buyPick(max) {
         const quick = QUICK_BRL.filter(v => !max || v <= max).map(v => `<button type="button" class="chip" data-brl="${v}" aria-pressed="false">${esc(fmtBrl(v).replace(',00', ''))}</button>`).join('');
@@ -327,7 +369,7 @@
     // Nada é cobrado antes da confirmação (buyConfirm): Voltar deixa o modal como estava.
     async function buyCreditsAsaas() {
         let timer = null, closed = false;
-        const body = buyPick(MAX_TOPUP_BRL) + buyWarn()
+        const body = buyPending() + buyPick(MAX_TOPUP_BRL) + buyWarn()
             + `<div class="buy-pay" id="pix-out" hidden>${buyPay('pix-until', 'No app do banco, pague com PIX lendo o QR code ou colando o código. O crédito entra sozinho assim que o banco confirmar.')}</div>`
             + '<p class="buy-status" id="pix-msg" role="status" hidden></p>';
         const msg = (t, s) => { const m = $('pix-msg'); m.textContent = t; m.dataset.s = s || ''; m.hidden = !t; };
@@ -369,7 +411,7 @@
     // Sem Asaas: BR Code estático do operador + comprovante pelo WhatsApp (recarga lançada à mão). O QR só aparece depois
     // de "Gerar PIX" e da confirmação (buyConfirm), como no Asaas.
     async function buyCreditsStatic() {
-        const body = buyPick(0) + buyWarn()
+        const body = buyPending() + buyPick(0) + buyWarn()
             + `<div class="buy-pay" id="pix-box" hidden>${buyPay('pix-who', 'Depois do PIX, mande o comprovante ao operador pelo WhatsApp (11) 98590-9902. A recarga é lançada à mão e aparece no painel.')}</div>`;
         let f = null;
         const gen = async () => {
@@ -1971,7 +2013,11 @@
         // 4. preciso fazer alguma coisa?
         const acts = [];
         if (stale) acts.push('Verifique sua conexão com a internet e recarregue a página.');
-        if (c && c.level !== 'exempt' && (c.exhausted || c.balance <= 0)) acts.push('Seus créditos acabaram e o robô não abre rodadas novas.' + (observer ? '' : ' <button type="button" class="btn btn-xs" data-buy>Comprar créditos</button>'));
+        // PIX a caminho: em vez de "Comprar créditos" (pagar de novo), diz que o crédito entra em minutos
+        const pixOn = !observer && pixNote(c), pixWay = ', mas o seu PIX já está a caminho: o crédito entra em alguns minutos';
+        if (c && c.level !== 'exempt' && (c.exhausted || c.balance <= 0) && pixOn) acts.push(`Seus créditos acabaram${pixWay} e o robô volta a abrir rodadas novas.`);
+        else if (c && (c.level === 'warn' || c.level === 'bad') && pixOn && !(c.exhausted || c.balance <= 0)) acts.push(`Seus créditos estão acabando${pixWay}.`);
+        else if (c && c.level !== 'exempt' && (c.exhausted || c.balance <= 0)) acts.push('Seus créditos acabaram e o robô não abre rodadas novas.' + (observer ? '' : ' <button type="button" class="btn btn-xs" data-buy>Comprar créditos</button>'));
         else if (c && (c.level === 'warn' || c.level === 'bad')) acts.push('Seus créditos estão acabando' + (isNum(c.cycles_left) ? ` (cerca de ${c.cycles_left} rodadas)` : '') + '.' + (observer ? '' : ' <button type="button" class="btn btn-xs" data-buy>Comprar créditos</button>'));
         if (hasBot && s.paused) acts.push(`O robô está pausado: ${esc(h.paused_reason || 'Motivo não registrado')}. Ele só volta a abrir operações quando for retomado.`);
         else if (hasBot && !s.running) acts.push('O robô está parado. Avise o operador.');
@@ -2390,7 +2436,7 @@
         const ev = ov.trades.filter(t => t.exit_time).map(t => ({ ts: t.exit_time, ic: sgn(t.pnl_net) < 0 ? '↘' : '↗', k: cls(t.pnl_net), title: `Fechou ${coinBase(t.symbol)} ${t.side}`, sym: coinBase(t.symbol), side: t.side, sub: fmt.dateTime(t.exit_time), v: fmt.money(t.pnl_net, { signed: true }), vk: cls(t.pnl_net), pill: ['ok', 'Concluído'] }));
         const cr = (state.live && state.live.credits) || {};
         for (const e of cr.ledger || []) if (e.kind !== 'topup') ev.push({ ts: e.ts, ic: '$', k: 'ac', title: 'Cobrança de créditos', sub: fmt.dateTime(e.ts), v: `−${fmt._usd(Math.abs(e.amount || 0))}`, vk: '', pill: ['ok', 'Concluído'] });
-        for (const c of cr.pending_charges || []) ev.push({ ts: c.ts, ic: '$', k: 'ac', title: 'PIX aguardando pagamento', sub: fmt.dateTime(c.ts), v: fmtBrl(c.amount_brl || 0), vk: '', pill: ['pend', 'Pendente'] });
+        for (const c of cr.pending_charges || []) ev.push({ ts: c.ts, ic: '$', k: 'ac', title: c.status === 'paid_pending_fx' ? 'PIX recebido: crédito em minutos' : 'PIX aguardando pagamento', sub: fmt.dateTime(c.ts), v: fmtBrl(c.amount_brl || 0), vk: '', pill: c.status === 'paid_pending_fx' ? ['ok', 'Creditando'] : ['pend', 'Pendente'] });
         ev.sort((a, b) => new Date(b.ts) - new Date(a.ts));
         // fita (Mesa): há quanto tempo | par (ou o evento) | lado | valor; o título completo e a data ficam no title da linha
         $('act-list').innerHTML = ev.slice(0, 8).map(e => `<li title="${esc(e.title)} · ${esc(e.sub)}${e.pill[0] === 'pend' ? ' · ' + e.pill[1] : ''}"><time class="act-ago" datetime="${esc(e.ts)}">há ${esc(fmt.ago((Date.now() - new Date(e.ts).getTime()) / 1000))}</time><span class="act-t"><b>${esc(e.sym || e.title)}</b>${e.side ? `<span class="side ${e.side === 'LONG' ? 'l' : 's'}">${esc(e.side)}</span>` : ''}<span class="sr-only">${esc(e.title)}, ${esc(e.sub)}</span></span><span class="act-v"><b class="${e.vk}">${esc(e.v)}</b>${e.pill[0] === 'pend' ? `<span class="spill ${e.pill[0]}">${e.pill[1]}</span>` : ''}</span></li>`).join('') || '<li class="empty">Nada ainda.</li>';
