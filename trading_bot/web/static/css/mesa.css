@@ -295,7 +295,7 @@ input[type=checkbox], input[type=radio] { accent-color:var(--accent); }
 #eq-card { grid-area:eq; } #pulse-card { grid-area:pulse; } #risk-card { grid-area:risk; } #gauge-card { grid-area:gauge; } #ring-card { grid-area:ring; }
 #watch-card { grid-area:watch; } #act-card { grid-area:act; } #tact-card { grid-area:tact; } #ring-stats { grid-area:stats; } #sum-card { grid-area:sum; }
 .page[data-page="overview"] > :is(#report-card, #ro-pnl-card, #ft-card, #eqperf-row, #status) { grid-column:1 / -1; }
-/* conta sem martingale (cliente): sem Controle/velas/Pulso/Saúde/Moedas, as posições e o desempenho ocupam a largura */
+/* cartões escondidos (outra estratégia: sem Controle/velas/Pulso; observador: sem Controle): as posições e o desempenho ocupam a largura */
 .page[data-page="overview"]:has(#ctl-card[hidden]):has(#ov-chart-card[hidden]) :is(#legs-card, #hold-card) { grid-column:1 / -1; }
 .page[data-page="overview"]:has(#pulse-card[hidden]) #eq-card { grid-column:1 / 3; }
 .page[data-page="overview"]:has(#watch-card[hidden]) #act-card { grid-column:1 / -1; }
@@ -741,6 +741,7 @@ details.card > summary.card-head { justify-content:flex-start; }   /* o space-be
 /* conta sem Controle/velas (cliente): posições na largura toda; sem Pulso, Desempenho ocupa as duas colunas */
 .ov-mason:has(#ctl-card[hidden]):has(#ov-chart-card[hidden]) :is(#legs-card, #hold-card) { grid-column:1 / -1; }
 .ov-mason:has(#pulse-card[hidden]) #eq-card { grid-column:1 / 3; }
+.ov-mason:has(#pulse-card:not([hidden])) #eq-card { grid-column:1; }   /* sem posição a Alocação some e o shell.css poria o Desempenho na largura toda, deixando um vão à esquerda do Pulso */
 .page[data-page="overview"].ov-mason:has(#watch-card[hidden]) #act-card { grid-column:3; }   /* .page[data-page] para vencer a regra geral (largura toda) lá em cima */
 /* livro na altura do conteúdo (antes esticava até Controle + velas) */
 .ov-mason #legs-card { align-self:start; }

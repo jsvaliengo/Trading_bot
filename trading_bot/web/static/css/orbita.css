@@ -315,6 +315,7 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 #pulse-card { grid-column:span 5; order:5; }
 #ov-chart-card { grid-column:span 7; order:6; }
 .ov-grid:has(#pulse-card[hidden]) #ov-chart-card { grid-column:1 / -1; }
+#ov-chart-card.none :is(.ov-sym, #ov-tf, #ov-expand, .ov-price, .ov-chart, #ov-chart-error) { display:none; }   /* nada em operação: só o aviso, como na Mesa */
 #act-card { grid-column:span 5; order:7; }
 #watch-card { grid-column:span 7; order:8; }
 .ov-grid:has(#watch-card[hidden]) #act-card { grid-column:span 6; }
