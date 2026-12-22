@@ -297,6 +297,34 @@ def test_set_hedge_mode_posts_hedge_mode(conn):
     assert conn.set_hedge_mode() is False
 
 
+def test_set_hedge_mode_records_only_the_permission_error(conn, monkeypatch):
+    monkeypatch.setattr(bg, "setup_permission_error", None)
+    conn.http.routes[("POST", "/api/v2/mix/account/set-position-mode")] = {"code": "40xxx", "msg": "position exists"}
+    assert conn.set_hedge_mode() is False and bg.setup_permission_error is None
+    conn.http.routes[("POST", "/api/v2/mix/account/set-position-mode")] = {
+        "code": "40014", "msg": "Incorrect permissions, need future pos write permissions"}
+    assert conn.set_hedge_mode() is False and "code=40014" in bg.setup_permission_error
+
+
+# ---- checagem da chave (web/accounts.probe) com o cliente de verdade e HTTP fake ----
+@pytest.mark.parametrize("authorities, ok", [
+    (["coor", "cpor"], False),                    # só leitura em futuros: o caso da conta 3 em 22/12/26
+    (["coow", "cpor"], False),                    # ordens sim, posições não: set-position-mode daria 40014
+    (["coow", "cpow", "stow"], True),
+    (None, True),                                 # rota de permissões falhou: não barra (fail-open)
+])
+def test_probe_requires_futures_write_authorities(conn, authorities, ok):
+    from trading_bot.web import accounts
+    conn.http.routes[("GET", "/api/v2/mix/position/all-position")] = {"code": "00000", "data": []}
+    if authorities is not None:
+        conn.http.routes[("GET", "/api/v2/spot/account/info")] = {"code": "00000", "data": {"authorities": authorities}}
+    r = accounts.probe("bitget", {"api_key": "k", "api_secret": "s", "passphrase": "p"}, "prod")
+    assert r["ok"] is ok
+    if not ok:
+        assert r["error"] == bg.KEY_PERMISSION_MSG
+    assert not [c for c in conn.http.calls if c["method"] == "POST"]   # checagem nunca manda ordem nem muda conta
+
+
 # ---- ordens ----
 def _order_routes(conn, price_avg="0.5", base_vol="34", profit="0", ok=True):
     conn.http.routes[("POST", "/api/v2/mix/order/place-order")] = (

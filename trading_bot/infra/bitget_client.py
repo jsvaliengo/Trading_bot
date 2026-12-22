@@ -52,6 +52,14 @@ MARGIN_TYPES = ("append_margin", "auto_append_margin", "adjust_down_lever_append
 # operação cujo nome não traz open/close: liquidação (burst_long_loss_query), ADL, entrega e o modo one-way (buy, sell, force_buy…)
 TRADE_PREFIXES = ("burst_", "force_", "adl_", "delivery_", "buy", "sell")
 MISSING_FILE = "missing_symbols.json"   # RUNTIME_DIR, {"demo": [...], "prod": [...]}: sobrevive ao restart
+# `authorities` de GET /api/v2/spot/account/info (doc Classic › Get Account Information): coow = ordens de futuros
+# leitura+escrita, cpow = posições de futuros leitura+escrita (sem cpow o set-position-mode volta 40014)
+FUTURES_WRITE_AUTHORITIES = ("coow", "cpow")
+PERMISSION_ERROR_CODE = "40014"   # "Incorrect permissions, need future pos write permissions"
+KEY_PERMISSION_MSG = ("Sua chave da Bitget não tem permissão para operar Futuros. Crie uma nova chave com Futuros: "
+                      "leitura e escrita (ordens e posições), sem saque, liberada para o IP do servidor, e cadastre de novo.")
+# set_hedge_mode guarda aqui a 40014 do setup: o worker lê depois que o bot desiste (core/worker.py)
+setup_permission_error: Optional[str] = None
 
 
 class BitgetApiError(Exception):
@@ -407,6 +415,7 @@ class BitgetConnection:
 
     def set_hedge_mode(self) -> bool:
         """Idempotente na Bitget (já em hedge → sucesso); falha com posição aberta, como na Binance."""
+        global setup_permission_error
         try:
             self._request("POST", "/api/v2/mix/account/set-position-mode",
                           body={"productType": self.product_type, "posMode": "hedge_mode"})
@@ -414,7 +423,13 @@ class BitgetConnection:
             return True
         except Exception as e:
             logger.error(f"Erro ao ativar Hedge Mode: {e}")
+            if isinstance(e, BitgetApiError) and e.code == PERMISSION_ERROR_CODE:
+                setup_permission_error = str(e)
             return False
+
+    def api_key_authorities(self) -> List[str]:
+        """Permissões da chave (só leitura, não muda nada na conta): ver FUTURES_WRITE_AUTHORITIES."""
+        return list((self._request("GET", "/api/v2/spot/account/info") or {}).get("authorities") or [])
 
     def set_leverage(self, symbol: str, leverage: int) -> bool:
         base = {"symbol": self.to_bitget(symbol), "productType": self.product_type, "marginCoin": self.margin_coin}

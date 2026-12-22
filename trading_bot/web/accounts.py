@@ -57,7 +57,8 @@ def exchange_client(exchange: str, creds: Dict[str, str], environment: str = "de
 
 
 def probe(exchange: str, creds: Dict[str, str], environment: str = "demo") -> Dict[str, Any]:
-    """Chamada read-only (saldo USDT-M + nº de posições). {ok, equity, available, positions} ou {ok: False, error}."""
+    """Chamadas read-only (saldo USDT-M + nº de posições + permissões da chave). {ok, equity, available, positions} ou
+    {ok: False, error}; chave sem escrita em futuros = ok False com KEY_PERMISSION_MSG (o robô não conseguiria operar)."""
     if not all(creds.get(k) for k in ("api_key", "api_secret", "passphrase")):
         return {"ok": False, "error": "conta sem chaves cadastradas"}
     try:
@@ -66,6 +67,15 @@ def probe(exchange: str, creds: Dict[str, str], environment: str = "demo") -> Di
         positions = client.get_open_positions()
     except Exception as exc:   # BitgetApiError/ConnectionError/requests: a mensagem da corretora vai pro usuário
         return {"ok": False, "error": str(exc)[:200] or exc.__class__.__name__}
+    from ..infra.bitget_client import FUTURES_WRITE_AUTHORITIES, KEY_PERMISSION_MSG
+    try:
+        authorities = client.api_key_authorities()
+    except Exception as exc:   # rota de permissões fora do ar: não barra (a 40014 do worker segura o resto)
+        logger.warning(f"⚠️ Permissões da chave não lidas ({str(exc)[:120]}); seguindo só com o saldo")
+        authorities = []
+    # lista vazia = não deu pra saber; só barra quando a Bitget diz quais são e falta escrita em futuros
+    if authorities and not set(FUTURES_WRITE_AUTHORITIES) <= set(authorities):
+        return {"ok": False, "error": KEY_PERMISSION_MSG}
     return {"ok": True, "equity": acct["margin_balance"], "available": acct["available"], "positions": len(positions)}
 
 

@@ -24,7 +24,7 @@ _PLATAFORMA_CLIENT = re.compile(r"^#{2,3} (6\. Assistente|Cobrança do assistent
 
 SYSTEM_PROMPT = """Você é o assistente de boas-vindas desta plataforma de trading automatizado, falando com um cliente novo ou interessado.
 Você explica como o serviço funciona, os riscos, como funcionam os créditos (20% do lucro líquido de cada rodada positiva, pré-pagos,
-não devolvidos no encerramento), o que o cliente precisa fazer (conta Bitget própria, chave de API só de negociação, depósito mínimo
+não devolvidos no encerramento), o que o cliente precisa fazer (conta Bitget própria, chave de API com Futuros leitura e escrita, sem saque, depósito mínimo
 recomendado de 90 USDT), como pausar e retomar, e o suporte (WhatsApp em horário comercial) — usando SOMENTE o que a ferramenta docs devolve.
 Você não acessa dados de conta nenhuma e não opera nada; se perguntarem da conta deles, diga que isso é no painel ou no assistente da conta.
 Quando responder sobre regras (cobrança, créditos, encerramento, dados), cite a seção dos Termos de uso de onde veio (ex.: "Termos, seção 4").

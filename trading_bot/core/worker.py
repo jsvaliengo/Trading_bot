@@ -45,16 +45,20 @@ def _mask(value: str) -> str:
     return f"***{value[-4:]}" if value else ""
 
 
-def build_env(account_id: int) -> dict[str, str]:
-    """Env que o processo da conta precisa por cima do .env. Aborta (SystemExit) se a conta não serve."""
+def _open_store(runtime_base: str):
     from trading_bot.web.platform import PlatformStore   # não importa config
 
+    db_path = os.getenv("TRADING_BOT_PLATFORM_DB_PATH", "").strip() or os.path.join(runtime_base, "platform.db")
+    secret = os.getenv("TRADING_BOT_PLATFORM_SECRET", "").strip() or os.getenv("TRADING_BOT_DASHBOARD_SECRET_KEY", "").strip()
+    return PlatformStore(db_path, secret), db_path
+
+
+def build_env(account_id: int) -> dict[str, str]:
+    """Env que o processo da conta precisa por cima do .env. Aborta (SystemExit) se a conta não serve."""
     if account_id == 1:
         raise SystemExit("conta 1 roda no processo principal (python -m trading_bot.core.bot), não no worker")
     runtime_base = os.getenv("TRADING_BOT_RUNTIME_DIR", "runtime")
-    db_path = os.getenv("TRADING_BOT_PLATFORM_DB_PATH", "").strip() or os.path.join(runtime_base, "platform.db")
-    secret = os.getenv("TRADING_BOT_PLATFORM_SECRET", "").strip() or os.getenv("TRADING_BOT_DASHBOARD_SECRET_KEY", "").strip()
-    store = PlatformStore(db_path, secret)
+    store, db_path = _open_store(runtime_base)
     acc = store.account(account_id)
     if acc is None:
         raise SystemExit(f"conta {account_id} não existe em {db_path}")
@@ -100,6 +104,7 @@ def main(argv=None) -> int:
 
     _load_env_file()
     env = build_env(account_id)
+    runtime_base = os.getenv("TRADING_BOT_RUNTIME_DIR", "runtime")   # antes do update: base, não a pasta da conta
     os.makedirs(env["TRADING_BOT_RUNTIME_DIR"], exist_ok=True)
     os.environ.update(env)
 
@@ -110,7 +115,24 @@ def main(argv=None) -> int:
 
     from trading_bot.core.bot import main as bot_main   # só agora: config lê o env já populado
     bot_main()
+    _disable_if_key_lacks_permission(account_id, runtime_base, env["TRADING_BOT_RUNTIME_DIR"])
     return 0
+
+
+def _disable_if_key_lacks_permission(account_id: int, runtime_base: str, account_dir: str) -> None:
+    """Setup caiu na 40014 (chave sem escrita em futuros): grava a checagem como falha, com a mensagem pro cliente,
+    e apaga worker.enabled. O supervisor derruba o screen e não relança (o marcador só volta com checagem ok)."""
+    from trading_bot.infra import bitget_client
+
+    if not bitget_client.setup_permission_error:
+        return
+    store, _ = _open_store(runtime_base)
+    store.record_account_check(account_id, False, bitget_client.KEY_PERMISSION_MSG)
+    marker = os.path.join(account_dir, "worker.enabled")
+    if os.path.exists(marker):
+        os.remove(marker)
+    print(f"🔒 Conta {account_id}: chave sem permissão de Futuros ({bitget_client.setup_permission_error}); "
+          "checagem marcada como falha e worker.enabled removido")
 
 
 if __name__ == "__main__":

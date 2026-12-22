@@ -145,3 +145,21 @@ def test_web_package_still_exposes_dashboard_server_lazily():
     assert DashboardServer.__name__ == "DashboardServer"
     with pytest.raises(AttributeError):
         web.nao_existe
+
+
+@pytest.mark.parametrize("error", [None, "Bitget /api/v2/mix/account/set-position-mode code=40014: Incorrect permissions"])
+def test_permission_error_in_setup_fails_check_and_removes_marker(store, fake_bot, tmp_path, monkeypatch, error):
+    from trading_bot.infra import bitget_client
+    monkeypatch.setattr(bitget_client, "setup_permission_error", error)
+    acc = _prod_account(store)
+    store.record_account_check(acc, True, "")
+    marker = tmp_path / "runtime" / "accounts" / str(acc) / "worker.enabled"
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    assert worker.main([str(acc)]) == 0
+    fresh = PlatformStore(str(tmp_path / "platform.db"), secret="x").account(acc)
+    if error is None:   # bot saiu por outro motivo: nada muda
+        assert marker.exists() and fresh["last_check_ok"] is True
+    else:
+        assert not marker.exists() and fresh["last_check_ok"] is False
+        assert fresh["last_check_msg"] == bitget_client.KEY_PERMISSION_MSG
