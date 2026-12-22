@@ -471,6 +471,76 @@
 .form-fields .sc-item:has(input:checked) { border-color:var(--accent-text); background:var(--accent-soft); }
 .sc-item small { margin-left:auto; }
 @media (max-width: 760px) { .form-fields input, .form-fields select { font-size:16px; } .form-card .modal-actions .btn { flex:1; min-height:44px; } }
+/* Comprar créditos (.buy-modal, main.js buyCredits*): valor com atalhos e equivalente em USDT, aviso (para que serve,
+   não é saldo da Bitget, sem reembolso) e pagamento com o QR ao lado do copia-e-cola. Aqui só a estrutura; a pele de
+   cada layout fica no orbita.css e no mesa.css. Media query em sintaxe de intervalo: os testes leem o último bloco max-width 480. */
+.buy-modal { width:min(500px,100%); max-height:calc(100dvh - 32px); overflow-y:auto; }
+.buy-modal .form-fields { gap:14px; }
+.buy-modal p { margin:0; }
+.buy-modal .login-error { color:var(--bad); font-size:13px; }
+.buy-pick { display:flex; flex-direction:column; gap:10px; }
+.buy-in { position:relative; display:block; }
+.buy-cur { position:absolute; left:14px; top:50%; transform:translateY(-50%); color:var(--text-muted); font-size:15px; font-weight:600; pointer-events:none; }
+.form-fields .buy-in input { padding-left:44px; font-size:20px; font-weight:600; min-height:48px; font-variant-numeric:tabular-nums; }
+.buy-quick { display:flex; width:100%; margin:0; }
+.buy-quick .chip { flex:1; display:inline-flex; align-items:center; justify-content:center; }
+.buy-conv { display:flex; flex-direction:column; gap:2px; }
+.buy-conv-v { font-size:16px; font-weight:600; color:var(--text); font-variant-numeric:tabular-nums; }
+.buy-conv-v.warn { color:var(--warn); }
+.buy-conv small { color:var(--text-muted); font-size:12px; line-height:1.4; }
+.buy-warn { display:flex; gap:10px; padding:12px 14px; color:var(--text-dim); font-size:12.5px; line-height:1.45; }
+.buy-warn-i { flex:none; width:18px; height:18px; margin-top:1px; color:var(--warn); }
+.buy-warn-t { min-width:0; }
+.buy-modal .buy-warn-h { margin-bottom:5px; color:var(--warn); font-size:13px; font-weight:700; }
+.buy-warn ul { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:5px; }
+.buy-warn b { color:var(--text); font-weight:600; }
+.buy-pay { display:grid; grid-template-columns:auto minmax(0,1fr); gap:16px; align-items:start; }
+.buy-pick[hidden], .buy-pay[hidden], .buy-status[hidden] { display:none; }
+.buy-qr { background:#fff; padding:8px; line-height:0; }
+.buy-qr:empty { display:none; }
+.buy-qr img, .buy-qr svg { display:block; width:156px; height:auto; }
+.buy-pay-d { display:flex; flex-direction:column; gap:10px; min-width:0; }
+.buy-who { color:var(--text-dim); font-size:12.5px; overflow-wrap:anywhere; }
+.buy-who b { color:var(--text); font-size:15px; }
+.buy-code { display:flex; gap:6px; align-items:stretch; }
+.form-fields .buy-code input { flex:1; min-width:0; min-height:34px; padding:6px 10px; font-family:var(--font-mono); font-size:12px; font-weight:400; text-overflow:ellipsis; color:var(--text-dim); }
+.buy-code .btn { flex:none; }
+.buy-hint { color:var(--text-muted); font-size:12px; line-height:1.45; }
+.buy-status { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:600; color:var(--text-dim); }
+.buy-status::before { content:""; flex:none; width:8px; height:8px; border-radius:50%; background:currentColor; }
+.buy-status[data-s="wait"] { color:var(--warn); } .buy-status[data-s="wait"]::before { animation:buy-pulse 1.4s ease-in-out infinite; }
+.buy-status[data-s="ok"] { color:var(--good); } .buy-status[data-s="bad"] { color:var(--bad); }
+@keyframes buy-pulse { 50% { opacity:.25; } }
+@media (prefers-reduced-motion: reduce) { .buy-status::before { animation:none; } }
+/* PIX a caminho (main.js renderPixPending): faixa no topo da página (#pix-banner, herda o encaixe do .banner), no topo
+   do card Créditos (.cr-pend) e no modal de compra (.buy-pend). Ponto que pulsa enquanto espera; verde quando o
+   pagamento entrou ou o crédito caiu. A cor do estado fica em --pix-c; a pele de cada layout no orbita.css e no mesa.css. */
+.pix-note { --pix-c:var(--warn); display:flex; align-items:flex-start; gap:10px; font-size:13px; font-weight:400; line-height:1.45; color:var(--text-dim); }
+.pix-note[hidden] { display:none; }
+.pix-note[data-k="paid"], .pix-note[data-k="done"] { --pix-c:var(--good); }
+.pix-note b { color:var(--text); font-weight:600; }
+.pix-t { min-width:0; }
+.pix-more { margin-left:6px; color:var(--text-muted); white-space:nowrap; }
+.pix-dot { position:relative; flex:none; width:8px; height:8px; margin-top:6px; border-radius:50%; background:var(--pix-c); }
+.pix-dot::after { content:""; position:absolute; inset:-5px; border-radius:50%; border:2px solid var(--pix-c); opacity:0; animation:pix-ring 1.8s ease-out infinite; }
+.pix-note[data-k="done"] .pix-dot::after { animation:none; }
+@keyframes pix-ring { 0% { transform:scale(.3); opacity:.8; } 100% { transform:scale(1.2); opacity:0; } }
+@media (prefers-reduced-motion: reduce) { .pix-dot::after { animation:none; } }
+.banner.pix-banner { align-items:center; color:var(--text-dim); background:color-mix(in srgb, var(--pix-c) 9%, var(--bg-card)); border-color:color-mix(in srgb, var(--pix-c) 30%, transparent); }
+.pix-banner .pix-dot { margin-top:0; }
+.tile-credits .cr-pend { flex:1 0 100%; margin:0; padding:8px 12px; border-radius:var(--radius-sm); background:color-mix(in srgb, var(--pix-c) 10%, transparent); font-size:12.5px; }
+.buy-pend { margin:0; padding:10px 12px; border-radius:var(--radius-sm); background:color-mix(in srgb, var(--pix-c) 10%, transparent); border:1px solid color-mix(in srgb, var(--pix-c) 30%, transparent); }
+/* confirmação antes de gerar o PIX (#buy-confirm): por cima do "Comprar créditos"; cada ponto é uma caixa a marcar */
+.modal.buy-confirm { z-index:101; }
+.buy-confirm .buy-modal { width:min(460px,100%); }
+.buy-modal .buy-acks { gap:8px; }
+.form-fields .buy-ack { flex-direction:row; align-items:flex-start; gap:10px; padding:11px 12px; border:1px solid var(--border-strong); border-radius:var(--radius-card); cursor:pointer; font-size:13px; font-weight:400; line-height:1.45; color:var(--text-dim); transition:border-color .12s ease, background .12s ease; }
+.form-fields .buy-ack input { flex:none; width:18px; height:18px; min-height:0; margin:1px 0 0; padding:0; accent-color:var(--accent); cursor:pointer; }
+.form-fields .buy-ack:hover { border-color:var(--border-hover); }
+.form-fields .buy-ack:has(input:checked) { border-color:var(--accent-text); background:var(--accent-soft); }   /* marcado = seleção, como a moeda inicial (.sc-item) */
+.buy-ack b { display:block; margin-bottom:1px; color:var(--text); font-weight:600; }
+@media (width <= 760px) { .form-fields .buy-code input { font-size:16px; } .buy-modal .modal-actions .btn-primary { flex:2 1 auto; white-space:nowrap; } }   /* "Confirmar e gerar PIX" numa linha só */
+@media (width <= 480px) { .buy-pay { grid-template-columns:minmax(0,1fr); } .buy-qr { justify-self:center; } }
 /* Plataforma › Contas: seletor de conta no topo (só com >1 conta) e etiqueta "só leitura" */
 .acct-sel { font:inherit; font-size:12.5px; font-weight:600; color:var(--text); background:var(--bg-elevated); border:1px solid var(--border-strong); border-radius:var(--radius-sm); padding:6px 30px 6px 12px; max-width:170px; cursor:pointer; appearance:none; -webkit-appearance:none;
     background-image:linear-gradient(45deg, transparent 50%, var(--text-dim) 50%), linear-gradient(135deg, var(--text-dim) 50%, transparent 50%); background-position:calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size:5px 5px; background-repeat:no-repeat; }

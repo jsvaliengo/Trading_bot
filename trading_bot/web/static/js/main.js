@@ -220,15 +220,16 @@
     // ───────── Topo + status ─────────
     // Créditos pré-pagos (conta com worker e credit_pct > 0): verde ok, amarelo baixo, vermelho esgotado (ciclos novos não abrem)
     function renderCredits(c) {
-        renderCreditsTile(c);
+        renderCreditsTile(c); renderPixPending(c);
         const el = $('credits-tag'); if (!el) return;
         // conta demo isenta de créditos: o aviso entra na faixa DEMO do topo (uma vez só), não num selo espremido no título
         const dx = $('demo-strip-x'); if (dx) dx.hidden = !(c && c.demo && !(c.credit_pct > 0));
         if (!c || !(c.credit_pct > 0)) { el.hidden = true; return; }
         el.hidden = false;
         const bal = fmt._usd(c.balance) + (inBrl() ? ` (≈ ${fmt._brl(c.balance)})` : '');   // saldo em USDT; com o toggle em R$, o equivalente
-        el.textContent = c.exhausted ? `sem crédito — ciclos novos não abrem · ${bal}` : `créditos ${bal} · ${c.credit_pct}%`;
-        el.className = 'tag ' + (c.exhausted ? 'off' : c.low ? 'warn' : 'on');
+        const pix = !observer && pixNote(c);   // PIX a caminho: o selo avisa e, zerado, fica âmbar (o crédito já vem)
+        el.textContent = pix ? `créditos ${bal} · PIX a caminho` : c.exhausted ? `sem crédito — ciclos novos não abrem · ${bal}` : `créditos ${bal} · ${c.credit_pct}%`;
+        el.className = 'tag ' + (c.exhausted ? (pix ? 'warn' : 'off') : c.low ? 'warn' : 'on');
         el.style.cursor = observer ? '' : 'pointer'; el.title = observer ? 'Saldo de créditos do cliente' : 'Comprar créditos: chave PIX, QR code e copia-e-cola';
     }
     // Card "Créditos" na linha de KPIs: saldo, rodadas restantes (saldo ÷ média das últimas rodadas cobradas) e semáforo
@@ -249,8 +250,114 @@
         const p = Math.max(0, Math.min(100, Number(c.pct_of_topup) || 0));
         bar.firstElementChild.style.width = p + '%'; bar.setAttribute('aria-valuenow', String(Math.round(p)));
     }
-    const MIN_TOPUP_BRL = 50;
+    const MIN_TOPUP_BRL = 50, MAX_TOPUP_BRL = 5000, QUICK_BRL = [50, 100, 200, 500];
     const fmtBrl = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    // PIX a caminho: cobrança Asaas em aberto (credits.pending_charges: `pending` dentro da validade ou `paid_pending_fx`).
+    // Aviso no topo da página (#pix-banner), no topo do card Créditos (#st-credits-pend) e no modal de compra até o
+    // crédito cair; quando a cobrança sai da lista com recarga `asaas:` no extrato, vira "Crédito lançado" por 12 s.
+    // Observador (admin vendo conta de cliente) não vê: o texto fala com quem pagou.
+    function pixNote(c) {
+        const open = (c && c.pending_charges) || [];
+        const paid = open.find(p => p.status === 'paid_pending_fx'), p = paid || open[open.length - 1];
+        if (!p) return null;
+        const brl = esc(fmtBrl(p.amount_brl || 0)), more = open.length > 1 ? ` <span class="pix-more">+${open.length - 1} PIX em aberto</span>` : '';
+        if (paid) return { k: 'paid', head: `Pagamento de ${brl} recebido.`, body: 'O crédito entra na sua conta em alguns minutos.', short: 'O crédito entra em alguns minutos.', more };
+        const until = p.expires_at ? ` A cobrança vale até ${esc(fmt.time(p.expires_at))}.` : '';
+        return { k: 'wait', head: `PIX de ${brl} em andamento.`, body: `Se você já pagou, o crédito entra em alguns minutos, assim que o banco confirmar.${until}`, short: 'Se já pagou, o crédito entra em alguns minutos.', more };
+    }
+    const pixHtml = (n, short) => `<span class="pix-dot" aria-hidden="true"></span><span class="pix-t"><b>${n.head}</b> ${short ? n.short : n.body}${n.more || ''}</span>`;
+    let pixSeen = new Map(), pixDone = null, pixDoneTimer = null;
+    function renderPixPending(c) {
+        const open = (c && c.pending_charges) || [], ids = new Set(open.map(p => p.id));
+        for (const [id, p] of pixSeen) {   // saiu da lista: lançada se há recarga do Asaas no extrato depois da cobrança (vencida some calada)
+            if (ids.has(id)) continue;
+            const top = ((c && c.ledger) || []).find(e => e.kind === 'topup' && String(e.ref || '').startsWith('asaas:') && new Date(e.ts) >= new Date(p.ts));
+            if (top) {
+                pixDone = { k: 'done', head: 'Crédito lançado!', body: `${esc(fmt.num(top.amount, 2))} USDT do seu PIX já estão no saldo.`, short: `+${esc(fmt.num(top.amount, 2))} USDT no saldo.`, until: Date.now() + 12000 };
+                clearTimeout(pixDoneTimer); pixDoneTimer = setTimeout(() => renderPixPending(state.live && state.live.credits), 12100);
+            }
+        }
+        pixSeen = new Map(open.map(p => [p.id, p]));
+        if (pixDone && Date.now() > pixDone.until) pixDone = null;
+        const n = observer ? null : (pixNote(c) || pixDone);
+        for (const [id, short] of [['pix-banner', false], ['st-credits-pend', true]]) {
+            const el = $(id); if (!el) continue;
+            el.hidden = !n; if (!n) continue;
+            el.dataset.k = n.k; el.innerHTML = pixHtml(n, short);
+        }
+    }
+    const brlIn = (s) => Number(String(s).trim().replace(',', '.')) || 0;
+    // "Comprar créditos" (modal .buy-modal, visual próprio no orbita.css e no mesa.css): valor em R$ com atalhos e o
+    // equivalente em USDT, o aviso do que o crédito é (TERMOS §4 e §8: paga o serviço, não é saldo da Bitget, sem
+    // reembolso) e o pagamento (QR ao lado do copia-e-cola).
+    const creditPct = () => { const c = state.live && state.live.credits; return c && c.credit_pct > 0 ? Number(c.credit_pct).toLocaleString('pt-BR') : '20'; };
+    function buyWarn() {
+        const pct = creditPct();
+        return '<div class="buy-warn" role="note"><svg class="buy-warn-i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>'
+            + '<div class="buy-warn-t"><p class="buy-warn-h">Atenção antes de comprar</p><ul>'
+            + `<li><b>Para que serve:</b> pagar o serviço. A cada rodada que fecha no lucro, ${pct}% do lucro líquido sai daqui. Sem crédito, o robô não abre rodadas novas.</li>`
+            + '<li><b>Não é saldo para operar:</b> o crédito não vai para a Bitget e não soma ao seu saldo de lá.</li>'
+            + '<li><b>Sem reembolso:</b> créditos comprados não são devolvidos, nem se você encerrar o serviço.</li></ul></div></div>';
+    }
+    // Confirmação antes de gerar o PIX (#buy-confirm, por cima do "Comprar créditos"): valor + os 3 pontos do aviso em 1ª
+    // pessoa, cada um com caixa a marcar; "Confirmar e gerar PIX" só libera com as 3 marcadas. Resolve true (confirmou)
+    // ou false (Voltar, Esc ou clique no fundo). Esc aqui não chega ao document: não fecha o "Comprar créditos" de baixo.
+    const bc = $('buy-confirm'), bcOk = $('buy-confirm-ok'), bcAcks = $('buy-confirm-acks');
+    let bcResolve = null, bcFocus = null;
+    function buyConfirm(v) {
+        const rate = fxRate(), usdt = rate ? ` (≈ ${esc(fmt.num(v / rate, 2))} USDT)` : '';
+        $('buy-confirm-sum').innerHTML = `Você vai gerar um PIX de <b>${esc(fmtBrl(v))}</b>${usdt} em créditos. Leia e marque os três pontos para continuar.`;
+        bcAcks.innerHTML = [
+            ['O crédito paga o serviço.', `A cada rodada que fecha no lucro, ${creditPct()}% do lucro líquido sai dele. Sem crédito, o robô não abre rodadas novas.`],
+            ['O crédito não é saldo para operar.', 'Ele não vai para a Bitget e não soma ao meu saldo de lá.'],
+            ['Não há reembolso.', 'Créditos comprados não são devolvidos, nem se eu encerrar o serviço.'],
+        ].map(([h, t]) => `<label class="buy-ack"><input type="checkbox"><span><b>${esc(h)}</b> ${esc(t)}</span></label>`).join('');
+        bcOk.disabled = true; bcFocus = document.activeElement; bc.hidden = false;
+        bcAcks.querySelector('input').focus();
+        return new Promise(res => { bcResolve = res; });
+    }
+    function closeBuyConfirm(ok) { bc.hidden = true; const r = bcResolve; bcResolve = null; if (bcFocus && document.contains(bcFocus)) bcFocus.focus(); if (r) r(ok); }
+    if (bc) {
+        bcAcks.addEventListener('change', () => { bcOk.disabled = [...bcAcks.querySelectorAll('input')].some(i => !i.checked); });
+        $('buy-confirm-back').addEventListener('click', () => closeBuyConfirm(false));
+        bc.addEventListener('click', (e) => { if (e.target === bc) closeBuyConfirm(false); });
+        bc.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeBuyConfirm(false); } });
+        $('buy-confirm-form').addEventListener('submit', (e) => { e.preventDefault(); if (!bcOk.disabled) closeBuyConfirm(true); });
+    }
+    // Modal de compra aberto com PIX já em andamento: aviso no topo para a pessoa não pagar duas vezes
+    function buyPending() {
+        const n = pixNote(state.live && state.live.credits); if (!n) return '';
+        const body = n.k === 'paid' ? 'O crédito entra em alguns minutos. Só compre de novo se quiser mais créditos.'
+            : 'Se você já pagou, não pague de novo: o crédito entra em alguns minutos, assim que o banco confirmar.';
+        return `<p class="pix-note buy-pend" data-k="${n.k}">${pixHtml({ ...n, body, more: '' }, false)}</p>`;
+    }
+    function buyPick(max) {
+        const quick = QUICK_BRL.filter(v => !max || v <= max).map(v => `<button type="button" class="chip" data-brl="${v}" aria-pressed="false">${esc(fmtBrl(v).replace(',00', ''))}</button>`).join('');
+        return `<div class="buy-pick" id="buy-pick"><label class="buy-amt">Valor em reais<span class="buy-in"><span class="buy-cur" aria-hidden="true">R$</span><input id="ff-amount_brl" name="amount_brl" value="${MIN_TOPUP_BRL}" inputmode="decimal" autocomplete="off" spellcheck="false"></span></label>`
+            + `<div class="chips buy-quick" role="group" aria-label="Valores rápidos">${quick}</div>`
+            + '<p class="buy-conv"><span class="buy-conv-v" id="pix-usdt-v">—</span><small id="pix-usdt"></small></p></div>';
+    }
+    // Liga atalhos e equivalente em USDT. Devolve o campo do valor.
+    function wireBuyPick(max, note) {
+        const f = $('ff-amount_brl'), quick = fmFields.querySelectorAll('.buy-quick .chip');
+        const upd = () => {
+            const v = brlIn(f.value), rate = fxRate(), ok = v >= MIN_TOPUP_BRL && (!max || v <= max), out = $('pix-usdt-v');
+            quick.forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.brl) === v)));
+            out.textContent = !ok ? (max ? `De ${fmtBrl(MIN_TOPUP_BRL)} a ${fmtBrl(max)}` : `Mínimo de ${fmtBrl(MIN_TOPUP_BRL)}`) : rate ? `≈ ${fmt.num(v / rate, 2)} USDT` : 'Cotação indisponível agora';
+            out.classList.toggle('warn', !ok);
+            $('pix-usdt').textContent = ok && rate ? `pela cotação de agora (${fmt.num(rate)}). ${note}` : '';
+        };
+        f.addEventListener('input', upd);
+        quick.forEach(b => b.addEventListener('click', () => { f.value = b.dataset.brl; upd(); }));
+        upd();
+        return f;
+    }
+    const buyPay = (who, hint) => `<div class="buy-qr" id="pix-qr"></div><div class="buy-pay-d"><p class="buy-who" id="${who}"></p>`
+        + '<label>PIX copia e cola<span class="buy-code"><input id="pix-code" readonly aria-label="Código PIX copia e cola"><button type="button" class="btn btn-quiet btn-xs" id="pix-copy">Copiar</button></span></label>'
+        + `<p class="buy-hint">${hint}</p></div>`;
+    // escolher o valor ⇄ pagar: no pagamento somem o valor e o botão de gerar, e Cancelar vira Fechar
+    const buyStep = (pay, out) => { $('buy-pick').hidden = pay; $(out).hidden = !pay; $('form-submit').hidden = pay; $('form-cancel').textContent = pay ? 'Fechar' : 'Cancelar'; };
+    async function copyPix() { const b = $('pix-copy'); try { await navigator.clipboard.writeText($('pix-code').value); b.textContent = 'Copiado'; } catch (e) { $('pix-code').select(); b.textContent = 'Selecione e copie'; } }
     // Cliente: como pagar. Valor em R$ → BR Code com valor gerado no servidor (QR em SVG + copia-e-cola); sem chave PIX no env só a instrução.
     let asaasOn = null;   // /api/me.asaas: PIX automático (cobrança dinâmica + webhook) ligado no servidor
     async function buyCredits() {
@@ -258,63 +365,70 @@
         return asaasOn ? buyCreditsAsaas() : buyCreditsStatic();
     }
     // Asaas: valor → POST /api/pix/charges (QR + copia-e-cola válidos 30 min) → polling do status a cada 5 s até paid/expired.
+    // "Gerar cobrança PIX" é o botão principal do rodapé (stay: o modal segue aberto com o QR); Enter no valor também gera.
+    // Nada é cobrado antes da confirmação (buyConfirm): Voltar deixa o modal como estava.
     async function buyCreditsAsaas() {
-        const rate = fxRate(), usdt = (v) => rate ? `≈ ${fmt.num(v / rate, 2)} USDT pela cotação de agora (${fmt.num(rate)}); o crédito usa a cotação do momento do pagamento, sobre o líquido após a tarifa do Asaas` : 'Cotação indisponível no momento';
-        const body = `<div id="pix-box" class="cs"><button type="button" class="btn good" id="pix-gen">Gerar cobrança PIX</button><div id="pix-out" hidden><div id="pix-qr" style="text-align:center"></div><label>Copia e cola<textarea id="pix-code" readonly rows="4" style="width:100%;font:inherit;font-size:12px"></textarea></label><button type="button" class="btn btn-quiet btn-xs" id="pix-copy">Copiar</button><p id="pix-until" class="dim"></p></div><p id="pix-msg"></p></div>`;
-        const pending = formModal({ title: 'Comprar créditos', hint: `Você paga em reais por PIX (de ${esc(fmtBrl(MIN_TOPUP_BRL))} a ${esc(fmtBrl(5000))}); o crédito cai sozinho em USDT assim que o banco confirma. Saldo ≤ 0 = o robô não abre rodada nova.`,
-            fields: [{ name: 'amount_brl', label: 'Valor em R$', value: String(MIN_TOPUP_BRL), hint: `<span id="pix-usdt">${esc(usdt(MIN_TOPUP_BRL))}</span>` }], body });
-        const f = $('ff-amount_brl'), msg = $('pix-msg'); let timer = null;
-        f.addEventListener('input', () => { const v = Number(f.value.replace(',', '.')) || 0; $('pix-usdt').textContent = v >= MIN_TOPUP_BRL && v <= 5000 ? usdt(v) : `entre ${fmtBrl(MIN_TOPUP_BRL)} e ${fmtBrl(5000)}`; });
+        let timer = null, closed = false;
+        const body = buyPending() + buyPick(MAX_TOPUP_BRL) + buyWarn()
+            + `<div class="buy-pay" id="pix-out" hidden>${buyPay('pix-until', 'No app do banco, pague com PIX lendo o QR code ou colando o código. O crédito entra sozinho assim que o banco confirmar.')}</div>`
+            + '<p class="buy-status" id="pix-msg" role="status" hidden></p>';
+        const msg = (t, s) => { const m = $('pix-msg'); m.textContent = t; m.dataset.s = s || ''; m.hidden = !t; };
+        const step = (pay) => buyStep(pay, 'pix-out');
         const poll = async (id) => {
+            if (closed) return;
             try {
                 const r = await fetch(`/api/pix/charges/${id}`, { credentials: 'include' }); const d = await r.json();
+                if (closed) return;
                 if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
-                if (d.status === 'paid') { $('pix-out').hidden = true; msg.className = 'pos'; msg.textContent = `Pagamento recebido! Crédito de ${fmt.num(d.credited_usdt, 2)} USDT lançado.`; pollOnce(); return; }
-                if (d.status === 'paid_pending_fx') { msg.textContent = 'Pagamento recebido; aguardando a cotação para lançar o crédito (automático em alguns minutos).'; }
-                else if (d.status === 'expired') { $('pix-out').hidden = true; msg.className = 'neg'; msg.textContent = 'Cobrança expirada. Gere uma nova para pagar.'; $('pix-gen').hidden = false; return; }
-            } catch (err) { msg.textContent = err.message || String(err); }
-            if (!fm.hidden) timer = setTimeout(() => poll(id), 5000);
+                if (d.status === 'paid') { $('pix-out').hidden = true; msg(`Pagamento recebido! Crédito de ${fmt.num(d.credited_usdt, 2)} USDT lançado.`, 'ok'); pollOnce(); return; }
+                if (d.status === 'paid_pending_fx') msg('Pagamento recebido; aguardando a cotação para lançar o crédito (automático em alguns minutos).', 'wait');
+                else if (d.status === 'expired') { step(false); msg('Cobrança expirada. Gere uma nova para pagar.', 'bad'); return; }
+            } catch (err) { if (closed) return; msg(err.message || String(err), 'bad'); }
+            timer = setTimeout(() => poll(id), 5000);
         };
-        $('pix-gen').addEventListener('click', async () => {
-            const v = Number(f.value.replace(',', '.')) || 0; msg.className = ''; msg.textContent = '';
-            if (v < MIN_TOPUP_BRL || v > 5000) { msg.textContent = `Valor entre ${fmtBrl(MIN_TOPUP_BRL)} e ${fmtBrl(5000)}.`; return; }
-            $('pix-gen').disabled = true; $('pix-gen').textContent = 'Gerando…';
+        let f = null;
+        const gen = async () => {
+            const v = brlIn(f.value);
+            if (v < MIN_TOPUP_BRL || v > MAX_TOPUP_BRL) throw new Error(`Valor entre ${fmtBrl(MIN_TOPUP_BRL)} e ${fmtBrl(MAX_TOPUP_BRL)}.`);
+            if (!(await buyConfirm(v))) return;
+            msg(''); $('form-submit').textContent = 'Gerando…';
             try {
-                const d = await apiPost('/api/pix/charges', { amount_brl: v })   // o wrapper do fetch põe ?account=N quando há seletor;
-                $('pix-qr').innerHTML = `<img alt="QR code PIX" src="${esc(d.qr_image)}" style="max-width:240px">`; $('pix-code').value = d.payload;
-                $('pix-until').textContent = `${fmtBrl(d.amount_brl)} · Válido até ${fmt.time(d.expires_at)}`;
-                $('pix-out').hidden = false; $('pix-gen').hidden = true; msg.textContent = 'Aguardando o pagamento…';
+                const d = await apiPost('/api/pix/charges', { amount_brl: v });   // o wrapper do fetch põe ?account=N quando há seletor
+                $('pix-qr').innerHTML = `<img alt="QR code PIX de ${esc(fmtBrl(d.amount_brl))}" src="${esc(d.qr_image)}">`; $('pix-code').value = d.payload;
+                $('pix-until').innerHTML = `<b>${esc(fmtBrl(d.amount_brl))}</b> · válido até ${esc(fmt.time(d.expires_at))}`;
+                step(true); msg('Aguardando o pagamento…', 'wait');
                 timer = setTimeout(() => poll(d.charge_id), 5000);
             } catch (err) {
-                msg.className = 'neg';
-                msg.textContent = /cadastre o CPF/.test(err.message) ? 'Peça ao operador para cadastrar seu CPF (necessário para o PIX) pelo WhatsApp (11) 98590-9902.' : (err.message || String(err));
-            }
-            $('pix-gen').disabled = false; $('pix-gen').textContent = 'Gerar cobrança PIX';
-        });
-        $('pix-copy').addEventListener('click', async () => { const b = $('pix-copy'); try { await navigator.clipboard.writeText($('pix-code').value); b.textContent = 'Copiado'; } catch (e) { $('pix-code').select(); b.textContent = 'Selecione e copie'; } });
-        await pending; clearTimeout(timer);
-    }
-    // Sem Asaas: BR Code estático do operador + comprovante pelo WhatsApp (recarga lançada à mão).
-    async function buyCreditsStatic() {
-        const rate = fxRate(), usdt = (v) => rate ? `≈ ${fmt.num(v / rate, 2)} USDT pela cotação de agora (${fmt.num(rate)})` : 'Cotação indisponível no momento';
-        const body = `<div id="pix-box" class="cs"><div id="pix-qr" style="text-align:center"></div><label>Copia e cola<textarea id="pix-code" readonly rows="4" style="width:100%;font:inherit;font-size:12px"></textarea></label><button type="button" class="btn btn-quiet btn-xs" id="pix-copy">Copiar</button><p id="pix-who" class="dim"></p><p>Depois do PIX, avise o operador pelo WhatsApp (11) 98590-9902 com o comprovante; a recarga é lançada manualmente e aparece no painel.</p></div>`;
-        const pending = formModal({ title: 'Comprar créditos', hint: `Você paga em reais por PIX (mínimo ${esc(fmtBrl(MIN_TOPUP_BRL))}); o saldo vira USDT pela cotação do dia. Saldo ≤ 0 = o robô não abre rodada nova.`,
-            fields: [{ name: 'amount_brl', label: 'Valor em R$', value: String(MIN_TOPUP_BRL), hint: `<span id="pix-usdt">${esc(usdt(MIN_TOPUP_BRL))}</span>` }], body });
-        const f = $('ff-amount_brl'), box = $('pix-box'); let timer = null;
-        const load = async () => {
-            const v = Number(f.value.replace(',', '.')) || 0; $('pix-usdt').textContent = v >= MIN_TOPUP_BRL ? usdt(v) : `mínimo ${fmtBrl(MIN_TOPUP_BRL)}`;
-            if (v < MIN_TOPUP_BRL) return;
-            try {
-                const r = await fetch(`/api/pix/credits?amount_brl=${encodeURIComponent(v)}`, { credentials: 'include' }); const d = await r.json();
-                if (r.status === 404) { box.innerHTML = '<p>Chave PIX ainda não configurada: combine a recarga com o operador pelo WhatsApp (11) 98590-9902.</p>'; return; }
-                if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
-                $('pix-qr').innerHTML = d.qr_svg; $('pix-code').value = d.code;   // SVG gerado no servidor
-                $('pix-who').textContent = `Chave: ${d.key} · Recebedor: ${d.name} · ${fmtBrl(d.amount_brl)}`;
-            } catch (err) { $('pix-who').textContent = err.message || String(err); }
+                throw /cadastre o CPF/.test(err.message) ? new Error('Peça ao operador para cadastrar seu CPF (necessário para o PIX) pelo WhatsApp (11) 98590-9902.') : err;
+            } finally { $('form-submit').textContent = 'Gerar cobrança PIX'; }
         };
-        f.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 400); });
-        $('pix-copy').addEventListener('click', async () => { const b = $('pix-copy'); try { await navigator.clipboard.writeText($('pix-code').value); b.textContent = 'Copiado'; } catch (e) { $('pix-code').select(); b.textContent = 'Selecione e copie'; } });
-        load();
+        const pending = formModal({ title: 'Comprar créditos', cls: 'buy-modal', body, submit: 'Gerar cobrança PIX', stay: true, onSubmit: gen,
+            hint: `Pague por PIX, de ${esc(fmtBrl(MIN_TOPUP_BRL))} a ${esc(fmtBrl(MAX_TOPUP_BRL))}. O crédito entra em USDT sozinho, assim que o banco confirma.` });
+        f = wireBuyPick(MAX_TOPUP_BRL, 'O crédito usa a cotação do pagamento, sobre o valor líquido (já sem a tarifa do Asaas).');
+        $('pix-copy').addEventListener('click', copyPix);
+        await pending; closed = true; clearTimeout(timer);
+    }
+    // Sem Asaas: BR Code estático do operador + comprovante pelo WhatsApp (recarga lançada à mão). O QR só aparece depois
+    // de "Gerar PIX" e da confirmação (buyConfirm), como no Asaas.
+    async function buyCreditsStatic() {
+        const body = buyPending() + buyPick(0) + buyWarn()
+            + `<div class="buy-pay" id="pix-box" hidden>${buyPay('pix-who', 'Depois do PIX, mande o comprovante ao operador pelo WhatsApp (11) 98590-9902. A recarga é lançada à mão e aparece no painel.')}</div>`;
+        let f = null;
+        const gen = async () => {
+            const v = brlIn(f.value);
+            if (v < MIN_TOPUP_BRL) throw new Error(`Valor mínimo de ${fmtBrl(MIN_TOPUP_BRL)}.`);
+            if (!(await buyConfirm(v))) return;
+            const r = await fetch(`/api/pix/credits?amount_brl=${encodeURIComponent(v)}`, { credentials: 'include' }); const d = await r.json().catch(() => ({}));
+            if (r.status === 404) { $('pix-box').innerHTML = '<p class="buy-hint">Chave PIX ainda não configurada: combine a recarga com o operador pelo WhatsApp (11) 98590-9902.</p>'; buyStep(true, 'pix-box'); return; }
+            if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+            $('pix-qr').innerHTML = d.qr_svg; $('pix-code').value = d.code;   // SVG gerado no servidor
+            $('pix-who').innerHTML = `<b>${esc(fmtBrl(d.amount_brl))}</b> · Chave: ${esc(d.key)} · Recebedor: ${esc(d.name)}`;
+            buyStep(true, 'pix-box');
+        };
+        const pending = formModal({ title: 'Comprar créditos', cls: 'buy-modal', body, submit: 'Gerar PIX', stay: true, onSubmit: gen,
+            hint: `Pague por PIX (mínimo de ${esc(fmtBrl(MIN_TOPUP_BRL))}) e avise o operador. O crédito entra em USDT.` });
+        f = wireBuyPick(0, 'O crédito usa a cotação do momento em que o operador lança a recarga.');
+        $('pix-copy').addEventListener('click', copyPix);
         await pending;
     }
     { const el = $('credits-tag'); if (el && !observer) el.addEventListener('click', buyCredits); }
@@ -1907,7 +2021,11 @@
         // 4. preciso fazer alguma coisa?
         const acts = [];
         if (stale) acts.push('Verifique sua conexão com a internet e recarregue a página.');
-        if (c && c.level !== 'exempt' && (c.exhausted || c.balance <= 0)) acts.push('Seus créditos acabaram e o robô não abre rodadas novas.' + (observer ? '' : ' <button type="button" class="btn btn-xs" data-buy>Comprar créditos</button>'));
+        // PIX a caminho: em vez de "Comprar créditos" (pagar de novo), diz que o crédito entra em minutos
+        const pixOn = !observer && pixNote(c), pixWay = ', mas o seu PIX já está a caminho: o crédito entra em alguns minutos';
+        if (c && c.level !== 'exempt' && (c.exhausted || c.balance <= 0) && pixOn) acts.push(`Seus créditos acabaram${pixWay} e o robô volta a abrir rodadas novas.`);
+        else if (c && (c.level === 'warn' || c.level === 'bad') && pixOn && !(c.exhausted || c.balance <= 0)) acts.push(`Seus créditos estão acabando${pixWay}.`);
+        else if (c && c.level !== 'exempt' && (c.exhausted || c.balance <= 0)) acts.push('Seus créditos acabaram e o robô não abre rodadas novas.' + (observer ? '' : ' <button type="button" class="btn btn-xs" data-buy>Comprar créditos</button>'));
         else if (c && (c.level === 'warn' || c.level === 'bad')) acts.push('Seus créditos estão acabando' + (isNum(c.cycles_left) ? ` (cerca de ${c.cycles_left} rodadas)` : '') + '.' + (observer ? '' : ' <button type="button" class="btn btn-xs" data-buy>Comprar créditos</button>'));
         if (hasBot && s.paused) acts.push(`O robô está pausado: ${esc(h.paused_reason || 'Motivo não registrado')}. Ele só volta a abrir operações quando for retomado.`);
         else if (hasBot && !s.running) acts.push('O robô está parado. Avise o operador.');
@@ -2327,7 +2445,7 @@
         const ev = ov.trades.filter(t => t.exit_time).map(t => ({ ts: t.exit_time, ic: sgn(t.pnl_net) < 0 ? '↘' : '↗', k: cls(t.pnl_net), title: `Fechou ${coinBase(t.symbol)} ${t.side}`, sym: coinBase(t.symbol), side: t.side, sub: fmt.dateTime(t.exit_time), v: fmt.money(t.pnl_net, { signed: true }), vk: cls(t.pnl_net), pill: ['ok', 'Concluído'] }));
         const cr = (state.live && state.live.credits) || {};
         for (const e of cr.ledger || []) if (e.kind !== 'topup') ev.push({ ts: e.ts, ic: '$', k: 'ac', title: 'Cobrança de créditos', sub: fmt.dateTime(e.ts), v: `−${fmt._usd(Math.abs(e.amount || 0))}`, vk: '', pill: ['ok', 'Concluído'] });
-        for (const c of cr.pending_charges || []) ev.push({ ts: c.ts, ic: '$', k: 'ac', title: 'PIX aguardando pagamento', sub: fmt.dateTime(c.ts), v: fmtBrl(c.amount_brl || 0), vk: '', pill: ['pend', 'Pendente'] });
+        for (const c of cr.pending_charges || []) ev.push({ ts: c.ts, ic: '$', k: 'ac', title: c.status === 'paid_pending_fx' ? 'PIX recebido: crédito em minutos' : 'PIX aguardando pagamento', sub: fmt.dateTime(c.ts), v: fmtBrl(c.amount_brl || 0), vk: '', pill: c.status === 'paid_pending_fx' ? ['ok', 'Creditando'] : ['pend', 'Pendente'] });
         ev.sort((a, b) => new Date(b.ts) - new Date(a.ts));
         // fita (Mesa): há quanto tempo | par (ou o evento) | lado | valor; o título completo e a data ficam no title da linha
         $('act-list').innerHTML = ev.slice(0, 8).map(e => `<li title="${esc(e.title)} · ${esc(e.sub)}${e.pill[0] === 'pend' ? ' · ' + e.pill[1] : ''}"><time class="act-ago" datetime="${esc(e.ts)}">há ${esc(fmt.ago((Date.now() - new Date(e.ts).getTime()) / 1000))}</time><span class="act-t"><b>${esc(e.sym || e.title)}</b>${e.side ? `<span class="side ${e.side === 'LONG' ? 'l' : 's'}">${esc(e.side)}</span>` : ''}<span class="sr-only">${esc(e.title)}, ${esc(e.sub)}</span></span><span class="act-v"><b class="${e.vk}">${esc(e.v)}</b>${e.pill[0] === 'pend' ? `<span class="spill ${e.pill[0]}">${e.pill[1]}</span>` : ''}</span></li>`).join('') || '<li class="empty">Nada ainda.</li>';
@@ -2678,11 +2796,13 @@
         if (!r.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + r.status));
         return data;
     }
-    // formModal({title, hint, fields:[{name,label,type,value,required,hint,options:[[v,label]]}], submit, onSubmit}) → Promise(resultado de onSubmit | null)
+    // formModal({title, hint, fields:[{name,label,type,value,required,hint,options:[[v,label]]}], submit, onSubmit, cls, stay}) → Promise(resultado de onSubmit | null)
     // Sem campos vira um aviso (ex.: senha gerada) com só o botão de fechar. onSubmit lança Error → mensagem no form.
+    // cls: classe extra no cartão (visual próprio, ex. buy-modal); stay: o onSubmit bem-sucedido NÃO fecha (o fluxo segue no modal).
     const fm = $('form-modal'), fmForm = $('form-modal-form'), fmFields = $('form-fields'), fmErr = $('form-error');
-    let fmResolve = null, fmSubmit = null, fmFocus = null;
+    let fmResolve = null, fmSubmit = null, fmFocus = null, fmStay = false;
     function formModal(o) {
+        fmForm.className = 'modal-card form-card' + (o.cls ? ' ' + o.cls : ''); fmStay = !!o.stay;
         $('form-title').textContent = o.title; $('form-hint').innerHTML = o.hint || ''; $('form-hint').hidden = !o.hint;
         fmFields.innerHTML = (o.fields || []).map(f => {
             const id = 'ff-' + f.name, req = f.required ? ' required' : '';
@@ -2700,12 +2820,12 @@
     function closeForm(result) { fm.hidden = true; const r = fmResolve; fmResolve = null; fmSubmit = null; if (fmFocus) fmFocus.focus(); if (r) r(result ?? null); }
     $('form-cancel').addEventListener('click', () => closeForm(null));
     fm.addEventListener('click', (e) => { if (e.target === fm) closeForm(null); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !fm.hidden) closeForm(null); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !fm.hidden && (!bc || bc.hidden)) closeForm(null); });
     fmForm.addEventListener('submit', async (e) => {
         e.preventDefault(); if (!fmSubmit) return closeForm(null);
         const vals = {}; new FormData(fmForm).forEach((v, k) => { vals[k] = String(v); });
-        $('form-submit').disabled = true;
-        try { const out = await fmSubmit(vals); closeForm(out ?? true); }
+        $('form-submit').disabled = true; fmErr.hidden = true;
+        try { const out = await fmSubmit(vals); if (!fmStay) closeForm(out ?? true); }
         catch (err) { fmErr.textContent = err.message || String(err); fmErr.hidden = false; }
         finally { $('form-submit').disabled = false; }
     });
