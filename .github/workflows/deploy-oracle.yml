@@ -447,7 +447,7 @@ jobs:
 
           cd "$REMOTE_PATH" || exit 0
           echo "=== BOT PROCESSOS ==="
-          pgrep -af "python.*-m[[:space:]]+trading_bot\\.core\\.bot" || true
+          pgrep -af "python.*-m[[:space:]]+trading_bot\\.core\\.(bot|worker)" || true
           echo
           echo "=== DEPLOY INFO ==="
           if [[ -f runtime/deploy_info.json ]]; then
@@ -456,13 +456,13 @@ jobs:
             echo "runtime/deploy_info.json não encontrado."
           fi
           echo
-          echo "=== LOG (últimas 80 linhas) ==="
-          if [[ -f runtime/trading_bot.prod.log ]]; then
-            tail -n 80 runtime/trading_bot.prod.log
-          elif [[ -f runtime/trading_bot.log ]]; then
-            tail -n 80 runtime/trading_bot.log
-          elif [[ -f trading_bot.log ]]; then
-            tail -n 80 trading_bot.log
+          echo "=== LOG (resumo) ==="
+          # Nome real: trading_bot.<ambiente>.<rede>.log (config.py); o mais novo é o do processo atual.
+          # Só o resumo: o repositório é público e o log traz saldo e posições de conta real.
+          LOG_FILE="$(ls -t runtime/trading_bot.*.log runtime/trading_bot.log trading_bot.log 2>/dev/null | head -n 1 || true)"
+          if [[ -n "$LOG_FILE" ]]; then
+            echo "$LOG_FILE (última escrita: $(date -r "$LOG_FILE"))"
+            echo "Erros nas últimas 400 linhas: $(tail -n 400 "$LOG_FILE" | grep -cE 'ERROR|CRITICAL|Traceback' || true)"
           else
             echo "Arquivo de log não encontrado."
           fi
