@@ -17,7 +17,8 @@ import requests
 
 from ..infra.bitget_client import BAR_MAP, BASE_URL
 
-SYMBOL_RE = re.compile(r"^[A-Z0-9]{2,20}USDT$")
+# Letra/dígito de qualquer alfabeto (perpétuo "龙虾USDT" da Bitget); vai em params= do requests, encodado.
+SYMBOL_RE = re.compile(r"^[^\W_]{2,20}USDT\Z")
 PRODUCT = "USDT-FUTURES"
 INTERVALS = ("1m", "5m", "15m", "1h", "4h", "1d")
 CANDLES = 200
