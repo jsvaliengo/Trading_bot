@@ -79,13 +79,6 @@ def probe(exchange: str, creds: Dict[str, str], environment: str = "demo") -> Di
     return {"ok": True, "equity": acct["margin_balance"], "available": acct["available"], "positions": len(positions)}
 
 
-def _exchange_positions(live) -> Dict[str, Dict[str, Any]]:
-    """Posições da corretora no shape de `known_positions` do bot."""
-    return {f"{p['symbol']}_{p['side']}": {"symbol": p["symbol"], "side": p["side"], "entry_price": p.get("entry_price"),
-                                           "quantity": p.get("quantity"), "strategy_name": "exchange",
-                                           "strategy_type": "exchange"} for p in live}
-
-
 class ReadOnlyAccount:
     """Handle de uma conta sem bot: o que `collect_live/summary/positions/fills` leem de um bot, mas vindo
     direto da exchange. `known_positions` = posições abertas na corretora (cache de 5 s)."""
@@ -106,14 +99,20 @@ class ReadOnlyAccount:
 
     @property
     def known_positions(self) -> Dict[str, Dict[str, Any]]:
+        return self.exchange_positions()
+
+    def exchange_positions(self) -> Dict[str, Dict[str, Any]]:
+        """Posições na corretora agora (cache de 5 s; {} se ela não respondeu)."""
         with self._lock:
             if time.monotonic() - self._positions_at > POSITIONS_TTL_S:
                 try:
                     live = self.exchange.get_open_positions() or []
                 except Exception as exc:
-                    logger.warning(f"Posições da conta só-leitura indisponíveis: {exc}")
+                    logger.warning(f"Posições da conta indisponíveis na corretora: {exc}")
                     live = []
-                self._positions = _exchange_positions(live)
+                self._positions = {f"{p['symbol']}_{p['side']}": {"symbol": p["symbol"], "side": p["side"],
+                                   "entry_price": p.get("entry_price"), "quantity": p.get("quantity"),
+                                   "strategy_name": "exchange", "strategy_type": "exchange"} for p in live}
                 self._positions_at = time.monotonic()
             return dict(self._positions)
 
@@ -236,13 +235,8 @@ class WorkerAccount(ReadOnlyAccount):
 
     @property
     def known_positions(self) -> Dict[str, Dict[str, Any]]:
-        """Posições do bot_state + as que a corretora já mostra e o worker ainda não gravou (cache de 5 s)."""
-        known = BotStatePersistence.deserialize_known_positions(self._state.get("known_positions"))
-        try:
-            live = self.exchange.get_open_positions() or []
-        except Exception:   # corretora fora: só o que o worker gravou
-            live = []
-        return {**_exchange_positions(live), **known}
+        """Posições do bot_state + as que a corretora já mostra e o worker ainda não gravou."""
+        return {**self.exchange_positions(), **BotStatePersistence.deserialize_known_positions(self._state.get("known_positions"))}
 
     @property
     def start_time(self) -> Optional[datetime]:
@@ -274,7 +268,7 @@ class WorkerAccount(ReadOnlyAccount):
             if ack is not None:
                 if not ack.get("ok"):
                     raise RuntimeError(str(ack.get("error") or "o worker recusou o comando"))
-                self._state_at = float("-inf")   # o worker já gravou o efeito: a próxima leitura não usa o cache
+                self._state_at = self._positions_at = float("-inf")   # o worker já gravou o efeito: a próxima leitura não usa o cache
                 return
             if time.monotonic() >= deadline:
                 raise TimeoutError(f"o worker da conta não respondeu em {ACK_TIMEOUT_S:.0f} s (comando {cmd} fica na fila)")
