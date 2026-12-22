@@ -5,7 +5,8 @@ Guardrails aqui, antes de qualquer chamada ao modelo: flag `TRADING_BOT_ASSISTAN
 `login_required` + CSRF no POST, escopo da conta por `account_bot()` (404 se a conta não é do usuário),
 rate limit e cobrança em `ai_billing` (429/402: 20 grátis/dia, depois ledger de créditos), 1 pedido em voo por
 usuário (409). `scope: "operator"` (só admin, 403 senão) troca ferramentas/system/modelo pelo agente do operador
-(ai/operator.py) e grava a conversa com account_id 0; admin é isento de cobrança. `scope: "onboarding"` (qualquer
+(ai/operator.py), que lê SÓ a conta exibida (?account=N, dono ou admin; 404 senão), e grava a conversa com
+account_id 0; admin é isento de cobrança. `scope: "onboarding"` (qualquer
 usuário logado, sem conta/bot) usa o agente de boas-vindas (ai/onboarding.py, só a ferramenta docs) com account_id -1:
 `decide` não acha conta → nunca cobra crédito, mas a cota de 20/dia vale (429, nunca 402). A chamada ao
 modelo roda num ThreadPoolExecutor(2) do módulo: mais que 2 ao mesmo tempo enfileira, sem ocupar
@@ -66,6 +67,20 @@ def report_provider() -> Optional[Any]:
     return daily_report.AnthropicReportProvider(key) if key else None
 
 
+def _operator_target(platform, user) -> int:
+    """Conta que o operador diagnostica: ?account=N (o fetch do painel anexa a conta exibida) ou a 1ª ativa do
+    usuário. Nunca confia no id do cliente: 404 se não existe ou não é do usuário (admin: qualquer, uma por pedido)."""
+    raw = request.args.get("account")
+    try:
+        aid = int(raw) if raw else next((a["id"] for a in platform.accounts_for(user["id"]) if a["active"]), 0)
+    except ValueError:
+        abort(400)
+    acc = platform.account(aid)
+    if acc is None or (acc["user_id"] != user["id"] and user["role"] != "admin"):
+        abort(404)
+    return aid
+
+
 def register(app: Flask) -> None:
 
     def scoped() -> tuple:
@@ -91,6 +106,7 @@ def register(app: Flask) -> None:
     @login_required
     def assistant_post():
         bot, account_id, user = scoped()
+        target = _operator_target(app.config["PLATFORM"], user) if account_id == 0 else None
         if not auth.csrf_ok():
             return _bad("Sessão expirada, recarregue a página.", 400)
         body: Dict[str, Any] = request.get_json(silent=True) or {}
@@ -124,7 +140,8 @@ def register(app: Flask) -> None:
             if account_id == onboarding.ACCOUNT_ID:
                 assistant = Assistant(provider, onboarding.OnboardingTools(), onboarding.SYSTEM_PROMPT, onboarding.TOOL_SCHEMAS)
             elif bot is None:
-                assistant = Assistant(provider, operator.OperatorTools(platform), operator.SYSTEM_PROMPT, operator.TOOL_SCHEMAS)
+                assistant = Assistant(provider, operator.OperatorTools(platform, target),
+                                      operator.SYSTEM_PROMPT.format(account_id=target), operator.TOOL_SCHEMAS)
             else:
                 assistant = Assistant(provider, AccountTools(bot, platform, account_id))
             try:
