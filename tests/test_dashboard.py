@@ -1228,7 +1228,7 @@ def test_overview_tables_have_filters_sort_and_drain_button():
     assert [m for m in re.findall(r'data-sort="([^"]+)"', watch)] == ["symbol", "last", "change", "star"]
     maria = app.test_client()
     _login(maria, user="maria", pw="senha-forte")
-    assert 'data-role="admin"' in html and 'data-role="admin"' not in maria.get("/").data.decode() 
+    assert 'data-role="admin"' in html and 'data-role="admin"' not in maria.get("/").data.decode()
     js = client.get("/static/js/main.js").data.decode()
     legs_js = js.split("function renderLegs(")[1].split("// ───────── Anel da carteira")[0]
     assert "const canDrain = accountHasBot() && !observer" in legs_js and "data-drain=" in legs_js
