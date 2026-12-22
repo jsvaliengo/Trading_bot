@@ -79,6 +79,13 @@ def probe(exchange: str, creds: Dict[str, str], environment: str = "demo") -> Di
     return {"ok": True, "equity": acct["margin_balance"], "available": acct["available"], "positions": len(positions)}
 
 
+def _exchange_positions(live) -> Dict[str, Dict[str, Any]]:
+    """Posições da corretora no shape de `known_positions` do bot."""
+    return {f"{p['symbol']}_{p['side']}": {"symbol": p["symbol"], "side": p["side"], "entry_price": p.get("entry_price"),
+                                           "quantity": p.get("quantity"), "strategy_name": "exchange",
+                                           "strategy_type": "exchange"} for p in live}
+
+
 class ReadOnlyAccount:
     """Handle de uma conta sem bot: o que `collect_live/summary/positions/fills` leem de um bot, mas vindo
     direto da exchange. `known_positions` = posições abertas na corretora (cache de 5 s)."""
@@ -106,9 +113,7 @@ class ReadOnlyAccount:
                 except Exception as exc:
                     logger.warning(f"Posições da conta só-leitura indisponíveis: {exc}")
                     live = []
-                self._positions = {f"{p['symbol']}_{p['side']}": {"symbol": p["symbol"], "side": p["side"],
-                                   "entry_price": p.get("entry_price"), "quantity": p.get("quantity"),
-                                   "strategy_name": "exchange", "strategy_type": "exchange"} for p in live}
+                self._positions = _exchange_positions(live)
                 self._positions_at = time.monotonic()
             return dict(self._positions)
 
@@ -231,7 +236,13 @@ class WorkerAccount(ReadOnlyAccount):
 
     @property
     def known_positions(self) -> Dict[str, Dict[str, Any]]:
-        return BotStatePersistence.deserialize_known_positions(self._state.get("known_positions"))
+        """Posições do bot_state + as que a corretora já mostra e o worker ainda não gravou (cache de 5 s)."""
+        known = BotStatePersistence.deserialize_known_positions(self._state.get("known_positions"))
+        try:
+            live = self.exchange.get_open_positions() or []
+        except Exception:   # corretora fora: só o que o worker gravou
+            live = []
+        return {**_exchange_positions(live), **known}
 
     @property
     def start_time(self) -> Optional[datetime]:

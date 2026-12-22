@@ -3452,6 +3452,9 @@ def test_start_coin_new_account_needs_choice_blocks_play_validates_and_swaps_onl
     assert _post(maria, f"/api/accounts/{aid}/start_coins", {"coins": ["TRX"]}).status_code == 409    # robô ligado
     state["paused"] = True
     (d / "bot_state.prod.mainnet.json").write_text(json.dumps(state))
+    late = _post(maria, f"/api/accounts/{aid}/start_coins", {"coins": ["TRX"]})                       # state atrasado, mas a corretora mostra a ADA
+    assert late.status_code == 409 and "ADA" in late.get_json()["error"]
+    monkeypatch.setattr(_FakeExchange, "get_open_positions", lambda self, *a, **k: [])
     assert _post(maria, f"/api/accounts/{aid}/start_coins", {"coins": ["TRX"]}).get_json()["chosen"] == ["TRX"]
     assert _post(maria, f"/api/accounts/{plain}/start_coins", {"coins": ["TRX"]}).status_code == 409   # sem robô
     joao = app.test_client()
@@ -3749,6 +3752,10 @@ def test_live_ladder_for_worker_old_state_stale_leg_and_readonly(monkeypatch, tm
     _edit_state(d, martingale_legs=saved)
     moved = legs(client.get(url).get_json())["LONG"]
     assert moved["level"] is None and moved["next_add_price"] is None and moved["tp_price"] == pytest.approx(long["tp_price"])
+    _edit_state(d, known_positions={}, martingale_legs={"ADAUSDT": {"LONG": {"level": 0, "qty": 0.0}, "SHORT": {"level": 0, "qty": 0.0}}})
+    late = client.get(url).get_json()                                  # corretora já tem a posição, o arquivo não: aparece mesmo assim
+    assert [(p["symbol"], p["side"]) for p in late["positions"]] == [("ADAUSDT", "LONG")]
+    assert legs(late)["LONG"]["quantity"] == live_qty and legs(late)["LONG"]["level"] is None
     _edit_state(d, martingale_view={"params": {"tp_percent": "x"}})    # snapshot ilegível não derruba o /api/live
     broken = legs(client.get(url).get_json())["LONG"]
     assert broken["quantity"] and broken["tp_price"] is None
