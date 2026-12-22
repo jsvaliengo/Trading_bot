@@ -2888,7 +2888,7 @@
     const acctTable = $('accounts-table'), IS_ADMIN = document.body.dataset.role === 'admin';
     const KEY_FIELDS = [{ name: 'api_key', label: 'API key', required: true, autocomplete: 'off' },
                         { name: 'api_secret', label: 'Secret', type: 'password', required: true, autocomplete: 'off' },
-                        { name: 'passphrase', label: 'Passphrase', type: 'password', required: true, autocomplete: 'off', hint: 'chave só-leitura basta: o painel não envia ordens por esta conta' }];
+                        { name: 'passphrase', label: 'Passphrase', type: 'password', required: true, autocomplete: 'off', hint: 'a chave precisa de Futuros: leitura e escrita (ordens e posições), sem saque, liberada para o IP do servidor; só leitura não deixa o robô operar' }];
     const ENV_FIELD = { name: 'environment', label: 'Ambiente', type: 'select', value: 'demo', options: [['demo', 'Demo (paper trading da Bitget)'], ['prod', 'Produção (dinheiro real)']], hint: 'As chaves de demo e de produção são diferentes na Bitget' };
     const CPF_FIELD = { name: 'cpf', label: 'CPF', required: true, placeholder: '000.000.000-00', hint: 'obrigatório: 11 dígitos do titular, com ou sem pontos e traço, para o PIX automático (Asaas); fica guardado só com dígitos e aparece mascarado' };
     let usersForOwner = null;

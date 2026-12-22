@@ -909,7 +909,7 @@
     <!-- Plataforma › Contas: contas de exchange do usuário (admin vê todas). Chaves cifradas; nunca voltam ao browser. -->
     <div class="page" data-page="accounts" hidden>
         <section class="card" id="accounts-card" aria-labelledby="accounts-h">
-            <header class="ch card-head"><div><h2 id="accounts-h">Contas{{ info("As contas de corretora ligadas ao painel. Conta com chaves válidas pode ter robô; sem robô ela é só de leitura. As chaves ficam cifradas e nunca voltam ao navegador.") }}</h2><p class="cs">Contas de exchange ligadas ao painel · Conta com chaves válidas ganha o próprio <b>bot</b> (nasce pausado; "Ligar/Desligar bot" é do admin); sem bot é <b>Só leitura</b> (saldo, posições e execuções direto da corretora) · Secret e passphrase nunca são exibidos</p></div>
+            <header class="ch card-head"><div><h2 id="accounts-h">Contas{{ info("As contas de corretora ligadas ao painel. Conta com chaves válidas pode ter robô; sem robô ela é só de leitura. Para o robô operar, a chave precisa de Futuros: leitura e escrita (ordens e posições), sem saque. As chaves ficam cifradas e nunca voltam ao navegador.") }}</h2><p class="cs">Contas de exchange ligadas ao painel · Conta com chaves válidas ganha o próprio <b>bot</b> (nasce pausado; "Ligar/Desligar bot" é do admin); sem bot é <b>Só leitura</b> (saldo, posições e execuções direto da corretora) · Secret e passphrase nunca são exibidos</p></div>
                 <button class="btn pill-btn" id="accounts-new" type="button">+ Nova conta</button></header>
             <div class="table-scroll">
                 <table class="table" id="accounts-table">
