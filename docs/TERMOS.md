@@ -28,7 +28,7 @@ O operador (Josias) configura o robô, acompanha o funcionamento e atualiza o so
 ## 2. O que o cliente precisa fazer
 
 - Ter uma conta própria na Bitget, com futuros habilitados e em **Hedge Mode** (posições LONG e SHORT ao mesmo tempo).
-- Criar uma **chave de API só de negociação**, **sem permissão de saque**, e cadastrá-la no painel. A chave é guardada cifrada e nunca é exibida de volta (só os 4 últimos caracteres).
+- Criar uma **chave de API com Futuros: leitura e escrita (ordens e posições)**, **sem permissão de saque**, liberada para o IP do servidor, e cadastrá-la no painel. Chave só de leitura não deixa o robô operar: o painel recusa na checagem. A chave é guardada cifrada e nunca é exibida de volta (só os 4 últimos caracteres).
 - Depositar o capital na própria Bitget. A estratégia de referência começa na faixa de 90 USDT; depósito mínimo recomendado: **90 USDT** (primeira faixa da estratégia).
 - Manter a chave válida (não revogar, não expirar, não trocar permissões) enquanto quiser o serviço ativo. Chave inválida = robô parado.
 - Não operar manualmente no mesmo par enquanto o robô roda: posições abertas à mão confundem a escada.
