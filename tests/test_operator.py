@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timedelta
 
 import pytest
+from werkzeug.exceptions import NotFound
 
 from trading_bot.ai import assistant as ai
 from trading_bot.ai import operator as op
@@ -58,58 +59,94 @@ def _runtime(monkeypatch, tmp_path):
 
 def test_erros_groups_within_window_and_ignores_old_lines(monkeypatch, tmp_path):
     app, client, aid, plain, d = _runtime(monkeypatch, tmp_path)
-    tools = op.OperatorTools(app.config["PLATFORM"])
-    out = tools.tool_erros(1, horas=24)
+    tools = op.OperatorTools(app.config["PLATFORM"], 1)
+    out = tools.tool_erros(horas=24)
     assert out["conta"] == 1 and out["horas"] == 24
     by_msg = {g["mensagem"]: g["n"] for g in out["grupos"]}
     assert by_msg["Timeout na exchange: read timed out (ADAUSDT)"] == 1 and by_msg["Timeout na exchange: read timed out (BNBUSDT)"] == 1
     assert by_msg["Saldo stale há 120s"] == 1 and by_msg["Traceback (most recent call last):"] == 1
     assert not any("Falha antiga" in m for m in by_msg) and out["total"] == 5
     assert out["grupos"][0]["n"] >= out["grupos"][-1]["n"]
-    assert op.OperatorTools(app.config["PLATFORM"]).tool_erros(1, horas=999)["horas"] == op.HOURS_CAP   # clamp → entra a antiga
-    assert any("Falha antiga" in g["mensagem"] for g in tools.tool_erros(1, horas=48)["grupos"])
-    assert tools.tool_erros(aid)["grupos"] == [{"mensagem": "Worker falhou: HTTP 418", "n": 1, "ultimo": tools.tool_erros(aid)["grupos"][0]["ultimo"]}]
+    assert tools.tool_erros(horas=999)["horas"] == op.HOURS_CAP   # clamp → entra a antiga
+    assert any("Falha antiga" in g["mensagem"] for g in tools.tool_erros(horas=48)["grupos"])
+    w = op.OperatorTools(app.config["PLATFORM"], aid).tool_erros()
+    assert w["conta"] == aid and [g["mensagem"] for g in w["grupos"]] == ["Worker falhou: HTTP 418"]
 
 
 def test_log_bot_filter_tail_paths_and_unknown_account(monkeypatch, tmp_path):
     app, client, aid, plain, d = _runtime(monkeypatch, tmp_path)
-    tools = op.OperatorTools(app.config["PLATFORM"])
-    out = tools.tool_log_bot(aid, linhas=3)
+    store = app.config["PLATFORM"]
+    one, worker = op.OperatorTools(store, 1), op.OperatorTools(store, aid)
+    out = worker.tool_log_bot(linhas=3)
     assert out["conta"] == aid and out["total_linhas"] == 301 and out["linhas"].count("\n") == 2 and "HTTP 418" in out["linhas"]
-    filt = tools.tool_log_bot(aid, linhas=500, filtro="LINHA 29")      # case-insensitive, antes da cauda, teto 200
+    filt = worker.tool_log_bot(linhas=500, filtro="LINHA 29")      # case-insensitive, antes da cauda, teto 200
     assert filt["total_linhas"] == 11 and filt["filtro"] == "linha 29" and filt["linhas"].count("\n") == 10
-    assert "Ciclo ADAUSDT" in tools.tool_log_bot(1, linhas=200)["linhas"]
-    assert tools.tool_log_bot(999) == {"erro": "conta desconhecida"} and tools.tool_log_bot("x") == {"erro": "conta desconhecida"}
-    assert "rt" not in json.dumps(tools.tool_log_bot(999))
-    assert tools.tool_log_bot(plain)["erro"] == "sem log do bot"
-    assert "KeyError" in tools.tool_log_worker_out(aid)["linhas"] and tools.tool_log_worker_out(1)["arquivo"] == "restart.log"
-    r = tools.tool_reinicios(1)
+    assert "Ciclo ADAUSDT" in one.tool_log_bot(linhas=200)["linhas"]
+    assert op.OperatorTools(store, 999).tool_log_bot() == {"erro": "conta desconhecida"}
+    assert "rt" not in json.dumps(op.OperatorTools(store, 999).tool_log_bot())
+    assert op.OperatorTools(store, plain).tool_log_bot()["erro"] == "sem log do bot"
+    assert "KeyError" in worker.tool_log_worker_out()["linhas"] and one.tool_log_worker_out()["arquivo"] == "restart.log"
+    r = one.tool_reinicios()
     assert r["total"] == 2 and r["inicios"] == 1 and "Bot saiu" in r["entradas"][0]["linha"]
-    hb = tools.tool_heartbeat()
-    assert hb["state"]["accounts"][str(aid)]["healthy"] is False and hb["log"].count("\n") == 19
-    c = tools.tool_controle(aid)
+    hb = worker.tool_heartbeat()
+    assert hb["state"] == {"healthy": False} and hb["log"] == ""
+    c = worker.tool_controle()
     assert c["control"]["paused"] is True and c["control"]["commands"][0]["cmd"] == "close_all" and c["acks"][0]["id"] == "c0"
-    assert "erro" in tools.tool_controle(1)
-    assert tools.tool_deploy()["deploy_info"]["deploy_sha"] == "abc1234"
-    contas = {c["id"]: c for c in tools.tool_contas()["contas"]}
-    assert contas[1]["running"] is True and contas[1]["worker_dir"] is False and contas[1]["credits_balance"] is None
-    assert contas[aid]["paused"] is True and contas[aid]["worker_dir"] is True and contas[aid]["user"] == "maria" and "credits_balance" in contas[aid]
-    assert contas[plain]["running"] is False and contas[plain]["paused"] is None
+    assert "erro" in one.tool_controle()
+    assert one.tool_deploy()["deploy_info"]["deploy_sha"] == "abc1234"
+    c1 = one.tool_conta()
+    assert c1["id"] == 1 and c1["running"] is True and c1["worker_dir"] is False and c1["credits_balance"] is None
+    cw = worker.tool_conta()
+    assert cw["paused"] is True and cw["worker_dir"] is True and cw["user"] == "maria" and "credits_balance" in cw
+    cp = op.OperatorTools(store, plain).tool_conta()
+    assert cp["running"] is False and cp["paused"] is None
     with pytest.raises(LookupError):
-        tools.run("reiniciar", {})
+        one.run("reiniciar", {})
+
+
+def test_tools_of_one_account_never_return_another(monkeypatch, tmp_path):
+    """Conta 1 (admin) e conta da maria: nenhuma ferramenta amarrada a uma devolve dado da outra, nem se o modelo mandar account_id."""
+    app, client, aid, plain, d = _runtime(monkeypatch, tmp_path)
+    (tmp_path / "rt" / "heartbeat.log").write_text(f"heartbeat: OK | proc=True log_age=0.1min net=x\nheartbeat: conta {aid} DOWN | proc=False\n", encoding="utf-8")
+    store = app.config["PLATFORM"]
+    one, worker = op.OperatorTools(store, 1), op.OperatorTools(store, aid)
+    for name in [t["name"] for t in op.TOOL_SCHEMAS]:
+        assert "account_id" not in json.dumps(next(t for t in op.TOOL_SCHEMAS if t["name"] == name)["input_schema"])
+        a, b = one.run(name, {}), worker.run(name, {})
+        assert "maria" not in a and "HTTP 418" not in a and "KeyError" not in a and f"conta {aid}" not in a, name
+        assert "admin" not in b and "ADAUSDT" not in b and "Iniciando bot" not in b, name
+    hb = json.loads(one.run("heartbeat", {}))
+    assert "accounts" not in hb["state"] and hb["log"].startswith("heartbeat: OK")
+    assert json.loads(worker.run("heartbeat", {}))["log"] == f"heartbeat: conta {aid} DOWN | proc=False"
+    with pytest.raises(TypeError):                       # modelo não escolhe conta: argumento extra quebra a chamada
+        one.run("log_bot", {"account_id": aid})
+
+
+def test_operator_target_checks_ownership(monkeypatch, tmp_path):
+    app, client, aid, plain, d = _runtime(monkeypatch, tmp_path)
+    store = app.config["PLATFORM"]
+    maria = {"id": store.account(aid)["user_id"], "role": "user"}
+    admin = {"id": store.account(1)["user_id"], "role": "admin"}
+    with app.test_request_context(f"/api/assistant?account={aid}"):
+        assert assistant_routes._operator_target(store, maria) == aid and assistant_routes._operator_target(store, admin) == aid
+    for qs, who in (("?account=1", maria), ("?account=999", admin)):
+        with app.test_request_context("/api/assistant" + qs), pytest.raises(NotFound):
+            assistant_routes._operator_target(store, who)
+    with app.test_request_context("/api/assistant"):
+        assert assistant_routes._operator_target(store, maria) == aid      # sem ?account: 1ª conta ativa do usuário
 
 
 def test_run_redacts_and_clips_tail(monkeypatch, tmp_path):
     app, client, aid, plain, d = _runtime(monkeypatch, tmp_path)
-    tools = op.OperatorTools(app.config["PLATFORM"])
-    out = tools.run("erros", {"account_id": 1, "horas": 48})
+    out = op.OperatorTools(app.config["PLATFORM"], 1).run("erros", {"horas": 48})
     assert "sk-live-SEGREDO123" not in out and "api_key=<redacted>" in out and "987654:" not in out and "token=<redacted>" in out
-    out = tools.run("log_bot", {"account_id": aid, "linhas": 200})
+    out = op.OperatorTools(app.config["PLATFORM"], aid).run("log_bot", {"linhas": 200})
     assert len(out) <= op.RESULT_CAP + 1 and "HTTP 418" in out            # cauda: a última linha sobrevive
 
 
 def test_route_operator_scope_admin_only_and_stored_as_account_0(monkeypatch, tmp_path, on):
     provider = ai.FakeProvider([_tool_use("heartbeat"), _text("Conta 2 está DOWN no heartbeat.")])
+    other = ai.FakeProvider([_tool_use("conta"), _text("ok")])
     app, client, aid, plain, d = _runtime(monkeypatch, tmp_path)
     app.config["OPERATOR_PROVIDER"] = provider
     app.config["ASSISTANT_PROVIDER"] = ai.FakeProvider([_text("não devia chegar aqui")])
@@ -121,13 +158,13 @@ def test_route_operator_scope_admin_only_and_stored_as_account_0(monkeypatch, tm
     admin = app.test_client()
     _login(admin)
     assert 'data-scope="operator"' in admin.get("/").get_data(as_text=True)
-    r = _post(admin, "/api/assistant", {"message": "como estão os workers?", "scope": "operator"})
+    r = _post(admin, f"/api/assistant?account={aid}", {"message": "como estão os workers?", "scope": "operator"})
     assert r.status_code == 200, r.get_json()
     body = r.get_json()
     assert body["reply"] == "Conta 2 está DOWN no heartbeat." and body["tool_calls"] == ["heartbeat"]
     first, second = provider.calls
-    assert first["system"] == op.SYSTEM_PROMPT and "assistente do operador" in first["system"]
-    assert [t["name"] for t in first["tools"]] == ["contas", "log_bot", "log_worker_out", "reinicios", "heartbeat", "controle", "deploy", "erros"]
+    assert first["system"] == op.SYSTEM_PROMPT.format(account_id=aid) and f"SÓ a conta {aid}" in first["system"]
+    assert [t["name"] for t in first["tools"]] == ["conta", "log_bot", "log_worker_out", "reinicios", "heartbeat", "controle", "deploy", "erros"]
     result = second["messages"][-1]["content"][0]
     assert result["type"] == "tool_result" and '"healthy": false' in result["content"]
     store = app.config["PLATFORM"]
@@ -137,6 +174,12 @@ def test_route_operator_scope_admin_only_and_stored_as_account_0(monkeypatch, tm
     # a conversa do operador não aparece no escopo conta, e a conta continua pelo provider Sonnet
     assert admin.get(f"/api/assistant/history?conversation_id={body['conversation_id']}").status_code == 404
     assert app.config["ASSISTANT_PROVIDER"].calls == []
+    # sem ?account: a conta do próprio admin (1), e só ela
+    app.config["OPERATOR_PROVIDER"] = other
+    assert _post(admin, "/api/assistant", {"message": "e a minha?", "scope": "operator"}).status_code == 200
+    seen = other.calls[1]["messages"][-1]["content"][0]["content"]
+    assert '"id": 1' in seen and "maria" not in seen
+    assert _post(admin, "/api/assistant?account=999", {"message": "oi", "scope": "operator"}).status_code == 404
 
 
 def test_flag_off_operator_scope_404(monkeypatch, tmp_path):

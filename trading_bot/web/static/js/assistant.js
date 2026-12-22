@@ -74,10 +74,10 @@
     // Escopo: "account" (conta com bot), "operator" (admin: logs/workers/heartbeat) ou "onboarding" (só docs); conversa separada por escopo.
     let scope = hasBot ? 'account' : 'onboarding', conversationId = null, quotaHit = false;
     const HINT = { account: 'Só lê os dados desta conta e explica; não opera nem recomenda ordens.',
-                  operator: 'Lê logs, reinícios, heartbeat e control.json de todas as contas; não executa nada.',
+                  operator: 'Lê logs, reinícios, heartbeat e control.json só da conta exibida; não executa nada.',
                   onboarding: 'Explica o serviço, os riscos e os termos; não acessa dados da sua conta.' };
     const PLACEHOLDER = { account: 'Pergunte sobre a conta…', operator: 'Pergunte sobre logs, workers, reinícios, heartbeat…', onboarding: 'Pergunte como o serviço funciona…' };
-    const key = () => 'tradingbot-assistant-conv:' + (scope === 'account' ? (sel ? sel.value : '1') : scope);
+    const key = () => 'tradingbot-assistant-conv:' + (scope === 'onboarding' ? scope : (scope === 'operator' ? 'operator:' : '') + (sel ? sel.value : '1'));   // operador: conversa por conta
     const qs = () => (scope === 'account' ? '' : '&scope=' + scope);
     function loadConversation() { conversationId = null; try { conversationId = parseInt(sessionStorage.getItem(key()), 10) || null; } catch (e) { /* storage bloqueado */ } }
     loadConversation();
@@ -96,10 +96,10 @@
     });
 
     const SUGGEST = { account: ['Como está minha conta hoje?', 'Quanto já ganhei desde o início?', 'Por que tem posição aberta com prejuízo?'],
-                      operator: ['Algum erro nas últimas 24 h?', 'Os workers estão rodando?', 'O que diz o heartbeat?'],
+                      operator: ['Algum erro nas últimas 24 h?', 'O robô desta conta está rodando?', 'O que diz o heartbeat?'],
                       onboarding: ['Como funciona o robô?', 'Quais são os riscos?', 'Como funcionam os créditos?', 'O que preciso fazer para começar?'] };
     const WELCOME = { account: 'Olá. Eu leio os dados desta conta e explico em português simples o que o robô está fazendo. Pergunte à vontade.',
-                      operator: 'Olá. Leio logs, reinícios, heartbeat e control.json das contas. Pergunte à vontade.',
+                      operator: 'Olá. Leio logs, reinícios, heartbeat e control.json da conta exibida. Pergunte à vontade.',
                       onboarding: 'Olá. Eu explico como o serviço funciona, os riscos, os créditos e os termos de uso. Pergunte à vontade.' };
     const fmtTime = (ts) => (ts ? new Date(ts) : new Date()).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const scrollDown = () => { msgs.scrollTop = msgs.scrollHeight; };
