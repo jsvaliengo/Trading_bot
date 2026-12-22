@@ -1037,6 +1037,17 @@
     </form>
 </div>
 
+<!-- Confirmação da compra de créditos (main.js buyConfirm), por cima do "Comprar créditos": valor + os 3 pontos (para que
+     serve, não é saldo da Bitget, sem reembolso), cada um com caixa a marcar; o PIX só é gerado com as 3 marcadas -->
+<div class="modal buy-confirm" id="buy-confirm" role="alertdialog" aria-modal="true" aria-labelledby="buy-confirm-title" aria-describedby="buy-confirm-sum" hidden>
+    <form class="modal-card form-card buy-modal" id="buy-confirm-form" novalidate>
+        <h3 id="buy-confirm-title">Confirme antes de gerar o PIX</h3>
+        <p class="cs" id="buy-confirm-sum"></p>
+        <div class="form-fields buy-acks" id="buy-confirm-acks"></div>
+        <div class="modal-actions"><button class="btn" type="button" id="buy-confirm-back">Voltar</button><button class="btn btn-primary" type="submit" id="buy-confirm-ok" disabled>Confirmar e gerar PIX</button></div>
+    </form>
+</div>
+
 <div class="modal" id="chart-modal" role="dialog" aria-modal="true" aria-labelledby="chart-title" hidden>
     <div class="modal-card chart-card">
         <div class="chart-head"><h3 id="chart-title"></h3><small class="dim">1m</small><button type="button" class="btn btn-quiet btn-xs" id="chart-close" aria-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>

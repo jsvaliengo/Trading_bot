@@ -252,6 +252,19 @@ input[type=checkbox], input[type=radio] { accent-color:var(--accent); }
 .modal-card { background:var(--bg-solid); border:1px solid var(--border-strong); }
 .info-pop { background:var(--bg-elevated); border-color:var(--border-strong); font-size:12.5px; }
 .secret-box, .twofa-codes, .twofa-qr, .pcard, .coin-row label, .coins-save, .hold-note, .sum-risk, .sum-level, .asset, .ctl-kv div, .ring-state, .report-pairs li { border-radius:0; }
+/* Comprar créditos: valor e cotação em mono, atalhos em caixas coladas, aviso com filete âmbar (cor só para atenção), QR em moldura reta */
+.buy-modal .buy-in input { min-height:42px; padding-left:40px; font-family:var(--font-mono); font-size:18px; font-weight:500; }
+.buy-cur { left:12px; font-family:var(--font-mono); font-size:13px; font-weight:500; }
+.buy-quick .chip { min-height:28px; }
+.buy-conv-v { font-family:var(--font-mono); font-size:15px; font-weight:500; }
+.buy-warn { padding:10px 12px; background:var(--bg-app); border:1px solid var(--border-strong); border-left:2px solid var(--warn); }
+.buy-modal .buy-warn-h { font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; }
+.buy-qr { padding:8px; }
+.buy-who b { font-family:var(--font-mono); font-size:14px; font-weight:500; }
+.buy-status { font-family:var(--font-mono); font-size:12.5px; font-weight:500; }
+.buy-status::before { border-radius:0; }
+.form-fields .buy-ack { border-radius:0; background:var(--bg-app); }
+.form-fields .buy-ack:has(input:checked) { border-color:var(--text-dim); background:var(--bg-elevated); }
 
 /* ═════════════ Início: grade da referência ═════════════
    A ordem do DOM não muda (testes e leitor de tela seguem a hierarquia do que se age primeiro); a grade posiciona

@@ -271,6 +271,44 @@ def test_buy_credits_modal_markup():
     assert "addEventListener('click', buyCredits)" in js   # o chip de créditos abre o modal
 
 
+def test_buy_credits_modal_warns_purpose_and_no_refund():
+    """Antes de pagar, o modal diz para que serve o crédito, que ele não é saldo da Bitget e que não há reembolso
+    (TERMOS §4 e §8). Os dois fluxos (Asaas e PIX estático) usam o mesmo aviso e o visual .buy-modal, com pele
+    própria na Órbita e na Mesa."""
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert "<b>Para que serve:</b> pagar o serviço" in js and "${pct}% do lucro líquido sai daqui" in js
+    assert "<b>Não é saldo para operar:</b> o crédito não vai para a Bitget" in js
+    assert "<b>Sem reembolso:</b> créditos comprados não são devolvidos, nem se você encerrar o serviço." in js
+    assert js.count("+ buyWarn()") == 2 and js.count("cls: 'buy-modal'") == 2
+    # Asaas: "Gerar cobrança PIX" é o botão principal do rodapé e o modal segue aberto com o QR (stay)
+    assert "submit: 'Gerar cobrança PIX', stay: true, onSubmit: gen" in js and "if (!fmStay) closeForm(out ?? true);" in js
+    assert "não são devolvidos" in open("docs/TERMOS.md", encoding="utf-8").read()
+    for layout in ("orbita", "mesa"):
+        css = open(f"trading_bot/web/static/css/{layout}.css", encoding="utf-8").read()
+        assert ".buy-warn {" in css and ".buy-modal .buy-in input {" in css and ".form-fields .buy-ack" in css
+
+
+def test_buy_credits_pix_only_after_confirming_the_three_points():
+    """Gerar o PIX (Asaas ou estático) abre a confirmação por cima do modal de compra: valor + os 3 pontos em 1ª pessoa,
+    cada um com caixa a marcar; "Confirmar e gerar PIX" nasce desligado e só libera com as 3 marcadas. Voltar não gera
+    nada, e o Esc da confirmação não fecha o modal de compra de baixo."""
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
+    assert 'id="buy-confirm" role="alertdialog"' in html and 'id="buy-confirm-ok" disabled>Confirmar e gerar PIX' in html
+    assert html.index('id="form-modal"') < html.index('id="buy-confirm"')
+    assert js.count("if (!(await buyConfirm(v))) return;") == 2   # os dois fluxos, antes de qualquer cobrança/QR
+    gen_asaas = js[js.index("async function buyCreditsAsaas"):js.index("async function buyCreditsStatic")]
+    assert gen_asaas.index("await buyConfirm(v)") < gen_asaas.index("apiPost('/api/pix/charges'")
+    gen_static = js[js.index("async function buyCreditsStatic"):]
+    assert gen_static.index("await buyConfirm(v)") < gen_static.index("/api/pix/credits?amount_brl=")
+    for point in ("O crédito paga o serviço.", "O crédito não é saldo para operar.", "Não há reembolso.",
+                  "Ele não vai para a Bitget e não soma ao meu saldo de lá.", "Créditos comprados não são devolvidos, nem se eu encerrar o serviço."):
+        assert point in js
+    assert "bcOk.disabled = [...bcAcks.querySelectorAll('input')].some(i => !i.checked);" in js
+    assert "e.stopPropagation(); closeBuyConfirm(false);" in js and "(!bc || bc.hidden)) closeForm(null);" in js
+    assert ".modal.buy-confirm { z-index:101; }" in open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
+
+
 # ---------- card "Créditos" da visão geral: gauge() puro + campos no summary ----------
 def _led(*rows):
     """[(kind, amount[, ref])...] do mais antigo pro mais novo → ledger como credit_ledger() devolve (mais novo primeiro)."""
