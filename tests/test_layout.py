@@ -72,6 +72,7 @@ def test_dashboard_renders_each_layout_server_side():
     html = client.get("/").data.decode()
     assert '<html lang="pt-BR" data-layout="orbita">' in html and "css/orbita.css" in html and "css/mesa.css" not in html
     assert "fonts/Unbounded-Variable.woff2" in html and "fonts/HankenGrotesk-Variable.woff2" in html
+    assert ">Retomar<" in html and ">Funcionando<" not in html   # o main.js (renderCtlSeg) troca o rótulo só com o robô rodando
     assert re.search(r'aria-checked="true" data-layout-set="orbita"', html)
     # um só main.js: os mesmos ids existem uma vez em cada layout (a Saúde da banca vira o anel do herói, sem duplicar)
     for el in ("gauge-card", "gauge-arc", "gauge-v", "gauge-legend", "ctl-pause", "ctl-resume", "ctl-defensive", "ctl-close",

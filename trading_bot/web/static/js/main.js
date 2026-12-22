@@ -441,6 +441,16 @@
         el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
     } }
     const BAR_MS = 4 * 3600e3;
+    // Pausar/Retomar do Controle rápido. `now` = estado real do robô (destaque da Órbita): o `disabled` não serve, sem moeda
+    // inicial os dois botões ficam travados. Na Órbita o Retomar vira "Funcionando" enquanto o robô roda.
+    function renderCtlSeg(s, run, brk) {
+        const pause = $('ctl-pause'), resume = $('ctl-resume');
+        pause.disabled = !!s.paused; resume.disabled = !s.paused; pause.classList.toggle('on', !s.paused); resume.classList.toggle('on', !!s.paused);
+        pause.classList.toggle('now', !!s.paused); resume.classList.toggle('now', run && !brk.active);
+        $('ctl-def-tag').hidden = !brk.active;   // só na visão Simples, que não tem o botão do modo defensivo
+        resume.textContent = ORBITA && run ? 'Funcionando' : 'Retomar';
+        resume.title = !ORBITA ? '' : run ? 'O robô está funcionando' : 'Retomar: volta a abrir operações';
+    }
     function renderTop(s, h, e) {
         const pill = $('state-pill');
         const run = s.running && !s.paused, ro = !accountHasBot(), brk = (state.live && state.live.breaker) || {};
@@ -461,7 +471,7 @@
         $('fx-toggle').textContent = currency === 'BRL' ? 'US$' : 'R$';
         $('fx-toggle').title = $('fx-toggle').ariaLabel = currency === 'BRL' ? 'Ver valores em US$' : 'Ver valores em R$';
         $('btn-pause').disabled = !!s.paused; $('btn-resume').disabled = !s.paused;
-        $('ctl-pause').disabled = !!s.paused; $('ctl-resume').disabled = !s.paused; $('ctl-pause').classList.toggle('on', !s.paused); $('ctl-resume').classList.toggle('on', !!s.paused);
+        renderCtlSeg(s, run, brk);
         const banner = $('pause-banner');
         if (s.paused) {
             const why = (h && h.paused_reason) || 'Motivo não registrado';
@@ -2854,7 +2864,9 @@
     let startCoinShown = null;
     function renderStartCoin(sc) {
         const mine = !!sc && !observer;
-        $('ctl-start-coin').hidden = !mine || sc.needed;
+        const btn = $('ctl-start-coin'); btn.hidden = !mine;
+        btn.textContent = mine && sc.needed ? 'Escolher moeda inicial' : 'Trocar moeda inicial';
+        btn.title = mine && sc.needed ? 'Escolher a moeda em que o robô vai começar' : 'Escolher outra moeda para o robô começar (com o robô pausado)';
         if (sc && sc.needed) {
             $('ctl-resume').disabled = $('btn-resume').disabled = true;
             $('ctl-resume').title = 'Escolha a moeda inicial antes de dar play';
@@ -2876,7 +2888,7 @@
             onSubmit: (v) => apiPost(`/api/accounts/${encodeURIComponent(id)}/start_coins`, { coins: startCoinsFrom(v, d.slots) }) });
         if (ok) reqRefresh();
     }
-    $('ctl-start-coin').addEventListener('click', () => openStartCoin(false));
+    $('ctl-start-coin').addEventListener('click', () => openStartCoin(!!(state.live && state.live.start_coin || {}).needed));
     const PW_FIELD = (label, hint) => ({ name: 'password', label, type: 'password', autocomplete: 'new-password', hint: hint || 'em branco = o painel gera uma senha e mostra uma vez' });
 
     // Menu do perfil (avatar do topo): abre/fecha com clique, Esc e clique fora; no celular recebe câmbio + tema.
