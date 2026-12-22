@@ -4039,3 +4039,11 @@ def test_defensive_worker_account_writes_control_admin_allowed_on_any_account_pl
     assert maria.post(f"/api/control/defensive?account={plain}", json={"on": True}).status_code == 409
     rows = {c["id"]: c for c in admin.get("/api/admin/clients").get_json()["clients"]}
     assert rows[aid]["defensive"] is True and rows[plain]["defensive"] is None
+
+
+@pytest.mark.parametrize("sym, ok", [("龙虾USDT", True), ("ADAUSDT", True), ("BTC/../xUSDT", False), ("A,BUSDT", False),
+                                     ("A.BUSDT", False), ("A BUSDT", False), ("A_BUSDT", False), ("ADAUSDT\n", False)])
+def test_chart_symbol_check_accepts_non_ascii_base_and_rejects_separators(sym, ok):
+    # perpétuo cripto com nome chinês da Bitget (22/12/26): mesmo formato do pair_blocklist; vai como query param
+    from trading_bot.web import klines, market
+    assert bool(klines._SYMBOL.match(sym)) is ok and bool(market.SYMBOL_RE.match(sym)) is ok

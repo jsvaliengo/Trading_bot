@@ -24,7 +24,8 @@ logger = logging.getLogger(__name__)
 
 # Sem teto (antes 10): o dono pode bloquear todas. Bloqueada nunca é candidata, nem como "1º vermelho" da vaga
 # livre; sem moeda liberada a vaga fica vazia e o robô não abre ciclo novo (não volta pra lista padrão).
-_BASE = re.compile(r"[A-Z0-9]{1,20}")
+# Letra/dígito de qualquer alfabeto: a Bitget tem perpétuo cripto com nome não-ASCII ("龙虾USDT") no universo.
+_BASE = re.compile(r"[^\W_]{1,20}")
 
 
 def normalize(coins: Iterable[Any], universe: Optional[Iterable[str]] = None) -> List[str]:

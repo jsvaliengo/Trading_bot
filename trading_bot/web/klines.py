@@ -12,7 +12,8 @@ from flask import Flask, jsonify, request
 from .auth import login_required
 
 INTERVALS = {"1m", "3m", "5m", "15m", "30m", "1h", "4h", "1d"}
-_SYMBOL = re.compile(r"^[A-Z0-9]{3,20}$")
+# Letra/dígito de qualquer alfabeto (perpétuo "龙虾USDT" da Bitget); o símbolo vai como query param, encodado.
+_SYMBOL = re.compile(r"^[^\W_]{3,20}\Z")
 
 
 def register(app: Flask) -> None:
