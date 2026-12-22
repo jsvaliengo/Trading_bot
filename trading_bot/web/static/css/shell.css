@@ -558,6 +558,7 @@
 body.readonly #pause-banner, body.readonly [data-action], body.readonly .pr-close, body.readonly #ft-card, body.readonly #eqperf-row,
 body.readonly #rdist-row, body.readonly #trades-card, body.readonly #eng-card { display:none !important; }
 /* observador (admin em conta de terceiros): some tudo que controla a conta ou mexe em crédito; o saldo (#credits-tag) fica */
+#legs-card.no-bot .pills { display:none !important; }   /* conta sem robô: nada a pausar nem fechar daqui */
 body.observer [data-action], body.observer .pr-close, body.observer [data-drain], body.observer #buy-credits-btn, body.observer [data-act="credits"] { display:none !important; }
 #clients-table tr.clickable { cursor:pointer; }
 /* Créditos (admin): totais em tiles, linha em atenção com fundo suave (mesmas cores do semáforo do card) */

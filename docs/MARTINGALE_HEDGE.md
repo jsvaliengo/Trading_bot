@@ -166,8 +166,9 @@ de vez, tire da env). Um par drenando:
   par removido`, também no Telegram). Roda independente de `AUTO_PAIRS`.
 
 Dashboard: `draining` no JSON do martingale, chip "drenando" ao lado do símbolo em Pernas ativas e na tabela
-Posições, badge do anel esmaecido. O admin drena/mantém pelo botão **Drenar/Manter** de cada linha de Posições
-(`POST /api/control/drain {symbol, on}`, com confirmação; grava o `bot_state` na hora e é o único jeito de
+Posições, badge do anel esmaecido. O dono da conta drena/mantém pelo botão **Drenar/Manter** do card Posições abertas
+(`POST /api/control/drain {symbol, on}`, com confirmação; em conta com worker vira comando `drain`/`undrain` no
+`control.json`, validado pelo worker; admin em conta de terceiro recebe 403; grava o `bot_state` na hora e é o único jeito de
 desfazer uma drenagem que já persistiu, já que tirar da env não limpa o state).
 
 ### Moedas bloqueadas pelo dono da conta (página Moedas)
