@@ -12,8 +12,8 @@ from werkzeug.security import generate_password_hash
 from test_dashboard import _csrf, _dashboard_config, _login, _make_bot, _post  # noqa: F401  (fixture autouse + helpers)
 
 
-def test_layout_column_migrates_idempotently_with_mesa_default(tmp_path):
-    """Banco antigo (sem a coluna) ganha `layout` = mesa no boot; valor fora de mesa|orbita é recusado no store."""
+def test_layout_column_migrates_idempotently_with_orbita_default(tmp_path):
+    """Banco antigo (sem a coluna) ganha `layout` = orbita no boot; valor fora de mesa|orbita é recusado no store."""
     from trading_bot.web.platform import PlatformStore
     db = tmp_path / "p.db"
     con = sqlite3.connect(db)
@@ -23,11 +23,25 @@ def test_layout_column_migrates_idempotently_with_mesa_default(tmp_path):
     con.commit()
     con.close()
     store = PlatformStore(str(db), secret="s")
-    assert store.user(1)["layout"] == "mesa"
-    store.set_layout(1, "orbita")
+    assert store.user(1)["layout"] == "orbita"
+    store.set_layout(1, "mesa")
     with pytest.raises(ValueError):
         store.set_layout(1, "<script>")
-    assert PlatformStore(str(db), secret="s").user(1)["layout"] == "orbita"   # 2º boot: migração não apaga a escolha
+    assert PlatformStore(str(db), secret="s").user(1)["layout"] == "mesa"   # 2º boot: migração não apaga a escolha
+
+
+def test_new_user_gets_orbita_even_when_column_default_is_mesa(tmp_path):
+    """Banco de antes da troca do padrão tem DEFAULT 'mesa' na coluna: usuário novo nasce na Órbita e quem já está em Mesa fica."""
+    from trading_bot.web import platform
+    db = tmp_path / "p.db"
+    con = sqlite3.connect(db)
+    con.executescript(platform.SCHEMA.replace("DEFAULT 'orbita'", "DEFAULT 'mesa'"))
+    con.execute("INSERT INTO users (username, password_hash, created_at) VALUES ('admin', 'x', '2026-01-01')")
+    con.commit()
+    con.close()
+    store = platform.PlatformStore(str(db), secret="s")
+    assert store.user(1)["layout"] == "mesa"
+    assert store.user(store.create_user("maria", "senha-forte"))["layout"] == "orbita"
 
 
 def test_layout_api_validates_value_csrf_and_is_per_user():
@@ -47,15 +61,15 @@ def test_layout_api_validates_value_csrf_and_is_per_user():
     anon = app.test_client()
     anon.get("/login")
     assert anon.post("/api/me/layout", json={"layout": "orbita"}, headers={"X-CSRF-Token": _csrf(anon)}).status_code == 401
-    assert store.user(1)["layout"] == "mesa"
+    assert store.user(1)["layout"] == "orbita"
     # usuário comum (cliente) escolhe para si e não mexe no de outro
-    r = _post(maria, "/api/me/layout", {"layout": "orbita"})
-    assert r.status_code == 200 and r.get_json() == {"ok": True, "layout": "orbita"}
+    r = _post(maria, "/api/me/layout", {"layout": "mesa"})
+    assert r.status_code == 200 and r.get_json() == {"ok": True, "layout": "mesa"}
     cookie = r.headers["Set-Cookie"]
-    assert "orbe-layout=orbita" in cookie and "SameSite=Lax" in cookie
-    assert store.user_by_name("maria")["layout"] == "orbita" and store.user(1)["layout"] == "mesa"
-    assert _post(maria, "/api/me/layout", {"layout": "mesa"}).status_code == 200
-    assert store.user_by_name("maria")["layout"] == "mesa"
+    assert "orbe-layout=mesa" in cookie and "SameSite=Lax" in cookie
+    assert store.user_by_name("maria")["layout"] == "mesa" and store.user(1)["layout"] == "orbita"
+    assert _post(maria, "/api/me/layout", {"layout": "orbita"}).status_code == 200
+    assert store.user_by_name("maria")["layout"] == "orbita"
 
 
 def test_dashboard_renders_each_layout_server_side():
@@ -64,6 +78,12 @@ def test_dashboard_renders_each_layout_server_side():
     app, _ = create_app(_make_bot())
     client = app.test_client()
     _login(client)
+    assert 'data-layout="orbita"' in client.get("/").data.decode()   # nunca escolheu: Órbita
+    store = app.config["PLATFORM"]
+    store._conn.execute("UPDATE users SET layout = 'neon' WHERE id = 1")
+    store._conn.commit()
+    assert 'data-layout="orbita"' in client.get("/").data.decode()   # valor inválido no banco: Órbita
+    assert _post(client, "/api/me/layout", {"layout": "mesa"}).status_code == 200
     html = client.get("/").data.decode()
     assert '<html lang="pt-BR" data-layout="mesa">' in html and "css/mesa.css" in html and "css/orbita.css" not in html
     assert "Unbounded" not in html and 'class="orb-hero"' not in html and ">Modo defensivo<" in html and ">Retomar<" in html
@@ -83,16 +103,16 @@ def test_dashboard_renders_each_layout_server_side():
 
 
 def test_login_page_follows_layout_cookie():
-    """Antes de autenticar não há usuário: o cookie não sensível do último layout escolhe a folha; valor estranho cai na Mesa."""
+    """Antes de autenticar não há usuário: o cookie não sensível do último layout escolhe a folha; valor estranho cai na Órbita."""
     from trading_bot.web.app import create_app
     app, _ = create_app(_make_bot())
     client = app.test_client()
-    assert "css/mesa.css" in client.get("/login").data.decode()
-    client.set_cookie("orbe-layout", "orbita")
     assert "css/orbita.css" in client.get("/login").data.decode()
+    client.set_cookie("orbe-layout", "mesa")
+    assert "css/mesa.css" in client.get("/login").data.decode()
     client.set_cookie("orbe-layout", "x\"><script>")
     page = client.get("/login").data.decode()
-    assert "css/mesa.css" in page and "<script>" not in page.split("<body")[0].split("</title>")[1]
+    assert "css/orbita.css" in page and "<script>" not in page.split("<body")[0].split("</title>")[1]
 
 
 def test_orbita_assets_exist_with_license():
