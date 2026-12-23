@@ -170,30 +170,63 @@ def collect(bot, platform, account_id: int, day: str) -> Dict[str, Any]:
 def _restart_facts(runtime_dir: str, day: str) -> Dict[str, Any]:
     """`restarts` = inícios do dia que vieram depois de uma queda. Só saem da conta os explicados pelo log do próprio bot:
     parada pedida (deploy, desligar no painel) e chave sem permissão de Futuros. Sem explicação no log = queda.
+    Na troca de motor o robô novo sobe em standby ANTES de o antigo parar, e o log do bot só o registra quando ele assume
+    a conta: a execução dele começa aí. Início que nunca operou (standby morto, instância duplicada) não é reinício.
     `key_permission` só existe se houve recusa da chave no dia: "resolved" se a Bitget a aceitou depois, senão "open"."""
     # shortcut: os logs usam a hora local da VM, não o fuso do P&L; só contagem, aceitável para o aviso
     with open(os.path.join(runtime_dir, "restart.log"), encoding="utf-8", errors="replace") as fh:
         starts = sorted(m.group(1) for m in map(RESTART_LINE.match, fh) if m)
-    today = [i for i, s in enumerate(starts) if s.startswith(day)]
-    if not today:
+    # shortcut: troca que cruza a meia-noite com queda do antigo fica sem contar se for o único início; rever se houver deploy nessa hora
+    if not any(s.startswith(day) for s in starts):
         return {"restarts": 0}
-    explained = set()             # índices das execuções cujo fim não foi queda
+    stops: List[str] = []         # horários lidos do log do bot
+    booted: List[str] = []
+    takeovers: List[str] = []
+    duplicates: List[str] = []
+    denied: List[str] = []
     refused = accepted = ""       # última recusa / último aceite da chave no dia
     for path in glob.glob(os.path.join(runtime_dir, "trading_bot.*.log*")):   # inclui os rotacionados (.log.1…)
         try:
             with open(path, encoding="utf-8", errors="replace") as fh:
                 for line in fh:
-                    if "👋 Bot finalizado!" in line:   # bisect_left: no mesmo segundo do início, é o fim da execução anterior
-                        explained.add(bisect_left(starts, line[:19]) - 1)
+                    if "👋 Bot finalizado!" in line:
+                        stops.append(line[:19])
+                    elif "🤖 INICIANDO BOT DE TRADING" in line:
+                        booted.append(line[:19])
+                    elif "🔁 Standby assumiu a conta" in line:
+                        takeovers.append(line[:19])
+                    elif "❌ Outra instância do bot já está em execução!" in line:
+                        duplicates.append(line[:19])
                     elif "Erro ao ativar Hedge Mode" in line and f"code={PERMISSION_ERROR_CODE}" in line:
-                        explained.add(bisect_right(starts, line[:19]) - 1)
+                        denied.append(line[:19])
                         if line.startswith(day):
                             refused = max(refused, line[:23])
                     elif "✅ Hedge Mode ativo" in line and line.startswith(day):
                         accepted = max(accepted, line[:23])
         except OSError as exc:
             logger.warning(f"📝 Relatório: log do bot ilegível, reinícios contam como queda: {redact(str(exc))[:200]}")
-    facts: Dict[str, Any] = {"restarts": sum(1 for i in today if i > 0 and i - 1 not in explained)}   # i == 0: primeira vez que o robô subiu
+            booted.extend(starts)   # log incompleto não prova que um início nunca operou
+
+    def running_at(ts: str) -> int:
+        return bisect_right(starts, ts) - 1
+
+    for ts in sorted(takeovers):
+        if (i := running_at(ts)) >= 0:
+            starts[i] = ts
+    operated = {running_at(ts) for ts in booted + takeovers}
+    aborted = {running_at(ts) for ts in duplicates}
+    kept = [i for i in range(len(starts)) if i not in aborted]
+    operated = {n for n, i in enumerate(kept) if i in operated}
+    starts = [starts[i] for i in kept]
+    explained = {running_at(ts) for ts in denied}   # índices das execuções cujo fim não foi queda
+    for ts in stops:
+        i = bisect_left(starts, ts) - 1   # bisect_left: no mesmo segundo do início, é o fim da execução anterior
+        explained.add(i)
+        while i > 0 and i not in operated:   # quem finalizou já operava antes: os inícios depois dele eram standby que não assumiu
+            i -= 1
+            explained.add(i)
+    facts: Dict[str, Any] = {"restarts": sum(1 for i, s in enumerate(starts)
+                                             if s.startswith(day) and i > 0 and i - 1 not in explained)}   # i == 0: primeira vez que o robô subiu
     if refused:
         facts["key_permission"] = "resolved" if accepted > refused else "open"
     return facts

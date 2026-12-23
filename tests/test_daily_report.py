@@ -90,6 +90,10 @@ def test_collect_counts_only_yesterday_with_best_worst_fees_credits_restarts(mon
 START, EXIT, STOP = "Iniciando bot (backoff=5s)", "Bot saiu code={} após {}s. Reinício em 60s.", "INFO - 👋 Bot finalizado!"
 DENIED = "ERROR - Erro ao ativar Hedge Mode: Bitget /api/v2/mix/account/set-position-mode code=40014: Incorrect permissions, need future pos write permissions"
 HEDGE_OK = "INFO - ✅ Hedge Mode ativo"
+BOOT = "INFO - 🤖 INICIANDO BOT DE TRADING"
+STANDBY = "Iniciando bot (backoff=5s) standby"   # mesma linha do START no restart.log, mas sem BOOT: em standby o log do bot é só console
+TAKEOVER = "INFO - 🔁 Standby assumiu a conta: recarregando o estado salvo pelo processo anterior"
+DUPLICATE = "ERROR - ❌ Outra instância do bot já está em execução!"
 DAY = "2026-12-22"
 
 
@@ -109,6 +113,16 @@ def _crash(hhmm):
     return [(f"{DAY} {hhmm}:00", EXIT.format(1, 900)), (f"{DAY} {hhmm}:05", START), (f"{DAY} {hhmm}:07", HEDGE_OK)]
 
 
+def _handoff(hhmm):
+    """Troca de motor (etapa C), com os tempos reais da VM dev: o novo sobe 8 s ANTES de o antigo finalizar e só loga ao assumir."""
+    return [(f"{DAY} {hhmm}:24", STANDBY), (f"{DAY} {hhmm}:32", STOP), (f"{DAY} {hhmm}:32", TAKEOVER), (f"{DAY} {hhmm}:33", HEDGE_OK)]
+
+
+# standby morre no aquecimento; o wrapper dele relança sem standby, que aborta porque o antigo segura o lock; no prazo o deploy para o antigo e sobe outro
+DEAD_STANDBY = [(f"{DAY} 14:00:00", STANDBY), (f"{DAY} 14:00:04", EXIT.format(1, 4)),
+                *[ev for s in ("14", "38") for ev in ((f"{DAY} 14:00:{s}", START), (f"{DAY} 14:00:{s}", DUPLICATE), (f"{DAY} 14:00:{s}", EXIT.format(0, 1)))]]
+
+
 RUNNING = [("2026-12-20 08:00:00", START), ("2026-12-20 08:00:02", HEDGE_OK)]   # robô já rodava antes do dia
 OK_START = [(f"{DAY} 10:26:00", START), (f"{DAY} 10:26:02", HEDGE_OK)]
 DEPLOYS = _deploy("12:35:37") + _deploy("12:48:03") + _deploy("13:27:02") + _deploy("15:26:45")
@@ -125,11 +139,26 @@ OTHER_FAILURE = [ev for m in range(3) for ev in ((f"{DAY} 11:0{m}:00", START), (
     (RUNNING + _deploy("08:00:00") + _denied(2), 1, "open", [("key_permission", "bad"), ("restarts", "warn")]),
     (_denied(1), 0, "open", [("key_permission", "bad")]),                                         # hoje o worker para na 1ª recusa
     (RUNNING + OTHER_FAILURE, 3, None, [("restarts", "warn")]),                                    # outro motivo nunca vira "permissão"
+    (RUNNING + _handoff("09:44"), 0, None, []),
+    (RUNNING + [ev for h in range(5) for ev in _handoff(f"1{h}:44")], 0, None, []),                # 5 trocas no dia: nenhum selo
+    (RUNNING + _handoff("09:44") + _crash("10:00"), 1, None, [("restarts", "warn")]),              # queda real do novo
+    (RUNNING + _handoff("09:44") + _crash("10:00") + _handoff("11:44"), 1, None, [("restarts", "warn")]),
+    (RUNNING + [(f"{DAY} 09:44:24", STANDBY), (f"{DAY} 09:44:28", EXIT.format(1, 900)), (f"{DAY} 09:44:28", TAKEOVER),
+                (f"{DAY} 09:44:33", START), (f"{DAY} 09:44:33", DUPLICATE)], 1, None, [("restarts", "warn")]),   # antigo cai com o novo esperando
+    (RUNNING + [(f"{DAY} 09:44:24", STANDBY), (f"{DAY} 09:45:32", TAKEOVER)], 1, None, [("restarts", "warn")]),   # antigo levou SIGKILL
+    (RUNNING + [(f"{DAY} 09:44:24", STANDBY)] + _deploy("09:47:30"), 0, None, []),                 # não ficou pronto: caminho antigo
+    (RUNNING + [(f"{DAY} 09:44:24", STANDBY)] + _handoff("10:44"), 0, None, []),                   # deploy abortado, o seguinte troca
+    (RUNNING + DEAD_STANDBY, 1, None, [("restarts", "warn")]),                                     # antigo ainda não finalizou: na dúvida, queda
+    (RUNNING + DEAD_STANDBY + _deploy("14:03:10"), 0, None, []),
+    (RUNNING + _crash("09:00") + [(f"{DAY} 09:44:24", STANDBY)] + _deploy("09:47:30"), 1, None, [("restarts", "warn")]),
+    (_denied(43) + OK_START + DEPLOYS + _handoff("16:44") + _crash("17:00") + _handoff("18:44"), 1, "resolved",
+     [("key_permission", "warn"), ("restarts", "warn")]),
+    (RUNNING + _handoff("09:44")[:3] + [(f"{DAY} 09:44:33", DENIED), (f"{DAY} 09:45:00", START)], 0, "open", [("key_permission", "bad")]),
     (RUNNING + [(f"{DAY} 09:00:00", START)], 1, None, [("restarts", "warn")]),                    # sem "Bot saiu" nem parada limpa: na dúvida, queda
 ])
 def test_restarts_only_count_crashes_and_name_the_missing_permission(tmp_path, events, restarts, permission, seals):
-    (tmp_path / "restart.log").write_text("".join(f"[{ts}] {msg}\n" for ts, msg in events if msg == START or msg.startswith("Bot saiu")), encoding="utf-8")
-    log = [f"{ts},500 - {msg}\n" for ts, msg in events if " - " in msg]
+    (tmp_path / "restart.log").write_text("".join(f"[{ts}] {msg.removesuffix(' standby')}\n" for ts, msg in events if msg in (START, STANDBY) or msg.startswith("Bot saiu")), encoding="utf-8")
+    log = [f"{ts},500 - {BOOT if msg == START else msg}\n" for ts, msg in events if " - " in msg or msg == START]
     (tmp_path / "trading_bot.prod.mainnet.log.1").write_text("".join(log[:5]), encoding="utf-8")   # parte já rotacionada
     (tmp_path / "trading_bot.prod.mainnet.log").write_text("".join(log[5:]), encoding="utf-8")
     facts = dr._restart_facts(str(tmp_path), DAY)
@@ -142,6 +171,20 @@ def test_restarts_only_count_crashes_and_name_the_missing_permission(tmp_path, e
         assert "já resolvido" in shown and "operador" not in shown
     if permission == "open":
         assert dr.KEY_PERMISSION_MSG in shown and "o robô segue sozinho" not in shown
+
+
+def test_unreadable_bot_log_never_hides_a_crash(tmp_path):
+    starts = [f"{DAY} 08:00:00", f"{DAY} 09:00:00", f"{DAY} 10:00:00"]
+    (tmp_path / "restart.log").write_text("".join(f"[{ts}] {START}\n" for ts in starts), encoding="utf-8")
+    (tmp_path / "trading_bot.prod.mainnet.log").write_text(f"{DAY} 09:59:59,500 - {STOP}\n", encoding="utf-8")
+    (tmp_path / "trading_bot.prod.mainnet.log.1").mkdir()   # OSError ao abrir
+    assert dr._restart_facts(str(tmp_path), DAY) == {"restarts": 1}
+
+
+def test_restart_log_marks_are_the_ones_the_bot_writes():
+    from trading_bot.core import bot
+    source = open(bot.__file__, encoding="utf-8").read()
+    assert all(f'"{msg.split(" - ")[1]}"' in source for msg in (BOOT, DUPLICATE, STOP))   # o texto de TAKEOVER vive com o standby
 
 
 def test_restarts_without_bot_log_count_as_crash_and_other_days_are_ignored(tmp_path):
