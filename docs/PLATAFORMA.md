@@ -200,7 +200,7 @@ Estado (`paused`, posições, capital inicial, pico, contadores, `start_time`) v
 do diretório (releitura a cada 2 s); trades/P&L/calendário/ranking do `trades.*.db` do worker (mesmo
 `TradeStore` da conta 1, aberto no processo do dashboard — SQLite em WAL aceita o leitor); saldo, mark price e
 extrato continuam vindo da Bitget com as chaves da conta, como na só-leitura. `running` = log
-`trading_bot.*.log` do worker escrito há < 5 min. Escada do card Posições abertas: `ladder` no `/api/live`, montada por
+`trading_bot.*.log` do worker escrito há < 5 min. Escada do card Posições abertas, das linhas do gráfico do par e dos pares do Pulso: `ladder` no `/api/live`, montada por
 `core/martingale.build_ladder` (a mesma da conta 1) com `martingale_view` + `martingale_legs` do `bot_state` (gravados a cada
 mudança de nível) e as posições da corretora; conta só leitura recebe as posições com degrau e alvo "—". Controles: Pausar/Retomar escrevem `paused` no `control.json`
 (merge; `new_cycles` preservado) e voltam na hora — o worker aplica no ciclo seguinte e agora salva o state

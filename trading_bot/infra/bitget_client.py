@@ -26,6 +26,7 @@ from urllib.parse import urlencode
 
 import requests
 
+from ..core import engine_lock
 from ..core.config import config
 from ..core.control_file import _load, _write_atomic
 
@@ -107,6 +108,7 @@ class BitgetConnection:
         self.demo = bool(getattr(config, "BITGET_DEMO", True)) if demo is None else bool(demo)
         self.product_type = "USDT-FUTURES"
         self.margin_coin = "USDT"
+        self._readonly = bool(credentials)   # cliente de outra conta (painel): nunca escreve na exchange
         self.session = requests.Session()
         # monitor + dashboard (Flask threaded, rajadas de /api/live) dividem a sessão: o pool padrão de 10 descartava conexões
         self.session.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=POOL_MAXSIZE))
@@ -155,6 +157,10 @@ class BitgetConnection:
 
     def _request(self, method: str, path: str, params: Optional[Dict[str, Any]] = None,
                  body: Optional[Any] = None, auth: bool = True) -> Any:
+        if method != "GET":
+            if getattr(self, "_readonly", False):
+                raise engine_lock.EngineLockNotHeld(f"Bitget {method} {path} recusado: cliente só-leitura de outra conta")
+            engine_lock.require_held(f"Bitget {method} {path}")
         query = f"?{urlencode(params)}" if params else ""
         raw_body = json.dumps(body, separators=(",", ":")) if body is not None else ""
         headers = {"Content-Type": "application/json", "locale": "en-US"}

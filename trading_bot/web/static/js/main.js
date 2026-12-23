@@ -845,7 +845,7 @@
     }
 
     // ───────── Escada martingale ─────────
-    // `m` = runner deste processo; `ladder` = a mesma escada de uma conta com worker / só leitura (só o card Posições abertas)
+    // `m` = runner deste processo; `ladder` = a mesma escada de uma conta com worker / só leitura (Posições abertas, Pulso e gráfico do par)
     function renderMartingale(m, s, positions, sheet, ladder) {
         const legsOf = m || ladder;
         // Equity × Performance ficam em qualquer estratégia (abaixo do anel/pernas no martingale)
@@ -853,7 +853,7 @@
         $('ft-card').hidden = $('rdist-row').hidden = !!m; $('tile-stop').hidden = !m;
         $('hold-card').hidden = !!legsOf; $('legs-card').hidden = !legsOf; $('legs-card').classList.toggle('no-bot', !accountHasBot());
         $('tile-equity').hidden = $('tile-unreal').hidden = $('tile-today').hidden = true;   // equity/não realizado/realizado hoje já são KPIs do topo
-        $$('.mg-only').forEach(el => { el.hidden = !m; });
+        $$('.mg-only').forEach(el => { el.hidden = !m; }); $('pulse-card').hidden = !legsOf;
         // worker não tem snapshot do martingale (m = null), mas pausar/retomar/defensivo/fechar tudo aceitam o WorkerAccount do dono
         if (!m) $('ctl-card').hidden = !accountHasBot() || observer;
         $('trades-card').hidden = !!m;
@@ -1811,7 +1811,7 @@
     function chartLevels(g, sym) {
         if (!g || !g.loaded) return;
         g.lines.forEach(l => g.candles.removePriceLine(l)); g.lines = [];
-        const legs = ((state.live && state.live.martingale && state.live.martingale.legs) || []).filter(l => l.symbol === sym && isNum(l.avg_price));
+        const legs = (mgOf(state.live).legs || []).filter(l => l.symbol === sym && isNum(l.avg_price));
         const LS = LightweightCharts.LineStyle, add = (price, color, style) => {
             if (isNum(price)) g.lines.push(g.candles.createPriceLine({ price, color, title: '', lineWidth: 1, lineStyle: style, axisLabelVisible: true }));
         };
@@ -2151,13 +2151,15 @@
     // visível; o resto deriva do /api/live (posições, martingale, créditos) e do /api/history (trades fechados).
     const OV_ROTATE_MS = 30000, OV_ROTATE_KEY = 'tradingbot-ov-rotate';   // o gráfico alterna sozinho entre os pares do seletor
     const ov = { sym: null, tf: '1m', g: null, shown: null, req: 0, timer: null, miniTimer: null, rotTimer: null, rotate: true, miniKey: '', mini: {}, trades: [] };
-    // pares ativos do runner; sem snapshot do martingale (worker/só-leitura) os pares com posição aberta, pro seletor do gráfico não ficar vazio
-    const activePairs = () => { const l = state.live || {}, mp = Object.keys((l.martingale && l.martingale.pairs) || {}); return mp.length ? mp : [...new Set((l.positions || []).map(p => p.symbol))]; };
+    // escada da conta exibida: `martingale` (runner deste processo) ou `ladder` (conta com worker / só leitura); {} em outra estratégia
+    const mgOf = (l) => (l && (l.martingale || l.ladder)) || {};
+    // pares da escada; sem nenhum, os pares com posição aberta, pro seletor do gráfico não ficar vazio
+    const activePairs = () => { const l = state.live || {}, mp = Object.keys(mgOf(l).pairs || {}); return mp.length ? mp : [...new Set((l.positions || []).map(p => p.symbol))]; };
     // moedas do gráfico: só as em operação na conta (pares ativos do martingale + pernas abertas + posições, as fontes dos cards de Posições abertas)
-    const ovChartSyms = (l) => [...new Set([...Object.keys((l.martingale && l.martingale.pairs) || {}), ...((l.martingale && l.martingale.legs) || []).filter(x => isNum(x.quantity) && x.quantity > 0).map(x => x.symbol), ...(l.positions || []).map(p => p.symbol)])];
+    const ovChartSyms = (l) => [...new Set([...Object.keys(mgOf(l).pairs || {}), ...(mgOf(l).legs || []).filter(x => isNum(x.quantity) && x.quantity > 0).map(x => x.symbol), ...(l.positions || []).map(p => p.symbol)])];
     const rankedPairs = () => (((state.live && state.live.sheet) || {}).ranking || []).filter(r => !r.sheet_red).map(r => r.symbol);
     // pares com posição aberta (mesmas pernas do anel, drenagem inclusa); sem posição, os pares ativos do runner. Máx 12 (planilha e /api/market/mini)
-    const miniSyms = () => { const open = [...new Set((((state.live || {}).martingale || {}).legs || []).filter(l => isNum(l.quantity) && l.quantity > 0).map(l => l.symbol))]; return (open.length ? open : activePairs()).slice(0, 12); };
+    const miniSyms = () => { const open = [...new Set((mgOf(state.live).legs || []).filter(l => isNum(l.quantity) && l.quantity > 0).map(l => l.symbol))]; return (open.length ? open : activePairs()).slice(0, 12); };
     // Filtro/ordenação das tabelas da visão geral: estado em memória por tabela, reaplicado a cada render (a tabela
     // re-renderiza a cada poll). cfg: { sort, cols: {chave: fn(row)→valor}, match: fn(row, filtro)→bool, text: fn(row)→string, render }
     const tv = {};
@@ -2189,16 +2191,17 @@
         if (m) { renderCtl(m, s, l.credits); renderGauge(m, l.forward_test || {}); }
         else if (accountHasBot()) renderCtl({ sheet: l.sheet }, s, l.credits);   // worker: faixa pela planilha, parâmetros do runner ficam "—"
         renderOvSyms(); renderWatch();
+        if (state.hist) renderPulse();   // par novo na escada entra na tabela sem esperar o próximo histórico
         const k = [...miniSyms(), ...watchSyms()].join(); if (ov.miniTimer && k !== ov.miniKey) { ov.miniKey = k; ovFetchMini(); }
         tickerTick(false);
     }
     function renderOverviewHist(trades) { ov.trades = trades; renderActivity(); renderTact(); renderPulse(); }
-    // seletor do gráfico: só as moedas em operação (sem lista padrão). O gráfico faz parte do cockpit do martingale (ao lado do
-    // Controle rápido, com os níveis da escada); na conta sem esse snapshot ele vive na página Mercado, com as moedas.
+    // seletor do gráfico: só as moedas em operação (sem lista padrão). Aparece em qualquer conta do martingale (deste
+    // processo, com worker ou só leitura), com os níveis da escada dela; em outra estratégia, só na página Mercado.
     function renderOvSyms() {
         const syms = ovChartSyms(state.live || {}), sel = $('ov-sym');
         if (syms.join() !== Array.from(sel.options).map(o => o.value).join()) sel.innerHTML = syms.map(x => `<option value="${esc(x)}">${esc(coinBase(x))}/USDT</option>`).join('');
-        $('ov-chart-card').hidden = !(state.live && state.live.martingale);
+        $('ov-chart-card').hidden = !mgOf(state.live).legs;
         $('ov-chart-card').classList.toggle('none', !syms.length); $('ov-chart-empty').hidden = !!syms.length;   // nada em operação: aviso no lugar do gráfico
         if (!ov.sym || !syms.includes(ov.sym)) { ovSet(syms[0] || null); if (ov.timer) ovFetchChart(); }   // moeda saiu de operação: vai pra 1ª operada
         sel.value = ov.sym || ''; const c = $('ov-coin'); c.textContent = coinBase(ov.sym).slice(0, 1) || '·'; c.style.setProperty('--c', ov.sym ? coinColor(ov.sym) : 'var(--bg-elevated)');
@@ -2361,7 +2364,7 @@
     function renderPulse() {
         const days = lastDays(7), byPair = {};
         for (const t of ov.trades) { const k = dayKey(t.exit_time); if (!k || !days.includes(k)) continue; const b = byPair[t.symbol] || (byPair[t.symbol] = {}); b[k] = (b[k] || 0) + (t.pnl_net || 0); }
-        const pairs = [...new Set([...activePairs(), ...Object.keys(byPair)])].slice(0, 12);
+        const pairs = accountHasBot() ? [...new Set([...activePairs(), ...Object.keys(byPair)])].slice(0, 12) : [];   // sem robô não há histórico: zeros seriam falsos
         const mx = Math.max(0.01, ...pairs.flatMap(p => days.map(d => Math.abs((byPair[p] || {})[d] || 0))));
         const cell = (v, tip) => { const has = isNum(v) && sgn(fmt.cur(v), 2) !== 0;
             return `<td class="${has ? cls(v) : 'z'}" style="--k:${has ? (0.12 + 0.6 * Math.abs(v) / mx).toFixed(2) : 0}" title="${esc(tip)}: ${has ? fmt.money(v, { signed: true }) : 'sem operação'}">${has ? pulseNum(v) : '0,00'}</td>`; };
@@ -2370,7 +2373,7 @@
         const tot = days.map(d => sum(pairs.map(p => (byPair[p] || {})[d] || 0)));
         $('pulse').innerHTML = pairs.length ? `<table class="pulse-t"><thead><tr><th><span class="sr-only">Par</span></th>${head}</tr></thead><tbody>${body}</tbody>
             <tfoot><tr><th scope="row">Total</th>${tot.map(v => `<td class="${cls(v)}">${pulseNum(v)}</td>`).join('')}</tr></tfoot></table>`
-            : '<span class="empty">Sem operações nos últimos 7 dias.</span>';
+            : `<span class="empty">${accountHasBot() ? 'Sem operações nos últimos 7 dias.' : 'Sem histórico: esta conta não tem robô.'}</span>`;
         $('pulse-cs').textContent = `P&L por dia e par, em ${fmt.curSym()}`;
     }
     // Posições (conta sem snapshot do martingale): UM lugar só, uma linha por PAR. LONG e SHORT do mesmo par viram
