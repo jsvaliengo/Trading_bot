@@ -7,6 +7,7 @@ Demo só tem BTC/ETH/XRP: com ADA/TRX nos pares, use TRADING_BOT_MARTINGALE_PAIR
 
   .venv/bin/python scripts/bitget_smoke.py            # só leitura
   .venv/bin/python scripts/bitget_smoke.py --order    # abre LONG no mínimo do 1º par e fecha em seguida
+Exige o lock de motor da conta (runtime/engine.lock): NÃO roda com o bot vivo nesta conta.
 """
 
 import math
@@ -16,11 +17,17 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from trading_bot.core import engine_lock  # noqa: E402
 from trading_bot.core.config import config  # noqa: E402
 from trading_bot.infra.bitget_client import BitgetConnection  # noqa: E402
 
 
 def main(send_order: bool) -> int:
+    # Escrita na exchange exige o lock de motor da conta (engine_lock): com o bot vivo o smoke não roda.
+    if engine_lock.acquire(config.LOCK_FILE_PATH) is None:
+        print(f"❌ O bot está rodando nesta conta (lock {config.LOCK_FILE_PATH}: "
+              f"{engine_lock.holder_info(config.LOCK_FILE_PATH) or '?'}). Pare o bot antes do smoke.")
+        return 2
     pairs = list(config.MARTINGALE_PAIRS or ["ADAUSDT"])
     print(f"Bitget {'DEMO' if config.BITGET_DEMO else 'PRODUÇÃO'} | pares: {pairs}")
     ex = BitgetConnection()
