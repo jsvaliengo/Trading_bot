@@ -102,7 +102,7 @@ def test_topup_in_usdt_keeps_working_without_brl_columns(monkeypatch, tmp_path):
 def test_credits_modal_takes_brl():
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "label: 'Valor em R$'" in js and "amount_brl:" in js and "avançado: valor em USDT" in js
-    assert "fmt._brl(c.balance)" in js   # chip: equivalente em R$ com o toggle
+    assert "fmt.money(c.balance) + (inBrl()" in js   # chip: moeda principal, com o equivalente quando em R$
 
 
 def test_gate_writes_new_cycles_only_when_it_changes(monkeypatch, tmp_path):

@@ -226,7 +226,7 @@
         const dx = $('demo-strip-x'); if (dx) dx.hidden = !(c && c.demo && !(c.credit_pct > 0));
         if (!c || !(c.credit_pct > 0)) { el.hidden = true; return; }
         el.hidden = false;
-        const bal = fmt._usd(c.balance) + (inBrl() ? ` (≈ ${fmt._brl(c.balance)})` : '');   // saldo em USDT; com o toggle em R$, o equivalente
+        const bal = fmt.money(c.balance) + (inBrl() ? ` (${fmt.moneyAlt(c.balance)})` : '');   // moeda principal; em R$, o valor guardado (US$) vai ao lado
         const pix = !observer && pixNote(c);   // PIX a caminho: o selo avisa e, zerado, fica âmbar (o crédito já vem)
         el.textContent = pix ? `créditos ${bal} · PIX a caminho` : c.exhausted ? `sem crédito — ciclos novos não abrem · ${bal}` : `créditos ${bal} · ${c.credit_pct}%`;
         el.className = 'tag ' + (c.exhausted ? (pix ? 'warn' : 'off') : c.low ? 'warn' : 'on');
@@ -1712,8 +1712,12 @@
         if (lastClosed !== null && closed !== lastClosed) fetchHistory();
         lastClosed = closed;
     }
-    // 1ª cotação chegou depois do histórico (Pulso, Atividade, Desempenho): redesenha na moeda escolhida
-    function histOnFx() { if (fxRate() !== null && state.hist && inBrl()) try { renderHistory(state.hist); } catch (err) { console.error('render do histórico falhou', err); } }
+    // 1ª cotação chegou depois do histórico (Pulso, Atividade, Desempenho) ou da página Créditos: redesenha na moeda escolhida
+    function histOnFx() {
+        if (!inBrl()) return;
+        if (state.hist) try { renderHistory(state.hist); } catch (err) { console.error('render do histórico falhou', err); }
+        if (state.credits) renderCreditsAdmin();
+    }
     async function fetchHistory() {
         try {
             const r = await fetch('/api/history', { credentials: 'include' }); if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -1727,11 +1731,12 @@
     $('fx-toggle').addEventListener('click', () => {
         currency = currency === 'BRL' ? 'USD' : 'BRL';
         try { localStorage.setItem(CUR_KEY, currency); } catch (e) { /* storage bloqueado */ }
-        if (state.live) renderLive(state.live);
+        if (state.live) { renderLive(state.live); renderCredits(state.live.credits); }
         if (state.hist) renderHistory(state.hist);
         if (state.pnl) renderPnl(state.pnl);
         if (state.sim) renderSim(state.sim);
         if (state.plan) renderPlan(state.plan);
+        if (state.credits) renderCreditsAdmin();
         chartSync();   // legenda das pernas no gráfico do par
     });
     function initChips() {
@@ -2464,7 +2469,7 @@
     function renderActivity() {
         const ev = ov.trades.filter(t => t.exit_time).map(t => ({ ts: t.exit_time, ic: sgn(t.pnl_net) < 0 ? '↘' : '↗', k: cls(t.pnl_net), title: `Fechou ${coinBase(t.symbol)} ${t.side}`, sym: coinBase(t.symbol), side: t.side, sub: fmt.dateTime(t.exit_time), v: fmt.money(t.pnl_net, { signed: true }), vk: cls(t.pnl_net), pill: ['ok', 'Concluído'] }));
         const cr = (state.live && state.live.credits) || {};
-        for (const e of cr.ledger || []) if (e.kind !== 'topup') ev.push({ ts: e.ts, ic: '$', k: 'ac', title: 'Cobrança de créditos', sub: fmt.dateTime(e.ts), v: `−${fmt._usd(Math.abs(e.amount || 0))}`, vk: '', pill: ['ok', 'Concluído'] });
+        for (const e of cr.ledger || []) if (e.kind !== 'topup') ev.push({ ts: e.ts, ic: '$', k: 'ac', title: 'Cobrança de créditos', sub: fmt.dateTime(e.ts), v: `−${fmt.money(Math.abs(e.amount || 0))}`, vk: '', pill: ['ok', 'Concluído'] });
         for (const c of cr.pending_charges || []) ev.push({ ts: c.ts, ic: '$', k: 'ac', title: c.status === 'paid_pending_fx' ? 'PIX recebido: crédito em minutos' : 'PIX aguardando pagamento', sub: fmt.dateTime(c.ts), v: fmtBrl(c.amount_brl || 0), vk: '', pill: c.status === 'paid_pending_fx' ? ['ok', 'Creditando'] : ['pend', 'Pendente'] });
         ev.sort((a, b) => new Date(b.ts) - new Date(a.ts));
         // fita (Mesa): há quanto tempo | par (ou o evento) | lado | valor; o título completo e a data ficam no title da linha
@@ -3123,9 +3128,9 @@
         let cur = null; try { const r = await fetch(`/api/accounts/${id}/credits`, { credentials: 'include' }); cur = await r.json(); } catch (e) { cur = null; }
         const rate = cur && isNum(cur.rate_brl) ? cur.rate_brl : fxRate();
         const brl = fmtBrl;
-        const line = (e) => e.kind === 'topup' && isNum(e.amount_brl) ? `${brl(e.amount_brl)} → ${fmt.num(e.amount, 2)} USDT @ ${fmt.num(e.rate)}` : `${e.kind === 'topup' ? '+' : '−'}${fmt._usd(e.amount)}`;
+        const line = (e) => e.kind === 'topup' && isNum(e.amount_brl) ? `${brl(e.amount_brl)} → ${fmt.num(e.amount, 2)} USDT @ ${fmt.num(e.rate)}` : `${e.kind === 'topup' ? '+' : '−'}${fmt.money(e.amount)}`;
         const ledger = cur && cur.ledger && cur.ledger.length ? '<br>Últimos lançamentos: ' + cur.ledger.slice(0, 5).map(e => `<span class="spill ${e.kind === 'topup' ? 'ok' : 'pend'}">${e.kind === 'topup' ? 'Recarga' : 'Cobrança'}</span> ${esc(line(e))} <small class="dim">${esc(fmt.dateTime(e.ts))}${e.note && !isNum(e.amount_brl) ? ' · ' + esc(e.note) : ''}</small>`).join('; ') : '';
-        const pending = formModal({ title: `Créditos de ${name}`, hint: `Saldo atual <b>${cur ? esc(fmt._usd(cur.balance)) : '—'}</b> USDT${cur && rate ? ` (≈ ${esc(brl(cur.balance * rate))})` : ''}. O cliente paga em reais por PIX (mínimo R$ 50,00); o valor vira USDT pela cotação de agora. Com saldo ≤ 0 o martingale não abre ciclo novo.${ledger}`, submit: 'Lançar',
+        const pending = formModal({ title: `Créditos de ${name}`, hint: `Saldo atual <b>${cur ? esc(fmt.money(cur.balance)) : '—'}</b>${cur && fmt.moneyAlt(cur.balance) ? ` (${esc(fmt.moneyAlt(cur.balance))})` : ''}. O cliente paga em reais por PIX (mínimo R$ 50,00); o valor vira USDT pela cotação de agora. Com saldo ≤ 0 o martingale não abre ciclo novo.${ledger}`, submit: 'Lançar',
             fields: [{ name: 'amount_brl', label: 'Valor em R$', value: '', placeholder: '0,00', hint: rate ? `cotação ${esc(fmt.num(rate))} · ≈ <span id="ff-brl-usdt">0,00</span> USDT · <a href="#" id="ff-adv">avançado: valor em USDT</a>` : 'cotação indisponível; tente de novo · <a href="#" id="ff-adv">avançado: valor em USDT</a>' },
                      { name: 'amount', label: 'Valor em USDT (manual)', value: '0', hint: 'sem conversão; 0 = só alterar o percentual' },
                      { name: 'credit_pct', label: '% do lucro líquido por ciclo positivo', value: pct },
@@ -3136,7 +3141,7 @@
         fBrl.addEventListener('input', () => { const u = $('ff-brl-usdt'); if (u) u.textContent = fmt.num((Number(fBrl.value.replace(',', '.')) || 0) / rate, 2); });
         $('ff-adv').addEventListener('click', (e) => { e.preventDefault(); fUsd.closest('label').hidden = false; fUsd.focus(); });
         const out = await pending;
-        if (out) { const t = out.topup; formModal({ title: `Créditos de ${name}`, hint: `${t ? `Recarga ${esc(brl(t.amount_brl))} → <b>${esc(fmt.num(t.amount_usdt, 2))} USDT</b> @ ${esc(fmt.num(t.rate))}. ` : ''}Saldo agora <b>${esc(fmt._usd(out.balance))}</b> · ${out.credit_pct}% por ciclo${out.exhausted ? ' · <b>sem crédito: ciclos novos não abrem</b>' : ''}.` }); }
+        if (out) { const t = out.topup; formModal({ title: `Créditos de ${name}`, hint: `${t ? `Recarga ${esc(brl(t.amount_brl))} → <b>${esc(fmt.num(t.amount_usdt, 2))} USDT</b> @ ${esc(fmt.num(t.rate))}. ` : ''}Saldo agora <b>${esc(fmt.money(out.balance))}</b> · ${out.credit_pct}% por ciclo${out.exhausted ? ' · <b>sem crédito: ciclos novos não abrem</b>' : ''}.` }); }
         return out;
     }
 
@@ -3158,7 +3163,7 @@
                 <td class="sans">${envTag(c.environment)}</td><td class="sans">${st(c)}</td>
                 <td class="r">${isNum(c.equity) ? fmt.money(c.equity) : '—'}</td><td class="r">${money(c.pnl_today)}</td><td class="r">${money(c.pnl_7d)}</td><td class="r">${money(c.pnl_total)}</td>
                 <td class="r">${isNum(c.drawdown_pct) ? fmt.pct(c.drawdown_pct, 2, false) : '—'}</td><td class="r">${isNum(c.positions) ? c.positions : '—'}</td><td class="r">${isNum(c.max_level) ? c.max_level : '—'}</td>
-                <td class="r">${isNum(c.credits) ? fmt._usd(c.credits) : '—'}</td>
+                <td class="r">${fmt.money(c.credits)}</td>
                 <td class="sans">${c.defensive == null ? '—' : `<button class="btn ${c.defensive ? 'warn' : ''}" type="button" data-def="${c.defensive ? 0 : 1}" data-acc="${c.id}" title="${c.defensive ? 'Desligar o modo defensivo manual' : 'Sem rodadas novas nesta conta'}">${c.defensive ? '● defensivo' : 'Modo defensivo'}</button>`}</td></tr>`).join('') || '<tr><td colspan="12" class="empty">Nenhuma conta ativa.</td></tr>';
             clientsRows = d.clients || [];
         } catch (err) { $('clients-error').textContent = 'Clientes indisponíveis: ' + err.message; $('clients-error').hidden = false; }
@@ -3188,21 +3193,27 @@
 
     // ───────── Plataforma › Créditos (admin): /api/admin/credits — uso da ferramenta por cliente ─────────
     const creditsTable = $('credits-table');
-    let creditsRows = [], creditsSort = { key: 'balance', dir: 1 };
+    let creditsSort = { key: 'balance', dir: 1 };
+    const fxNote = () => inBrl() ? ` · Em R$ pela cotação de agora (${fmt.num(fxRate())})` : '';   // o crédito é guardado em USDT
     const LEVELS = { ok: ['on', 'ok'], warn: ['warn', 'atenção'], bad: ['off', 'Sem crédito'], exempt: ['', 'DEMO · Sem consumo'] };
     function renderCreditsAdmin() {   // nome próprio: como `renderCredits` sobrescrevia (hoisting) o render do chip/tile de créditos do cliente
-        const tb = creditsTable.querySelector('tbody'), attn = $('credits-attn').checked;
+        const tb = creditsTable.querySelector('tbody'), attn = $('credits-attn').checked, d = state.credits || {}, t = d.totals || {};
+        $('credits-at').textContent = (d.updated_at ? `atualizado ${fmt.time(d.updated_at)}` : '—') + fxNote();
+        const tile = (label, val, cls = '') => `<div class="pcard ${cls}"><small>${label}</small><b>${val}</b></div>`;
+        $('credits-totals').innerHTML = tile('Saldo total', fmt.money(t.balance || 0)) + tile('Consumido hoje', fmt.money(t.consumed_today || 0)) + tile('Consumido 7 dias', fmt.money(t.consumed_7d || 0))
+            + tile('Consumido 30 dias', fmt.money(t.consumed_30d || 0)) + tile('Recargas 30 dias', fmt.money(t.topups_30d || 0))
+            + tile('Em atenção', `${t.warn || 0}`, t.warn ? 'warn' : '') + tile('Sem crédito / ≤ 10%', `${t.exhausted || 0} / ${t.bad || 0}`, t.bad ? 'bad' : '');
         $$('#credits-table th[data-sort]').forEach(th => { if (th.dataset.sort === creditsSort.key) th.setAttribute('aria-sort', creditsSort.dir > 0 ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort'); });
         const cmp = (a, b) => (a == null) - (b == null) || (a - b);   // nulos sempre no fim
-        const rows = creditsRows.filter(c => !attn || c.level === 'warn' || c.level === 'bad').sort((a, b) => cmp(a[creditsSort.key], b[creditsSort.key]) * creditsSort.dir);
-        const usd = (v) => isNum(v) ? fmt._usd(v) : '—';
+        const rows = (d.accounts || []).filter(c => !attn || c.level === 'warn' || c.level === 'bad').sort((a, b) => cmp(a[creditsSort.key], b[creditsSort.key]) * creditsSort.dir);
+        const avg = (v) => isNum(v) ? (inBrl() ? 'R$\u00a0' : '$') + fmt.num(fmt.cur(v), 4) : '—';   // centavos por rodada: 4 casas
         const lvl = (c) => { const [k, t] = LEVELS[c.level] || ['', c.level]; return `<span class="tag ${k}">${esc(c.level === 'bad' && !(c.balance <= 0) ? `≤ 10% (${fmt.num(c.pct_of_topup, 0)}%)` : t)}</span>`; };
         tb.innerHTML = rows.map(c => `<tr class="lvl-${esc(c.level)}${c.active ? '' : ' off'}" data-id="${c.id}">
             <td class="who" data-ledger="${c.id}" title="Ver extrato de ${esc(c.label)}"><b>${esc(c.label)}</b><small class="dim">${esc(c.owner)} · #${c.id} · ${[c.demo && 'demo', c.credit_pct > 0 && c.credit_pct + '%'].filter(Boolean).join(' · ')}</small></td>
-            <td class="sans">${lvl(c)}</td><td class="r">${usd(c.balance)}</td>
-            <td class="sans">${c.last_topup ? `${esc(usd(c.last_topup.amount))} <small class="dim">${esc(fmt.date(c.last_topup.ts))}</small>` : '—'}</td>
-            <td class="r">${usd(c.consumed_today)}</td><td class="r">${usd(c.consumed_7d)}</td><td class="r">${usd(c.consumed_30d)}</td>
-            <td class="r">${c.rounds_30d}</td><td class="r">${isNum(c.avg_cycle_cost) ? fmt.num(c.avg_cycle_cost, 4) : '—'}</td><td class="r">${isNum(c.cycles_left) ? c.cycles_left : '—'}</td>
+            <td class="sans">${lvl(c)}</td><td class="r">${fmt.money(c.balance)}</td>
+            <td class="sans">${c.last_topup ? `${esc(fmt.money(c.last_topup.amount))} <small class="dim">${esc(fmt.date(c.last_topup.ts))}</small>` : '—'}</td>
+            <td class="r">${fmt.money(c.consumed_today)}</td><td class="r">${fmt.money(c.consumed_7d)}</td><td class="r">${fmt.money(c.consumed_30d)}</td>
+            <td class="r">${c.rounds_30d}</td><td class="r">${avg(c.avg_cycle_cost)}</td><td class="r">${isNum(c.cycles_left) ? c.cycles_left : '—'}</td>
             <td class="r">${isNum(c.days_left) ? fmt.num(c.days_left, 1) : '—'}</td>
             <td class="sans">${(c.pending_charges || []).length ? c.pending_charges.map(p => `<span class="tag warn">${esc(fmtBrl(p.amount_brl))}</span>`).join(' ') : '—'}</td>
             <td class="sans"><small class="dim">${esc(fmt.dateTime(c.last_consume_ts))}</small></td>
@@ -3213,21 +3224,14 @@
         if (!creditsTable) return;
         try {
             const r = await fetch('/api/admin/credits', { credentials: 'include' }); if (!r.ok) throw new Error('HTTP ' + r.status);
-            const d = await r.json(); $('credits-error').hidden = true;
-            $('credits-at').textContent = d.updated_at ? `atualizado ${fmt.time(d.updated_at)}` : '—';
-            const t = d.totals || {};
-            const tile = (label, val, cls = '') => `<div class="pcard ${cls}"><small>${label}</small><b>${val}</b></div>`;
-            $('credits-totals').innerHTML = tile('Saldo total', fmt._usd(t.balance || 0)) + tile('Consumido hoje', fmt._usd(t.consumed_today || 0)) + tile('Consumido 7 dias', fmt._usd(t.consumed_7d || 0))
-                + tile('Consumido 30 dias', fmt._usd(t.consumed_30d || 0)) + tile('Recargas 30 dias', fmt._usd(t.topups_30d || 0))
-                + tile('Em atenção', `${t.warn || 0}`, t.warn ? 'warn' : '') + tile('Sem crédito / ≤ 10%', `${t.exhausted || 0} / ${t.bad || 0}`, t.bad ? 'bad' : '');
-            creditsRows = d.accounts || [];
+            state.credits = await r.json(); $('credits-error').hidden = true;
             renderCreditsAdmin();
         } catch (err) { $('credits-error').textContent = 'Créditos indisponíveis: ' + err.message; $('credits-error').hidden = false; }
     }
     async function creditsLedger(id, name) {
         let cur = null; try { const r = await fetch(`/api/accounts/${id}/credits`, { credentials: 'include' }); cur = await r.json(); } catch (e) { cur = null; }
-        const rows = ((cur && cur.ledger) || []).map(e => `<tr><td><small class="dim">${esc(fmt.dateTime(e.ts))}</small></td><td><span class="spill ${e.kind === 'topup' ? 'ok' : 'pend'}">${e.kind === 'topup' ? 'Recarga' : String(e.ref || '').startsWith('ia:') ? 'IA' : 'Rodada'}</span></td><td class="r">${e.kind === 'topup' ? '+' : '−'}${esc(fmt._usd(e.amount))}</td><td><small class="dim">${esc(e.ref || '')}${e.note ? ' · ' + esc(e.note) : ''}</small></td></tr>`).join('');
-        formModal({ title: `Extrato de ${name}`, hint: cur ? `Saldo <b>${esc(fmt._usd(cur.balance))}</b> · Últimos ${(cur.ledger || []).length} lançamentos` : 'Extrato indisponível',
+        const rows = ((cur && cur.ledger) || []).map(e => `<tr><td><small class="dim">${esc(fmt.dateTime(e.ts))}</small></td><td><span class="spill ${e.kind === 'topup' ? 'ok' : 'pend'}">${e.kind === 'topup' ? 'Recarga' : String(e.ref || '').startsWith('ia:') ? 'IA' : 'Rodada'}</span></td><td class="r">${e.kind === 'topup' ? '+' : '−'}${esc(fmt.money(e.amount))}</td><td><small class="dim">${esc(e.ref || '')}${e.note ? ' · ' + esc(e.note) : ''}</small></td></tr>`).join('');
+        formModal({ title: `Extrato de ${name}`, hint: cur ? `Saldo <b>${esc(fmt.money(cur.balance))}</b> · Últimos ${(cur.ledger || []).length} lançamentos${fxNote()}` : 'Extrato indisponível',
             body: rows ? `<div class="table-scroll"><table class="ledger">${rows}</table></div>` : '<p class="empty">Sem lançamentos.</p>' });
     }
     if (creditsTable) {
