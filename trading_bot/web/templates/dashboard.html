@@ -132,6 +132,8 @@
 <div class="demo-strip" id="demo-strip" hidden role="note"><b>Conta DEMO</b>, valores fictícios<span id="demo-strip-x" hidden> · Créditos não são consumidos</span></div>
 
 <div class="banner" id="pause-banner" hidden role="status"></div>
+<!-- Créditos em US$ 2 ou menos (main.js renderCreditNotice): fica até a recarga cair, sem botão de fechar -->
+<div class="banner credit-banner" id="credit-banner" hidden role="status"><span id="credit-banner-t"></span><button class="btn btn-xs" type="button" id="credit-banner-buy">Comprar créditos</button></div>
 <!-- PIX a caminho (main.js renderPixPending): cobrança Asaas em aberto até o crédito cair; depois "Crédito lançado" por alguns segundos -->
 <div class="banner pix-note pix-banner" id="pix-banner" hidden role="status" aria-live="polite"></div>
 {% if require_2fa_admin and user.role == 'admin' and not user.totp_enabled %}

@@ -2540,7 +2540,7 @@ def test_summary_block_uses_the_real_stop_and_the_risk_panel_levels(tmp_path):
     assert "const level = stale ? ['off', 'Sem atualização', '?'] : SUM_LEVELS[worst];" in js   # dado velho: cinza, nunca verde
     assert "['ok', 'Dentro do esperado', '✓']" in js and "seguro" not in js.split("function renderSummary()")[1].split("setInterval(")[0]
     assert "o saldo fica em cerca de ${fmt.money(stop.floor_usd)}" in js and "w.hidden = stale || !floorTxt;" in js
-    assert "<p>Nada a fazer agora.</p>" in js and "Seus créditos acabaram e o robô não abre rodadas novas." in js
+    assert "<p>Nada a fazer agora.</p>" in js and "acts.push(`${note.head}: veja o aviso no topo da página.`)" in js
     # seletor: preferência por usuário; cliente começa no Simples, admin no Completo; card pedido pelo menu abre no Completo
     assert "const VIEW_KEY = 'tradingbot-view:' + (document.body.dataset.userId || '0');" in js
     assert "let viewPref = document.body.dataset.role === 'admin' ? 'full' : 'simple';" in js
