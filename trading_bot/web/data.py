@@ -73,7 +73,7 @@ def collect_live(bot) -> Dict[str, Any]:
         "forward_test": collect_forward_test(bot, summary),
         "martingale": martingale,
         # a mesma escada numa conta fora deste processo (worker / só leitura); chave à parte porque `martingale` também
-        # liga anel do stop, planilha com score, gráfico e simulação, que dependem do runner em memória
+        # liga anel do stop, planilha com score e simulação, que dependem do runner em memória
         "ladder": collect_ladder(bot, positions, summary),
         # planilha sempre presente (a página Planilha não depende do runner)
         "sheet": martingale["sheet"] if martingale else collect_sheet(
