@@ -903,6 +903,7 @@ def test_shell_sidebar_kpis_and_pages():
     from trading_bot.web.app import create_app
     app, _ = create_app(_make_bot())
     client = app.test_client()
+    app.config["PLATFORM"].set_layout(1, "mesa")   # estrutura da Mesa; o padrão é Órbita
     _login(client)
     html = client.get("/").data.decode()
     assert 'id="sidebar"' in html and 'id="sidebar-toggle"' in html and 'id="sidebar-backdrop"' in html
@@ -4064,6 +4065,7 @@ def test_overview_grid_cards_and_ids():
     from trading_bot.web.app import create_app
     app, _ = create_app(_make_bot())
     client = app.test_client()
+    app.config["PLATFORM"].set_layout(1, "mesa")   # estrutura da Mesa; o padrão é Órbita
     _login(client)
     html = client.get("/").data.decode()
     ov = html.split('<div class="page" data-page="overview"')[1].split('<div class="page"')[0]

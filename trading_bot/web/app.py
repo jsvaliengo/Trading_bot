@@ -203,8 +203,8 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
     app.config["ACCOUNT_HANDLE"] = account_handle
 
     def user_layout(user):
-        """Layout salvo do usuário; Basic Auth/.env (sem linha na tabela) e valor estranho caem na Mesa."""
-        return user.get("layout") if user.get("layout") in LAYOUTS else "mesa"
+        """Layout salvo do usuário; Basic Auth/.env (sem linha na tabela) e valor estranho caem na Órbita (padrão)."""
+        return user.get("layout") if user.get("layout") in LAYOUTS else "orbita"
 
     @app.route("/")
     @login_required
@@ -268,7 +268,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             pending=bool(session.get(auth.PENDING_KEY)) and request.method == "GET",
             environment="testnet" if getattr(config, "USE_TESTNET", False) else "mainnet",
             # antes do login não há usuário: o cookie (gravado ao trocar o layout) só escolhe a folha de estilo
-            layout=request.cookies.get(users.LAYOUT_COOKIE) if request.cookies.get(users.LAYOUT_COOKIE) in LAYOUTS else "mesa",
+            layout=request.cookies.get(users.LAYOUT_COOKIE) if request.cookies.get(users.LAYOUT_COOKIE) in LAYOUTS else "orbita",
         ), status
 
     @app.route("/logout", methods=["POST"])
