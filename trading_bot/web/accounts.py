@@ -125,9 +125,10 @@ def worker_runtime_dir(account_id: int) -> Optional[str]:
     return None
 
 
-def portfolio_stop(store, bot, live: Dict[str, Any]) -> Optional[Dict[str, float]]:
+def portfolio_stop(store, bot, live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Piso REAL do stop de portfólio da conta: o saldo total em que o robô fecha tudo (`floor_usd`), o pico de onde
-    ele é medido, o limite em % do pico e a folga em $ até ele. O painel usa isto como "limite de queda" no lugar do
+    ele é medido, o limite na regra ativa (`rule`: "usd" ou "pct") e a folga em $ até ele. `effective` False = piso ≤ 0
+    (stop em $ ≥ pico): o saldo acaba antes de o robô cortar, então piso, % e folga saem None. O painel usa isto como "limite de queda" no lugar do
     limite fixo do forward test. Com o runner do martingale neste processo vem dele (`ladder`); numa conta com worker,
     a mesma conta do runner com o pico gravado pelo worker e o perfil da conta (linha da planilha pela
     max(pico, equity), como no preview da troca de perfil). None quando não dá para afirmar o piso: conta só-leitura,
@@ -137,24 +138,28 @@ def portfolio_stop(store, bot, live: Dict[str, Any]) -> Optional[Dict[str, float
     except (TypeError, ValueError):
         return None
     m = live.get("martingale") or {}
-    floor, peak = m.get("portfolio_stop_equity"), m.get("peak_equity")
+    floor, peak, stop_usdt = m.get("portfolio_stop_equity"), m.get("peak_equity"), (m.get("params") or {}).get("stop_loss_usdt") or 0.0
     if floor is None and isinstance(bot, WorkerAccount):
         try:
             peak = float(bot._state.get("martingale_peak_equity") or 0.0)
-            row = profile_row(store.account_profile(bot.account_id), max(peak, equity)) if peak > 0 and equity > 0 else None
+            peak = max(peak, equity) if peak > 0 else 0.0   # o runner sobe o pico a cada tick; o state é do último save
+            row = profile_row(store.account_profile(bot.account_id), peak) if peak > 0 and equity > 0 else None
         except Exception:
             return None
         if row is None:
             return None
-        floor = portfolio_stop_floor(peak, row["stop_pct"] or config.MARTINGALE_PORTFOLIO_STOP_PERCENT, row["stop_usdt"])
+        stop_usdt = row["stop_usdt"]
+        floor = portfolio_stop_floor(peak, row["stop_pct"] or config.MARTINGALE_PORTFOLIO_STOP_PERCENT, stop_usdt)
     try:
         floor, peak = float(floor), float(peak)
     except (TypeError, ValueError):
         return None
-    if not (equity > 0 and 0 < floor < peak):
+    if not (equity > 0 and peak > 0 and floor < peak):
         return None
-    return {"floor_usd": round(floor, 2), "peak_usd": round(peak, 2),
-            "limit_pct": round((peak - floor) / peak * 100.0, 1), "room_usd": round(equity - floor, 2)}
+    ok = floor > 0
+    return {"effective": ok, "rule": "usd" if stop_usdt > 0 else "pct", "peak_usd": round(peak, 2), "limit_usd": round(peak - floor, 2),
+            "floor_usd": round(floor, 2) if ok else None, "limit_pct": round((peak - floor) / peak * 100.0, 1) if ok else None,
+            "room_usd": round(equity - floor, 2) if ok else None}
 
 
 def has_bot(account_id: int) -> bool:
@@ -483,7 +488,8 @@ def register(app: Flask) -> None:
     def account_profile_preview(account_id: int):
         """Piso do stop que o perfil pedido teria com o pico atual, contra a equity de agora (mesma conta do runner:
         linha da planilha pela max(pico, equity)). `would_stop` True = a troca fecha tudo no próximo tick; None sem
-        pico/equity (conta só-leitura, worker sem state, abaixo da 1ª faixa)."""
+        pico/equity (conta só-leitura, worker sem state, abaixo da 1ª faixa). `no_stop_limit_usd` = stop em $ do perfil
+        quando ele é ≥ pico: o piso seria ≤ 0 e o stop nunca dispararia (piso e folga saem None)."""
         store = current_app.config["PLATFORM"]
         acc = _owned(store, account_id)
         if acc is None:
@@ -495,11 +501,14 @@ def register(app: Flask) -> None:
         peak = float(getattr(handle, "peak_equity", 0.0) or 0.0)
         equity = collect_summary(handle).get("last_balance") if handle is not None else None
         out = {"ok": True, "profile": profile, "peak_usd": peak or None, "equity_usd": equity,
-               "stop_floor_usd": None, "room_usd": None, "would_stop": None}
+               "stop_floor_usd": None, "room_usd": None, "would_stop": None, "no_stop_limit_usd": None}
         row = profile_row(profile, max(peak, equity)) if peak > 0 and equity else None
         if row is not None:
             floor = portfolio_stop_floor(peak, row["stop_pct"] or config.MARTINGALE_PORTFOLIO_STOP_PERCENT, row["stop_usdt"])
-            out.update(stop_floor_usd=floor, room_usd=equity - floor, would_stop=equity <= floor)
+            if floor > 0:
+                out.update(stop_floor_usd=floor, room_usd=equity - floor, would_stop=equity <= floor)
+            else:
+                out.update(would_stop=False, no_stop_limit_usd=row["stop_usdt"])
         return jsonify(out)
 
     @app.route("/api/accounts/<int:account_id>/blocklist", methods=["GET", "POST"])

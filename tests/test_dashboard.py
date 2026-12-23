@@ -1367,7 +1367,7 @@ def test_risk_panel_sits_right_below_the_balance_cards():
     assert "Queda desde o pico" not in status and "Desde o início" not in status and 'id="st-net"' not in html
     assert 'id="kpi-net"' in html and "const netEl = $('kpi-net');" in js and "setTile('st-net'" not in js
     assert "function riskMeter(id, pct, level) {" in js
-    assert "$('st-dd-of').textContent = `/ ${fmt.flat(lim)}% de limite`;" in js and "riskMeter('rk-dd-m', isNum(dd) ? dd / lim * 100 : null," in js
+    assert "`/ ${stopLimit(st)} de limite`" in js and "riskMeter('rk-dd-m', k, lv);" in js
     assert "riskMeter('rk-liq-m', 100 - lq.cushion_pct," in js and "riskMeter('rk-margin-m', pct, mLevel);" in js and "riskMeter('rk-stop-m'," in js
     assert ".status-row:not(:has(.tile:not([hidden]))) { display:none; }" in css and ".risk .meter.hot i { background:var(--bad); }" in css
 
@@ -2419,7 +2419,7 @@ def test_visual_consistency_fonts_live_test_limit_calendar_and_mobile_header():
     # 2) "Teste ao vivo" usa o limite de queda real da conta (o mesmo do painel de risco)
     assert 'data["forward_test"] = forward_test.with_dd_limit(data.get("forward_test"), stop["limit_pct"], stop["floor_usd"])' in app_src
     assert 'a maior queda ficar abaixo de <span id="ft-lim">20%</span>.' in html
-    assert "limTxt = fmt.flat(lim) + '%';" in js and "$('ft-lim').textContent = limTxt;" in js
+    assert "limTxt = isNum(lim) ? fmt.flat(lim) + '%' : '—'" in js and "$('ft-lim').textContent = limTxt;" in js
     # 4) o Calendário diz o fuso que de fato usa (0 = UTC, igual à análise do P&L); nada de "BRT" fixo
     assert "em BRT" not in js and "em BRT" not in html
     assert "(!tz ? 'dia UTC (como na corretora)' : tz === -3 ? 'dia no horário de Brasília (UTC−3)' :" in js
@@ -2501,7 +2501,7 @@ def test_summary_block_uses_the_real_stop_and_the_risk_panel_levels(tmp_path):
     # 1) runner do martingale neste processo: o piso vem dele
     runner = accounts.portfolio_stop(None, SimpleNamespace(), {"summary": {"last_balance": 10462.0},
                                                                "martingale": {"portfolio_stop_equity": 8488.0, "peak_equity": 10610.0}})
-    assert runner == {"floor_usd": 8488.0, "peak_usd": 10610.0, "limit_pct": 20.0, "room_usd": 1974.0}
+    assert runner == {"effective": True, "rule": "pct", "limit_usd": 2122.0, "floor_usd": 8488.0, "peak_usd": 10610.0, "limit_pct": 20.0, "room_usd": 1974.0}
     # 2) conta com worker: pico gravado pelo worker + perfil da conta (mesma conta do runner / do preview de perfil)
     d = tmp_path / "acc"
     d.mkdir()
@@ -2509,7 +2509,8 @@ def test_summary_block_uses_the_real_stop_and_the_risk_panel_levels(tmp_path):
     worker = accounts.WorkerAccount(MagicMock(), str(d), account_id=7)
     live = {"summary": {"last_balance": 9000.0}, "martingale": None}
     store = SimpleNamespace(account_profile=lambda aid: "moderate")
-    assert accounts.portfolio_stop(store, worker, live) == {"floor_usd": 7500.0, "peak_usd": 10000.0, "limit_pct": 25.0, "room_usd": 1500.0}
+    assert accounts.portfolio_stop(store, worker, live) == {
+        "effective": True, "rule": "pct", "limit_usd": 2500.0, "floor_usd": 7500.0, "peak_usd": 10000.0, "limit_pct": 25.0, "room_usd": 1500.0}
     store.account_profile = lambda aid: "aggressive"   # stop em $ da planilha (linha do pico)
     usd = profile_row("aggressive", 10000.0)["stop_usdt"]
     assert usd > 0 and accounts.portfolio_stop(store, worker, live)["floor_usd"] == 10000.0 - usd
@@ -2533,10 +2534,10 @@ def test_summary_block_uses_the_real_stop_and_the_risk_panel_levels(tmp_path):
     for el in ("sum-robot-t", "sum-level-t", "sum-lines", "sum-worst", "sum-act", "sum-more"):
         assert f'id="{el}"' in card
     # painel de risco e resumo usam o mesmo limite (o stop real quando o servidor informa) e os mesmos níveis
-    assert "const dd = ft.drawdown_pct, lim = stop ? stop.limit_pct : (ft.dd_limit_pct || 20);" in js
+    assert "const st = stopOf(state.live, ft)" in js and "stop = stopOf(l, ft)" in js
     assert "riskLv[id] = level || '';" in js and "const lv = (id) => ({ hot: 2, warn: 1 }[riskLv[id]] || 0), items = [];" in js
     assert "items.sort((a, b) => b[0] - a[0]);" in js                    # vale o pior
-    assert "const level = stale ? ['off', 'Sem atualização', '?'] : SUM_LEVELS[worst];" in js   # dado velho: cinza, nunca verde
+    assert "const level = stale ? ['off', 'Sem atualização', '?'] : !stop && !worst ? ['off', '—', '?'] : SUM_LEVELS[worst];" in js   # dado velho ou sem stop: cinza, nunca verde
     assert "['ok', 'Dentro do esperado', '✓']" in js and "seguro" not in js.split("function renderSummary()")[1].split("setInterval(")[0]
     assert "o saldo fica em cerca de ${fmt.money(stop.floor_usd)}" in js and "w.hidden = stale || !floorTxt;" in js
     assert "<p>Nada a fazer agora.</p>" in js and "Seus créditos acabaram e o robô não abre rodadas novas." in js
@@ -3505,7 +3506,8 @@ def test_profile_preview_flags_switch_whose_stop_floor_is_above_equity(monkeypat
     pv = r.get_json()
     assert r.status_code == 200 and pv["would_stop"] is True and pv["profile"] == "conservative"
     assert (pv["peak_usd"], pv["equity_usd"], pv["stop_floor_usd"], pv["room_usd"]) == (160.0, pytest.approx(96.5), pytest.approx(136.0), pytest.approx(-39.5))
-    assert maria.get(f"/api/accounts/{aid}/profile/preview?profile=aggressive").get_json()["would_stop"] is False   # 160 − 300 < 96,5
+    pv = maria.get(f"/api/accounts/{aid}/profile/preview?profile=aggressive").get_json()   # 160 − 300 < 0: o stop nunca dispara
+    assert pv["would_stop"] is False and pv["stop_floor_usd"] is pv["room_usd"] is None and pv["no_stop_limit_usd"] == 300.0
     assert maria.get(f"/api/accounts/{aid}/profile/preview?profile=yolo").status_code == 400
     assert maria.get(f"/api/accounts/{aid}/profile/preview").status_code == 400
     monkeypatch.setattr(acc_mod, "STATE_TTL_S", 0.0)
@@ -3522,7 +3524,7 @@ def test_profile_preview_flags_switch_whose_stop_floor_is_above_equity(monkeypat
     assert joao.get(f"/api/accounts/{aid}/profile/preview?profile=moderate").status_code == 404
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "/profile/preview?profile=" in js and "Trocar agora FECHA TODAS as posições no próximo ciclo. Trocar mesmo assim?" in js
-    assert "Stop passa a ${fmt.money(pv.stop_floor_usd)} (folga ${fmt.money(pv.room_usd)})" in js and "pv.would_stop === true);" in js
+    assert "Stop passa a ${fmt.money(pv.stop_floor_usd)} (folga ${fmt.money(pv.room_usd)})" in js and "pv.would_stop === true || isNum(pv.no_stop_limit_usd));" in js
 
 
 def test_plan_state_withdrawable_only_above_reserve_floor():

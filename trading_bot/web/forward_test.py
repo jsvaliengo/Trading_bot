@@ -164,9 +164,9 @@ def enrich_trade(trade: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _verdict(max_dd: float, dd_limit_pct: float, n: int, ci: Optional[Sequence[float]]) -> Tuple[str, str]:
+def _verdict(max_dd: float, dd_limit_pct: Optional[float], n: int, ci: Optional[Sequence[float]]) -> Tuple[str, str]:
     """Veredito do teste (chave, frase): a queda no limite reprova antes de qualquer estatística."""
-    if max_dd >= dd_limit_pct:
+    if dd_limit_pct is not None and max_dd >= dd_limit_pct:
         return "failed", f"Falhou: queda de {max_dd:.1f}% desde o pico, no limite de {dd_limit_pct:g}%".replace(".", ",")
     if n < 5:
         return "inconclusive", f"Inconclusivo: só {n} operações fechadas"
@@ -205,7 +205,7 @@ def summarize(
     equity_now: Optional[float] = None,
     peak_equity: Optional[float] = None,
     peak_fixed: bool = False,
-    dd_limit_pct: float = DD_LIMIT_PCT,
+    dd_limit_pct: Optional[float] = DD_LIMIT_PCT,
     target_trades: int = TARGET_TRADES,
     target_days: int = TARGET_DAYS,
 ) -> Dict[str, Any]:
@@ -216,6 +216,7 @@ def summarize(
     `base_equity` é a equity no início do teste (cap + realizado pré-teste); default cap.
     `peak_fixed`: `peak_equity` é o pico do stop de portfólio do martingale (zerado no stop) e vale sozinho, sem o
     máximo da curva realizada, que guardaria o pico de antes do stop.
+    `dd_limit_pct` None = conta sem esse limite: piso e folga None, e a queda não reprova.
     """
     base = float(base_equity if base_equity is not None else sim_balance)
     now = now or datetime.now(timezone.utc)
@@ -250,7 +251,7 @@ def summarize(
     dd_now = (peak - eq) / peak * 100.0 if peak > 0 else 0.0
     dd_now = max(0.0, dd_now)
     max_dd = max(max_dd, dd_now)
-    dd_floor = peak * (1 - dd_limit_pct / 100.0) if peak > 0 else None
+    dd_floor = peak * (1 - dd_limit_pct / 100.0) if peak > 0 and dd_limit_pct is not None else None
 
     verdict, label = _verdict(max_dd, dd_limit_pct, n, ci)
 

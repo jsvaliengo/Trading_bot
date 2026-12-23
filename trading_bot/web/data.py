@@ -221,7 +221,8 @@ def collect_forward_test(bot, summary: Optional[Dict[str, Any]] = None) -> Dict[
         peak_fixed=bool(mart_peak),
         start_iso=start_iso,
         restart_iso=restart,
-        dd_limit_pct=_safe_float(getattr(config, "DONCHIAN_MAX_DRAWDOWN_PERCENT", ft.DD_LIMIT_PCT), ft.DD_LIMIT_PCT),
+        # a parada em 20% só existe no Donchian (kill_switch.check_all); no martingale o limite é o stop de portfólio (live.stop)
+        dd_limit_pct=_safe_float(getattr(config, "DONCHIAN_MAX_DRAWDOWN_PERCENT", ft.DD_LIMIT_PCT), ft.DD_LIMIT_PCT) if donchian else None,
     )
 
 
@@ -427,7 +428,7 @@ def collect_health(bot, summary: Optional[Dict[str, Any]] = None) -> Dict[str, A
         peak = _martingale_peak(bot) or _safe_float(getattr(bot, "peak_equity", 0.0))
         eq = getattr(bot, "last_drawdown_equity", None)
         limit = _safe_float(getattr(config, "DONCHIAN_MAX_DRAWDOWN_PERCENT", 20.0), 20.0)
-        if eq is not None and peak > 0 and (peak - _safe_float(eq)) / peak * 100.0 >= limit:
+        if getattr(bot, "donchian", None) is not None and eq is not None and peak > 0 and (peak - _safe_float(eq)) / peak * 100.0 >= limit:
             reason = f"drawdown ≥ {limit:g}% do pico (regra do forward test)"
         elif bool(getattr(config, "START_PAUSED", False)):
             reason = "o robô sempre liga pausado; dê play para operar"

@@ -175,6 +175,7 @@ details.card:not([open]) { padding-bottom:0; }
 .rk-rows { display:grid; grid-template-columns:auto auto; justify-content:space-between; gap:0 16px; margin:0; font-family:var(--font-mono); font-size:12px; color:var(--text-muted); }
 .rk-rows div { display:flex; gap:6px; white-space:nowrap; } .rk-rows div:nth-child(even) { justify-content:flex-end; }
 .rk-rows dd { color:var(--text-dim); }
+.rk-note { font-size:12px; line-height:1.4; color:var(--bad); }
 /* fora do Início a faixa vira uma linha só (rótulo + valor) */
 body[data-page-now]:not([data-page-now="overview"]) .kpis-top { grid-template-columns:repeat(5, minmax(0,1fr)); }
 body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi { padding:8px 14px; }

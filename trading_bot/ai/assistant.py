@@ -70,7 +70,9 @@ Tudo rodando normalmente, com lucro acumulado.
 
 TOOL_SCHEMAS: List[Dict[str, Any]] = [
     {"name": "estado", "description": "Estado atual da conta: pausado/rodando, equity, capital inicial, P&L total e do dia, pico de equity, "
-                                      "posições abertas (lado, quantidade, entrada, mark, não realizado) e pernas/nível do martingale.",
+                                      "posições abertas (lado, quantidade, entrada, mark, não realizado) e pernas/nível do martingale. "
+                                      "stop_de_portfolio: floor_usd = saldo em que o robô fecha tudo; effective false = sem stop efetivo, o "
+                                      "limite limit_usd é maior que o saldo e o robô não corta a perda antes de o saldo acabar; null = sem dado.",
      "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
     {"name": "trades", "description": "Últimos trades (ciclos) fechados da conta, do mais recente ao mais antigo.",
      "input_schema": {"type": "object", "properties": {
@@ -81,7 +83,7 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
          "de": {"type": "string", "description": "dia inicial YYYY-MM-DD (opcional)"},
          "ate": {"type": "string", "description": "dia final YYYY-MM-DD (opcional; padrão hoje)"}}, "additionalProperties": False}},
     {"name": "taxas_planilha", "description": "Taxas maker/taker e funding atuais dos pares operados + faixa da estratégia CoinTech2u "
-                                              "para a equity atual (1ª ordem, alavancagem, stop, nº de moedas) e pares ativos.",
+                                              "para a equity atual (1ª ordem, alavancagem, nº de moedas) e pares ativos. O stop da conta vem em `estado`.",
      "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
     {"name": "creditos", "description": "Créditos pré-pagos da conta: saldo, percentual, se está esgotado/baixo e últimos lançamentos. "
                                         "Vazio na conta do operador.",
@@ -184,13 +186,16 @@ class AccountTools:
         return _clip(redact(json.dumps(out, ensure_ascii=False, default=str)))
 
     def tool_estado(self) -> Dict[str, Any]:
+        from ..web.accounts import portfolio_stop
         from ..web.data import collect_positions, collect_summary
         s = collect_summary(self.bot)
         legs = (getattr(self.bot, "_state", None) or {}).get("martingale_legs") if hasattr(self.bot, "_state") else None
         runner = getattr(self.bot, "martingale", None)
         if legs is None and runner is not None and hasattr(runner, "snapshot"):
             legs = runner.snapshot().get("pairs")
+        mart = runner.ladder([], _num(s.get("last_balance"))) if hasattr(runner, "ladder") else None
         return {
+            "stop_de_portfolio": portfolio_stop(self.platform, self.bot, {"summary": s, "martingale": mart}),
             "paused": s.get("paused"), "running": s.get("running"),
             "equity": _num(s.get("last_balance")), "initial_capital": _num(s.get("initial_capital")),
             "total_pnl": _num(s.get("total_pnl")), "daily_pnl": _num(s.get("daily_pnl")),
@@ -233,7 +238,7 @@ class AccountTools:
             "equity": equity,
             "faixa_planilha": None if row is None else {
                 "banca": row[0], "banca_minima_usdt": row[1], "primeira_ordem_long": row[3], "primeira_ordem_short": row[4],
-                "alavancagem": row[5], "stop_loss_usdt": row[6], "primeira_ordem_dobrada": row[7], "moedas": row[8]},
+                "alavancagem": row[5], "primeira_ordem_dobrada": row[7], "moedas": row[8]},
             "taxas": [{k: r.get(k) for k in ("symbol", "maker_pct", "taker_pct", "fee_source", "funding_pct", "next_funding", "stale")}
                       for r in fees.get("rows", [])],
             "aviso": fees.get("warning"),

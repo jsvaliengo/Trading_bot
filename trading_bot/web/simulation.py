@@ -239,7 +239,9 @@ def _recommendations(sim: Dict[str, Any], stats: Dict[str, Any]) -> List[str]:
             sh = req["sheet"]
             rec.append(f"Faixa da estratégia para ~{_money(req['capital'])}: banca {sh['label']} → 1ª ordem ${_num(sh['first_order'])}, "
                        f"stop ${_num(sh['stop'])}, {_pl(sh['coins'], 'moeda', 'moedas')}.")
-    if risks["stop_pct_of_capital"] is not None:
+    if (risks["stop_pct_of_capital"] or 0) >= 100:
+        rec.append(f"Risco: sem stop efetivo. O limite de ${_num(risks['stop_usd'])} é maior que o capital: o robô não corta a perda antes de o saldo acabar.")
+    elif risks["stop_pct_of_capital"] is not None:
         rec.append(f"Risco: o stop de portfólio (${_num(risks['stop_usd'])}) vale {risks['stop_pct_of_capital']:.0f}% do capital atual"
                    + (f" e {risks['stop_pct_of_required']:.0f}% do capital necessário" if risks["stop_pct_of_required"] is not None else "")
                    + "; um stop apaga " + (f"~{_pl(round(risks['stop_usd'] / obs['daily_usd']), 'dia', 'dias')} de lucro observado." if obs["daily_usd"] > 0 else "o lucro."))

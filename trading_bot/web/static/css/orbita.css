@@ -283,11 +283,14 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-gauge { display:none; }
 .orb-hero .kpi-risk > .kpi-l { display:flex; align-items:center; gap:8px; font-size:13.5px; color:var(--text-dim); }
 .orb-hero .kpi-risk > .kpi-l b { font-weight:600; }
 .orb-hero .kpi-risk .rk-bar { flex:0 0 160px; height:4px; position:relative; }
+.orb-hero .kpi-risk .rk-bar i { display:block; height:100%; width:0; border-radius:inherit; background:var(--good); }
+.orb-hero .kpi-risk .rk-bar.warn i { background:var(--warn); } .orb-hero .kpi-risk .rk-bar.hot i { background:var(--bad); }
 .orb-hero .kpi-risk .rk-bar em { position:absolute; right:0; top:-3px; bottom:-3px; width:2px; background:var(--bad); border-radius:1px; }
 .orb-hero .rk-rows { display:flex; flex-wrap:wrap; gap:6px 22px; margin:0; font-size:13.5px; color:var(--text-dim); }
 .orb-hero .rk-rows div { display:flex; gap:6px; }
 .orb-hero .rk-rows dt { color:var(--text-muted); } .orb-hero .rk-rows dt::first-letter { text-transform:uppercase; }
 .orb-hero .rk-rows dd { margin:0; color:var(--text); font-weight:600; }
+.orb-hero .rk-note { flex-basis:100%; font-size:13px; color:var(--bad); }
 /* fora do Início: só a faixa de números, sem o saldo gigante */
 /* (fundo/borda: o shell.css pinta a faixa de --border nas páginas internas; aqui o cartão é o .orb-hero) */
 body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpis-top { grid-template-columns:repeat(4, minmax(0,1fr)); grid-template-areas:"eq pnl net av" "rk rk rk rk"; padding:18px 24px; background:none; border:0; border-radius:0; }
