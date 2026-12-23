@@ -10,6 +10,14 @@
     const btn = $('assistant-btn'), panel = $('assistant'), msgs = $('assistant-messages'), form = $('assistant-form'),
         input = $('assistant-input'), send = $('assistant-send'), quota = $('assistant-quota');
     if (!btn || !panel) return;
+    let billing = null;
+    function renderQuota() {
+        const b = billing; if (!b) return;
+        if (typeof b.free_remaining !== 'number') quota.textContent = '';
+        else if (b.free_remaining > 0) quota.textContent = b.free_remaining + ' grátis restantes hoje';
+        else quota.textContent = 'Cobrando dos créditos' + (b.charged_usdt > 0 ? ' (≈ ' + window.orbeMoney(b.charged_usdt) + ' por mensagem · Saldo ' + window.orbeMoney(b.balance) + ')' : '');
+    }
+    $('fx-toggle').addEventListener('click', renderQuota);   // o main.js já trocou a moeda (ouvinte registrado antes)
     const sel = document.getElementById('acct-sel');
     const hasBot = (sel ? sel.selectedOptions[0].dataset.hasBot : document.body.dataset.hasBot) === '1';
 
@@ -191,10 +199,7 @@
             conversationId = d.conversation_id;
             try { sessionStorage.setItem(key(), String(conversationId)); } catch (e2) { /* storage bloqueado */ }
             bubble('assistant', d.reply, d.tool_calls);
-            const b = d.billing || {};
-            if (typeof b.free_remaining !== 'number') quota.textContent = '';
-            else if (b.free_remaining > 0) quota.textContent = b.free_remaining + ' grátis restantes hoje';
-            else quota.textContent = 'Cobrando dos créditos' + (b.charged_usdt > 0 ? ' (≈ $' + b.charged_usdt.toFixed(2).replace('.', ',') + ' por mensagem · Saldo ' + Number(b.balance).toFixed(2).replace('.', ',') + ')' : '');
+            billing = d.billing || {}; renderQuota();
         } catch (e3) {
             pending.remove();
             fail('Sem resposta do servidor');
