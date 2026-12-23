@@ -12,15 +12,19 @@ a próxima tentativa usar o modelo. "Ontem" = dia de trading anterior (fuso de D
 
 from __future__ import annotations
 
+import glob
 import json
 import logging
 import os
+from bisect import bisect_left, bisect_right
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from ..core.config import config
 from ..core.trade_store import trading_day_start
+from ..infra.bitget_client import KEY_PERMISSION_MSG, PERMISSION_ERROR_CODE
 from ..observability.log_redaction import redact
+from ..web.data import RESTART_LINE
 from ..web.pnl_report import account_day_pnl
 from . import pricing
 from .assistant import PLAIN_LANGUAGE_RULES, AccountTools, FakeProvider  # noqa: F401  (FakeProvider reexportado para os testes)
@@ -33,7 +37,7 @@ TIMEOUT_S = 30.0
 PREGEN_AFTER_S = 600          # daemon só gera depois de 00:10 do dia de trading (reconciler acerta fees/pnl)
 DAEMON_EVERY_S = 300.0
 BLOCKS = ("ONTEM", "ATENÇÃO", "HOJE")
-RESTARTS_CRITICAL = 5         # reinícios no mesmo dia: 1–4 = aviso (amarelo); a partir de 5 = crítico (vermelho)
+RESTARTS_CRITICAL = 5         # quedas no mesmo dia: 1–4 = aviso (amarelo); a partir de 5 = crítico (vermelho)
 
 SYSTEM_PROMPT = """Você escreve o resumo de ontem de uma conta de trading automatizado para o dono da conta, em português do Brasil.
 Quem lê é um cliente leigo, não um trader: explique como para um amigo que não entende do assunto.
@@ -42,8 +46,8 @@ Use SOMENTE os fatos do JSON; se um fato faltar, não invente e não estime (sem
 Escreva três blocos, cada um começando numa linha só com o título, exatamente assim: ONTEM, ATENÇÃO, HOJE. Sem saudação, sem markdown, sem negrito.
 Cada bloco tem no máximo 4 frases curtas. Números no padrão brasileiro, com vírgula decimal e 2 casas (13,80 e 1.234,56, nunca 13.80); "USDT" uma vez por linha.
 - ONTEM: o que o robô fez (quantas rodadas fechou, quantas deram lucro, o resultado líquido já descontadas as taxas) e o que ficou em aberto, em palavras.
-- ATENÇÃO: só alertas reais — posição em aberto com prejuízo há um tempo, créditos baixos ou esgotados. Reinícios do robô e dia negativo NÃO entram no texto: o painel já os mostra como selos de alerta acima do resumo. Sem nada disso, escreva só: Nada de especial.
-- HOJE: só o que o cliente pode fazer no painel: olhar as posições em aberto, conferir o saldo de créditos, pausar ou retomar o robô se quiser. Sem nada a fazer, escreva só: Nada a fazer hoje; o robô segue sozinho.
+- ATENÇÃO: só alertas reais — posição em aberto com prejuízo há um tempo, créditos baixos ou esgotados. Reinícios do robô, chave da corretora sem permissão (key_permission) e dia negativo NÃO entram no texto: o painel já os mostra como selos de alerta acima do resumo. Sem nada disso, escreva só: Nada de especial.
+- HOJE: só o que o cliente pode fazer no painel: olhar as posições em aberto, conferir o saldo de créditos, pausar ou retomar o robô se quiser. Se key_permission for "open", escreva só: Siga o aviso acima sobre a chave da Bitget; sem isso o robô não opera. Sem nada a fazer, escreva só: Nada a fazer hoje; o robô segue sozinho.
 
 Proibido em qualquer bloco: sugerir ou pedir decisão sobre stop, alavancagem, moedas/pares, tamanho de ordem, número de níveis ou qualquer parâmetro do robô — isso é do operador, nunca do cliente.
 Proibido escrever "PnL", "P&L", "perna(s)", "nível N", "LONG"/"SHORT" ou quantidade de contratos/moedas (não escreva "544 de quantidade"); a posição é "aposta na alta/na baixa em ADA" e o nível é "o robô já fez N entradas".
@@ -159,9 +163,72 @@ def collect(bot, platform, account_id: int, day: str) -> Dict[str, Any]:
 
     runtime_dir = getattr(bot, "runtime_dir", None)
     if runtime_dir and os.path.exists(os.path.join(runtime_dir, "restart.log")):
-        # shortcut: o restart.log usa a hora local da VM, não o fuso do P&L; só contagem, aceitável para o aviso
-        with open(os.path.join(runtime_dir, "restart.log"), encoding="utf-8", errors="replace") as fh:
-            facts["restarts"] = sum(1 for line in fh if line.startswith(f"[{day}") and "Iniciando bot" in line)
+        facts.update(_restart_facts(runtime_dir, day))
+    return facts
+
+
+def _restart_facts(runtime_dir: str, day: str) -> Dict[str, Any]:
+    """`restarts` = inícios do dia que vieram depois de uma queda. Só saem da conta os explicados pelo log do próprio bot:
+    parada pedida (deploy, desligar no painel) e chave sem permissão de Futuros. Sem explicação no log = queda.
+    Na troca de motor o robô novo sobe em standby ANTES de o antigo parar, e o log do bot só o registra quando ele assume
+    a conta: a execução dele começa aí. Início que nunca operou (standby morto, instância duplicada) não é reinício.
+    `key_permission` só existe se houve recusa da chave no dia: "resolved" se a Bitget a aceitou depois, senão "open"."""
+    # shortcut: os logs usam a hora local da VM, não o fuso do P&L; só contagem, aceitável para o aviso
+    with open(os.path.join(runtime_dir, "restart.log"), encoding="utf-8", errors="replace") as fh:
+        starts = sorted(m.group(1) for m in map(RESTART_LINE.match, fh) if m)
+    # shortcut: troca que cruza a meia-noite com queda do antigo fica sem contar se for o único início; rever se houver deploy nessa hora
+    if not any(s.startswith(day) for s in starts):
+        return {"restarts": 0}
+    stops: List[str] = []         # horários lidos do log do bot
+    booted: List[str] = []
+    takeovers: List[str] = []
+    duplicates: List[str] = []
+    denied: List[str] = []
+    refused = accepted = ""       # última recusa / último aceite da chave no dia
+    for path in glob.glob(os.path.join(runtime_dir, "trading_bot.*.log*")):   # inclui os rotacionados (.log.1…)
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if "👋 Bot finalizado!" in line:
+                        stops.append(line[:19])
+                    elif "🤖 INICIANDO BOT DE TRADING" in line:
+                        booted.append(line[:19])
+                    elif "🔁 Standby assumiu a conta" in line:
+                        takeovers.append(line[:19])
+                    elif "❌ Outra instância do bot já está em execução!" in line:
+                        duplicates.append(line[:19])
+                    elif "Erro ao ativar Hedge Mode" in line and f"code={PERMISSION_ERROR_CODE}" in line:
+                        denied.append(line[:19])
+                        if line.startswith(day):
+                            refused = max(refused, line[:23])
+                    elif "✅ Hedge Mode ativo" in line and line.startswith(day):
+                        accepted = max(accepted, line[:23])
+        except OSError as exc:
+            logger.warning(f"📝 Relatório: log do bot ilegível, reinícios contam como queda: {redact(str(exc))[:200]}")
+            booted.extend(starts)   # log incompleto não prova que um início nunca operou
+
+    def running_at(ts: str) -> int:
+        return bisect_right(starts, ts) - 1
+
+    for ts in sorted(takeovers):
+        if (i := running_at(ts)) >= 0:
+            starts[i] = ts
+    operated = {running_at(ts) for ts in booted + takeovers}
+    aborted = {running_at(ts) for ts in duplicates}
+    kept = [i for i in range(len(starts)) if i not in aborted]
+    operated = {n for n, i in enumerate(kept) if i in operated}
+    starts = [starts[i] for i in kept]
+    explained = {running_at(ts) for ts in denied}   # índices das execuções cujo fim não foi queda
+    for ts in stops:
+        i = bisect_left(starts, ts) - 1   # bisect_left: no mesmo segundo do início, é o fim da execução anterior
+        explained.add(i)
+        while i > 0 and i not in operated:   # quem finalizou já operava antes: os inícios depois dele eram standby que não assumiu
+            i -= 1
+            explained.add(i)
+    facts: Dict[str, Any] = {"restarts": sum(1 for i, s in enumerate(starts)
+                                             if s.startswith(day) and i > 0 and i - 1 not in explained)}   # i == 0: primeira vez que o robô subiu
+    if refused:
+        facts["key_permission"] = "resolved" if accepted > refused else "open"
     return facts
 
 
@@ -178,6 +245,12 @@ def alerts(facts: Dict[str, Any]) -> List[Dict[str, str]]:
     dia: créditos e pausa são estado de agora e já têm indicador ao vivo no painel (um selo gravado ficaria velho).
     Cada item: {key, level: "warn" | "bad", title, detail}."""
     out: List[Dict[str, str]] = []
+    if facts.get("key_permission") == "open":
+        out.append({"key": "key_permission", "level": "bad", "title": "O robô não conseguiu começar a operar", "detail": KEY_PERMISSION_MSG})
+    elif facts.get("key_permission") == "resolved":
+        out.append({"key": "key_permission", "level": "warn", "title": "Chave da Bitget sem permissão de Futuros: já resolvido",
+                    "detail": "O robô não conseguia começar porque a chave não tinha permissão para operar Futuros. "
+                              "Ainda no mesmo dia a chave passou a funcionar. Você não precisa fazer nada."})
     try:
         n = int(facts.get("restarts") or 0)
     except (TypeError, ValueError):
@@ -224,9 +297,11 @@ def fallback_text(facts: Dict[str, Any]) -> str:
         atencao.append("Créditos esgotados: o robô não começa rodada nova.")
     elif cred and cred.get("low"):
         atencao.append(f"Créditos baixos: {_br(cred.get('balance'))} USDT.")
-    # reinícios e dia negativo não entram na prosa: são selos de alerta no topo do card (alerts())
+    # reinícios, chave sem permissão e dia negativo não entram na prosa: são selos de alerta no topo do card (alerts())
     hoje = ["O robô está pausado: o botão Retomar (no painel novo, Funcionando) religa as entradas." if facts.get("paused") else
             "Nada a fazer hoje; o robô segue sozinho. Se quiser, veja as posições em aberto no painel."]
+    if facts.get("key_permission") == "open":
+        hoje = ["Siga o aviso acima sobre a chave da Bitget; sem isso o robô não opera."]
     if cred and (cred.get("low") or cred.get("exhausted")):
         hoje.append("Confira o saldo de créditos no painel e recarregue pelo botão Comprar créditos (PIX).")
     return "\n".join(["ONTEM", *ontem, "ATENÇÃO", *(atencao or ["Nada de especial."]), "HOJE", *hoje])

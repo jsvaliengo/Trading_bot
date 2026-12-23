@@ -23,6 +23,7 @@ from urllib.parse import urlencode
 
 import requests
 
+from ..core import engine_lock
 from ..core.config import config
 
 logger = logging.getLogger(__name__)
@@ -116,6 +117,8 @@ class OkxConnection:
 
     def _request(self, method: str, path: str, params: Optional[Dict[str, Any]] = None,
                  body: Optional[Any] = None, auth: bool = True) -> List[Any]:
+        if method != "GET":
+            engine_lock.require_held(f"OKX {method} {path}")
         query = f"?{urlencode(params)}" if params else ""
         raw_body = json.dumps(body, separators=(",", ":")) if body is not None else ""
         headers = {"Content-Type": "application/json"}

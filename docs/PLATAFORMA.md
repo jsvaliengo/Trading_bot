@@ -423,7 +423,8 @@ Card **Resumo de ontem** no painel (só com a flag do assistente e numa conta co
 ATENÇÃO / HOJE** sobre o dia de trading anterior (fuso de `DAILY_PNL_TZ_OFFSET_HOURS`, 0 = UTC, o mesmo do P&L).
 Padrão da LeituraHead do CRM: o código (`trading_bot/ai/daily_report.py::collect`) junta os fatos — ciclos fechados
 (contagem, ganhos/perdas, líquido, taxas, melhor/pior), pernas abertas (nível, não realizado), equity/pausado, créditos
-(saldo, consumo do dia; não na conta 1) e reinícios do worker (`restart.log`) — e o modelo `claude-haiku-5-5` só escreve
+(saldo, consumo do dia; não na conta 1) e quedas do worker (`restart.log` cruzado com o log do bot: parada pedida, como
+deploy, não conta; chave sem permissão de Futuros vira aviso próprio) — e o modelo `claude-haiku-5-5` só escreve
 a prosa (system de 3 linhas, `max_tokens` 400, effort low, sem ferramentas). `GET /api/report/daily?account=N[&day=]`
 devolve `{day, content, generated_at, model, fallback}`: gravado em `assistant_reports` (1 por conta/dia, `INSERT OR
 IGNORE`) ou gerado na hora; `?force=1` (só admin, link "regenerar") substitui. Um daemon no processo do dashboard
