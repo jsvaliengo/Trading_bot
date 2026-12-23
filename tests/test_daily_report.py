@@ -1,6 +1,6 @@
 """Relatório narrativo diário (PR B): coleta por código no dia de trading anterior, prosa do provider fake gravada
 1× por conta/dia, fallback sem IA não gravado, escopo por account_bot, flag, passagem diária do daemon."""
-from datetime import timedelta
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -85,6 +85,79 @@ def test_collect_counts_only_yesterday_with_best_worst_fees_credits_restarts(mon
     assert dr._br(1234.5) == "1.234,50" and dr._br(-2.1) == "-2,10" and dr._br(None) == "0,00"
     # vocabulário leigo: "rodada", nunca "ciclo"/"nível"/"perna"/"PnL"
     assert "rodada" in txt and not any(w in txt.lower() for w in ("ciclo", "nível", "perna", "pnl"))
+
+
+START, EXIT, STOP = "Iniciando bot (backoff=5s)", "Bot saiu code={} após {}s. Reinício em 60s.", "INFO - 👋 Bot finalizado!"
+DENIED = "ERROR - Erro ao ativar Hedge Mode: Bitget /api/v2/mix/account/set-position-mode code=40014: Incorrect permissions, need future pos write permissions"
+HEDGE_OK = "INFO - ✅ Hedge Mode ativo"
+DAY = "2026-12-22"
+
+
+def _denied(n, first="09:43:19"):
+    """n inícios recusados pela Bitget, 1 por minuto: sobe, loga a 40014 e sai com code=0 em 1 s."""
+    t = datetime.fromisoformat(f"{DAY} {first}")
+    return [ev for i in range(n) for at in [t + timedelta(minutes=i)]
+            for ev in ((f"{at}", START), (f"{at + timedelta(seconds=1)}", DENIED), (f"{at + timedelta(seconds=1)}", EXIT.format(0, 1)))]
+
+
+def _deploy(hhmmss):
+    """Deploy: o bot loga a parada limpa, o wrapper morre junto (sem "Bot saiu") e o novo sobe no mesmo segundo."""
+    return [(f"{DAY} {hhmmss}", STOP), (f"{DAY} {hhmmss}", START), (f"{DAY} {hhmmss}", HEDGE_OK)]
+
+
+def _crash(hhmm):
+    return [(f"{DAY} {hhmm}:00", EXIT.format(1, 900)), (f"{DAY} {hhmm}:05", START), (f"{DAY} {hhmm}:07", HEDGE_OK)]
+
+
+RUNNING = [("2026-12-20 08:00:00", START), ("2026-12-20 08:00:02", HEDGE_OK)]   # robô já rodava antes do dia
+OK_START = [(f"{DAY} 10:26:00", START), (f"{DAY} 10:26:02", HEDGE_OK)]
+DEPLOYS = _deploy("12:35:37") + _deploy("12:48:03") + _deploy("13:27:02") + _deploy("15:26:45")
+OTHER_FAILURE = [ev for m in range(3) for ev in ((f"{DAY} 11:0{m}:00", START), (f"{DAY} 11:0{m}:01", "ERROR - Erro ao ativar Hedge Mode: timeout"),
+                                                 (f"{DAY} 11:0{m}:01", "ERROR - ❌ Falha no setup da exchange!"), (f"{DAY} 11:0{m}:01", EXIT.format(0, 1)))]
+
+
+@pytest.mark.parametrize("events, restarts, permission, seals", [
+    (_denied(43) + OK_START + DEPLOYS, 0, "resolved", [("key_permission", "warn")]),            # 22/12: 48 inícios, nenhuma queda
+    (RUNNING + DEPLOYS, 0, None, []),
+    (RUNNING + _crash("09:00"), 1, None, [("restarts", "warn")]),
+    (RUNNING + [ev for h in range(5) for ev in _crash(f"0{h}:30")], 5, None, [("restarts", "bad")]),
+    (_denied(43) + OK_START + DEPLOYS + _crash("16:00") + _crash("17:00"), 2, "resolved", [("key_permission", "warn"), ("restarts", "warn")]),
+    (RUNNING + _deploy("08:00:00") + _denied(2), 1, "open", [("key_permission", "bad"), ("restarts", "warn")]),
+    (_denied(1), 0, "open", [("key_permission", "bad")]),                                         # hoje o worker para na 1ª recusa
+    (RUNNING + OTHER_FAILURE, 3, None, [("restarts", "warn")]),                                    # outro motivo nunca vira "permissão"
+    (RUNNING + [(f"{DAY} 09:00:00", START)], 1, None, [("restarts", "warn")]),                    # sem "Bot saiu" nem parada limpa: na dúvida, queda
+])
+def test_restarts_only_count_crashes_and_name_the_missing_permission(tmp_path, events, restarts, permission, seals):
+    (tmp_path / "restart.log").write_text("".join(f"[{ts}] {msg}\n" for ts, msg in events if msg == START or msg.startswith("Bot saiu")), encoding="utf-8")
+    log = [f"{ts},500 - {msg}\n" for ts, msg in events if " - " in msg]
+    (tmp_path / "trading_bot.prod.mainnet.log.1").write_text("".join(log[:5]), encoding="utf-8")   # parte já rotacionada
+    (tmp_path / "trading_bot.prod.mainnet.log").write_text("".join(log[5:]), encoding="utf-8")
+    facts = dr._restart_facts(str(tmp_path), DAY)
+    assert (facts["restarts"], facts.get("key_permission")) == (restarts, permission)
+    found = dr.alerts(facts)
+    assert [(a["key"], a["level"]) for a in found] == seals
+    shown = " ".join(a["title"] + a["detail"] for a in found) + dr.fallback_text(facts)
+    assert not any(w in shown for w in ("40014", "Hedge", "/api/", "deploy"))   # nada técnico para o cliente
+    if permission == "resolved" and not restarts:
+        assert "já resolvido" in shown and "operador" not in shown
+    if permission == "open":
+        assert dr.KEY_PERMISSION_MSG in shown and "o robô segue sozinho" not in shown
+
+
+def test_restarts_without_bot_log_count_as_crash_and_other_days_are_ignored(tmp_path):
+    (tmp_path / "restart.log").write_text(f"[2026-12-21 08:00:00] {START}\n[{DAY} 09:00:00] {START}\n", encoding="utf-8")
+    assert dr._restart_facts(str(tmp_path), DAY) == {"restarts": 1}
+    assert dr._restart_facts(str(tmp_path), "2026-12-23") == {"restarts": 0}
+
+
+def test_collect_without_restart_log_has_no_restart_facts_nor_seal(monkeypatch, tmp_path, on):
+    app, client, aid, plain, d = _setup(monkeypatch, tmp_path, FakeProvider([]))
+    (d / "restart.log").unlink()
+    with app.app_context():
+        bot = app.config["ACCOUNT_HANDLE"](app.config["PLATFORM"].account(aid))
+    facts = dr.collect(bot, app.config["PLATFORM"], aid, dr.yesterday())
+    assert not {"restarts", "key_permission"} & set(facts)
+    assert not {"restarts", "key_permission"} & {a["key"] for a in dr.alerts(facts)}
 
 
 def test_get_generates_once_then_serves_stored_and_force_is_admin_only(monkeypatch, tmp_path, on):
