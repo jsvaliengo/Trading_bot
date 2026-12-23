@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS users (
     totp_secret_enc TEXT,
     totp_enabled INTEGER NOT NULL DEFAULT 0,
     totp_recovery_enc TEXT,
-    layout TEXT NOT NULL DEFAULT 'mesa'
+    layout TEXT NOT NULL DEFAULT 'orbita'
 );
 CREATE TABLE IF NOT EXISTS accounts (
     id INTEGER PRIMARY KEY,
@@ -215,7 +215,7 @@ class PlatformStore:
             if "active" not in cols:
                 self._conn.execute("ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1")
             for col, ddl in (("totp_secret_enc", "TEXT"), ("totp_enabled", "INTEGER NOT NULL DEFAULT 0"),
-                             ("totp_recovery_enc", "TEXT"), ("layout", "TEXT NOT NULL DEFAULT 'mesa'")):
+                             ("totp_recovery_enc", "TEXT"), ("layout", "TEXT NOT NULL DEFAULT 'orbita'")):
                 if col not in cols:
                     self._conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
             self._conn.execute("UPDATE users SET role = 'admin' WHERE id = 1")
@@ -274,7 +274,8 @@ class PlatformStore:
         now = datetime.now(timezone.utc).isoformat()
         with self._lock, self._conn:
             cur = self._conn.execute(
-                "INSERT INTO users (username, password_hash, display_name, created_at, role) VALUES (?, ?, ?, ?, ?)",
+                # layout explícito: banco já criado tem DEFAULT 'mesa' na coluna, e o SQLite não troca DEFAULT com ALTER
+                "INSERT INTO users (username, password_hash, display_name, created_at, role, layout) VALUES (?, ?, ?, ?, ?, 'orbita')",
                 (username, generate_password_hash(password), display_name or username, now, role),
             )
             user_id = int(cur.lastrowid)
