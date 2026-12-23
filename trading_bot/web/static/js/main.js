@@ -220,6 +220,7 @@
     // ───────── Topo + status ─────────
     // Créditos pré-pagos (conta com worker e credit_pct > 0): verde ok, amarelo baixo, vermelho esgotado (ciclos novos não abrem)
     function renderCredits(c) {
+        renderCreditNotice(c);
         renderCreditsTile(c); renderPixPending(c);
         const el = $('credits-tag'); if (!el) return;
         // conta demo isenta de créditos: o aviso entra na faixa DEMO do topo (uma vez só), não num selo espremido no título
@@ -228,9 +229,25 @@
         el.hidden = false;
         const bal = fmt._usd(c.balance) + (inBrl() ? ` (≈ ${fmt._brl(c.balance)})` : '');   // saldo em USDT; com o toggle em R$, o equivalente
         const pix = !observer && pixNote(c);   // PIX a caminho: o selo avisa e, zerado, fica âmbar (o crédito já vem)
-        el.textContent = pix ? `créditos ${bal} · PIX a caminho` : c.exhausted ? `sem crédito — ciclos novos não abrem · ${bal}` : `créditos ${bal} · ${c.credit_pct}%`;
+        el.textContent = pix ? `créditos ${bal} · PIX a caminho` : c.notice === 'blocked' ? `sem crédito — ciclos novos não abrem · ${bal}` : `créditos ${bal} · ${c.credit_pct}%`;
         el.className = 'tag ' + (c.exhausted ? (pix ? 'warn' : 'off') : c.low ? 'warn' : 'on');
         el.style.cursor = observer ? '' : 'pointer'; el.title = observer ? 'Saldo de créditos do cliente' : 'Comprar créditos: chave PIX, QR code e copia-e-cola';
+    }
+    // Saldo ≤ US$ 2 (credits.notice do backend): texto do aviso fixo do topo; o Resumo de agora repete só o título.
+    // `empty`: o assistente de IA gastou o resto, mas a trava do robô só conta as rodadas, então ele ainda abre operações.
+    function creditNote(c, observer) {
+        if (!c || !c.notice) return null;
+        const bal = fmt.money(c.balance);
+        if (c.notice === 'low') return { k: '', head: observer ? 'Os créditos desta conta estão acabando' : 'Seus créditos estão acabando', body: `: restam ${bal}. Sem créditos, o robô para de abrir novas operações.` };
+        return { k: ' bad', head: observer ? 'Os créditos desta conta acabaram' : 'Seus créditos acabaram', body: ` (saldo: ${bal}). ` + (c.notice === 'empty' ? 'O robô ainda abre novas operações, mas vai parar sem recarga.'
+            : 'O robô parou de abrir novas operações. As que já estão abertas continuam até fechar.') };
+    }
+    function renderCreditNotice(c) {
+        const el = $('credit-banner'), t = $('credit-banner-t'), n = creditNote(c, observer);
+        el.hidden = !n; if (!n) return;
+        el.className = 'banner credit-banner' + n.k;
+        const txt = n.head + n.body; if (t.textContent !== txt) t.textContent = txt;   // só na mudança: o leitor de tela não repete a cada poll
+        $('credit-banner-buy').hidden = observer || !!pixNote(c);   // com PIX em andamento, não convida a pagar de novo
     }
     // Card "Créditos" na linha de KPIs: saldo, rodadas restantes (saldo ÷ média das últimas rodadas cobradas) e semáforo
     // pela fração da última recarga (level do backend: ok | warn ≤15% | bad ≤10% ou saldo ≤ 0; exempt = pct 0 / demo → oculto)
@@ -245,7 +262,7 @@
         setTile('st-credits', fmt.money(c.balance), isNum(c.avg_cycle_cost) ? `consumo médio ${fmt.money(c.avg_cycle_cost)}/rodada`
             : (isNum(c.last_topup_usd) ? `última recarga ${fmt.money(c.last_topup_usd)}` : '—'), k, c.balance);
         r.className = 'tf ' + k; r.title = isNum(c.cycles_left) ? '' : 'sem rodadas cobradas ainda';
-        r.textContent = c.balance <= 0 ? 'Sem crédito: o robô não abre rodada nova' : isNum(c.cycles_left) ? `≈ ${c.cycles_left} rodadas` : '—';
+        r.textContent = c.notice === 'blocked' ? 'Sem crédito: o robô não abre rodada nova' : isNum(c.cycles_left) ? `≈ ${c.cycles_left} rodadas` : '—';
         bar.className = 'kpi-bar ' + (c.level === 'bad' ? 'hot' : c.level === 'warn' ? 'warn' : 'ok');
         const p = Math.max(0, Math.min(100, Number(c.pct_of_topup) || 0));
         bar.firstElementChild.style.width = p + '%'; bar.setAttribute('aria-valuenow', String(Math.round(p)));
@@ -433,6 +450,7 @@
     }
     { const el = $('credits-tag'); if (el && !observer) el.addEventListener('click', buyCredits); }
     { const el = $('buy-credits-btn'); if (el) el.addEventListener('click', buyCredits); }
+    $('credit-banner-buy').addEventListener('click', buyCredits);
     { const el = $('tile-credits'); if (el && !observer) {
         // o card inteiro é o botão "Comprar créditos": clique, Enter ou espaço
         el.setAttribute('role', 'button'); el.tabIndex = 0;   // sem aria-label: o leitor lê o saldo e o "Comprar créditos" do selo
@@ -1727,7 +1745,7 @@
     $('fx-toggle').addEventListener('click', () => {
         currency = currency === 'BRL' ? 'USD' : 'BRL';
         try { localStorage.setItem(CUR_KEY, currency); } catch (e) { /* storage bloqueado */ }
-        if (state.live) renderLive(state.live);
+        if (state.live) { renderLive(state.live); renderCredits(state.live.credits); }
         if (state.hist) renderHistory(state.hist);
         if (state.pnl) renderPnl(state.pnl);
         if (state.sim) renderSim(state.sim);
@@ -2039,11 +2057,11 @@
         const acts = [];
         if (stale) acts.push('Verifique sua conexão com a internet e recarregue a página.');
         // PIX a caminho: em vez de "Comprar créditos" (pagar de novo), diz que o crédito entra em minutos
-        const pixOn = !observer && pixNote(c), pixWay = ', mas o seu PIX já está a caminho: o crédito entra em alguns minutos';
+        const note = creditNote(c, observer), pixOn = !observer && pixNote(c), pixWay = ', mas o seu PIX já está a caminho: o crédito entra em alguns minutos';
         if (c && c.level !== 'exempt' && (c.exhausted || c.balance <= 0) && pixOn) acts.push(`Seus créditos acabaram${pixWay} e o robô volta a abrir rodadas novas.`);
-        else if (c && (c.level === 'warn' || c.level === 'bad') && pixOn && !(c.exhausted || c.balance <= 0)) acts.push(`Seus créditos estão acabando${pixWay}.`);
-        else if (c && c.level !== 'exempt' && (c.exhausted || c.balance <= 0)) acts.push('Seus créditos acabaram e o robô não abre rodadas novas.' + (observer ? '' : ' <button type="button" class="btn btn-xs" data-buy>Comprar créditos</button>'));
-        else if (c && (c.level === 'warn' || c.level === 'bad')) acts.push('Seus créditos estão acabando' + (isNum(c.cycles_left) ? ` (cerca de ${c.cycles_left} rodadas)` : '') + '.' + (observer ? '' : ' <button type="button" class="btn btn-xs" data-buy>Comprar créditos</button>'));
+        else if (c && (c.level === 'warn' || c.level === 'bad') && pixOn && !(c.exhausted || c.balance <= 0)) acts.push(`${note ? note.head : 'Seus créditos estão ficando baixos'}${pixWay}.`);
+        else if (note) acts.push(`${note.head}: veja o aviso no topo da página.`);
+        else if (c && (c.level === 'warn' || c.level === 'bad')) acts.push((observer ? 'Os créditos desta conta' : 'Seus créditos') + ' estão ficando baixos' + (isNum(c.cycles_left) ? ` (cerca de ${c.cycles_left} rodadas)` : '') + '.' + (observer ? '' : ' <button type="button" class="btn btn-xs" data-buy>Comprar créditos</button>'));
         if (hasBot && s.paused) acts.push(`O robô está pausado: ${esc(h.paused_reason || 'Motivo não registrado')}. Ele só volta a abrir operações quando for retomado.`);
         else if (hasBot && !s.running) acts.push('O robô está parado. Avise o operador.');
         if (!stale && worst === 2) acts.push('Risco alto: acompanhe de perto e veja os detalhes no painel completo.');
@@ -2321,7 +2339,7 @@
     // Controle rápido: estado dos botões (os handlers são os mesmos data-action), ciclos novos e parâmetros da faixa
     function renderCtl(m, s, credits) {
         const prm = m.params || {}, sheet = m.sheet || {}, row = sheet.rows && sheet.current != null ? sheet.rows[sheet.current] : null;
-        const cycles = !s.paused && !(credits && credits.exhausted) && !((state.live && state.live.breaker) || {}).active;
+        const cycles = !s.paused && !(credits && credits.notice === 'blocked') && !((state.live && state.live.breaker) || {}).active;
         $('ctl-cycles').innerHTML = `<i class="tg${cycles ? ' on' : ''}" aria-hidden="true"></i>${cycles ? 'ligado' : 'desligado'}`; $('ctl-cycles').className = cycles ? 'pos' : 'neg';
         $('ctl-lev').textContent = isNum(prm.leverage) ? `${prm.leverage}×` : '—';
         $('ctl-pair').textContent = activePairs().map(coinBase).join(', ') || '—';
