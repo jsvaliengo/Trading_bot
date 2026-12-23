@@ -286,7 +286,12 @@
             el.dataset.k = n.k; el.innerHTML = pixHtml(n, short);
         }
     }
-    const brlIn = (s) => Number(String(s).trim().replace(',', '.')) || 0;
+    // Valor digitado: vírgula ou ponto decimal, vazio = 0. NaN no que não dá para ler sem adivinhar ("1.234,56", "1.234", "-5", "abc").
+    const moneyIn = (s) => {
+        const t = String(s).trim(); if (!t) return 0;
+        return /^\d+([.,]\d+)?$/.test(t) && !/^[1-9]\d{0,2}[.,]\d{3}$/.test(t) ? Number(t.replace(',', '.')) : NaN;
+    };
+    const brlIn = (s) => moneyIn(s) || 0;
     // "Comprar créditos" (modal .buy-modal, visual próprio no orbita.css e no mesa.css): valor em R$ com atalhos e o
     // equivalente em USDT, o aviso do que o crédito é (TERMOS §4 e §8: paga o serviço, não é saldo da Bitget, sem
     // reembolso) e o pagamento (QR ao lado do copia-e-cola).
@@ -3135,10 +3140,14 @@
                      { name: 'amount', label: 'Valor em USDT (manual)', value: '0', hint: 'sem conversão; 0 = só alterar o percentual' },
                      { name: 'credit_pct', label: '% do lucro líquido por ciclo positivo', value: pct },
                      { name: 'note', label: 'Observação', placeholder: 'ex.: PIX 28/11' }],
-            onSubmit: (v) => apiPost(`/api/accounts/${id}/credits`, { amount_brl: Number(v.amount_brl.replace(',', '.')) || 0, amount: Number(v.amount) || 0, credit_pct: Number(v.credit_pct), note: v.note }) });
+            onSubmit: (v) => {
+                const amount_brl = moneyIn(v.amount_brl || ''), amount = moneyIn(v.amount);   // sem cotação o campo em R$ vem desabilitado (fora do form)
+                if (isNaN(amount_brl) || isNaN(amount)) throw new Error('Valor inválido: use vírgula só para os centavos, sem ponto de milhar (ex.: 1234,56). Nada foi lançado.');
+                return apiPost(`/api/accounts/${id}/credits`, { amount_brl, amount, credit_pct: Number(v.credit_pct), note: v.note });
+            } });
         const fBrl = $('ff-amount_brl'), fUsd = $('ff-amount');
         fBrl.disabled = !rate; fUsd.closest('label').hidden = true;
-        fBrl.addEventListener('input', () => { const u = $('ff-brl-usdt'); if (u) u.textContent = fmt.num((Number(fBrl.value.replace(',', '.')) || 0) / rate, 2); });
+        fBrl.addEventListener('input', () => { const u = $('ff-brl-usdt'); if (u) u.textContent = fmt.num(moneyIn(fBrl.value) / rate, 2); });
         $('ff-adv').addEventListener('click', (e) => { e.preventDefault(); fUsd.closest('label').hidden = false; fUsd.focus(); });
         const out = await pending;
         if (out) { const t = out.topup; formModal({ title: `Créditos de ${name}`, hint: `${t ? `Recarga ${esc(brl(t.amount_brl))} → <b>${esc(fmt.num(t.amount_usdt, 2))} USDT</b> @ ${esc(fmt.num(t.rate))}. ` : ''}Saldo agora <b>${esc(fmt.money(out.balance))}</b> · ${out.credit_pct}% por ciclo${out.exhausted ? ' · <b>sem crédito: ciclos novos não abrem</b>' : ''}.` }); }
