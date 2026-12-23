@@ -1,6 +1,7 @@
 """Standby do deploy sem buraco: o processo novo só lê estado e opera depois de pegar o lock de motor;
 o `paused` volta como o antigo salvou (etapa A) e FORCE_PAUSE (sem marcador) continua subindo pausado."""
 
+import fcntl
 import os
 import threading
 import time
@@ -149,6 +150,59 @@ def test_without_standby_a_held_lock_aborts_at_once(tmp_path, monkeypatch, caplo
     finally:
         holder.terminate()
         holder.wait(10)
+
+
+def _old_code_locks(tmp_path, net):
+    """O que o código sem engine.lock faz ao subir: um flock no lock por rede. None = recusado."""
+    from trading_bot.core.bot import config
+
+    fh = open(tmp_path / f"trading_bot.{config.APP_ENV}.{net}.lock", "a+")
+    try:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        fh.close()
+        return None
+    return fh
+
+
+def test_after_the_takeover_the_old_code_cannot_operate_the_account(tmp_path, monkeypatch, standby):
+    """Rollback com um standby órfão: o motor cai, o standby assume e o wrapper relança o código antigo, que não
+    conhece o engine.lock. Esperando, o standby não segura o lock antigo; assumindo, segura o das duas redes."""
+    bot = _bot(tmp_path, monkeypatch)
+    holder = _spawn_holder(bot._instance_lock_path, tmp_path)
+    try:
+        t, result = _start_in_thread(bot)
+        _wait_ready(tmp_path, t)
+        for net in ("mainnet", "testnet"):
+            _old_code_locks(tmp_path, net).close()
+    except BaseException:
+        bot._stop_requested = True
+        raise
+    finally:
+        holder.terminate()
+        holder.wait(10)
+    t.join(10)
+    assert result == {"ok": True}
+    assert _old_code_locks(tmp_path, "mainnet") is None and _old_code_locks(tmp_path, "testnet") is None
+
+    bot._release_instance_lock()
+    for net in ("mainnet", "testnet"):
+        _old_code_locks(tmp_path, net).close()
+
+
+@pytest.mark.parametrize("net", ["mainnet", "testnet"])
+def test_does_not_take_over_while_an_old_engine_operates(tmp_path, monkeypatch, net):
+    engine_lock.release()
+    bot = _bot(tmp_path, monkeypatch)
+    acquire = engine_lock.acquire_legacy
+    monkeypatch.setattr(engine_lock, "acquire_legacy", lambda paths: acquire(paths, timeout_s=0.2))
+    old = _old_code_locks(tmp_path, net)
+    try:
+        assert bot._start_engine() is False
+        assert bot.loads == [] and not engine_lock.held() and not (tmp_path / "trades.db").exists()
+    finally:
+        old.close()
+    assert bot._start_engine() is True   # nova tentativa do wrapper, com o antigo já fora
 
 
 def test_run_does_not_touch_the_exchange_without_the_engine(tmp_path, monkeypatch):

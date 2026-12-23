@@ -11,9 +11,10 @@ import fcntl
 import os
 import time
 from datetime import datetime
-from typing import Callable, Optional, TextIO, Tuple
+from typing import Callable, Iterable, List, Optional, TextIO, Tuple
 
 _held: Optional[Tuple[TextIO, str]] = None   # (handle, caminho) do lock que ESTE processo segura
+_legacy: List[TextIO] = []   # locks por rede das versões sem engine.lock (acquire_legacy)
 
 
 class EngineLockNotHeld(RuntimeError):
@@ -71,6 +72,36 @@ def acquire(path: str, wait: bool = False, should_stop: Callable[[], bool] = lam
         time.sleep(poll_s)
 
 
+def acquire_legacy(paths: Iterable[str], timeout_s: float = 5.0) -> bool:
+    """Segura também os locks por rede das versões anteriores ao engine.lock: num rollback (ou no 1º deploy) o código
+    antigo só respeita esses. Só o dono do engine.lock chama, sempre nesta ordem: quem espera em standby não os segura.
+    False = um motor antigo ainda opera (solte com release()). Espera um pouco: na saída do dono anterior o kernel
+    solta os locks um de cada vez."""
+    deadline = time.monotonic() + timeout_s
+    for path in paths:
+        if _held is not None and path == _held[1]:   # TRADING_BOT_LOCK_FILE_NAME com o nome antigo: já é nosso
+            continue
+        while True:
+            fh = open(path, "a+")
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                fh.close()
+                if time.monotonic() >= deadline:
+                    return False
+                time.sleep(0.1)
+                continue
+            if _same_file(fh, path):
+                fh.seek(0)
+                fh.truncate()
+                fh.write(f"pid={os.getpid()} started_at={datetime.now().isoformat()}\n")   # o antigo loga o Holder
+                fh.flush()
+                _legacy.append(fh)
+                break
+            fh.close()   # o motor antigo apagou o arquivo ao sair: tenta de novo no novo
+    return True
+
+
 def release() -> None:
     """Solta o lock. Apaga o arquivo ANTES de soltar: quem esperava no inode velho reabre o novo (sem 2 donos)."""
     global _held
@@ -78,6 +109,8 @@ def release() -> None:
         return
     fh, path = _held
     _held = None
+    while _legacy:   # sem apagar o arquivo: o código antigo não confere o inode
+        _legacy.pop().close()
     if _same_file(fh, path):
         try:
             os.unlink(path)

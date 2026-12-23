@@ -311,6 +311,13 @@ class TradingBot:
             _configure_logging()   # só agora o arquivo de log (rotativo) da conta
             logger.info("🔁 Standby assumiu a conta: recarregando o estado salvo pelo processo anterior")
 
+        # As duas redes: /env troca a rede sem trocar de processo, e o código antigo pode subir em qualquer uma
+        legacy = [os.path.join(config.RUNTIME_DIR, f"trading_bot.{config.APP_ENV}.{net}.lock") for net in ("mainnet", "testnet")]
+        if not engine_lock.acquire_legacy(legacy):
+            logger.error("❌ Motor de versão anterior (lock por rede) ainda opera esta conta: não assumo.")
+            self._release_instance_lock()
+            return False
+
         if getattr(self, "trade_store", None) is None:
             self.trade_store = self._open_trade_store()   # schema/migração do SQLite só com o lock
         self.load_state()
