@@ -469,6 +469,15 @@
         resume.textContent = ORBITA && run ? 'Funcionando' : 'Retomar';
         resume.title = !ORBITA ? '' : run ? 'O robô está funcionando' : 'Retomar: volta a abrir operações';
     }
+    // Selo do perfil no topo: verde só quando o selo ao lado diz "rodando"; última leitura falhou (state.stale) = neutro
+    function renderProfileTag() {
+        const l = state.live || {}, s = l.summary || {}, profiles = (l.sheet || {}).profiles || [], tag = $('profile-tag');
+        if (profiles.length) { tag.hidden = false; tag.textContent = (profiles.find(p => p.key === profileKey()) || {}).name || profileKey(); }
+        const on = !state.stale && accountHasBot() && !!s.running && !s.paused && !(l.breaker || {}).active;
+        tag.classList.toggle('active', on);
+        tag.title = on ? `Estratégia ativa: ${tag.textContent}` : 'Perfil de estratégia desta conta (trocar na página Estratégia)';
+        tag.ariaLabel = on ? tag.title : null;
+    }
     function renderTop(s, h, e) {
         const pill = $('state-pill');
         const run = s.running && !s.paused, ro = !accountHasBot(), brk = (state.live && state.live.breaker) || {};
@@ -489,7 +498,7 @@
         $('fx-toggle').textContent = currency === 'BRL' ? 'US$' : 'R$';
         $('fx-toggle').title = $('fx-toggle').ariaLabel = currency === 'BRL' ? 'Ver valores em US$' : 'Ver valores em R$';
         $('btn-pause').disabled = !!s.paused; $('btn-resume').disabled = !s.paused;
-        renderCtlSeg(s, run, brk);
+        renderCtlSeg(s, run, brk); renderProfileTag();
         const banner = $('pause-banner');
         if (s.paused) {
             const why = (h && h.paused_reason) || 'Motivo não registrado';
@@ -1210,8 +1219,7 @@
         const cur = sh.current, rows = sh.rows || [], nxt = rows[cur == null ? 0 : cur + 1];
         // 3 perfis (servidor: sh.profiles): abas trocam as colunas 1ª ordem/stop; o seletor troca o perfil da conta
         const profiles = sh.profiles || [], mine = profileKey(), tab = profiles.find(p => p.key === (sheetTab || mine)) || profiles[0] || { rows: [] };
-        const pname = (k) => ((profiles.find(p => p.key === k) || {}).name || k);
-        const tag = $('profile-tag'); if (tag && profiles.length) { tag.hidden = false; tag.textContent = pname(mine); }
+        renderProfileTag();
         $('sheet-tabs').innerHTML = profiles.map(p => `<button type="button" role="tab" aria-selected="${p.key === tab.key}" class="chip${p.key === tab.key ? ' on' : ''}" data-ptab="${p.key}">${esc(p.name)}</button>`).join('');
         // cartões: 1ª ordem/stop da faixa atual (ou da 1ª faixa, abaixo dela); alavancagem da planilha, 9 níveis
         const row = rows[cur == null ? 0 : cur] || [], ri = cur == null ? 0 : cur;
@@ -1712,7 +1720,8 @@
     let lastClosed = null;
     function applyLive(l) {
         document.body.classList.add('loaded');   // qualquer resposta (com ou sem snapshot) tira o esqueleto
-        if (!l || !l.summary) return;
+        state.stale = !l || !l.summary;
+        if (state.stale) { renderProfileTag(); return; }
         state.live = l;
         const hadFx = isNum(state.fx && state.fx.usd_brl); if (l.fx) state.fx = l.fx;
         if (!hadFx && isNum(state.fx && state.fx.usd_brl) && state.pnl) try { renderPnl(state.pnl); } catch (err) { console.error('render do P&L falhou', err); }
@@ -1925,7 +1934,7 @@
         if (polling || document.hidden) return;
         polling = true;
         const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 10000);
-        try { const r = await fetch('/api/live', { credentials: 'include', signal: ctl.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); applyLive(await r.json()); } catch (e) { console.warn('Poll falhou:', e); setConn('down'); } finally { clearTimeout(t); polling = false; }
+        try { const r = await fetch('/api/live', { credentials: 'include', signal: ctl.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); applyLive(await r.json()); } catch (e) { console.warn('Poll falhou:', e); setConn('down'); state.stale = true; renderProfileTag(); } finally { clearTimeout(t); polling = false; }
     }
     setTimeout(() => document.body.classList.add('loaded'), 6000);   // sem resposta nenhuma: volta ao "—" em vez de brilhar para sempre
     function startPolling() { pollOnce(); }   // a repetição é o contador de 1 s abaixo (reqRefresh): um poller só
