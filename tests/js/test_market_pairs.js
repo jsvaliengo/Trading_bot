@@ -7,7 +7,7 @@ const path = require('path');
 
 const main = fs.readFileSync(path.join(__dirname, '../../trading_bot/web/static/js/main.js'), 'utf8');
 const isNum = (v) => typeof v === 'number' && isFinite(v);
-const symsSrc = main.match(/const ovChartSyms = [^\n]+;\n/)[0];
+const symsSrc = main.match(/const mgOf = [^\n]+;\n/)[0] + main.match(/const ovChartSyms = [^\n]+;\n/)[0];
 const fnSrc = main.match(/ {4}function renderMarketPairs\(live\) \{[\s\S]*?\n {4}\}\n/)[0];
 
 function setup() {

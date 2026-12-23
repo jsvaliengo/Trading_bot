@@ -2339,13 +2339,13 @@ def test_navigation_one_name_per_page_title_tabbar_and_compact_balance():
     assert "document.body.dataset.pageNow = name;" in js
     assert sub + " :is(.kpi-ic, .kpi-s, .kpi-d, .brl, .info) { display:none; }" in shell
     assert "@media (max-width: 600px) { " + sub + " .kpi:nth-of-type(n+3) { display:none; } }" in shell
-    # as moedas saíram do Dashboard: são o seletor de par da página Mercado; o gráfico do par só fica no cockpit do martingale
+    # as moedas saíram do Dashboard: são o seletor de par da página Mercado; o gráfico do par fica no Dashboard de toda conta do martingale
     market = html.split('<div class="page" data-page="market"')[1].split('<div class="page"')[0]
     assert '<div class="asset-row mk-pairs" role="tablist"' in market and 'id="mini-assets"' not in html and "$('mini-assets')" not in js
     mini = js.split("function renderMini(")[1].split("function renderWatch(")[0]
     assert "const syms = mk.pairs," in mini and '<button type="button" class="asset${on ? \' on\' : \'\'}" role="tab" data-sym="${esc(sym)}"' in mini
     # sem moeda em operação o card fica com o aviso no lugar do gráfico (não some nem cai numa lista padrão)
-    assert "$('ov-chart-card').hidden = !(state.live && state.live.martingale);" in js and 'id="ov-chart-empty"' in html
+    assert "$('ov-chart-card').hidden = !mgOf(state.live).legs;" in js and 'id="ov-chart-empty"' in html
     assert "if (!ov.sym || $('ov-chart-card').hidden) return;" in js
     assert "ovFetchMini(); mk.miniTimer = setInterval(ovFetchMini, 60000);" in js and "...watchSyms(), ...mk.pairs, 'BTCUSDT']" in js
 
@@ -3722,7 +3722,7 @@ def test_kpi_row_and_credits_tile_in_worker_account_without_martingale(monkeypat
     assert mg.index("rc.appendChild(st)") < mg.index("pageEmpties();") < mg.index("if (!legsOf) return;")   # linha de KPIs antes do early return
     assert "$('tile-stop').hidden = !m" in mg
     ap = js.split("const activePairs = ")[1].split("\n")[0]
-    assert "l.martingale && l.martingale.pairs" in ap and "(l.positions || []).map(p => p.symbol)" in ap
+    assert "mgOf(l).pairs" in ap and "(l.positions || []).map(p => p.symbol)" in ap
     assert "t.hidden = !c || c.level === 'exempt'; if (t.hidden) return;" in js   # tile Créditos só p/ conta que consome crédito (worker inclusive); isenta oculta
 
 
@@ -3775,6 +3775,30 @@ def test_live_ladder_for_worker_old_state_stale_leg_and_readonly(monkeypatch, tm
     assert broken["quantity"] and broken["tp_price"] is None
     ro = client.get(f"/api/live?account={plain}").get_json()
     assert ro["martingale"] is None and [(r["symbol"], r["side"], r["level"], r["tp_price"]) for r in ro["ladder"]["legs"]] == [("ADAUSDT", "LONG", None, None)]
+
+
+def test_pulse_and_pair_chart_in_every_martingale_account(monkeypatch, tmp_path):
+    """Pulso e gráfico do par na conta com worker: o servidor entrega a escada (`ladder`) e os trades DELA, sem emprestar da
+    conta 1, e só a quem vê a conta; o main.js mostra os dois cartões com `martingale` ou `ladder`."""
+    app, client, aid, plain, d, made = _worker_account(monkeypatch, tmp_path)
+    monkeypatch.setattr(global_config, "STRATEGY", "martingale_hedge")
+    admin, other = app.test_client(), app.test_client()
+    _login(admin)
+    app.config["PLATFORM"].create_user("joao", "senha-forte")
+    _login(other, "joao", "senha-forte")
+    trades = lambda c, acc: c.get(f"/api/history?account={acc}").get_json()["recent_trades"]   # noqa: E731
+    own = trades(client, aid)
+    assert own and {t["symbol"] for t in own} == {"ADAUSDT"} and trades(admin, aid) == own != trades(admin, 1)
+    assert client.get(f"/api/live?account={aid}").get_json()["ladder"]["pairs"].keys() == {"ADAUSDT"}
+    assert trades(client, plain) == []                                 # sem robô: vazio, não os trades de outra conta
+    for acc in (aid, plain):
+        assert other.get(f"/api/history?account={acc}").status_code == other.get(f"/api/live?account={acc}").status_code == 404
+    assert client.get("/api/history?account=1").status_code == 404
+    assert _post(admin, "/api/control/drain?account=%d" % aid, {"symbol": "ADAUSDT", "on": True}).status_code == 403
+    html = client.get("/").data.decode()
+    assert '<section class="card" id="pulse-card"' in html             # não é mais só da conta com runner (.mg-only)
+    js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
+    assert "$('pulse-card').hidden = !legsOf;" in js and "$('ov-chart-card').hidden = !mgOf(state.live).legs;" in js
 
 
 def test_drain_route_on_worker_account(monkeypatch, tmp_path):

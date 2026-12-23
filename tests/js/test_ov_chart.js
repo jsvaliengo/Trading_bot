@@ -7,7 +7,7 @@ const path = require('path');
 
 const main = fs.readFileSync(path.join(__dirname, '../../trading_bot/web/static/js/main.js'), 'utf8');
 const isNum = (v) => typeof v === 'number' && isFinite(v);
-const symsSrc = main.match(/const ovChartSyms = [^\n]+;\n/)[0];
+const symsSrc = main.match(/const mgOf = [^\n]+;\n/)[0] + main.match(/const ovChartSyms = [^\n]+;\n/)[0];
 const ovChartSyms = new Function('isNum', `${symsSrc}return ovChartSyms;`)(isNum);
 
 // só as moedas em operação: pares ativos, pernas abertas (drenagem) e posições; sem BTC nem lista padrão
@@ -19,6 +19,20 @@ assert.deepStrictEqual(ovChartSyms(live), ['ADAUSDT', 'TRXUSDT', 'BNBUSDT', 'DOG
 assert.deepStrictEqual(ovChartSyms({ martingale: { pairs: {}, legs: [] }, positions: [] }), []);   // nada operando: vazio
 assert.deepStrictEqual(ovChartSyms({}), []);
 assert.deepStrictEqual(ovChartSyms({ positions: [{ symbol: 'ETHUSDT' }] }), ['ETHUSDT']);   // conta sem snapshot do martingale
+// conta com worker / só leitura: `martingale` null e a escada em `ladder`
+const worker = { martingale: null, ladder: { pairs: { SOLUSDT: {} }, legs: [{ symbol: 'SOLUSDT', side: 'LONG', quantity: 2, avg_price: 100, tp_price: 102, next_add_price: 99, stop_price: 80 }] }, positions: [] };
+assert.deepStrictEqual(ovChartSyms(worker), ['SOLUSDT']);
+assert.deepStrictEqual(ovChartSyms({ martingale: null, ladder: { pairs: {}, legs: [] }, positions: [] }), []);
+
+// linhas do gráfico na conta com worker: média, alvo, degrau e stop da escada dela
+const mgSrc = main.match(/const mgOf = [^\n]+;\n/)[0], lvSrc = main.match(/ {4}function chartLevels\(g, sym\) \{[\s\S]*?\n {4}\}\n/)[0];
+const levels = (live, sym) => {
+    const g = { loaded: true, lines: [], legend: {}, candles: { removePriceLine() {}, createPriceLine: (o) => o.price } };
+    new Function('state', 'isNum', 'LightweightCharts', 'cssv', 'chartLegendRows', 'esc', `${mgSrc}${lvSrc}return chartLevels;`)({ live }, isNum, { LineStyle: {} }, () => '', () => [], String)(g, sym);
+    return g.lines;
+};
+assert.deepStrictEqual(levels(worker, 'SOLUSDT'), [100, 102, 99, 80]);
+assert.deepStrictEqual(levels(worker, 'ADAUSDT'), []);
 
 // corrida: pede BTC (lenta), troca pra ADA (rápida); a resposta de BTC chega depois e não pode pintar o gráfico de ADA
 const fnSrc = main.match(/ {4}async function ovFetchChart\(\) \{[\s\S]*?\n {4}\}\n/)[0];
