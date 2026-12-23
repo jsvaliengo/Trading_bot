@@ -193,8 +193,8 @@ def build_ladder(snap: Dict[str, Any], positions: List[Dict[str, Any]], equity: 
     if p:
         stop_eq = portfolio_stop_floor(snap["peak_equity"], p["portfolio_stop_percent"], p["stop_loss_usdt"])
         out["portfolio_stop_equity"] = stop_eq
-        out["portfolio_stop_room_pct"] = (equity - stop_eq) / equity * 100.0 if equity else None
-        room = equity - stop_eq if equity else None
+        room = equity - stop_eq if equity and stop_eq > 0 else None   # piso ≤ 0: o saldo acaba antes, não há folga nem preço de stop
+        out["portfolio_stop_room_pct"] = room / equity * 100.0 if room is not None else None
     fee = float(p.get("taker_rate", 0.0005))
     by_key = {f"{x.get('symbol')}_{x.get('side')}": x for x in positions}
     legs = []
