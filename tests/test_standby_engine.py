@@ -11,6 +11,7 @@ from trading_bot.core import engine_lock
 from trading_bot.core.bot import TradingBot
 from trading_bot.core.bot_state_serde import DEPLOY_RESUME_MARKER, STANDBY_READY_FILE
 
+from tests.test_daily_report import DUPLICATE, TAKEOVER
 from tests.test_engine_lock import _spawn_holder
 
 
@@ -79,7 +80,8 @@ def standby(monkeypatch):
 
 
 @pytest.mark.parametrize("old_paused", [False, True])
-def test_standby_waits_for_the_lock_then_loads_what_the_old_process_saved(tmp_path, monkeypatch, standby, old_paused):
+def test_standby_waits_for_the_lock_then_loads_what_the_old_process_saved(tmp_path, monkeypatch, standby, old_paused, caplog):
+    caplog.set_level("INFO")
     bot = _bot(tmp_path, monkeypatch)
     holder = _spawn_holder(bot._instance_lock_path, tmp_path)   # processo antigo operando
     t = None
@@ -103,6 +105,7 @@ def test_standby_waits_for_the_lock_then_loads_what_the_old_process_saved(tmp_pa
     t.join(10)
 
     assert result == {"ok": True} and engine_lock.held()
+    assert TAKEOVER.split(" - ")[1] in caplog.messages      # o aviso de reinícios (daily_report) data a execução por esta linha
     assert bot.loads == [True]                              # estado lido só com o lock na mão
     assert bot.trade_store is not None and (tmp_path / "trades.db").exists()
     assert bot.logs == [(True, True)]                       # arquivo de log anexado já como dono
@@ -136,12 +139,13 @@ def test_standby_stopped_before_the_lock_leaves_without_touching_state(tmp_path,
         holder.wait(10)
 
 
-def test_without_standby_a_held_lock_aborts_at_once(tmp_path, monkeypatch):
+def test_without_standby_a_held_lock_aborts_at_once(tmp_path, monkeypatch, caplog):
     engine_lock.release()
     bot = _bot(tmp_path, monkeypatch)
     holder = _spawn_holder(bot._instance_lock_path, tmp_path)
     try:
         assert bot._start_engine() is False and bot.loads == []
+        assert DUPLICATE.split(" - ")[1] in caplog.messages   # idem: início que nunca operou não é reinício
     finally:
         holder.terminate()
         holder.wait(10)
