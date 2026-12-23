@@ -148,6 +148,7 @@
         },
         clock(sec) { sec = Math.max(0, Math.round(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return h ? `${h}h ${String(m).padStart(2, '0')}min` : `${m}:${String(s).padStart(2, '0')}`; },
     };
+    window.orbeMoney = (v) => fmt.money(v);   // assistant.js: custo e saldo na moeda principal
     const cls = (v) => { const z = sgn(v); return z > 0 ? 'pos' : z < 0 ? 'neg' : ''; };
     // avatar redondo da moeda: inicial sobre uma cor fixa por par (mesma paleta do anel)
     const COIN_C = ['#9a8cf0', '#5bb98c', '#4fb3a0', '#d47a8f', '#cf9f55', '#6f97d6'];
@@ -1742,6 +1743,7 @@
         if (state.sim) renderSim(state.sim);
         if (state.plan) renderPlan(state.plan);
         if (state.credits) renderCreditsAdmin();
+        if (clientsRows.length) loadClients();
         chartSync();   // legenda das pernas no gráfico do par
     });
     function initChips() {
