@@ -526,12 +526,17 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             except ValueError:
                 abort(400)
         fx = num("fx", None) or usd_brl().get("usd_brl")
-        capital = num("capital", None) or float(collect_summary(bot).get("last_balance") or 0.0)
+        summary = collect_summary(bot)
+        capital = num("capital", None) or float(summary.get("last_balance") or 0.0)
         stats = measure(store, pnl_since_ms())
         if stats is None:
             return jsonify({"ok": False, "error": "nenhum trade fechado do martingale desde o reset de banca"}), 400
         runner = getattr(bot, "martingale", None)
-        stop_usd = (runner.peak - runner.stop_floor()) if hasattr(runner, "stop_floor") else float(getattr(config, "MARTINGALE_STOP_LOSS_USDT", 0.0) or 0.0)
+        if hasattr(runner, "stop_floor"):
+            stop_usd = runner.peak - runner.stop_floor()
+        else:   # worker: a regra do perfil da conta, não a env deste processo
+            stop = accounts.portfolio_stop(app.config["PLATFORM"], bot, {"summary": summary})
+            stop_usd = stop["limit_usd"] if stop else float(getattr(config, "MARTINGALE_STOP_LOSS_USDT", 0.0) or 0.0)
         return jsonify({"ok": True, "stats": stats, **simulate(
             stats, capital, target_daily=num("target_daily", None), days_per_month=int(num("days", 30)),
             fx=fx, target_brl=num("target_brl", 6000.0), reserve_pct=num("reserve", 20.0), stop_usd=max(0.0, stop_usd),

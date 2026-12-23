@@ -230,6 +230,8 @@ desejado difere do que está no arquivo. O saldo pode ficar negativo uma vez (ci
 aceito, a recarga seguinte cobre. Conta 1, conta com `credit_pct` 0 e conta sem `runtime/accounts/N/` nunca
 consomem nem são travadas. Painel: chip no topo da conta com worker — verde `créditos $X · 20%`, amarelo quando
 saldo < max($5, 2× o último consumo), vermelho `sem crédito — ciclos novos não abrem`; conta 1 não mostra nada.
+Saldo ≤ US$ 2 (`credits.NOTICE_USD`, campo `notice`: `low` | `blocked` | `empty`): faixa no topo de todas as páginas, sem botão
+de fechar, até a recarga cair. `empty` = o saldo zerou por causa do assistente de IA e o robô ainda abre ciclos (a trava ignora `ia:`).
 Admin: botão **Créditos** na página Contas (saldo, últimos lançamentos, recarga, percentual).
 
 Operação: créditos. O cliente paga **em reais, por PIX**, fora da plataforma (a API da Bitget não transfere

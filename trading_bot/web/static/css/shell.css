@@ -512,6 +512,10 @@
 .buy-status[data-s="ok"] { color:var(--good); } .buy-status[data-s="bad"] { color:var(--bad); }
 @keyframes buy-pulse { 50% { opacity:.25; } }
 @media (prefers-reduced-motion: reduce) { .buy-status::before { animation:none; } }
+/* Créditos em US$ 2 ou menos: faixa fixa no topo da página, texto + "Comprar créditos" na cor do aviso */
+.credit-banner { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; line-height:1.45; }
+.credit-banner > span { flex:1 1 320px; min-width:0; color:var(--text); } .credit-banner .btn { color:var(--text); border-color:currentColor; }
+@media (max-width: 600px) { .credit-banner > span { flex-basis:100%; } .credit-banner .btn { width:100%; min-height:44px; } }
 /* PIX a caminho (main.js renderPixPending): faixa no topo da página (#pix-banner, herda o encaixe do .banner), no topo
    do card Créditos (.cr-pend) e no modal de compra (.buy-pend). Ponto que pulsa enquanto espera; verde quando o
    pagamento entrou ou o crédito caiu. A cor do estado fica em --pix-c; a pele de cada layout no orbita.css e no mesa.css. */

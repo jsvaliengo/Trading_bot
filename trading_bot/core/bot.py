@@ -19,7 +19,6 @@ from logging.handlers import RotatingFileHandler
 import signal
 import sys
 import os
-import fcntl
 import threading
 import concurrent.futures
 from collections import defaultdict
@@ -29,7 +28,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .config import config, exchange_label
 from .equity import effective_equity, simulated_balance
-from .bot_state_serde import DEPLOY_RESUME_MARKER, BotStatePersistence, deploy_resume_paused
+from . import engine_lock
+from .bot_state_serde import DEPLOY_RESUME_MARKER, STANDBY_READY_FILE, BotStatePersistence, deploy_resume_paused
 from .scheduler import LoopScheduler, get_loop_timing_profile, timing_profile_changed
 from .double_first_policy import DoubleFirstPolicy
 from .position_tracker import PositionTracker
@@ -85,15 +85,21 @@ def _build_log_file_handler() -> logging.Handler:
     return logging.FileHandler(config.LOG_FILE_PATH, encoding="utf-8")
 
 
-def _configure_logging():
+def _standby_mode() -> bool:
+    """TRADING_BOT_STANDBY=1: processo novo do deploy, espera o lock de motor (update_server.sh)."""
+    return os.getenv("TRADING_BOT_STANDBY", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _configure_logging(with_file: bool = True):
     """
     Configura logging com arquivo em runtime/ e nível por ambiente.
+    with_file=False (standby antes do lock): só console, para não rotacionar o log que o dono ainda escreve.
     """
     level_name = str(getattr(config, "LOG_LEVEL", "INFO")).upper()
     level = getattr(logging, level_name, logging.INFO)
-    handlers: list[logging.Handler] = [_build_log_file_handler()]
+    handlers: list[logging.Handler] = [_build_log_file_handler()] if with_file else []
 
-    if bool(getattr(config, "LOG_TO_STDOUT", True)):
+    if bool(getattr(config, "LOG_TO_STDOUT", True)) or not with_file:
         handlers.append(logging.StreamHandler())
 
     logging.basicConfig(
@@ -180,7 +186,7 @@ class TradingBot:
         """
         Inicializa o bot com todas as dependências.
         """
-        _configure_logging()
+        _configure_logging(with_file=not _standby_mode())
 
         self._state_file_path = config.STATE_FILE_PATH
         self._instance_lock_path = config.LOCK_FILE_PATH
@@ -239,8 +245,8 @@ class TradingBot:
         )
         self.command_handler.set_bot_reference(self, config)
         
-        # Inicializa atributos de estado (sem side effects externos)
-        self._init_runtime_state()
+        # Inicializa atributos de estado (sem side effects externos; o SQLite só abre depois do lock)
+        self._init_runtime_state(open_trade_store=False)
 
         logger.info("🤖 Inicializando IA consultiva...")
         self.ai_consultive_engine = ConsultiveEngine(config_obj=config)
@@ -265,20 +271,83 @@ class TradingBot:
         if hasattr(signal, "SIGHUP"):
             signal.signal(signal.SIGHUP, self._signal_handler)
 
+        # Estado, retomada pós-deploy e exporter (porta) só depois do lock de motor: _start_engine() no run().
+        logger.info("✅ Bot inicializado com sucesso!")
+
+    def _start_engine(self) -> bool:
+        """Pega o lock de motor da conta e só então lê o estado e sobe o que tem efeito externo único.
+
+        Standby (TRADING_BOT_STANDBY=1, deploy sem buraco): pré-aquece o que é só leitura, grava
+        `standby.ready` e espera o processo antigo soltar o lock; o estado lido é o que ele acabou de salvar.
+        Sem standby: uma tentativa, como antes (instância duplicada aborta).
+        """
+        standby = _standby_mode()
+        if not standby:
+            if not self._acquire_instance_lock():
+                return False
+        else:
+            self._prewarm_standby()
+            ready = os.path.join(config.RUNTIME_DIR, STANDBY_READY_FILE)
+            with open(f"{ready}.tmp", "w", encoding="utf-8") as fh:
+                fh.write(f"{os.getpid()}\n")
+            os.replace(f"{ready}.tmp", ready)   # atômico: o update_server.sh nunca lê o arquivo vazio
+            logger.info(f"⏳ Standby pronto (pid {os.getpid()}): aguardando o lock de motor {self._instance_lock_path}")
+            try:
+                got = self._acquire_instance_lock(wait=True)
+            finally:
+                try:
+                    with open(ready, encoding="utf-8") as fh:
+                        mine = fh.read().strip() == str(os.getpid())
+                    if mine:   # outro standby pode ter gravado o dele por cima: esse não é nosso
+                        os.remove(ready)
+                except OSError:
+                    pass
+            if not got:
+                logger.info("🛑 Standby encerrado antes de pegar o lock: nada foi operado nem salvo.")
+                return False
+            # Dono agora: restarts do wrapper e o supervisor (start_worker.sh via os.environ) não herdam standby
+            os.environ.pop("TRADING_BOT_STANDBY", None)
+            os.environ.pop("WORKER_STANDBY", None)
+            _configure_logging()   # só agora o arquivo de log (rotativo) da conta
+            logger.info("🔁 Standby assumiu a conta: recarregando o estado salvo pelo processo anterior")
+
+        if getattr(self, "trade_store", None) is None:
+            self.trade_store = self._open_trade_store()   # schema/migração do SQLite só com o lock
         self.load_state()
         self._resume_after_deploy()
-
-        # Inicia exporter Prometheus (opcional, idempotente)
         if getattr(config, "METRICS_ENABLED", True):
             metrics.start_exporter(
                 host=getattr(config, "METRICS_HOST", "127.0.0.1"),
                 port=getattr(config, "METRICS_PORT", 9090),
             )
             metrics.set_bot_info(environment=config.ENVIRONMENT, app_env=config.APP_ENV)
+        return True
 
-        logger.info("✅ Bot inicializado com sucesso!")
+    def _engine_lock_lost(self) -> bool:
+        """Dono que perdeu o lock (arquivo apagado/trocado à mão): para o loop sem gravar estado por cima."""
+        if self._lock_lost or self._instance_lock_handle is None or engine_lock.held():
+            return self._lock_lost
+        self._lock_lost = True
+        self.running = False
+        logger.critical(f"🚨 Lock de motor perdido ({self._instance_lock_path} apagado ou trocado): parando sem salvar "
+                        "estado; outro processo pode estar operando a conta. O wrapper reinicia e disputa o lock.")
+        return True
 
-    def _init_runtime_state(self):
+    def _prewarm_standby(self) -> None:
+        """Só leitura, sem efeito externo único: contratos da exchange (cache) e imports do painel."""
+        try:
+            available = getattr(self.exchange, "available_symbols", None)
+            if callable(available):
+                available()
+        except Exception as exc:
+            logger.warning(f"⚠️ Standby: pré-carga de contratos falhou ({exc}); segue sem")
+        if getattr(config, "DASHBOARD_ENABLED", False):
+            try:
+                from ..web import app as _web_app  # noqa: F401  (import pesado do Flask fora do buraco)
+            except Exception as exc:
+                logger.warning(f"⚠️ Standby: pré-import do painel falhou ({exc}); segue sem")
+
+    def _init_runtime_state(self, open_trade_store: bool = True):
         """
         Inicializa todos os atributos de estado do bot com valores padrão.
 
@@ -293,6 +362,8 @@ class TradingBot:
         self._stop_requested = False
         # True só no estado salvo pelo stop() gracioso; o boot pós-deploy exige isso p/ restaurar `paused`.
         self._clean_shutdown = False
+        # Lock de motor sumiu debaixo do dono (_engine_lock_lost): sai sem salvar estado.
+        self._lock_lost = False
         # START_PAUSED: inicia pausado (monitora posições abertas, NÃO abre novas).
         # Durável via env — sobrevive a restart, ao contrário do /pause em memória.
         # Usado p/ congelar o trading enquanto a estratégia é repensada (expectativa
@@ -395,7 +466,7 @@ class TradingBot:
         # Store durável de trades/equity (SQLite). Mantém histórico COMPLETO
         # fora do state JSON (que só carrega janela recente). Defensivo:
         # falha ao abrir => None, e o bot segue sem histórico durável.
-        self.trade_store = self._open_trade_store()
+        self.trade_store = self._open_trade_store() if open_trade_store else None
         # Engine de execução (close/emergência). Recebe self — mantém
         # acoplamento de dados pra simplicidade; separação CÓDIGO, não DADOS.
         self.execution_engine = ExecutionEngine(self)
@@ -439,67 +510,39 @@ class TradingBot:
             logger.exception("🗃️ Falha ao abrir TradeStore — seguindo sem histórico durável")
             return None
 
-    def _acquire_instance_lock(self) -> bool:
+    def _acquire_instance_lock(self, wait: bool = False) -> bool:
         """
-        Tenta adquirir lock exclusivo para garantir instância única.
-        Retorna False se já houver outro processo rodando o bot.
+        Pega o lock de motor da conta (engine_lock): só quem o segura manda ordem.
+        wait=False: retorna False se outro processo já roda o bot. wait=True (standby): espera o
+        dono atual sair, ou até um sinal de parada.
         """
         if self._instance_lock_handle is not None:
             return True
 
         try:
-            lock_handle = open(self._instance_lock_path, 'a+')
-
-            try:
-                fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                lock_handle.seek(0)
-                holder_info = lock_handle.read().strip() or "desconhecido"
-                logger.error("❌ Outra instância do bot já está em execução!")
-                logger.error(f"   Lock file: {self._instance_lock_path}")
-                logger.error(f"   Holder: {holder_info}")
-                lock_handle.close()
-                return False
-
-            lock_handle.seek(0)
-            lock_handle.truncate()
-            lock_handle.write(f"pid={os.getpid()} started_at={datetime.now().isoformat()}\n")
-            lock_handle.flush()
-
-            self._instance_lock_handle = lock_handle
-            logger.info(f"🔒 Lock de instância adquirido: {self._instance_lock_path}")
-            return True
-
+            handle = engine_lock.acquire(
+                self._instance_lock_path, wait=wait, should_stop=lambda: self._stop_requested
+            )
         except Exception as e:
             logger.error(f"❌ Erro ao adquirir lock de instância: {e}")
             return False
+        if handle is None:
+            if not wait:
+                logger.error("❌ Outra instância do bot já está em execução!")
+                logger.error(f"   Lock file: {self._instance_lock_path}")
+                logger.error(f"   Holder: {engine_lock.holder_info(self._instance_lock_path) or 'desconhecido'}")
+            return False
+        self._instance_lock_handle = handle
+        logger.info(f"🔒 Lock de instância adquirido: {self._instance_lock_path}")
+        return True
 
     def _release_instance_lock(self):
         """
-        Libera o lock de instância única.
+        Libera o lock de instância única (apaga o arquivo antes de soltar, ver engine_lock.release).
         """
         if self._instance_lock_handle is None:
             return
-
-        try:
-            fcntl.flock(self._instance_lock_handle.fileno(), fcntl.LOCK_UN)
-        except Exception:
-            pass
-
-        try:
-            self._instance_lock_handle.close()
-        except Exception:
-            pass
-
-        # Remove o arquivo de lock pra não deixar resíduo stale no disco.
-        # O flock já é liberado pelo SO no close/morte do processo, mas o
-        # arquivo permanece — e ferramentas que olham só a existência dele
-        # (scripts de manutenção) interpretariam como "bot rodando".
-        try:
-            os.unlink(self._instance_lock_path)
-        except OSError:
-            pass
-
+        engine_lock.release()
         self._instance_lock_handle = None
         logger.info("🔓 Lock de instância liberado")
 
@@ -1192,8 +1235,7 @@ class TradingBot:
             # 1) Salva estado da rede atual
             self.save_state()
 
-            # 2) Libera lock da rede atual
-            self._release_instance_lock()
+            # 2) O lock de motor é da conta (RUNTIME_DIR), não da rede: segue seguro durante a troca
 
             # 3) Atualiza config + persiste escolha
             config.ENVIRONMENT = target_norm
@@ -1203,13 +1245,10 @@ class TradingBot:
             env_suffix = f"{config.APP_ENV}.{config.ENVIRONMENT}"
             runtime_dir = Path(config.RUNTIME_DIR)
             config.STATE_FILE_NAME = f"bot_state.{env_suffix}.json"
-            config.LOCK_FILE_NAME = f"trading_bot.{env_suffix}.lock"
             config.TRADE_DB_NAME = f"trades.{env_suffix}.db"
             config.STATE_FILE_PATH = str(runtime_dir / config.STATE_FILE_NAME)
-            config.LOCK_FILE_PATH = str(runtime_dir / config.LOCK_FILE_NAME)
             config.TRADE_DB_PATH = str(runtime_dir / config.TRADE_DB_NAME)
             self._state_file_path = config.STATE_FILE_PATH
-            self._instance_lock_path = config.LOCK_FILE_PATH
 
             # 5) Reset runtime state + reconecta exchange
             self._init_runtime_state()
@@ -1219,7 +1258,7 @@ class TradingBot:
                 lambda: self.exchange.get_daily_pnl_from_binance().get('total', 0.0)
             )
 
-            # 6) Re-adquire lock na nova rede
+            # 6) Religa o handle do lock que _init_runtime_state zerou (mesmo arquivo, já seguro)
             if not self._acquire_instance_lock():
                 return False, (
                     f"⚠️ Rede trocada para {target_norm.upper()}, mas falha ao adquirir lock. "
@@ -5163,8 +5202,9 @@ class TradingBot:
         profit_factor_text = "∞" if profit_factor is None else f"{profit_factor:.2f}"
         if self.martingale is not None:
             floor = self.martingale.stop_floor()
-            risk_line = (f"TP {config.MARTINGALE_TP_PERCENT:.2f}% | Stop de portfólio: equity ≤ "
-                         f"${floor:.2f} (pico ${self.martingale.peak:.2f})")
+            stop_txt = (f"Stop de portfólio: equity ≤ ${floor:.2f} (pico ${self.martingale.peak:.2f})" if floor > 0 else
+                        f"⚠️ Sem stop efetivo: o limite de ${self.martingale.peak - floor:.0f} é maior que o saldo")
+            risk_line = f"TP {config.MARTINGALE_TP_PERCENT:.2f}% | {stop_txt}"
         else:
             sl_status = "ON" if config.USE_INDIVIDUAL_STOP_LOSS else "OFF"
             risk_line = (f"SL {sl_status} ({config.STOP_LOSS_PERCENT:.2f}%) | "
@@ -5746,9 +5786,9 @@ class TradingBot:
         1. Ciclo de análise de entradas (mais lento)
         2. Ciclo de monitoramento de posições (mais rápido)
         """
-        # Garante que apenas uma instância do bot rode por vez
-        if not self._acquire_instance_lock():
-            logger.error("🛑 Inicialização abortada: instância duplicada detectada.")
+        # Uma instância por conta: lock de motor antes de estado, setup (escreve na exchange) e painel
+        if not self._start_engine():
+            logger.error("🛑 Inicialização abortada: sem o lock de motor da conta.")
             return
 
         # Setup inicial
@@ -5861,6 +5901,8 @@ class TradingBot:
         )
         
         while self.running:
+            if self._engine_lock_lost():
+                break
             try:
                 now = time.monotonic()
 
@@ -6083,6 +6125,11 @@ class TradingBot:
                 self._record_runtime_error(e)
                 time.sleep(2)  # Pausa curta antes de tentar novamente
 
+        if self._lock_lost:
+            # Outro processo pode ser o dono agora: não salva estado por cima nem toca no lock dele.
+            self._instance_lock_handle = None
+            self._force_exit(1)
+            return
         if self._stop_requested:
             # Sinal: tick terminou. Resumo + save_state(clean_shutdown) + exit determinístico (como antes).
             self.stop()
@@ -6178,6 +6225,9 @@ class TradingBot:
         logger.info("=" * 60)
         logger.info("👋 Bot finalizado!")
         
+        if self._engine_lock_lost():   # perdeu o lock no meio: não grava por cima do estado do novo dono
+            self._force_exit(1)
+            return
         logger.info("💾 Salvando estado...")
         self._clean_shutdown = True
         self.save_state()
