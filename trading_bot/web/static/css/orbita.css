@@ -116,6 +116,7 @@ h1, h2, h3, .card-head h2, .headline-t { font-family:var(--font-display); font-w
 .top .burger:hover, .icon-btn:hover { background:var(--bg-card); color:var(--text); }
 .top .chip, .top .tag { border-radius:999px; padding:4px 12px; font-size:13px; background:var(--bg-card); border:0; box-shadow:inset 0 1px 0 var(--hl); color:var(--text-dim); }
 .top .tag.warn { background:var(--warn-soft); color:var(--warn); box-shadow:none; }
+#profile-tag.active { box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--good) 55%, transparent); }   /* sem o fundo verde: no claro ele derruba o contraste do texto para 3,6:1 */
 .acct-sel { border-radius:var(--radius-sm); background-color:var(--bg-card); border:0; box-shadow:inset 0 1px 0 var(--hl); color:var(--text); font-family:var(--font-sans); font-weight:600; }
 .ctx .state { font-weight:600; }
 .clock { font-family:var(--font-sans); color:var(--text-muted); font-size:13px; }
