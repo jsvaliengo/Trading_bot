@@ -717,7 +717,7 @@ def test_martingale_dashboard_is_ring_legs_sheet_pnl_health():
     # Equity/Não realizado/Realizado hoje somem em qualquer conta (duplicam os KPIs do topo); stop só com martingale
     # posições têm um lugar só: escadas (#legs-card) com martingale, tabela agrupada (#hold-card) sem; a lista #pos-card saiu.
     # O anel de alocação vale para qualquer conta com posição (renderRing decide), não só com martingale.
-    assert "$('hold-card').hidden = !!legsOf; $('legs-card').hidden = !legsOf;" in js and "$('tile-stop').hidden = !m;" in js
+    assert "$('hold-card').hidden = !!m; $('legs-card').hidden = !m;" in js and "$('tile-stop').hidden = !m;" in js
     assert 'id="pos-card"' not in html and "function renderPositions(" not in js and "$('ring-card').hidden = !m && !list.length;" in js
     assert "$('tile-equity').hidden = $('tile-unreal').hidden = $('tile-today').hidden = true;" in js
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
@@ -3610,7 +3610,7 @@ def test_fees_cache_5min_and_fail_open_keeps_last_value_with_warning(monkeypatch
     msgs = [r.getMessage() for r in caplog.records if r.name == "trading_bot.web.fees"]
     assert len(msgs) == 1 and msgs[0].startswith("Taxas de ADAUSDT via conta: maker ") and "| funding 0.0100%" in msgs[0]  # cache hit não loga
     # exchange cai depois do TTL: devolve a última linha conhecida, marcada, com aviso; nunca levanta
-    fees._memo[(id(ex), "ADAUSDT")] = (float("-inf"), first["rows"][0])
+    fees._memo[(id(ex), "ADAUSDT")] = (float("-inf"), first["rows"][0], ex)
     def boom(*a, **k):
         raise RuntimeError("bitget down")
     ex.get_commission_rates = ex.get_funding_rate = ex.get_account_fee_rates = boom
@@ -3714,15 +3714,15 @@ def test_worker_account_reads_state_and_trades_from_worker_files(monkeypatch, tm
 def test_kpi_row_and_credits_tile_in_worker_account_without_martingale(monkeypatch, tmp_path):
     """Conta com worker: /api/live NÃO traz snapshot do martingale (o WorkerAccount não tem runner — o bot_state só guarda
     martingale_legs/peak), mas traz credits e as posições. O main.js move #status pra #ring-stats em qualquer conta
-    (antes só com `m`, e a linha de KPIs + card Créditos ficavam perdidos no fim da página), esconde o tile do stop sem
-    martingale e usa os pares com posição aberta no seletor do gráfico quando não há m.pairs."""
+    (antes só com `m`, e a linha de KPIs + card Créditos ficavam perdidos no fim da página), esconde o tile do stop fora do
+    martingale (tests/js/test_account_cards.js cobre os cartões) e usa os pares com posição aberta no seletor do gráfico quando não há m.pairs."""
     app, client, aid, plain, d, made = _worker_account(monkeypatch, tmp_path)
     live = client.get(f"/api/live?account={aid}").get_json()
     assert live["martingale"] is None and live["credits"]["level"] in ("ok", "warn", "bad", "exempt")
     assert [p["symbol"] for p in live["positions"]] == ["ADAUSDT"]
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     mg = js.split("function renderMartingale(")[1].split("\n    }\n")[0]
-    assert mg.index("rc.appendChild(st)") < mg.index("pageEmpties();") < mg.index("if (!legsOf) return;")   # linha de KPIs antes do early return
+    assert mg.index("rc.appendChild(st)") < mg.index("pageEmpties();") < mg.index("if (!m) return;")   # linha de KPIs antes do early return
     assert "$('tile-stop').hidden = !m" in mg
     ap = js.split("const activePairs = ")[1].split("\n")[0]
     assert "mgOf(l).pairs" in ap and "(l.positions || []).map(p => p.symbol)" in ap
@@ -3798,10 +3798,8 @@ def test_pulse_and_pair_chart_in_every_martingale_account(monkeypatch, tmp_path)
         assert other.get(f"/api/history?account={acc}").status_code == other.get(f"/api/live?account={acc}").status_code == 404
     assert client.get("/api/history?account=1").status_code == 404
     assert _post(admin, "/api/control/drain?account=%d" % aid, {"symbol": "ADAUSDT", "on": True}).status_code == 403
-    html = client.get("/").data.decode()
-    assert '<section class="card" id="pulse-card"' in html             # não é mais só da conta com runner (.mg-only)
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
-    assert "$('pulse-card').hidden = !legsOf;" in js and "$('ov-chart-card').hidden = !mgOf(state.live).legs;" in js
+    assert "renderMartingale(l.martingale || l.ladder," in js and "$('ov-chart-card').hidden = !mgOf(state.live).legs;" in js
 
 
 def test_drain_route_on_worker_account(monkeypatch, tmp_path):
@@ -3947,6 +3945,43 @@ def test_admin_observes_other_users_account_but_controls_are_403(monkeypatch, tm
     assert "body.observer [data-action]" in css and "body.observer #buy-credits-btn" in css
 
 
+def test_worker_panel_payload_is_its_own_and_never_carries_account_1(monkeypatch, tmp_path):
+    """Saúde da banca, Controle rápido e Moedas da estratégia na conta com worker: pico, stop, parâmetros e pares DELA; da
+    conta do processo só vem a avaliação pública das moedas. Cliente que pede conta alheia recebe 404, admin vê todas."""
+    import json
+    app, client, aid, plain, d, made = _worker_account(monkeypatch, tmp_path)
+    monkeypatch.setattr(global_config, "STRATEGY", "martingale_hedge")
+    app.config["PLATFORM"].set_account_profile(aid, "moderate")
+    _edit_state(d, martingale_view=_worker_view(leverage=7, first_order_usdt=5.5), martingale_pairs=["ADAUSDT"])
+    score = {"color": "green", "vol_pct": 2.0, "adx": 15.0, "max_move_pct": 5.0, "volume_usd": 9e7, "reasons": []}
+    app.config["BOT"].martingale = SimpleNamespace(
+        ladder=lambda positions, eq: {"legs": [], "pairs": {"SEGREDOUSDT": {}}, "peak_equity": 77777.0, "portfolio_stop_equity": 66666.0,
+                                      "params": {"stop_loss_usdt": 0.0, "first_order_usdt": 55555.0}},
+        score_cache=SimpleNamespace(get=lambda: {"scores": {"ADAUSDT": score, "SEGREDOUSDT": score}, "updated_at": "2026-12-24T09:00:00+00:00"}))
+    admin, other = app.test_client(), app.test_client()
+    _login(admin)
+    app.config["PLATFORM"].create_user("joao", "senha-forte")
+    _login(other, "joao", "senha-forte")
+    assert "SEGREDO" in admin.get("/api/live?account=1").get_data(as_text=True)
+    for path in ("/api/live", "/api/snapshot"):
+        for acc in (1, aid, plain):
+            assert other.get(f"{path}?account={acc}").status_code == 404
+        assert client.get(f"{path}?account=1").status_code == 404
+        for acc in (aid, plain):
+            body = client.get(f"{path}?account={acc}").get_data(as_text=True)
+            assert not [x for x in ("SEGREDO", "77777", "66666", "55555") if x in body]
+    live = client.get(f"/api/live?account={aid}").get_json()
+    eq, stop = live["summary"]["last_balance"], live["stop"]
+    assert stop["peak_usd"] == 160.0 and stop["floor_usd"] == 120.0 and stop["limit_pct"] == 25.0   # pico do worker, 25% do perfil
+    assert stop["room_usd"] == pytest.approx(eq - 120.0, abs=0.01) and live["forward_test"]["drawdown_pct"] == pytest.approx((160 - eq) / 1.6, abs=0.01)
+    assert (live["ladder"]["params"]["leverage"], live["ladder"]["params"]["first_order_usdt"]) == (7, 5.5)
+    assert live["sheet"]["scores"] == {"ADAUSDT": score} and [x["symbol"] for x in live["sheet"]["ranking"] if x["active"]] == ["ADAUSDT"]
+    ro = client.get(f"/api/live?account={plain}").get_json()
+    assert ro["stop"] is None and ro["ladder"]["legs"]                 # sem robô: escada só com posições e stop sem dado ("—")
+    seen = admin.get(f"/api/live?account={aid}").get_json()             # admin observa os mesmos números
+    assert seen["stop"] == stop and json.dumps(seen["ladder"]["params"]) == json.dumps(live["ladder"]["params"])
+
+
 def test_worker_account_pause_resume_write_control_and_plain_account_still_409(monkeypatch, tmp_path):
     import json
     from trading_bot.core import control_file as cf
@@ -3960,9 +3995,9 @@ def test_worker_account_pause_resume_write_control_and_plain_account_still_409(m
     assert cf.read_control(str(d))["paused"] is True
     for path in ("/api/control/pause", "/api/control/resume", "/api/control/close_all"):
         assert client.post(f"{path}?account={plain}").status_code == 409
-    # sem snapshot do martingale (m = null) o Controle rápido ainda aparece pro dono da conta com worker
+    # Controle rápido em toda conta com robô; observador só lê os parâmetros (botões fora por body.observer, 403 no servidor)
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
-    assert "if (!m) $('ctl-card').hidden = !accountHasBot() || observer;" in js
+    assert "$('ctl-card').hidden = !accountHasBot();" in js
 
 
 def test_worker_account_close_commands_wait_for_ack(monkeypatch, tmp_path):

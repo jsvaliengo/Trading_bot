@@ -312,7 +312,7 @@ def _check_and_auto_profile(store, account_id: int, result: Dict[str, Any]) -> N
         logger.info(f"🧰 Conta {account_id}: worker.enabled criado (chaves ok) — o supervisor sobe o worker pausado")
 
 
-def _process_scores() -> Dict[str, Any]:
+def process_scores() -> Dict[str, Any]:
     """Score das moedas de um bot DESTE processo com runner do martingale (dado público de mercado, igual pra toda
     conta): a mesma fonte da Planilha (data._pair_scores), inclusive quando o runner não montou o cache dele
     (start recusado, ex. banca zerada). Sem runner devolve vazio: a página Moedas lista sem a avaliação."""
@@ -336,7 +336,7 @@ def blocklist_payload(store, acc: Dict[str, Any]) -> Dict[str, Any]:
     quais o dono bloqueou. `avoided` = moedas que a estratégia já não opera (informativo): as
     vermelhas fixas e as da PAIR_BLACKLIST da plataforma, que por isso também não aparecem como opção. Moeda bloqueada
     que saiu do universo (volume caiu) continua na lista, pra poder ser liberada."""
-    sc = _process_scores()
+    sc = process_scores()
     blocked = store.account_blocked(acc["id"])
     coins = sorted(set(_process_universe()) | set(blocked))
     scores = {c: sc["scores"].get(c + "USDT") or {"color": "unknown"} for c in coins}

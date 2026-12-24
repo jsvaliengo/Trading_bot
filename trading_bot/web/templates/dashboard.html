@@ -239,7 +239,7 @@
         <!-- 1. O que se age: faixa com controle rápido e folga até o stop (lado a lado), depois as posições abertas na largura toda -->
         <div class="c12 ov-col ov-strip">
         <!-- 4b. Controle rápido: pausar/retomar, ciclos novos, parâmetros da faixa (só leitura) e Fechar tudo (ações existentes) -->
-        <section class="card c4 mg-only" id="ctl-card" aria-labelledby="ctl-h" hidden>
+        <section class="card c4" id="ctl-card" aria-labelledby="ctl-h" hidden>
             <header class="card-head"><h2 id="ctl-h">Controle rápido{{ info("Comandos do robô. Pausar: ele não abre operações novas, mas as posições abertas continuam. Retomar: volta a operar. Modo defensivo: mantém as posições e não começa rodadas novas. Fechar tudo encerra todas as posições pelo preço de mercado.") }}</h2></header>
             <div class="seg" role="group" aria-label="Entradas">
                 <button class="seg-b" id="ctl-pause" data-action="pause" type="button">Pausar</button>
@@ -343,7 +343,7 @@
         </section>
         <div class="c4 ov-col">
             <!-- 5c. Pulso: P&L por dia × par nos últimos 7 dias -->
-            <section class="card" id="pulse-card" aria-labelledby="pulse-h" hidden>
+            <section class="card mg-only" id="pulse-card" aria-labelledby="pulse-h" hidden>
                 <header class="card-head"><h2 id="pulse-h">Pulso{{ info("O resultado de cada par em cada um dos últimos 7 dias. Verde é ganho, vermelho é perda, e a cor mais forte indica valor maior.") }}</h2><span class="cs" id="pulse-cs">P&amp;L por dia e par</span></header>
                 <div class="pulse" id="pulse"></div>
             </section>

@@ -128,7 +128,7 @@ def sheet_coins(coins: Iterable[str], cfg=config) -> List[str]:
     return [c for c in coins if c + "USDT" not in blocked]
 
 
-_universe_cache: Dict[int, tuple] = {}   # id(exchange) -> (monotonic, bases)
+_universe_cache: Dict[int, tuple] = {}   # id(exchange) -> (monotonic, bases, exchange); a referência mantém o id válido
 
 
 def strategy_universe(exchange, cfg=config) -> List[str]:
@@ -159,7 +159,7 @@ def strategy_universe(exchange, cfg=config) -> List[str]:
             except Exception as exc:
                 logger.warning(f"⚠️ Universo de moedas indisponível ({exc}); usando as moedas da planilha")
             hit = (now, listed) if listed else (now - UNIVERSE_TTL_S + UNIVERSE_RETRY_S, [])
-            _universe_cache[id(exchange)] = hit
+            _universe_cache[id(exchange)] = (*hit, exchange)
         bases = sorted(set(hit[1]) or set(bases))
     missing = set(getattr(exchange, "missing_symbols", ()) or ())
     return [b for b in sheet_coins(bases, cfg) if b + "USDT" not in missing]
