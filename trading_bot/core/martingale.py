@@ -40,6 +40,7 @@ STALE_READ_GRACE_SECONDS = 30.0   # até aqui após um fill, leitura da exchange
 ZERO_EQUITY_LOG_SECONDS = 600.0   # equity 0 repetida (tick a cada ~2 s): 1 aviso por motivo, re-aviso a cada 10 min
 BASE_REJECT_LIMIT = 3             # bases rejeitadas seguidas (qualquer código) até tratar o par como indisponível
 ADD_RETRY_BACKOFF_S = 300.0       # adição de nível recusada pela exchange: espera antes de tentar de novo
+DRAIN_TEXT = "o que está aberto continua até o último degrau e fecha no alvo (moeda bloqueada só espera o alvo); nada novo é aberto nela"
 
 
 # ───────────────────────── matemática da escada (puras, testadas) ─────────────────────────
@@ -246,7 +247,7 @@ def set_pair_drain(bot: Any, symbol: str, on: bool, via: str) -> List[str]:
         bot.save_state()
     except Exception as exc:
         logger.warning(f"⚠️ Falha ao salvar estado após drain via {via}: {exc}")
-    runner._announce(f"{symbol} {'entrou na' if on else 'saiu da'} drenagem ({via})")
+    runner._announce(f"{symbol} entrou na drenagem ({via}): {DRAIN_TEXT}" if on else f"{symbol} saiu da drenagem ({via})")
     return sorted(runner.drain)
 
 
@@ -295,8 +296,8 @@ class MartingaleRunner:
         self._choice_at = -math.inf
         self._choice_store = None
         self._choice_warned = False
-        # env ∪ state (/drain) ∪ PAIR_BLACKLIST; não abre nem adiciona. Blacklist drena a perna aberta herdada
-        # do state/exchange em vez de fechá-la à força; zerada, o par sai e nunca volta (não é candidato).
+        # env ∪ state (/drain) ∪ PAIR_BLACKLIST; não abre base. A perna aberta segue até o alvo em vez de fechar à
+        # força: a drenada pelo operador continua adicionando, a da blacklist não (_can_add). Zerado, o par sai.
         self.drain: set = set(config.MARTINGALE_DRAIN_PAIRS or []) | set(config.PAIR_BLACKLIST or [])
         self.score_cache: Optional[PairScoreCache] = None             # dono do score (dashboard lê daqui)
         # freio de mercado (services/market_breaker.py): cada processo mede o BTC sozinho; ativo = sem base/par novo
@@ -315,10 +316,16 @@ class MartingaleRunner:
 
     @property
     def excluded(self) -> set:
-        """Pares fora de operação: drenagem do operador ∪ bloqueio do dono da conta. A regra é a mesma pros dois
-        (sem base, sem adição, nunca candidato, sai da vaga com as pernas zeradas); muda só quem decide e desfaz."""
+        """Pares fora de operação: drenagem do operador ∪ bloqueio do dono da conta. Pros dois: sem base, nunca
+        candidato, sai da vaga com as pernas zeradas. A diferença é a adição na perna aberta (_can_add)."""
         blocked = self.blocklist.get()
         return _ALL_SYMBOLS if self.blocklist.all else self.drain | blocked
+
+    def _can_add(self, symbol: str) -> bool:
+        """Perna aberta segue a escada? Drenagem do operador não impede: sem adição a média não acompanha o preço e a
+        perna não fecha nunca. Moeda bloqueada pelo dono ou na PAIR_BLACKLIST não adiciona, mesmo se também drenada."""
+        blocked = self.blocklist.get()
+        return not (self.blocklist.all or symbol in blocked or symbol in (config.PAIR_BLACKLIST or []))
 
     def snapshot(self) -> Dict[str, Any]:
         c = config
@@ -643,7 +650,7 @@ class MartingaleRunner:
             if self.bot.close_position(pos, f"Martingale TP nível {leg.level}"):
                 leg.reset()
             return
-        if (not self.bot.paused and plan.symbol not in self.excluded and leg.level < c.MARTINGALE_MAX_LEVELS
+        if (not self.bot.paused and self._can_add(plan.symbol) and leg.level < c.MARTINGALE_MAX_LEVELS
                 and time.time() - leg.last_add_ts >= c.MARTINGALE_MIN_ADD_INTERVAL_SECONDS
                 and time.monotonic() >= leg.add_retry_at
                 and add_triggered(price, leg.side, next_trigger(leg.last_fill, leg.side, c.MARTINGALE_STEP_PERCENT))):
@@ -803,6 +810,9 @@ class MartingaleRunner:
         bot, ex, c = self.bot, self.bot.exchange, config
         sym, side = plan.symbol, leg.side
         if sym in getattr(ex, "missing_symbols", ()):
+            if k > 0:   # perna aberta: sem adição, mas fica na escada (tirar o par a deixaria sem alvo)
+                leg.add_retry_at = time.monotonic() + ADD_RETRY_BACKOFF_S
+                return False
             # 40034 na margin-mode/alavancagem/ordem: o demo da Bitget não tem este contrato; sem isto
             # a vaga repetia a ordem a cada tick (AAVE/ARB, 04/12/26). _rebalance não o escolhe de novo.
             if self.pairs.pop(sym, None) is not None:

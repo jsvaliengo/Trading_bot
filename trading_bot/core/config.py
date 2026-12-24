@@ -269,7 +269,7 @@ class TradingConfig:
     # Pares desabilitados manualmente (não entram na seleção de moedas)
     DISABLED_PAIRS: List[str] = None  # Será definido no __post_init__
     # Blacklist da plataforma (todas as contas/workers): o par nunca é escolhido por score, auto-pairs, vaga
-    # livre nem planilha; perna aberta entra em drenagem (termina no TP, sem ciclo novo). /undrain recusa.
+    # livre nem planilha; perna aberta termina no TP, sem adição nem ciclo novo. /undrain recusa.
     # Default vazio (BCH saiu em 15/12/26; entrou em 07/12/26). Env TRADING_BOT_PAIR_BLACKLIST, lista separada por vírgula.
     PAIR_BLACKLIST: List[str] = None  # Será definido no __post_init__
     
@@ -411,8 +411,9 @@ class TradingConfig:
     # Só troca par com AMBAS as pernas zeradas; AUTO_PAIRS=false prende a moeda inicial escolhida no painel.
     MARTINGALE_AUTO_PAIRS: bool = _env_bool("TRADING_BOT_MARTINGALE_AUTO_PAIRS", True)
     MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES: int = _env_int("TRADING_BOT_MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES", 360)
-    # Drenagem: par listado não abre base nem adiciona; pernas abertas seguem até o TP (ou zero-a-zero) e não
-    # reabrem; zerado sai da vaga. Não conta pra vaga da planilha (o substituto entra na hora). Runtime: /drain.
+    # Drenagem: par listado não abre base; perna aberta continua a escada (até MAX_LEVELS) e sai no TP (ou zero-a-zero)
+    # sem reabrir; zerado sai da vaga. Não conta pra vaga da planilha: o substituto entra na hora e as duas exposições
+    # somam na mesma margem. Runtime: /drain.
     MARTINGALE_DRAIN_PAIRS: List[str] = None  # env TRADING_BOT_MARTINGALE_DRAIN_PAIRS, default vazio
     # Saída no zero-a-zero: par vermelho (cooldown vencido, candidato verde/amarelo disponível) com a soma do
     # P&L não realizado das pernas abertas ≥ RED_EXIT_MIN_PNL_USDT fecha as duas a mercado e cede a vaga no

@@ -1273,27 +1273,176 @@ def _drain_ada(monkeypatch):
     monkeypatch.setattr(config, "MARTINGALE_DRAIN_PAIRS", ["ADAUSDT"])
 
 
-def test_draining_pair_neither_adds_nor_reopens_but_still_takes_profit(monkeypatch):
+def _open_leg(ex, r, side, *, avg, last_fill, level=1, qty=0.1, sym="ADAUSDT"):
+    """Perna já aberta na exchange e no runner (escada em andamento, sem passar pelos ticks anteriores)."""
+    leg = r.pairs[sym].legs[side]
+    leg.level, leg.avg, leg.last_fill, leg.qty, leg.base = level, avg, last_fill, qty, 10.0
+    ex.positions.append({"symbol": sym, "side": side, "entry_price": avg, "quantity": qty, "unrealized_pnl": 0.0, "mark_price": ex.price})
+    return leg
+
+
+@pytest.fixture
+def _four_levels(monkeypatch):
+    monkeypatch.setattr(config, "MARTINGALE_MAX_LEVELS", 4)
+    monkeypatch.setattr(config, "MARTINGALE_AUTO_PAIRS", False)
+
+
+def _tick_at(ex, r, price, n=1):
+    ex.price = price
+    for _ in range(n):
+        r.tick()
+
+
+def test_draining_leg_keeps_its_ladder_to_the_cap_then_closes_at_target_and_never_reopens(_four_levels):
+    """Pedido do dono (24/12/26): sem as adições o preço médio não acompanha e a perna drenada não fecha nunca."""
     ex = _Ex(min_notional=1.0)
     bot, r = _runner(ex)
-    monkeypatch.setattr(config, "MARTINGALE_AUTO_PAIRS", False)
-    r.tick()
-    ex.price = 98.5
-    r.tick()
-    ex.price = 97.0
-    r.tick()                                                   # LONG nível 3
-    assert r.pairs["ADAUSDT"].legs["LONG"].level == 3
+    leg = _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0)
     r.drain.add("ADAUSDT")
-    n = len(ex.orders)
-    ex.price = 95.5
-    r.tick()                                                   # cruzou a próxima adição: nada
-    assert r.pairs["ADAUSDT"].legs["LONG"].level == 3 and len(ex.orders) == n
-    ex.price = 96.0                                            # SHORT (reaberta a 97 após TP) → TP em 96.03
-    r.tick()
-    assert ("ADAUSDT", "SHORT", "Martingale TP nível 1") in bot.closed
-    r.tick()                                                   # SHORT fechada não reabre
-    assert len(ex.orders) == n and r.pairs["ADAUSDT"].legs["SHORT"].level == 0
-    assert r.snapshot()["draining"] == ["ADAUSDT"]
+    for i, price in enumerate((101.5, 103.1, 104.7), start=2):
+        _tick_at(ex, r, price, n=3)                            # 1 ordem por degrau, por mais ticks que passem
+        assert (leg.level, len(ex.orders)) == (i, i - 1)
+    _tick_at(ex, r, 120.0, n=3)                                # teto da conta (4): não adiciona mais
+    assert leg.level == 4 and len(ex.orders) == 3
+    assert {(o["position_side"], o["side"]) for o in ex.orders} == {("SHORT", "SELL")}   # LONG zerada nunca abre
+    qty = [o["quantity"] * p for o, p in zip(ex.orders, (101.5, 103.1, 104.7))]
+    assert qty == pytest.approx([20.0, 40.0, 80.0], abs=1.1)   # multiplicador normal sobre a base da perna
+    assert leg.avg > 103.0                                     # a média andou: o alvo ficou perto do preço
+    _tick_at(ex, r, leg.avg * 0.99 - 0.01, n=4)
+    assert bot.closed == [("ADAUSDT", "SHORT", "Martingale TP nível 4")]
+    assert len(ex.orders) == 3 and "ADAUSDT" not in r.pairs    # não reabre e sai da vaga
+
+
+def test_draining_pair_with_both_sides_open_runs_each_ladder_until_it_closes(_four_levels):
+    ex = _Ex(min_notional=1.0, price=98.0)
+    bot, r = _runner(ex)
+    long_leg = _open_leg(ex, r, "LONG", avg=110.0, last_fill=100.0)
+    short_leg = _open_leg(ex, r, "SHORT", avg=90.0, last_fill=96.0)
+    r.drain.add("ADAUSDT")
+    _tick_at(ex, r, 98.0, n=3)                                 # além do degrau das duas
+    assert (long_leg.level, short_leg.level) == (2, 2) and len(ex.orders) == 2
+    _tick_at(ex, r, long_leg.avg * 1.01 + 0.01, n=3)           # LONG no alvo; SHORT adiciona no mesmo preço
+    assert [c[1] for c in bot.closed] == ["LONG"] and long_leg.level == 0 and short_leg.level == 3
+    assert [o["position_side"] for o in ex.orders] == ["LONG", "SHORT", "SHORT"]
+    _tick_at(ex, r, short_leg.avg * 0.99 - 0.01, n=3)
+    assert [c[1] for c in bot.closed] == ["LONG", "SHORT"] and "ADAUSDT" not in r.pairs and len(ex.orders) == 3
+
+
+def test_leg_drained_long_ago_adds_a_single_level_after_a_big_move(_four_levels):
+    """1º ciclo depois do deploy: preço 13% contra (8 degraus de 1,5%) = UMA ordem; o próximo degrau é medido dela."""
+    ex = _Ex(min_notional=1.0)
+    bot, r = _runner(ex)
+    leg = _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0)
+    r.drain.add("ADAUSDT")
+    _tick_at(ex, r, 113.0, n=10)
+    assert len(ex.orders) == 1 and (leg.level, leg.last_fill) == (2, 113.0)
+    _tick_at(ex, r, 114.6, n=10)                               # +1,4%: ainda não
+    assert len(ex.orders) == 1
+    _tick_at(ex, r, 114.7, n=10)                               # +1,5%: o próximo
+    assert len(ex.orders) == 2 and leg.level == 3
+
+
+def test_undrain_goes_back_to_normal_and_reopens_the_flat_side(_four_levels):
+    ex = _Ex(min_notional=1.0)
+    bot, r = _runner(ex)
+    bot.save_state = MagicMock()
+    leg = _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0)
+    mg.set_pair_drain(bot, "ADAUSDT", True, "dashboard")
+    _tick_at(ex, r, 101.5, n=2)
+    assert leg.level == 2 and [o["position_side"] for o in ex.orders] == ["SHORT"]
+    mg.set_pair_drain(bot, "ADAUSDT", False, "dashboard")
+    _tick_at(ex, r, 101.5, n=2)
+    assert [o["position_side"] for o in ex.orders] == ["SHORT", "LONG"] and r.snapshot()["draining"] == []
+
+
+@pytest.mark.parametrize("why", ["bloqueada", "todas", "blacklist"])
+def test_block_and_blacklist_win_over_drain_and_never_add(_four_levels, monkeypatch, why):
+    ex = _Ex(min_notional=1.0)
+    bot, r = _runner(ex)
+    leg = _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0)
+    r.drain.add("ADAUSDT")                                     # drenada pelo operador E fora por outro motivo
+    if why == "blacklist":
+        monkeypatch.setattr(config, "PAIR_BLACKLIST", ["ADAUSDT"])
+    else:
+        BLOCKED.update(coins=["ADA"] if why == "bloqueada" else [], all=why == "todas")
+        r.blocklist._read_at = -1e9
+    _tick_at(ex, r, 113.0, n=3)
+    assert ex.orders == [] and leg.level == 1
+    _tick_at(ex, r, 98.9, n=3)                                 # segue até o alvo, como sempre
+    assert [c[1] for c in bot.closed] == ["SHORT"] and ex.orders == []
+
+
+def test_drained_leg_obeys_pause_credit_and_brake_like_any_open_leg(_four_levels):
+    ex = _Ex(min_notional=1.0)
+    bot, r = _runner(ex)
+    leg = _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0)
+    r.drain.add("ADAUSDT")
+    bot.paused = True
+    _tick_at(ex, r, 101.5)
+    assert leg.level == 1                                      # pausado: nada
+    bot.paused, bot.allow_new_cycles = False, False            # sem crédito e com freio: só a base não abre
+    r.breaker.set_manual(True)
+    _tick_at(ex, r, 101.5)
+    assert leg.level == 2 and [o["position_side"] for o in ex.orders] == ["SHORT"]
+
+
+def test_drained_leg_refused_for_lack_of_margin_waits_and_keeps_its_target(_four_levels, caplog):
+    ex = _Ex(min_notional=1.0)
+    bot, r = _runner(ex)
+    leg = _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0)
+    r.drain.add("ADAUSDT")
+    ex.place_market_order = MagicMock(return_value=None)       # 40762 "The order amount exceeds the balance"
+    caplog.set_level("WARNING")
+    _tick_at(ex, r, 101.5, n=5)
+    assert ex.place_market_order.call_count == 1 and leg.level == 1
+    assert "adição nível 1 recusada — nova tentativa em 5 min" in caplog.text
+    _tick_at(ex, r, 98.9)
+    assert [c[1] for c in bot.closed] == ["SHORT"]
+
+
+def test_open_leg_of_symbol_marked_missing_is_not_dropped_by_an_add(_four_levels):
+    """40940/40034 numa adição marca o símbolo; a adição seguinte tirava o par da escada com a perna aberta (sem alvo)."""
+    ex = _Ex(min_notional=1.0)
+    bot, r = _runner(ex)
+    _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0)
+    r.drain.add("ADAUSDT")
+    ex.missing_symbols = {"ADAUSDT"}
+    _tick_at(ex, r, 101.5, n=2)
+    assert ex.orders == [] and "ADAUSDT" in r.pairs
+    _tick_at(ex, r, 98.9)
+    assert [c[1] for c in bot.closed] == ["SHORT"]
+
+
+@pytest.mark.parametrize("account_id", ["1", "3"])
+def test_drain_from_the_panel_adds_and_survives_restart_on_main_and_worker(_four_levels, monkeypatch, tmp_path, account_id):
+    """Conta 1 (rota direta) e worker (control.json) passam pelo mesmo runner; o restart lê a drenagem do bot_state."""
+    from trading_bot.core import control_file as cf
+    monkeypatch.setenv("TRADING_BOT_ACCOUNT_ID", account_id)
+    monkeypatch.setattr(config, "CONTROL_FILE_ENABLED", True)
+    monkeypatch.setattr(config, "RUNTIME_DIR", str(tmp_path))
+    ex = _Ex(min_notional=1.0)
+    bot, r = _runner(ex)
+    bot.kill_switch, bot._state_file_path = None, str(tmp_path / "bot_state.json")
+    leg = _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0)
+    if account_id == "1":
+        mg.set_pair_drain(bot, "ADAUSDT", True, "dashboard")
+    else:
+        cf.write_control(str(tmp_path), commands=[{"id": "d1", "cmd": "drain", "symbol": "ADAUSDT"}])
+        bot._apply_control_file()
+    assert r.drain == {"ADAUSDT"}
+    _tick_at(ex, r, 101.5, n=2)
+    assert leg.level == 2 and len(ex.orders) == 1
+
+    bot2 = _bot(ex)
+    r2 = bot2.martingale = mg.MartingaleRunner(bot2)
+    bot2.kill_switch, bot2._state_file_path = None, bot._state_file_path
+    assert r2.account_id == int(account_id) and bot2.load_state() is True and r2.start()
+    bot2.paused = False
+    assert r2.drain == {"ADAUSDT"}
+    _tick_at(ex, r2, 101.5, n=2)
+    assert len(ex.orders) == 1                                 # restart não repete o degrau nem abre a LONG
+    _tick_at(ex, r2, 103.1, n=2)
+    assert r2.pairs["ADAUSDT"].legs["SHORT"].level == 3 and [o["position_side"] for o in ex.orders] == ["SHORT"] * 2
 
 
 def test_draining_pair_frees_its_slot_immediately(_one_slot_auto, _drain_ada):

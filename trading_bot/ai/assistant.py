@@ -37,6 +37,7 @@ equity → "saldo da conta"; P&L → "resultado" ou "lucro ou prejuízo"; não r
 nível N do martingale → "o robô já fez N entradas nessa moeda e está esperando o preço voltar para fechar com lucro";
 TP → "meta de lucro"; LONG/SHORT → "aposta na alta/na baixa"; drawdown → "queda em relação ao melhor momento";
 taxas → "taxas cobradas pela corretora"; ciclo → "rodada"; crédito = pré-pago, 20% do lucro líquido de cada rodada positiva;
+drenar/drenando → "encerrar a moeda aos poucos: o que está aberto segue com novas entradas até o último degrau e fecha na meta de lucro; nada novo abre nela";
 faixa da estratégia → "a configuração para o tamanho atual da banca"."""
 
 SYSTEM_PROMPT = """Você é o assistente da conta {account_id} desta plataforma de trading automatizado, falando com o dono da conta.

@@ -348,7 +348,7 @@ por conta, perfil por conta, Socket.IO para workers, systemd no lugar do screen.
 | `TRADING_BOT_CREDITS_CHARGE_DEMO` | cobra crédito também em conta demo pelo `credit_pct` cadastrado (medir o uso); só ciclos fechados depois de ligar (marco `credits_since` no control.json) | `false` |
 | `TRADING_BOT_WORKER_SUPERVISOR` | thread do dashboard que liga/desliga o screen `bot-accN` conforme `worker.enabled` (§4) | `true` |
 | `TRADING_BOT_INCOME_LEDGER` | thread do dashboard que guarda o extrato da corretora e a PTAX do BCB no `platform.db` a cada 6 h (§10) | `true` |
-| `TRADING_BOT_PAIR_BLACKLIST` | blacklist de pares da plataforma (todas as contas/workers): nunca entra por score, auto-pairs, vaga livre nem planilha, não aparece no painel; perna já aberta drena até o TP (sem ciclo novo); `/undrain` recusa | `BCHUSDT` |
+| `TRADING_BOT_PAIR_BLACKLIST` | blacklist de pares da plataforma (todas as contas/workers): nunca entra por score, auto-pairs, vaga livre nem planilha, não aparece no painel; perna já aberta segue até o TP (sem adição nem ciclo novo); `/undrain` recusa | `BCHUSDT` |
 | `TRADING_BOT_MAX_WORKERS` | teto de workers por servidor; além dele a conta fica na fila ("servidor cheio") | `15` |
 
 Sem segredo nenhum, o seed cria a conta 1 **sem** as chaves e avisa no log (o bot continua usando o

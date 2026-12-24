@@ -974,14 +974,14 @@
         const atTop = (l) => l.max_levels > 0 && l.level >= l.max_levels, n0 = (v) => isNum(v) ? v : '—';
         const fill = (l) => l.max_levels > 0 && isNum(l.level) ? (l.level / l.max_levels * 100).toFixed(1) : 0;
         const draining = new Set(m.draining || []), blk = blockedCoins();
-        // par fora de operação: "bloqueada" = o dono tirou na página Moedas; "drenando" = o operador tirou (Drenar)
+        // par fora de operação: "bloqueada" = o dono tirou na página Moedas; "drenando" = o operador tirou (Drenar): o aberto segue a escada até o alvo
         const outBadge = (sym) => blk.has(coinBase(sym)) ? '<span class="badge warn">bloqueada</span>' : draining.has(sym) ? '<span class="badge warn">drenando</span>' : '';
         // Drenar/Manter (dono da conta): um botão por par, na primeira perna renderizada dele (moeda bloqueada na página Moedas não tem: desfaz-se lá)
         const canDrain = accountHasBot() && !observer, drainSeen = new Set();
         const drainBtn = (l) => {
             if (!canDrain || blk.has(coinBase(l.symbol)) || !(l.symbol in (m.pairs || {})) || drainSeen.has(l.symbol)) return '';
             drainSeen.add(l.symbol); const dr = draining.has(l.symbol);
-            return `<button type="button" class="btn btn-quiet btn-xs leg-drain" data-drain="${esc(l.symbol)}" data-on="${dr ? 0 : 1}" title="${dr ? 'Voltar a operar este par' : 'Não abrir entradas novas neste par; as pernas abertas seguem até o alvo'}">${dr ? 'Manter' : 'Drenar'}</button>`;
+            return `<button type="button" class="btn btn-quiet btn-xs leg-drain" data-drain="${esc(l.symbol)}" data-on="${dr ? 0 : 1}" title="${dr ? 'Voltar a operar este par' : 'Encerrar esta moeda aos poucos: o que está aberto continua até o último degrau e fecha no alvo; nada novo é aberto nela'}">${dr ? 'Manter' : 'Drenar'}</button>`;
         };
         const flagged = (m.legs || []).filter(l => isNum(l.quantity) && l.quantity > 0 && legFlag(l, s.last_balance));
         $('legs-flag').hidden = !flagged.length;
@@ -2499,7 +2499,7 @@
     $('mg-list').addEventListener('click', async (e) => {
         const btn = e.target.closest('[data-drain]'); if (!btn) return;
         const sym = btn.dataset.drain, on = btn.dataset.on === '1';
-        if (!confirm(on ? `Drenar ${coinBase(sym)}? O par não abre base nem adiciona nível; as pernas abertas seguem até o TP e a vaga é liberada.` : `Manter ${coinBase(sym)}? O par volta a operar normalmente.`)) return;
+        if (!confirm(on ? `Drenar ${coinBase(sym)}?\n\nO que já está aberto continua fazendo novas entradas do mesmo lado, até o último degrau, e fecha no alvo. Depois de fechar, nada novo é aberto nesta moeda.\n\nAtenção: o robô já pode começar outra moeda no lugar, e as duas usam o mesmo saldo.` : `Manter ${coinBase(sym)}? O par volta a operar normalmente.`)) return;
         btn.disabled = true;
         try { await apiPost('/api/control/drain', { symbol: sym, on }); reqRefresh(); }
         catch (err) { btn.disabled = false; const b = $('pause-banner'); b.textContent = 'Falha na drenagem: ' + err.message; b.className = 'banner bad'; b.hidden = false; }
