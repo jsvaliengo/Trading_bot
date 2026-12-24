@@ -457,9 +457,8 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
     @login_required
     def fills():
         from .fills import collect_fills, fills_csv
-        bot = account_bot()
+        bot, account_id = account_bot(), requested_account(auth.current_user())["id"]
         try:
-            account_id = int(request.args.get("account") or 0) or next(iter(app.config["BOTS"]))
             data, everything = collect_fills(bot, account_id, request.args)
         except ValueError as exc:
             return jsonify({"ok": False, "error": str(exc)}), 400
@@ -536,7 +535,12 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             stop_usd = runner.peak - runner.stop_floor()
         else:   # worker: a regra do perfil da conta, não a env deste processo
             stop = accounts.portfolio_stop(app.config["PLATFORM"], bot, {"summary": summary})
-            stop_usd = stop["limit_usd"] if stop else float(getattr(config, "MARTINGALE_STOP_LOSS_USDT", 0.0) or 0.0)
+            if stop:
+                stop_usd = stop["limit_usd"]
+            elif isinstance(bot, accounts.WorkerAccount):
+                stop_usd = 0.0   # worker sem pico gravado: stop desconhecido (a tela não mostra stop)
+            else:
+                stop_usd = float(getattr(config, "MARTINGALE_STOP_LOSS_USDT", 0.0) or 0.0)
         return jsonify({"ok": True, "stats": stats, **simulate(
             stats, capital, target_daily=num("target_daily", None), days_per_month=int(num("days", 30)),
             fx=fx, target_brl=num("target_brl", 6000.0), reserve_pct=num("reserve", 20.0), stop_usd=max(0.0, stop_usd),

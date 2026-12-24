@@ -17,17 +17,21 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..core.config import config
+from .accounts import WorkerAccount
 
 logger = logging.getLogger(__name__)
 
 TTL_S = 300.0
-_memo: Dict[Tuple[int, str], Tuple[float, Dict[str, Any]]] = {}  # (id(exchange), símbolo) → (monotonic, linha)
+# (id(exchange), símbolo) → (monotonic, linha, exchange); a referência mantém o id válido
+_memo: Dict[Tuple[int, str], Tuple[float, Dict[str, Any], Any]] = {}
 
 
 def active_symbols(bot) -> List[str]:
-    """Pares do set atual (TRADING_PAIRS/MARTINGALE_PAIRS) ∪ pares com posição aberta (known_positions)."""
+    """Pares do set atual (bot deste processo: TRADING_PAIRS/MARTINGALE_PAIRS; worker: os do state dele) ∪ pares com posição aberta."""
     syms = set()
-    if getattr(bot, "trade_store", None) is not None:  # config é do bot deste processo, não de conta de terceiro
+    if isinstance(bot, WorkerAccount):
+        syms.update(str(p).upper() for p in (bot._state.get("martingale_pairs") or []))
+    elif getattr(bot, "trade_store", None) is not None:  # config é do bot deste processo, não de conta de terceiro
         for key in ("TRADING_PAIRS", "MARTINGALE_PAIRS"):
             syms.update(str(p).upper() for p in (getattr(config, key, None) or []))
     for pk in (getattr(bot, "known_positions", {}) or {}).keys():
@@ -73,7 +77,7 @@ def build_fees(bot, symbols: Optional[List[str]] = None) -> Dict[str, Any]:
             if exchange is None:
                 raise RuntimeError("conta sem exchange")
             row = _fetch(exchange, sym)
-            _memo[key] = (now, row)
+            _memo[key] = (now, row, exchange)
         except Exception as exc:
             logger.warning(f"Taxas de {sym} indisponíveis: {exc}")
             stale = True
