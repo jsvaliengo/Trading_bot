@@ -21,6 +21,7 @@ from requests.exceptions import RequestException
 
 from ..core.config import exchange_badge, exchange_label
 from ..core.equity import effective_equity
+from ..core.martingale import DRAIN_TEXT
 
 logger = logging.getLogger(__name__)
 
@@ -2019,7 +2020,7 @@ class TelegramCommandHandler:
         self.send_message(f"{prefix}{message}")
 
     def cmd_drain(self, args: list, undrain: bool = False):
-        """/drain [PAR] lista/entra na drenagem do martingale (sem base nem adição; zerado sai da vaga);
+        """/drain [PAR] lista/entra na drenagem do martingale (sem base nova; perna aberta segue a escada e fecha no alvo);
         /undrain PAR tira. Persistido no bot_state (a env MARTINGALE_DRAIN_PAIRS volta no restart)."""
         runner = getattr(self.bot, "martingale", None) if self.bot is not None else None
         if runner is None:
@@ -2032,7 +2033,8 @@ class TelegramCommandHandler:
         if sym:
             (runner.drain.discard if undrain else runner.drain.add)(sym)
             self._persist_runtime_state()
-        self.send_message(f"🚰 <b>Drenando</b>: {', '.join(sorted(runner.drain)) or 'nenhum par'}")
+        self.send_message(f"🚰 <b>Drenando</b>: {', '.join(sorted(runner.drain)) or 'nenhum par'}"
+                          + (f"\n{sym}: {DRAIN_TEXT}." if sym and not undrain else ""))
 
     def cmd_close_all(self, args: list):
         """Fecha todas as posições."""
@@ -2275,7 +2277,7 @@ class TelegramCommandHandler:
 /strategy disable &lt;nome&gt; - Desativar
 
 <b>⚡ AÇÕES:</b>
-/drain [PAR] - Martingale: lista/drena par (sem novas ordens; sai da vaga ao zerar); /undrain PAR
+/drain [PAR] - Martingale: lista/drena par (o aberto segue até o último degrau e fecha no alvo, sem reabrir; outra só entra depois); /undrain PAR
 /closeall - Fechar todas posições
 /closeall confirm - Confirmar (bloqueado em drawdown profundo)
 /closeall eu_sei_o_risco - Forçar fechamento em drawdown

@@ -208,6 +208,18 @@ def test_rejected_order_returns_none(conn):
     assert conn.place_market_order(symbol="ADAUSDT", side="BUY", position_side="LONG", quantity=34) is None
 
 
+def test_margin_rejection_code_reaches_the_runner_and_clears_on_success(conn):
+    """A OKX responde code=1 e o motivo no sCode: sem ele a falta de margem parecia rejeição genérica."""
+    from trading_bot.core.martingale import is_margin_error
+    order = dict(symbol="ADAUSDT", side="BUY", position_side="LONG", quantity=34)
+    _order_routes(conn, s_code="51008")
+    assert conn.place_market_order(**order) is None and is_margin_error(conn.last_order_error)
+    _order_routes(conn, s_code="51121")
+    assert conn.place_market_order(**order) is None and not is_margin_error(conn.last_order_error)
+    _order_routes(conn)
+    assert conn.place_market_order(**order) and conn.last_order_error is None
+
+
 def test_qty_below_min_size_is_bumped_to_min_not_dropped(conn):
     _order_routes(conn, acc_fill="0.1")
     conn.place_market_order(symbol="ADAUSDT", side="BUY", position_side="LONG", quantity=9.6)  # preço subiu após o start
