@@ -2277,7 +2277,7 @@ class TelegramCommandHandler:
 /strategy disable &lt;nome&gt; - Desativar
 
 <b>⚡ AÇÕES:</b>
-/drain [PAR] - Martingale: lista/drena par (o aberto segue até o último degrau e fecha no alvo; nada novo abre); /undrain PAR
+/drain [PAR] - Martingale: lista/drena par (o aberto segue até o último degrau e fecha no alvo, sem reabrir; outra só entra depois); /undrain PAR
 /closeall - Fechar todas posições
 /closeall confirm - Confirmar (bloqueado em drawdown profundo)
 /closeall eu_sei_o_risco - Forçar fechamento em drawdown

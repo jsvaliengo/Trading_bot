@@ -1443,20 +1443,114 @@ def test_drain_from_the_panel_adds_and_survives_restart_on_main_and_worker(_four
     assert len(ex.orders) == 1                                 # restart não repete o degrau nem abre a LONG
     _tick_at(ex, r2, 103.1, n=2)
     assert r2.pairs["ADAUSDT"].legs["SHORT"].level == 3 and [o["position_side"] for o in ex.orders] == ["SHORT"] * 2
+    monkeypatch.setattr(config, "MARTINGALE_AUTO_PAIRS", True)
+    ex.balance = r2.peak = 100.0                               # 1 vaga: a drenada a segura também depois do restart
+    _scored(r2, BNB="green", ADA="green")
+    _tick_at(ex, r2, 103.1, n=3)
+    assert list(r2.pairs) == ["ADAUSDT"]
 
 
-def test_draining_pair_frees_its_slot_immediately(_one_slot_auto, _drain_ada):
-    ex = _Ex(balance=300.0, min_notional=1.0)                  # faixa 300 → 2 vagas
-    bot, r = _runner(ex, pairs=("ADAUSDT", "TRXUSDT"))
-    r.drain = set(config.MARTINGALE_DRAIN_PAIRS)
-    r.pairs["ADAUSDT"].legs["LONG"].level = 2                  # ADA com perna aberta
-    ex.positions = [{"symbol": "ADAUSDT", "side": "LONG", "entry_price": 100.0, "quantity": 1.0, "unrealized_pnl": -0.2, "mark_price": 100.0}]
+def _adopt(r, *syms):
+    for sym in syms:
+        r._add_pair(sym, r.bot.exchange.get_symbol_info(sym), since=0.0)
+
+
+def test_draining_pair_holds_its_slot_until_it_closes_then_the_next_enters(_one_slot_auto):
+    """Decisão do dono (24/12/26): a drenada segura a vaga; a substituta só entra quando ela fechar."""
+    ex = _Ex(balance=100.0, min_notional=0.5)                  # 1 vaga
+    bot, r = _runner(ex)
+    _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0)
+    r.drain.add("ADAUSDT")
     _scored(r, BNB="green", TRX="green", ADA="green")
-    r.tick()
-    assert list(r.pairs) == ["ADAUSDT", "TRXUSDT", "BNBUSDT"]  # BNB entra com ADA ainda aberta
-    assert {o["symbol"] for o in ex.orders} == {"TRXUSDT", "BNBUSDT"}
-    r.tick()
-    assert "ADAUSDT" in r.pairs and len(r.pairs) == 3          # vaga não é duplicada
+    _tick_at(ex, r, 100.0, n=5)
+    assert list(r.pairs) == ["ADAUSDT"] and ex.orders == []    # vaga presa: BNB espera
+    _tick_at(ex, r, 98.9, n=2)                                 # alvo → no tick seguinte a vaga libera e BNB entra
+    assert bot.closed == [("ADAUSDT", "SHORT", "Martingale TP nível 1")]
+    assert list(r.pairs) == ["BNBUSDT"] and {o["symbol"] for o in ex.orders} == {"BNBUSDT"}
+
+
+def test_more_pairs_than_slots_keeps_everything_and_only_blocks_new_ones(_one_slot_auto):
+    """1º ciclo depois do deploy: BNB entrou no lugar de ADA e TRX (regra antiga). Ninguém sai; BNB segue ciclando,
+    mesmo vermelho, e par novo só entra quando couber."""
+    ex = _Ex(balance=100.0, min_notional=0.5)                  # 1 vaga
+    bot, r = _runner(ex, pairs=("BNBUSDT", "ADAUSDT", "TRXUSDT"))
+    _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0)
+    _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0, sym="TRXUSDT")
+    r.drain |= {"ADAUSDT", "TRXUSDT"}
+    _scored(r, XRP="green", BNB="red", ADA="green", TRX="green")
+    _tick_at(ex, r, 100.0, n=3)
+    assert set(r.pairs) == {"BNBUSDT", "ADAUSDT", "TRXUSDT"} and bot.closed == []
+    assert [o["symbol"] for o in ex.orders] == ["BNBUSDT"] * 2
+    ex.positions = [p for p in ex.positions if p["symbol"] != "BNBUSDT"]   # BNB zerou: reabre nela mesma
+    _tick_at(ex, r, 100.0, n=2)
+    assert [o["symbol"] for o in ex.orders] == ["BNBUSDT"] * 4 and "XRPUSDT" not in r.pairs
+    ex.positions = [p for p in ex.positions if p["symbol"] == "BNBUSDT"]   # as drenadas fecharam: 1 par em 1 vaga
+    _scored(r, XRP="green", BNB="green")
+    _tick_at(ex, r, 100.0, n=3)
+    assert list(r.pairs) == ["BNBUSDT"]
+
+
+def test_undrain_does_not_duplicate_the_slot(_one_slot_auto):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _runner(ex)
+    _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0)
+    _scored(r, BNB="green", ADA="green")
+    r.drain.add("ADAUSDT")
+    _tick_at(ex, r, 100.0, n=2)
+    r.drain.discard("ADAUSDT")
+    _tick_at(ex, r, 100.0, n=3)
+    assert list(r.pairs) == ["ADAUSDT"] and [o["position_side"] for o in ex.orders] == ["LONG"]   # voltou a abrir os dois lados
+
+
+def test_sheet_band_change_counts_the_draining_pair(_one_slot_auto):
+    ex = _Ex(balance=300.0, min_notional=0.5)                  # faixa 300: 2 vagas
+    bot, r = _runner(ex)
+    _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0)
+    r.drain.add("ADAUSDT")
+    _scored(r, BNB="green", TRX="green", ADA="green")
+    _tick_at(ex, r, 100.0, n=3)
+    assert list(r.pairs) == ["ADAUSDT", "BNBUSDT"]             # subiu pra 2: ADA presa + 1 novo, não 2
+    ex.balance = r.peak = 100.0                                # caiu pra 1 vaga
+    ex.positions = [p for p in ex.positions if p["symbol"] == "ADAUSDT"]
+    _tick_at(ex, r, 100.0, n=3)
+    assert list(r.pairs) == ["ADAUSDT", "BNBUSDT"]             # nada é retirado por causa da drenada
+
+
+@pytest.mark.parametrize("why", ["bloqueada", "blacklist"])
+def test_blocked_or_blacklisted_open_leg_still_frees_the_slot_even_if_drained(_one_slot_auto, monkeypatch, why):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _runner(ex)
+    _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0)
+    r.drain.add("ADAUSDT")
+    if why == "blacklist":
+        monkeypatch.setattr(config, "PAIR_BLACKLIST", ["ADAUSDT"])
+    else:
+        BLOCKED["coins"] = ["ADA"]
+        r.blocklist._read_at = -1e9
+    _scored(r, BNB="green", ADA="green")
+    _tick_at(ex, r, 100.0, n=2)
+    assert list(r.pairs) == ["ADAUSDT", "BNBUSDT"]
+
+
+@pytest.mark.parametrize("extra", [False, True])
+def test_red_draining_pair_still_leaves_at_breakeven_with_the_slot_held(_one_slot_auto, extra):
+    """A saída no zero-a-zero só espia a candidata: dispara com a vaga presa (e com pares em excesso) e o lugar é reocupado
+    uma vez só, no mesmo tick, se couber."""
+    ex = _Ex(balance=100.0, min_notional=0.5)                  # 1 vaga
+    bot, r = _runner(ex)
+    _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0)
+    if extra:
+        _adopt(r, "TRXUSDT")
+        _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0, sym="TRXUSDT")
+    r.drain.add("ADAUSDT")
+    _scored(r, BNB="green", TRX="green", ADA="red")
+    ex.positions[0]["unrealized_pnl"] = -0.5
+    _tick_at(ex, r, 100.0)
+    assert bot.closed == []
+    ex.positions[0]["unrealized_pnl"] = 0.01
+    _tick_at(ex, r, 100.0, n=2)
+    assert bot.closed == [("ADAUSDT", "SHORT", "Martingale: par vermelho saindo no zero-a-zero")]
+    assert list(r.pairs) == (["TRXUSDT"] if extra else ["BNBUSDT"])
 
 
 def test_draining_pair_is_removed_once_flat_and_never_re_added(_one_slot_auto, _drain_ada, caplog):

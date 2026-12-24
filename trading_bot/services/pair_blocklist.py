@@ -4,7 +4,7 @@ Moedas que o dono da conta tirou do robô (página Moedas do painel; docs/MARTIN
 
 A lista é POR CONTA e só de exclusão: o ranking continua escolhendo, mas pula as bloqueadas. Vive em
 `accounts.blocked_coins` no platform.db (bases da planilha, ex. "ADA,BNB") e o runner do martingale a
-relê a cada 30 s. Moeda bloqueada não abre base, não adiciona nível (a drenada pelo operador adiciona), nunca é
+relê a cada 30 s. Moeda bloqueada não abre base, não adiciona nível nem segura vaga (a drenada pelo operador, sim), nunca é
 candidata e sai da vaga quando as pernas zeram; decidida pelo cliente e desfeita por ele.
 `accounts.blocked_all` = "bloquear todas, inclusive as novas": ligada, TODA moeda conta como bloqueada, até a que
 entrar no universo depois de salvar (a lista explícita fica guardada, mas não decide nada).

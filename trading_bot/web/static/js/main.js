@@ -974,12 +974,13 @@
         const draining = new Set(m.draining || []), blk = blockedCoins();
         // par fora de operação: "bloqueada" = o dono tirou na página Moedas; "drenando" = o operador tirou (Drenar): o aberto segue a escada até o alvo
         const outBadge = (sym) => blk.has(coinBase(sym)) ? '<span class="badge warn">bloqueada</span>' : draining.has(sym) ? '<span class="badge warn">drenando</span>' : '';
+        const waitTxt = (sym) => blk.has(coinBase(sym)) || draining.has(sym) ? 'não abre mais' : 'aguardando entrada';   // lado zerado
         // Drenar/Manter (dono da conta): um botão por par, na primeira perna renderizada dele (moeda bloqueada na página Moedas não tem: desfaz-se lá)
         const canDrain = accountHasBot() && !observer, drainSeen = new Set();
         const drainBtn = (l) => {
             if (!canDrain || blk.has(coinBase(l.symbol)) || !(l.symbol in (m.pairs || {})) || drainSeen.has(l.symbol)) return '';
             drainSeen.add(l.symbol); const dr = draining.has(l.symbol);
-            return `<button type="button" class="btn btn-quiet btn-xs leg-drain" data-drain="${esc(l.symbol)}" data-on="${dr ? 0 : 1}" title="${dr ? 'Voltar a operar este par' : 'Encerrar esta moeda aos poucos: o que está aberto continua até o último degrau e fecha no alvo; nada novo é aberto nela'}">${dr ? 'Manter' : 'Drenar'}</button>`;
+            return `<button type="button" class="btn btn-quiet btn-xs leg-drain" data-drain="${esc(l.symbol)}" data-on="${dr ? 0 : 1}" title="${dr ? 'Voltar a operar este par' : 'Encerrar esta moeda aos poucos: o que está aberto continua até o último degrau e fecha no alvo, sem reabrir. Outra moeda só entra quando esta fechar'}">${dr ? 'Manter' : 'Drenar'}</button>`;
         };
         const flagged = (m.legs || []).filter(l => isNum(l.quantity) && l.quantity > 0 && legFlag(l, s.last_balance));
         $('legs-flag').hidden = !flagged.length;
@@ -1004,7 +1005,7 @@
         const card = (l, toggle) => {
             const pos = posOf(l), long = l.side === 'LONG';
             if (!pos) return `<article class="leg wait">${head(l, null, '', false)}
-                <p class="leg-wait">Aguardando entrada<small>${atTop(l) ? 'teto da escada' : `Próx. Adição @ ${away(l.next_add_price, l.next_add_pct)}`} · Alvo @ ${away(l.tp_price, l.tp_pct)}</small></p>
+                <p class="leg-wait">${waitTxt(l.symbol).replace(/^./, (c) => c.toUpperCase())}<small>${atTop(l) ? 'teto da escada' : `Próx. Adição @ ${away(l.next_add_price, l.next_add_pct)}`} · Alvo @ ${away(l.tp_price, l.tp_pct)}</small></p>
             </article>`;
             const age = pos.entry_time ? (Date.now() - new Date(pos.entry_time).getTime()) / 36e5 : null, flag = legFlag(l, s.last_balance);
             const ladder = `<div class="leg-ladder"><span>Escada <b>${n0(l.level)} de ${n0(l.max_levels)}</b> ordens</span><div class="meter"><i style="width:${fill(l)}%"></i></div><span>${atTop(l) ? 'teto' : `Próx. Degrau @ ${away(l.next_add_price, l.next_add_pct)}`}</span></div>`;
@@ -1049,7 +1050,7 @@
                 const live = ls.filter(l => posOf(l)); live.forEach(l => { tot[l.side] += pnl(l); });
                 const net = live.length ? sum(live.map(pnl)) : null, flags = live.map(l => legFlag(l, s.last_balance));
                 const worst = flags.includes('bad') ? 'bad' : flags.includes('warn') ? 'warn' : '', on = sym === orbSel;
-                const say = `${coinBase(sym)}: ${isNum(net) ? fmt.money(net, { signed: true }) : 'aguardando entrada'}; LONG degrau ${L ? n0(L.level) : 0}, SHORT degrau ${S ? n0(S.level) : 0}${worst ? `; ${worst === 'bad' ? 'risco' : 'atenção'}` : ''}`;
+                const say = `${coinBase(sym)}: ${isNum(net) ? fmt.money(net, { signed: true }) : waitTxt(sym)}; LONG degrau ${L ? n0(L.level) : 0}, SHORT degrau ${S ? n0(S.level) : 0}${worst ? `; ${worst === 'bad' ? 'risco' : 'atenção'}` : ''}`;
                 return `<button type="button" class="orb${on ? ' sel' : ''}${worst ? ` flag-${worst}` : ''}" data-orb="${esc(sym)}" aria-pressed="${on}" aria-label="${esc(say)}">${ring(L, S)}
                     <span class="oc"><b>${esc(coinBase(sym))}</b><span class="${cls(net)}">${isNum(net) ? fmt.money(net, { signed: true }) : '—'}</span></span>
                     <span class="ol"><span>L ${pnlOf(L)}</span><span>S ${pnlOf(S)}</span></span>${worst ? `<span class="badge leg-flag ${worst}">${worst === 'bad' ? 'risco' : 'atenção'}</span>` : ''}${outBadge(sym)}</button>`;
@@ -1063,7 +1064,7 @@
                 const pa = (v, txt) => pos && isNum(v) ? `<span class="pa ${cls(v)}">${fmt.money(v, { signed: true })} ${txt}</span>` : '';
                 const nx = atTop(l) ? '<span class="dim">teto da escada</span>' : `${fmt.price(l.next_add_price)} ${pctS(l.next_add_pct)}${pa(l.next_add_pnl_usd, 'se chegar')}`;
                 return `<div class="orb-leg ${long ? 'long' : 'short'}${flag ? ` flag-${flag}` : ''}">
-                    <div class="lh"><span class="tag">${long ? 'Long' : 'Short'}</span>${pos ? `<b class="${cls(pnl(l))}">${fmt.money(pnl(l), { signed: true })}</b>` : '<small class="dim">aguardando entrada</small>'}${flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}${isNum(l.level) ? `: ${l.level}ª entrada` : ''}</span>` : ''}<span class="stp">Degrau ${n0(l.level)} de ${n0(l.max_levels)}</span></div>
+                    <div class="lh"><span class="tag">${long ? 'Long' : 'Short'}</span>${pos ? `<b class="${cls(pnl(l))}">${fmt.money(pnl(l), { signed: true })}</b>` : `<small class="dim">${waitTxt(l.symbol)}</small>`}${flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}${isNum(l.level) ? `: ${l.level}ª entrada` : ''}</span>` : ''}<span class="stp">Degrau ${n0(l.level)} de ${n0(l.max_levels)}</span></div>
                     <div class="lb" role="img" aria-label="Escada ${n0(l.level)} de ${n0(l.max_levels)}"><i style="width:${fill(l)}%"></i></div>
                     <dl><div><dt>Próx. degrau</dt><dd>${nx}</dd></div><div><dt>Alvo</dt><dd>${fmt.price(l.tp_price)} ${pctS(l.tp_pct)}${pa(l.tp_pnl_usd, 'no alvo')}</dd></div>${pos && isNum(pos.leverage) ? `<div><dt>Alavancagem</dt><dd>${pos.leverage}×</dd></div>` : ''}</dl>
                     ${pos && accountHasBot() ? `<div class="la">${closeCell(pos)}</div>` : ''}</div>`;
@@ -1082,7 +1083,7 @@
             const pos = posOf(l), flag = pos ? legFlag(l, s.last_balance) : '', k = legKey(l), open = legsMode === 'detailed' || legOpen === k;
             const nx = atTop(l) ? '<span class="dim">teto</span>' : `${fmt.price(l.next_add_price)}${pctS(l.next_add_pct)}`, tp = `${fmt.price(l.tp_price)}${pctS(l.tp_pct)}`;
             const fl = flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}</span>` : '';
-            if (!pos) return cells(drainBtn(l), nx, tp, `<span class="bk-wait">${lad(l, '')}</span>`, '<small class="dim">aguardando entrada</small>', '');
+            if (!pos) return cells(drainBtn(l), nx, tp, `<span class="bk-wait">${lad(l, '')}</span>`, `<small class="dim">${waitTxt(l.symbol)}</small>`, '');
             return cells(`${drainBtn(l)}${closeCell(pos)}`, nx, tp,
                 `<div class="leg-row" role="button" tabindex="0" aria-expanded="${open}" data-leg="${esc(k)}" title="${open ? 'Recolher' : 'Ver régua e detalhes de'} ${esc(coinBase(l.symbol))} ${esc(l.side)}" aria-label="${esc(coinBase(l.symbol))} ${esc(l.side)}: escada ${n0(l.level)} de ${n0(l.max_levels)}">${lad(l, flag)}</div>`,
                 `<b class="${cls(l.unrealized_pnl_usd)}">${fmt.money(l.unrealized_pnl_usd, { signed: true })}</b>${fl}`, k);
@@ -2497,7 +2498,7 @@
     $('mg-list').addEventListener('click', async (e) => {
         const btn = e.target.closest('[data-drain]'); if (!btn) return;
         const sym = btn.dataset.drain, on = btn.dataset.on === '1';
-        if (!confirm(on ? `Drenar ${coinBase(sym)}?\n\nO que já está aberto continua fazendo novas entradas do mesmo lado, até o último degrau, e fecha no alvo. Depois de fechar, nada novo é aberto nesta moeda.\n\nAtenção: o robô já pode começar outra moeda no lugar, e as duas usam o mesmo saldo.` : `Manter ${coinBase(sym)}? O par volta a operar normalmente.`)) return;
+        if (!confirm(on ? `Drenar ${coinBase(sym)}?\n\nEla continua fazendo os próximos degraus do lado que já está aberto, até o limite da conta, e fecha no alvo. Depois de fechar, não abre de novo.\n\nOutra moeda só entra no lugar quando esta fechar.` : `Manter ${coinBase(sym)}? O par volta a operar normalmente.`)) return;
         btn.disabled = true;
         try { await apiPost('/api/control/drain', { symbol: sym, on }); reqRefresh(); }
         catch (err) { btn.disabled = false; const b = $('pause-banner'); b.textContent = 'Falha na drenagem: ' + err.message; b.className = 'banner bad'; b.hidden = false; }

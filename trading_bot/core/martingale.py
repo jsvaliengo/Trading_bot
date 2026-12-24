@@ -41,7 +41,7 @@ STALE_READ_GRACE_SECONDS = 30.0   # até aqui após um fill, leitura da exchange
 ZERO_EQUITY_LOG_SECONDS = 600.0   # equity 0 repetida (tick a cada ~2 s): 1 aviso por motivo, re-aviso a cada 10 min
 BASE_REJECT_LIMIT = 3             # bases rejeitadas seguidas (qualquer código) até tratar o par como indisponível
 ADD_RETRY_BACKOFF_S = 300.0       # adição de nível recusada pela exchange: espera antes de tentar de novo
-DRAIN_TEXT = "o que está aberto continua até o último degrau e fecha no alvo (moeda bloqueada só espera o alvo); nada novo é aberto nela"
+DRAIN_TEXT = "o que está aberto continua até o último degrau e fecha no alvo (moeda bloqueada só espera o alvo), sem reabrir; outra moeda só entra quando ela fechar"
 BASE_RETRY_BACKOFF_S = 300.0      # base recusada por falta de margem, ou com a outra perna aberta: idem
 # Falta de margem/saldo por corretora: Bitget 40762/43012/40754, OKX 51008/51127/51131, Binance -2018/-2019
 MARGIN_ERROR_CODES = {"40762", "43012", "40754", "51008", "51127", "51131", "-2018", "-2019"}
@@ -684,7 +684,10 @@ class MartingaleRunner:
         if not scores:
             return
         out = self.excluded                                                # drenando ou bloqueado pelo dono: uma leitura por passada
-        active = lambda: sum(s not in out for s in self.pairs)             # noqa: E731  fora de operação não ocupa vaga
+        normal = lambda: sum(s not in out for s in self.pairs)             # noqa: E731  em operação
+        # a drenada pelo operador segura a vaga até zerar (a perna segue até o último degrau: a substituta somaria na
+        # mesma margem); bloqueada e blacklist não ocupam. Pode passar de `slots`: ninguém sai, só não entra par novo.
+        active = lambda: sum(self._can_add(s) for s in self.pairs)         # noqa: E731
         row = sheet_row_index(equity)
         slots = COINTECH2U_SHEET[row][8] if row is not None else active()
         busy = {k.rsplit("_", 1)[0] for k in by_key}                      # símbolo com posição na exchange
@@ -701,11 +704,13 @@ class MartingaleRunner:
                        and all(leg.level == 0 for leg in p.legs.values())),
                       key=lambda s: -pos.get(s, len(order)))  # pior 1º
         for sym in flat:
-            if active() <= slots:
+            if normal() <= slots:
                 break
             del self.pairs[sym]
             self._announce(f"soltando vaga de {sym} (faixa da planilha pede {slots} moeda(s))")
         for sym in flat:
+            if active() > slots:   # drenadas em excesso: trocar traria par novo sem caber
+                break
             if sym not in self.pairs or color(sym) != "red" or now - self.pairs[sym].since < c.MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES * 60:
                 continue
             new = self._take(candidates, now)
@@ -720,6 +725,8 @@ class MartingaleRunner:
             # leitura; o candidato é só espiado até o fechamento confirmar.
             for sym in sorted((s for s in self.pairs if s in busy), key=lambda s: -pos.get(s, len(order))):
                 if color(sym) != "red" or now - self.pairs[sym].since < c.MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES * 60:
+                    continue
+                if sym not in out and active() > slots:   # idem; a drenada vermelha sai mesmo assim e libera a vaga
                     continue
                 open_legs = [by_key[k] for k in (f"{sym}_{side}" for side in SIDES) if k in by_key]
                 pnl = sum(float(p.get("unrealized_pnl") or 0) for p in open_legs)
@@ -738,7 +745,7 @@ class MartingaleRunner:
                     self.pairs[sym].legs[p["side"]].reset()
                 else:
                     del self.pairs[sym]
-                    if sym in out:               # a vaga já foi reocupada quando saiu de operação
+                    if sym in out:               # a vaga livre abaixo a reocupa, se couber
                         continue
                     new = self._take(candidates, now)
                     if new is not None:
