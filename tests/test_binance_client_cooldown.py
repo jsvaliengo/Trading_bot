@@ -241,3 +241,12 @@ def test_transient_cooldown_duration_differs_from_structural():
     # -2027 → structural
     duration_structural = client._set_symbol_cooldown("ESPUSDT", -2027, "max position")
     assert duration_structural == 1800
+
+
+def test_margin_rejection_is_exposed_to_the_martingale_runner():
+    from trading_bot.core.martingale import is_margin_error
+    client = _make_client()
+    client.get_symbol_info = MagicMock(return_value={"quantityPrecision": 3})
+    client._api_call = MagicMock(side_effect=_FakeApiError(-2019, "Margin is insufficient."))
+    assert client.place_market_order("ADAUSDT", "BUY", "LONG", 10) is None
+    assert is_margin_error(client.last_order_error) and not client.is_symbol_on_cooldown("ADAUSDT")

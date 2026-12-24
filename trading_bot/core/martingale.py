@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
@@ -41,6 +42,10 @@ ZERO_EQUITY_LOG_SECONDS = 600.0   # equity 0 repetida (tick a cada ~2 s): 1 avis
 BASE_REJECT_LIMIT = 3             # bases rejeitadas seguidas (qualquer código) até tratar o par como indisponível
 ADD_RETRY_BACKOFF_S = 300.0       # adição de nível recusada pela exchange: espera antes de tentar de novo
 DRAIN_TEXT = "o que está aberto continua até o último degrau e fecha no alvo (moeda bloqueada só espera o alvo); nada novo é aberto nela"
+BASE_RETRY_BACKOFF_S = 300.0      # base recusada por falta de margem, ou com a outra perna aberta: idem
+# Falta de margem/saldo por corretora: Bitget 40762/43012/40754, OKX 51008/51127/51131, Binance -2018/-2019
+MARGIN_ERROR_CODES = {"40762", "43012", "40754", "51008", "51127", "51131", "-2018", "-2019"}
+_MARGIN_ERROR_TEXT = re.compile(r"insufficient\b.*\b(balance|margin|fund)|(margin|balance)\b.*\binsufficient|exceeds the balance", re.I)
 
 
 # ───────────────────────── matemática da escada (puras, testadas) ─────────────────────────
@@ -140,6 +145,11 @@ def portfolio_stop_floor(peak: float, stop_pct: float, stop_usdt: float = 0.0) -
 
 def portfolio_stop_hit(equity: float, peak: float, stop_pct: float, stop_usdt: float = 0.0) -> bool:
     return peak > 0 and equity <= portfolio_stop_floor(peak, stop_pct, stop_usdt)
+
+
+def is_margin_error(err: Optional[Exception]) -> bool:
+    """A exchange recusou a ordem por falta de margem (condição da conta, não do símbolo)?"""
+    return err is not None and (str(getattr(err, "code", "")) in MARGIN_ERROR_CODES or bool(_MARGIN_ERROR_TEXT.search(str(err))))
 
 
 def _platform_store():
@@ -313,6 +323,8 @@ class MartingaleRunner:
         self._no_credit_logged: set = set()   # pares já avisados de "sem crédito" (1 log por par até liberar)
         self._saved_legs: Optional[Dict[str, Any]] = None   # pernas no último save (_save_if_moved)
         self._base_rejects: Dict[str, int] = {}   # rejeições seguidas da ordem base por par (zera ao abrir)
+        self._base_retry_at: Dict[str, float] = {}   # par → monotonic até o qual a base não é retentada
+        self._held: set = set()   # símbolos com posição na última leitura da exchange (start e cada tick)
 
     @property
     def excluded(self) -> set:
@@ -388,6 +400,11 @@ class MartingaleRunner:
         except Exception as exc:
             logger.warning(f"⚠️ Martingale: posições abertas ilegíveis no start ({exc})")
             held = []
+        self._held = set(held)
+        for sym in sorted(self._held & set(getattr(ex, "missing_symbols", ()))):
+            # posição aberta = o símbolo existe: a marca (falta de margem até 24/12/26) deixava a perna sem alvo no boot
+            logger.warning(f"🔁 Martingale: {sym} estava marcado como inexistente, mas tem posição aberta — volta a ser gerido")
+            ex.unmark_missing(sym)
         symbols = list(dict.fromkeys(symbols + held))
         self.awaiting_start = not symbols
         self.first_order, self.double_first, self.stop_usdt = (c.MARTINGALE_FIRST_ORDER_USDT, c.MARTINGALE_DOUBLE_FIRST,
@@ -489,7 +506,7 @@ class MartingaleRunner:
     def _add_pair(self, sym: str, info: Dict[str, Any], *, since: float) -> None:
         """Alavancagem + plano das duas pernas (hedge mode já é da conta, setado em start())."""
         self.bot.exchange.set_leverage(sym, config.MARTINGALE_LEVERAGE)
-        if sym in getattr(self.bot.exchange, "missing_symbols", ()):
+        if sym in getattr(self.bot.exchange, "missing_symbols", ()) and sym not in self._held:
             # 40034 na margin-mode/alavancagem: nem ocupa a vaga (senão vira card "Aguardando entrada" até o tick seguinte)
             logger.warning(f"⚠️ Martingale: {sym} não existe nesta exchange/ambiente (40034) — pulado")
             return
@@ -581,7 +598,7 @@ class MartingaleRunner:
             self._portfolio_stop(positions, equity)
             return
         by_key = {f"{p['symbol']}_{p['side']}": p for p in positions}
-        busy = {k.rsplit("_", 1)[0] for k in by_key}
+        busy = self._held = {k.rsplit("_", 1)[0] for k in by_key}
         for sym in [s for s, p in self.pairs.items() if s in self.excluded and s not in busy
                     and all(leg.level == 0 for leg in p.legs.values())]:
             del self.pairs[sym]
@@ -632,7 +649,8 @@ class MartingaleRunner:
                 if plan.symbol not in self._breaker_logged:
                     self._breaker_logged.add(plan.symbol)
                     logger.info(f"🛑 Martingale: {plan.symbol} modo defensivo — ciclo novo ({leg.side}) não abre")
-            elif not self.bot.paused and plan.symbol not in self.excluded:
+            elif (not self.bot.paused and plan.symbol not in self.excluded
+                  and time.monotonic() >= self._base_retry_at.get(plan.symbol, 0.0)):
                 self._no_credit_logged.discard(plan.symbol)
                 self._breaker_logged.discard(plan.symbol)
                 self._open(plan, leg, price, k=0)
@@ -804,18 +822,19 @@ class MartingaleRunner:
         )
 
     # ---- execução ----
+    def _has_open_leg(self, plan: PairPlan) -> bool:
+        """Par com posição na exchange ou perna aberta neste tick: nunca sai da escada (a perna ficaria sem alvo)."""
+        return plan.symbol in self._held or any(leg.level > 0 for leg in plan.legs.values())
+
     def _open(self, plan: PairPlan, leg: Leg, price: float, *, k: int) -> bool:
         """Fill do nível k (0 = base) a mercado. Atualiza o estado da perna (média/qty locais
         a partir do próprio fill; a exchange reconcilia quando refletir a qty)."""
         bot, ex, c = self.bot, self.bot.exchange, config
         sym, side = plan.symbol, leg.side
         if sym in getattr(ex, "missing_symbols", ()):
-            if k > 0:   # perna aberta: sem adição, mas fica na escada (tirar o par a deixaria sem alvo)
-                leg.add_retry_at = time.monotonic() + ADD_RETRY_BACKOFF_S
-                return False
             # 40034 na margin-mode/alavancagem/ordem: o demo da Bitget não tem este contrato; sem isto
             # a vaga repetia a ordem a cada tick (AAVE/ARB, 04/12/26). _rebalance não o escolhe de novo.
-            if self.pairs.pop(sym, None) is not None:
+            if not self._has_open_leg(plan) and self.pairs.pop(sym, None) is not None:
                 logger.warning(f"⚠️ Martingale: {sym} não existe nesta exchange/ambiente (40034) — vaga liberada")
             return False
         # ciclo novo (k=0) nasce com a base atual; adições seguem a base com que a escada abriu
@@ -836,6 +855,15 @@ class MartingaleRunner:
                                f"{ADD_RETRY_BACKOFF_S / 60:.0f} min")
                 return False
             logger.error(f"❌ Martingale: ordem {what} {side} {sym} falhou")
+            held = self._has_open_leg(plan)
+            no_margin = is_margin_error(getattr(ex, "last_order_error", None))
+            if no_margin or (held and self._base_rejects.get(sym, 0) + 1 >= BASE_REJECT_LIMIT):
+                self._base_rejects.pop(sym, None)
+                self._base_retry_at[sym] = time.monotonic() + BASE_RETRY_BACKOFF_S
+                logger.warning(f"⚠️ Martingale: {'sem margem livre para' if no_margin else 'exchange recusou'} a base {side} {sym} "
+                               f"(~${qty * price:.2f}) — nova tentativa em {BASE_RETRY_BACKOFF_S / 60:.0f} min"
+                               + ("; o alvo da posição aberta no par segue valendo" if held else ""))
+                return False
             # Genérico pros códigos que não tratamos um a um (40805 "Unsupported operation" no CRV,
             # 05/12/26): a base que a exchange recusa seguidas vezes não vai abrir no tick seguinte.
             self._base_rejects[sym] = self._base_rejects.get(sym, 0) + 1
@@ -852,6 +880,7 @@ class MartingaleRunner:
             leg.reset()
             leg.base = base
             self._base_rejects.pop(sym, None)
+            self._base_retry_at.pop(sym, None)
         leg.add_retry_at = 0.0
         leg.avg, leg.qty = add_fill(leg.avg, leg.qty, fill, float(order.get("executedQty") or 0) or qty)
         # Degrau medido do pior entre fill e mark: um fill acima do mercado (book raso do testnet,

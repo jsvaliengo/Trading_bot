@@ -147,6 +147,16 @@ operando igual. Trocar depois: robô pausado e sem posição aberta na moeda atu
 Limites: o `B` por capital (sem `FIRST_ORDER_USDT`) é calculado com o nº de pares do boot e não é refeito ao
 mudar o conjunto; o cooldown não é persistido (restart zera). Desligar: `TRADING_BOT_MARTINGALE_AUTO_PAIRS=false`.
 
+### Ordem recusada pela corretora
+
+- **Falta de margem** (Bitget 40762/43012/40754, OKX 51008/51127/51131, Binance −2018/−2019; `is_margin_error`): é condição da
+  conta, não da moeda. A base espera 5 min e tenta de novo, com um aviso no log; a moeda nunca é marcada como inexistente.
+- **Outro motivo, 3 vezes seguidas na base**: par zerado sai da vaga e a moeda é marcada como indisponível; par com a
+  outra perna aberta **fica na escada** e só espera 5 min.
+- **Par com posição aberta nunca sai da escada**, nem com o símbolo marcado: o alvo segue valendo. No boot, símbolo
+  marcado que tem posição aberta é desmarcado e volta a ser gerido.
+- **Adição recusada** (qualquer motivo): nova tentativa em 5 min.
+
 ### Drenagem de par (`TRADING_BOT_MARTINGALE_DRAIN_PAIRS`)
 
 Pra tirar um par sem fechar as pernas na mão (ex.: "ADA para de comprar, BNB entra agora"):
