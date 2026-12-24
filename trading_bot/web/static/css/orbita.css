@@ -228,6 +228,7 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-gauge { display:none; }
 .orb-robot { display:inline-flex; align-items:center; gap:8px; font-weight:600; font-size:15px; margin:0 0 6px; }
 .orb-robot i { width:8px; height:8px; border-radius:50%; background:var(--good); box-shadow:0 0 0 4px var(--good-soft); flex:none; }
 .orb-robot.warn i { background:var(--warn); box-shadow:0 0 0 4px var(--warn-soft); } .orb-robot.bad i { background:var(--bad); box-shadow:0 0 0 4px var(--bad-soft); } .orb-robot.off i { background:var(--text-muted); box-shadow:none; }
+.orb-robot.warn span { color:var(--warn); } .orb-robot.bad span { color:var(--bad); } .orb-robot.off span { color:var(--text-muted); }   /* o verde de .g-center span é só do robô rodando */
 .orb-ring #gauge-v { font:500 30px/1.1 var(--font-display); letter-spacing:-.03em; color:var(--text); }
 .orb-ring .g-center small { color:var(--text-muted); font-size:12.5px; }
 .orb-ring #gauge-l { font-size:12.5px; font-weight:700; color:var(--good); margin-top:2px; }
