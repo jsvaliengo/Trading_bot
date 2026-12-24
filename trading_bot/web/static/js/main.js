@@ -538,6 +538,7 @@
     // por queda do teste. null = sem dado: "—", nunca um limite padrão nem veredito verde. effective false = stop em $ ≥ pico.
     const stopOf = (l, ft) => (l && l.stop) || (isNum(ft.dd_limit_pct) ? { effective: true, rule: 'pct', limit_pct: ft.dd_limit_pct, floor_usd: ft.dd_floor_equity, room_usd: ft.dd_room_usd } : null);
     const stopLimit = (st) => !st ? '—' : st.rule === 'usd' ? money0(st.limit_usd) + (st.effective ? ` (${fmt.flat(st.limit_pct)}%)` : '') : fmt.flat(st.limit_pct) + '%';
+    const stopRoom = (st, eq) => st && st.effective && isNum(st.room_usd) && eq > 0 ? Math.max(0, st.room_usd / eq * 100) : null;   // folga em % do saldo
     const stopLevel = (st, dd) => !st ? '' : !st.effective ? 'hot' : dd >= st.limit_pct * 0.8 ? 'hot' : dd >= st.limit_pct * 0.5 ? 'warn' : '';
     const noStopWhy = (st) => `o limite de ${money0(st.limit_usd)} é maior que o saldo. O robô não corta a perda antes de o saldo acabar.`;
     function renderStatus(s, ft, e, positions) {
@@ -641,7 +642,7 @@
             costs: fmt.money(-(ft.fees_usd || 0) + (ft.funding_usd || 0), { signed: true }),
         };
         $$('#perf td[data-k]').forEach(td => { td.textContent = vals[td.dataset.k]; td.className = 'r ' + (td.dataset.k === 'expectancy' || td.dataset.k === 'avg_r' ? cls(td.dataset.k === 'expectancy' ? ft.expectancy_usd : ft.avg_r) : ''); });
-        $('perf-sub').textContent = (state.live && state.live.martingale ? `${ft.trades} operações ` : '') + `desde ${fmt.date(ft.start)}`;
+        $('perf-sub').textContent = (mgOf(state.live).legs ? `${ft.trades} operações ` : '') + `desde ${fmt.date(ft.start)}`;
         const ci = ft.expectancy_ci95;
         // veredito em palavras (a cor da faixa nunca é a única pista)
         const verdict = !ci ? '' : ci[0] > 0 ? 'A faixa inteira está acima de zero: a estratégia passa. ' : ci[1] < 0 ? 'A faixa inteira está abaixo de zero: a estratégia não passa. ' : 'A faixa ainda cruza o zero: resultado inconclusivo. ';
@@ -882,27 +883,24 @@
     }
 
     // ───────── Escada martingale ─────────
-    // `m` = runner deste processo; `ladder` = a mesma escada de uma conta com worker / só leitura (Posições abertas, Pulso e gráfico do par)
-    function renderMartingale(m, s, positions, sheet, ladder) {
-        const legsOf = m || ladder;
+    // `m` = escada da conta exibida (mgOf), venha do runner deste processo ou de worker / só leitura: todo cartão do martingale
+    // aparece em toda conta e dado que falta vira "—". `inProc` só tira os cartões antigos que o P&L da conta do processo substitui
+    function renderMartingale(m, s, positions, sheet, inProc) {
         // Equity × Performance ficam em qualquer estratégia (abaixo do anel/pernas no martingale)
         // posições têm um lugar só: escadas (#legs-card) em qualquer conta do martingale, tabela agrupada (#hold-card) nas outras estratégias
-        $('ft-card').hidden = $('rdist-row').hidden = !!m; $('tile-stop').hidden = !m;
-        $('hold-card').hidden = !!legsOf; $('legs-card').hidden = !legsOf; $('legs-card').classList.toggle('no-bot', !accountHasBot());
+        $('ft-card').hidden = $('rdist-row').hidden = $('trades-card').hidden = inProc; $('tile-stop').hidden = !m;
+        $('hold-card').hidden = !!m; $('legs-card').hidden = !m; $('legs-card').classList.toggle('no-bot', !accountHasBot());
         $('tile-equity').hidden = $('tile-unreal').hidden = $('tile-today').hidden = true;   // equity/não realizado/realizado hoje já são KPIs do topo
-        $$('.mg-only').forEach(el => { el.hidden = !m; }); $('pulse-card').hidden = !legsOf;
-        // worker não tem snapshot do martingale (m = null), mas pausar/retomar/defensivo/fechar tudo aceitam o WorkerAccount do dono
-        if (!m) $('ctl-card').hidden = !accountHasBot() || observer;
-        $('trades-card').hidden = !!m;
-        // a planilha é estática: renderiza sempre, com a faixa da equity atual (o runner só acrescenta score/pares ativos)
+        $$('.mg-only').forEach(el => { el.hidden = !m; });
+        $('ctl-card').hidden = !accountHasBot();   // observador vê os parâmetros; os botões somem no CSS (body.observer) e o servidor recusa
+        // a planilha é estática: renderiza sempre, com a faixa da equity atual (a escada só acrescenta os pares ativos)
         $('sheet-card').hidden = !sheet; renderSheet(sheet, Object.keys((m && m.pairs) || {}));
-        // linha de KPIs (drawdown, posições, desde o início, créditos) abaixo dos cards de saldo em QUALQUER conta:
-        // worker/só-leitura não têm snapshot do martingale (m = null) e a linha ficava perdida no fim da página
+        // linha de KPIs (drawdown, posições, desde o início, créditos) abaixo dos cards de saldo em QUALQUER conta
         const rc = $('ring-stats'), st = $('status'); if (st.parentElement !== rc) rc.appendChild(st);
         renderRing(m, s, positions);   // alocação por par em qualquer conta (sem `m`, das posições abertas)
         pageEmpties();
-        if (!legsOf) return;
-        legsLast = [legsOf, s, positions]; renderLegs(legsOf, s, positions);
+        if (!m) return;
+        legsLast = [m, s, positions]; renderLegs(m, s, positions);
     }
 
     // Pernas: Compacto (padrão) = uma linha por par com LONG | SHORT, toque abre o card detalhado de UMA perna;
@@ -1117,8 +1115,8 @@
 
     // ───────── Anel da carteira ─────────
     // Um arco por par com perna aberta, comprimento ∝ valor da posição (qty×marca das duas pernas); toque seleciona o par.
-    // Pernas do runner (com o degrau da escada) ou, sem snapshot do martingale (conta de cliente / só leitura), as
-    // posições abertas: o card ocupa a coluna ao lado do gráfico de desempenho em qualquer conta com posição.
+    // Pernas da escada (com o degrau) ou, fora do martingale, as posições abertas: o card ocupa a coluna ao lado do
+    // gráfico de desempenho.
     let ringSel = null, ringHover = null, ringOut = 0, ringData = { pairs: {}, n: 0 };
     // Geometria no viewBox de 320: raio externo/interno, canto arredondado e vão entre fatias. Cores: 5 matizes em ordem fixa
     // (--ring-1..5, validadas para daltonismo entre vizinhas e no fechamento do anel); do 6º par em diante, cinza neutro.
@@ -1170,7 +1168,7 @@
         $('ring-state').textContent = s.paused ? 'Pausado' : (s.running ? 'Rodando' : 'Parado');
         $('ring-state').className = 'ring-state ' + (s.paused ? 'warn' : (s.running ? 'ok' : 'bad'));
         // o stop de portfólio já tem tile e medidor próprios: aqui só vira alerta quando falta pouco (< 5%)
-        const st = state.live && state.live.stop, noStop = !!st && !st.effective, roomPct = m && st && st.effective && isNum(m.portfolio_stop_room_pct) ? Math.max(0, m.portfolio_stop_room_pct) : null, near = noStop || (isNum(roomPct) && roomPct < 5);
+        const st = state.live && state.live.stop, noStop = !!st && !st.effective, roomPct = stopRoom(st, s.last_balance), near = noStop || (isNum(roomPct) && roomPct < 5);
         $('ring-stop').hidden = !m || !near;
         if (m) {
             $('ring-stop').textContent = noStop ? 'Sem stop efetivo' : st ? `stop em ${fmt.money(st.floor_usd)}` + (isNum(roomPct) ? ` · Faltam ${fmt.pct(roomPct, 1, false)}` : '') : '';
@@ -1298,7 +1296,8 @@
         if (us) { const st = !us.started ? 'bad' : (us.error_count > 0 ? 'warn' : 'ok'); bump(st);
             items.push([dot(st) + 'User stream (fills)', `${us.started ? 'ativo' : 'parado'}<small>${us.error_count || 0} erros · ${us.restart_attempts || 0} restarts · Última msg há ${fmt.ago(us.last_message_age_seconds)}</small>`]); }
         const rt = h.runtime || {};
-        { const st = rt.loop_errors > 0 ? 'warn' : 'ok'; bump(st);
+        if (!isNum(rt.loop_errors)) items.push(['Loop principal', '—<small>o painel não recebe este dado do robô desta conta</small>']);   // worker: "0 erros" seria inventado
+        else { const st = rt.loop_errors > 0 ? 'warn' : 'ok'; bump(st);
             items.push([dot(st) + 'Loop principal', `${rt.loop_errors || 0} erro${rt.loop_errors === 1 ? '' : 's'} desde o último relatório<small>${rt.last_error ? esc(rt.last_error) : 'Sem erro registrado'} · ${rt.monitor_cycles || 0} ciclos</small>`]); }
         { const st = s.running ? 'ok' : 'bad'; bump(st);
             items.push([dot(st) + 'Processo', `${s.running ? 'rodando' : 'parado'} há ${fmt.ago(h.uptime_seconds)}<small>deploy ${h.deploy_sha || 'n/d'}${h.deploy_at ? ' · ' + fmt.dateTime(h.deploy_at) : ''}</small>`]); }
@@ -1710,7 +1709,7 @@
         renderForwardTest(ft);
         renderPerf(ft);
         for (const sym of closing) if (!pos.some(p => p.symbol === sym)) closing.delete(sym);   // símbolo já saiu: libera o botão numa reentrada
-        renderMartingale(l.martingale, s, pos, l.sheet, l.ladder);
+        renderMartingale(l.martingale || l.ladder, s, pos, l.sheet, !!l.martingale);
         renderMarketPairs(l);
         renderEngine(e, pos);
         renderHealth(h, s);
@@ -2038,7 +2037,7 @@
     function renderSummary() {
         const l = state.live; if (!l || !$('sum-card')) return;
         const s = l.summary || {}, ft = l.forward_test || {}, pos = l.positions || [], stop = stopOf(l, ft), noStop = !!stop && !stop.effective, c = l.credits, h = l.health || {};
-        const stale = Date.now() - liveAt > STALE_MS, hasBot = document.body.dataset.hasBot === '1';
+        const stale = Date.now() - liveAt > STALE_MS, hasBot = accountHasBot();   // da conta exibida: o <body> traz a 1ª conta do usuário
         // 1. o robô está funcionando?
         const trades = (state.hist && state.hist.recent_trades) || [];
         const lastClose = Math.max(0, ...trades.map(t => t.exit_time ? new Date(t.exit_time).getTime() : 0).filter(isNum));
@@ -2230,10 +2229,9 @@
     // corte em 8 DEPOIS do filtro por cor/busca, pra sobrar até 8 que satisfaçam
     const watchSyms = () => { const a = activePairs(), r = rankedPairs(), v = tv.watch || {}; return [...a, ...r.filter(s => !a.includes(s))].filter(s => (!v.f || watchFilter(s, v.f)) && (!v.q || coinBase(s).includes(v.q))).slice(0, 8); };
     function renderOverview(l) {
-        const m = l.martingale, s = l.summary || {}, pos = l.positions || [];
-        renderHold(pos);
-        if (m) { renderCtl(m, s, l.credits); renderGauge(m, l.forward_test || {}); }
-        else if (accountHasBot()) renderCtl({ sheet: l.sheet }, s, l.credits);   // worker: faixa pela planilha, parâmetros do runner ficam "—"
+        const s = l.summary || {};
+        renderHold(l.positions || []);
+        renderCtl({ ...mgOf(l), sheet: l.sheet }, s, l.credits); renderGauge(s, l.forward_test || {});
         renderOvSyms(); renderWatch();
         if (state.hist) renderPulse();   // par novo na escada entra na tabela sem esperar o próximo histórico
         const k = [...miniSyms(), ...watchSyms()].join(); if (ov.miniTimer && k !== ov.miniKey) { ov.miniKey = k; ovFetchMini(); }
@@ -2375,8 +2373,8 @@
         $('ctl-close').disabled = !(state.live && (state.live.positions || []).length);
     }
     // Saúde: folga até o stop de portfólio (0–100% do arco = 0–50% de folga), rótulo por faixa
-    function renderGauge(m, ft) {
-        const stop = state.live && state.live.stop, noStop = !!stop && !stop.effective, room = stop && stop.effective && isNum(m.portfolio_stop_room_pct) ? Math.max(0, m.portfolio_stop_room_pct) : null, k = noStop ? 1 : isNum(room) ? Math.max(0, Math.min(1, room / 50)) : 0;
+    function renderGauge(s, ft) {
+        const stop = state.live && state.live.stop, noStop = !!stop && !stop.effective, room = stopRoom(stop, s.last_balance), k = noStop ? 1 : isNum(room) ? Math.max(0, Math.min(1, room / 50)) : 0;
         const st = ORBITA ? orbitGauge(stop) : noStop ? 'bad' : !isNum(room) ? '' : room < 5 ? 'bad' : room < 20 ? 'warn' : '';
         if (!ORBITA) $('gauge-arc').style.strokeDashoffset = String(251.3 * (1 - k));
         $('gauge-arc').className.baseVal = 'g-val ' + st;
@@ -2396,7 +2394,7 @@
         const noStop = !!stop && !stop.effective, eq = ((state.live && state.live.summary) || {}).last_balance;   // sem stop efetivo: anel inteiro vermelho e sem satélite, não há caminho até um stop
         const f = noStop ? 1 : stop ? orbFrac(stop.peak_usd, stop.floor_usd, eq) : 0, a = -135 + 270 * f, [x0, y0] = orbPt(a), [xp, yp] = orbPt(-135);
         $('gauge-arc').setAttribute('d', f > 0 ? `M${xp.toFixed(1)} ${yp.toFixed(1)}A${ORB_R} ${ORB_R} 0 ${a + 135 > 180 ? 1 : 0} 1 ${x0.toFixed(1)} ${y0.toFixed(1)}` : '');
-        ['orb-sat', 'orb-sat-h'].forEach(id => { $(id).setAttribute('cx', x0.toFixed(1)); $(id).setAttribute('cy', y0.toFixed(1)); $(id).style.display = noStop ? 'none' : ''; });
+        ['orb-sat', 'orb-sat-h'].forEach(id => { $(id).setAttribute('cx', x0.toFixed(1)); $(id).setAttribute('cy', y0.toFixed(1)); $(id).style.display = noStop || !stop ? 'none' : ''; });   // sem dado do stop: sem satélite, para não afirmar que está no pico
         $('orb-stop').textContent = noStop ? 'Sem stop' : `Stop ${fmt.money(stop && stop.floor_usd)}`;
         return orbLevel(f);
     }

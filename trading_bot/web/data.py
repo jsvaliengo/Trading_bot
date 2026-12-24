@@ -55,9 +55,10 @@ def collect_snapshot(bot) -> Dict[str, Any]:
     return {**collect_live(bot), **collect_history(bot)}
 
 
-def collect_live(bot) -> Dict[str, Any]:
+def collect_live(bot, shared_scores: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """O que o dashboard pede a cada poll (pequeno): KPIs, posições, motor, saúde,
-    progresso do forward test."""
+    progresso do forward test. `shared_scores`: avaliação das moedas (dado público de mercado) para a planilha de uma
+    conta fora deste processo, que não tem o cache de score do runner."""
     summary = collect_summary(bot)
     positions = collect_positions(bot)
     engine = collect_engine(bot)
@@ -67,17 +68,19 @@ def collect_live(bot) -> Dict[str, Any]:
             for p in positions
         )
     martingale = collect_martingale(bot, positions, summary)
+    ladder = collect_ladder(bot, positions, summary)
     return {
         "summary": summary,
         "positions": positions,
         "forward_test": collect_forward_test(bot, summary),
         "martingale": martingale,
-        # a mesma escada numa conta fora deste processo (worker / só leitura); chave à parte porque `martingale` também
-        # liga anel do stop, planilha com score e simulação, que dependem do runner em memória
-        "ladder": collect_ladder(bot, positions, summary),
+        # a mesma escada numa conta fora deste processo (worker / só leitura); o painel mostra
+        # os mesmos cartões com uma ou com a outra (mgOf no main.js)
+        "ladder": ladder,
         # planilha sempre presente (a página Planilha não depende do runner)
         "sheet": martingale["sheet"] if martingale else collect_sheet(
-            bot, _safe_float(summary.get("last_balance")) or None, set(), with_scores=False),
+            bot, _safe_float(summary.get("last_balance")) or None, set((ladder or {}).get("pairs") or {}),
+            with_scores=False, shared=shared_scores),
         "engine": engine,
         "breaker": getattr(bot, "breaker", None),   # freio de mercado (None sem martingale / conta só-leitura)
         "health": collect_health(bot, summary),
@@ -284,11 +287,12 @@ def collect_ladder(bot, positions: List[Dict[str, Any]], summary: Dict[str, Any]
     return out
 
 
-def collect_sheet(bot, equity: Optional[float], active: set, with_scores: bool) -> Dict[str, Any]:
+def collect_sheet(bot, equity: Optional[float], active: set, with_scores: bool,
+                  shared: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Planilha CoinTech2u (estática) com a faixa da equity atual, moedas verdes/vermelhas, score e
     ranking. Renderiza sempre, com ou sem runner do martingale; o score só é consultado com runner
-    (sem ele não vale subir a thread de score)."""
-    scores = _pair_scores(bot) if with_scores else {"scores": {}, "updated_at": None}
+    (sem ele não vale subir a thread de score) ou vem pronto em `shared`, e aí só saem as moedas desta conta."""
+    scores = _pair_scores(bot) if with_scores else shared or {"scores": {}, "updated_at": None}
     universe = strategy_universe(getattr(bot, "exchange", None))   # já sem blacklist e sem missing_symbols
     unavailable = _untradable_coins(getattr(bot, "exchange", None),   # as da planilha também: a UI explica o sumiço
                                     sorted(set(universe) | set(COINTECH2U_GREEN) | set(COINTECH2U_RED)))
@@ -302,7 +306,8 @@ def collect_sheet(bot, equity: Optional[float], active: set, with_scores: bool) 
     nxt = COINTECH2U_SHEET[0 if cur is None else cur + 1] if cur is None or cur + 1 < len(COINTECH2U_SHEET) else None
     return {"rows": COINTECH2U_SHEET, "current": cur, "profiles": profile_tables(),
             "green": green, "red": red, "unavailable": sorted(unavailable),
-            "scores": scores["scores"], "scores_updated_at": scores["updated_at"], "ranking": ranking,
+            "scores": scores["scores"] if with_scores else {s: v for s, v in scores["scores"].items() if s in full or s in active},
+            "scores_updated_at": scores["updated_at"], "ranking": ranking,
             "projection": _martingale_projection(bot, equity, nxt[1] if nxt else None)}
 
 
