@@ -147,6 +147,16 @@ operando igual. Trocar depois: robô pausado e sem posição aberta na moeda atu
 Limites: o `B` por capital (sem `FIRST_ORDER_USDT`) é calculado com o nº de pares do boot e não é refeito ao
 mudar o conjunto; o cooldown não é persistido (restart zera). Desligar: `TRADING_BOT_MARTINGALE_AUTO_PAIRS=false`.
 
+### Ordem recusada pela corretora
+
+- **Falta de margem** (Bitget 40762/43012/40754, OKX 51008/51127/51131, Binance −2018/−2019; `is_margin_error`): é condição da
+  conta, não da moeda. A base espera 5 min e tenta de novo, com um aviso no log; a moeda nunca é marcada como inexistente.
+- **Outro motivo, 3 vezes seguidas na base**: par zerado sai da vaga e a moeda é marcada como indisponível; par com a
+  outra perna aberta **fica na escada** e só espera 5 min.
+- **Par com posição aberta nunca sai da escada**, nem com o símbolo marcado: o alvo segue valendo. No boot, símbolo
+  marcado que tem posição aberta é desmarcado e volta a ser gerido.
+- **Adição recusada** (qualquer motivo): nova tentativa em 5 min.
+
 ### Drenagem de par (`TRADING_BOT_MARTINGALE_DRAIN_PAIRS`)
 
 Pra tirar um par sem fechar as pernas na mão (ex.: "ADA para de comprar, BNB entra agora"):
@@ -155,13 +165,19 @@ Pra tirar um par sem fechar as pernas na mão (ex.: "ADA para de comprar, BNB en
 `martingale_drain_pairs` no `bot_state` e unido à env no boot (a env sempre volta no restart; pra parar de drenar
 de vez, tire da env). Um par drenando:
 
-- **não abre base nem adiciona nível** (perna fechada fica fechada; perna aberta segue até o TP, ou até a saída
-  no zero-a-zero da regra 8 se ficar vermelho — nesse caso a vaga não é reocupada de novo);
-- **não conta pra vaga da planilha**: `_rebalance` vê só os pares não drenados, então a vaga é reocupada pelo
-  melhor candidato no mesmo tick, ainda com as pernas do par drenado abertas;
+- **não abre base**: o lado zerado fica zerado e a perna que fecha não reabre;
+- **perna aberta continua a escada** do lado dela (desde 24/12/2026; antes congelava no nível e, com o preço contra, a
+  média nunca alcançava o alvo): mesmo degrau, multiplicador, intervalo mínimo e teto `MARTINGALE_MAX_LEVELS`, uma ordem
+  por vez medida do último fill. Fecha no TP, ou na saída no zero-a-zero da regra 8 se ficar vermelho — nesse caso a
+  vaga libera e a substituta entra no mesmo tick, se couber (com pares em excesso ela sai do mesmo jeito). Pausa segura as adições; crédito esgotado e freio de mercado não (como em toda perna);
+- **segura a vaga da planilha até zerar** (desde 24/12/2026; antes o substituto entrava na hora e as exposições somavam):
+  a substituta só entra no tick em que a drenada sai. Se já houver mais pares que vagas, ninguém é fechado nem retirado e os
+  ativos seguem ciclando; só não entra (nem troca) par novo até caber. Na faixa de $90–150 (1ª ordem $5 dobrada, 20x) uma
+  perna até o 9º degrau chega a $2.560 de posição ($128 de margem, mais a perda em aberto), acima da banca: a drenada ainda
+  pode consumir a conta sozinha;
 - **nunca é candidato** enquanto estiver na lista;
-- `TRADING_BOT_PAIR_BLACKLIST` (default vazio desde 15/12/26; era `BCHUSDT`) entra na drenagem de todas as contas e
-  ainda some do score/ranking/painel; `/undrain` e o botão do painel recusam tirar um par da blacklist.
+- `TRADING_BOT_PAIR_BLACKLIST` (default vazio desde 15/12/26; era `BCHUSDT`) entra na drenagem de todas as contas, mas
+  **sem adicionar nem segurar a vaga** (perna aberta só espera o TP), e ainda some do score/ranking/painel; `/undrain` e o botão do painel recusam tirar um par da blacklist.
 - com **ambas as pernas zeradas** sai de `self.pairs` (`🎰 Martingale: ADAUSDT drenado: ambas as pernas zeradas,
   par removido`, também no Telegram). Roda independente de `AUTO_PAIRS`.
 
@@ -177,7 +193,7 @@ Cada conta tem a própria lista de moedas que o **dono** tirou do robô (`accoun
 bases da planilha: `ADA,BNB`). É só de **exclusão**: o ranking continua escolhendo, mas pula as bloqueadas. Código:
 `services/pair_blocklist.py` (validação + leitor com cache de 30 s), `MartingaleRunner.excluded` (`core/martingale.py`).
 
-- **Mesma regra da drenagem**, decidida e desfeita pelo cliente: `excluded = drain ∪ bloqueadas` é o que o tick e o
+- **Como a drenagem, mas sem adicionar nem segurar a vaga** (vence se a moeda também estiver drenada), decidida e desfeita pelo cliente: `excluded = drain ∪ bloqueadas` é o que o tick e o
   `_rebalance` consultam. Moeda bloqueada não abre base, não adiciona nível, nunca é candidata (nem como "1º vermelho"
   da vaga livre) e sai de `self.pairs` com ambas as pernas zeradas (`🎰 Martingale: ADAUSDT bloqueado pelo dono da
   conta: ambas as pernas zeradas, par removido`). Perna aberta segue até o TP (ou a saída no zero-a-zero da regra 8).

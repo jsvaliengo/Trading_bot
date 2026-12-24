@@ -113,6 +113,7 @@ class BitgetConnection:
         # monitor + dashboard (Flask threaded, rajadas de /api/live) dividem a sessão: o pool padrão de 10 descartava conexões
         self.session.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=POOL_MAXSIZE))
         self.account_read_error: Optional[str] = None
+        self.last_order_error: Optional[Exception] = None   # da última place_market_order (None = entrou): o runner separa falta de margem
         self._lock = threading.Lock()
         self._contracts: Dict[str, Dict[str, Any]] = {}
         self._contracts_ts = float("-inf")  # 0.0 parece "fresco" se o host subiu há < TTL
@@ -142,6 +143,12 @@ class BitgetConnection:
         if symbol in self.missing_symbols:
             return
         self.missing_symbols.add(symbol)
+        if self._missing_path:
+            _write_atomic(self._missing_path, {**self._missing_raw(), self._env_key: sorted(self.missing_symbols)})
+
+    def unmark_missing(self, symbol: str) -> None:
+        """Desfaz a marca (o runner chama no boot quando há posição aberta: o símbolo existe)."""
+        self.missing_symbols.discard(symbol)
         if self._missing_path:
             _write_atomic(self._missing_path, {**self._missing_raw(), self._env_key: sorted(self.missing_symbols)})
 
@@ -473,6 +480,7 @@ class BitgetConnection:
     def place_market_order(self, symbol: str, side: str, position_side: str, quantity: float) -> Optional[Dict]:
         """side BUY/SELL + position_side LONG/SHORT (hedge). Devolve dict Binance-like
         (orderId, avgPrice, executedQty) ou None se falhou."""
+        self.last_order_error = None
         try:
             c = self._contract(symbol)
             if not c:
@@ -504,6 +512,7 @@ class BitgetConnection:
                         "qty": _f(order.get("executedQty")), "ts_ms": int(time.time() * 1000)})
             return order
         except Exception as e:
+            self.last_order_error = e
             logger.error(f"Erro ao enviar ordem: {e}")
             return None
 

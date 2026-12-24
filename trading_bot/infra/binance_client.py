@@ -1802,6 +1802,7 @@ class BinanceConnection:
         Para ABRIR posição SHORT: side='SELL', position_side='SHORT'
         Para FECHAR posição SHORT: side='BUY', position_side='SHORT'
         """
+        self.last_order_error = None
         # Curto-circuito: símbolos em cooldown estrutural não tentam de novo
         # até o cooldown expirar. Evita flood de ordens rejeitadas e alertas
         # de Telegram quando o erro é por limite de leverage/tier da exchange.
@@ -1850,6 +1851,7 @@ class BinanceConnection:
             return order
             
         except Exception as e:
+            self.last_order_error = e
             logger.error(f"Erro ao enviar ordem: {e}")
             api_code = getattr(e, "code", None)
             # Cooldown unificado: TRANSIENT_FAILURE_CODES usa janela curta (60s),

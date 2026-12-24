@@ -100,6 +100,7 @@ class OkxConnection:
         self.demo = bool(getattr(config, "OKX_DEMO", True))
         self.session = requests.Session()
         self.account_read_error: Optional[str] = None
+        self.last_order_error: Optional[Exception] = None   # da última place_market_order (None = entrou): o runner separa falta de margem
         self._lock = threading.Lock()
         self._instruments: Dict[str, Dict[str, Any]] = {}
         self._instruments_ts = float("-inf")  # 0.0 parece "fresco" se o host subiu há < TTL
@@ -141,6 +142,9 @@ class OkxConnection:
                 logger.warning(f"⚠️ OKX {path} falhou ({exc}); tentando de novo")
                 time.sleep(0.5)
         if str(payload.get("code")) != "0":
+            row = (payload.get("data") or [{}])[0]   # ordem recusada: code=1 genérico, o motivo (51008…) vem no sCode
+            if isinstance(row, dict) and str(row.get("sCode") or "0") != "0":
+                raise OkxApiError(str(row["sCode"]), str(row.get("sMsg")), path)
             raise OkxApiError(str(payload.get("code")), str(payload.get("msg")), path)
         return payload.get("data") or []
 
@@ -365,6 +369,7 @@ class OkxConnection:
     def place_market_order(self, symbol: str, side: str, position_side: str, quantity: float) -> Optional[Dict]:
         """side BUY/SELL + position_side LONG/SHORT (hedge). Devolve dict Binance-like
         (orderId, avgPrice, executedQty) ou None se falhou."""
+        self.last_order_error = None
         try:
             inst = self._instrument(symbol)
             if not inst:
@@ -394,6 +399,7 @@ class OkxConnection:
                         "qty": _f(order.get("executedQty")), "ts_ms": int(time.time() * 1000)})
             return order
         except Exception as e:
+            self.last_order_error = e
             logger.error(f"Erro ao enviar ordem: {e}")
             return None
 
