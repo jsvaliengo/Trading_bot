@@ -1,10 +1,12 @@
 """Lock de motor (etapa C do deploy): sem lock, sem ordem; dois processos nunca seguram o lock ao mesmo tempo."""
 
+import fcntl
 import os
 import shutil
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 from pathlib import Path
 
@@ -155,3 +157,29 @@ def test_update_server_probe_sees_the_python_lock(tmp_path, no_lock):
     assert subprocess.run(probe).returncode == 0
     engine_lock.acquire(str(path))
     assert subprocess.run(probe).returncode == 75
+
+
+def test_legacy_lock_is_retaken_when_the_old_engine_deletes_the_file(tmp_path, no_lock):
+    """O código antigo solta o flock e apaga o arquivo ao sair: um lock no arquivo apagado não exclui ninguém."""
+    path = tmp_path / "trading_bot.prod.mainnet.lock"
+    old = open(path, "a+")
+    fcntl.flock(old.fileno(), fcntl.LOCK_EX)
+    engine_lock.acquire(str(tmp_path / "engine.lock"))
+
+    def old_engine_leaves():
+        path.unlink()
+        old.close()
+
+    t = threading.Timer(0.3, old_engine_leaves)
+    t.start()
+    assert engine_lock.acquire_legacy([str(path)], timeout_s=5) is True
+    t.join()
+    with open(path) as other, pytest.raises(BlockingIOError):
+        fcntl.flock(other.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    engine_lock.release()
+
+
+def test_legacy_name_as_the_engine_lock_does_not_block_itself(tmp_path, no_lock):
+    path = str(tmp_path / "trading_bot.prod.mainnet.lock")   # TRADING_BOT_LOCK_FILE_NAME
+    engine_lock.acquire(path)
+    assert engine_lock.acquire_legacy([path], timeout_s=0.2) is True
