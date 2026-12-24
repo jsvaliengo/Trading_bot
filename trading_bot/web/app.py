@@ -387,7 +387,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
     def live_payload(bot):
         """collect_live + créditos: worker consome ciclos (≤1×/min); bot deste processo só o resumo (isenta/demo).
         Usado pelo /api/live e pelo snapshot do socket, senão o card Créditos some na conta do processo."""
-        data = collect_live(bot)
+        data = collect_live(bot, accounts.process_scores())
         data["stop"] = accounts.portfolio_stop(app.config["PLATFORM"], bot, data)   # piso real do stop (Resumo e painel de risco)
         stop = data["stop"]
         if stop:   # "Teste ao vivo" mede a queda contra o mesmo limite (e não contra o padrão de 20% do Donchian)
