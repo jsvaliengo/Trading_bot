@@ -2050,7 +2050,7 @@
         $('top-last').textContent = lastClose ? `fechou há ${fmt.ago((Date.now() - lastClose) / 1000)}` : '';   // status do topo
         $('sum-robot').className = 'sum-robot ' + (stale ? 'off' : robot[0]); $('sum-robot-t').textContent = (stale && hasBot ? 'Última informação recebida: ' : '') + robot[1];
         if (ORBITA) {   // centro do anel do herói: o estado do robô em poucas palavras e há quanto tempo fechou a última operação
-            $('orb-robot-p').className = 'orb-robot ' + (stale ? 'off' : robot[0]); $('orb-robot').textContent = robot[1].split(/[:·]/)[0].trim();
+            $('orb-robot-p').className = 'orb-robot ' + (stale ? 'off' : robot[0]); $('orb-robot').textContent = robot[1].split(/[:·.]/)[0].trim();
             $('orb-last').textContent = lastClose ? `fechou uma operação há ${fmt.ago((Date.now() - lastClose) / 1000)}` : '';
         }
         // 2. risco: uma frase por item visível do painel de risco, com o nível da barra dele

@@ -10,8 +10,8 @@ const main = fs.readFileSync(path.join(web, 'static/js/main.js'), 'utf8');
 const html = fs.readFileSync(path.join(web, 'templates/dashboard.html'), 'utf8');
 const fn = (n) => main.match(new RegExp(`    function ${n}\\([\\s\\S]+?\\n    }\\n`))[0];
 const konst = (n) => main.match(new RegExp(`    const ${n} = [^\\n]+\\n`))[0];
-const src = ['renderLive', 'renderMartingale', 'renderRing', 'renderOverview', 'renderOvSyms', 'renderCtl', 'renderGauge', 'orbitGauge'].map(fn).join('')
-    + ['mgOf', 'activePairs', 'ovChartSyms', 'stopLimit', 'noStopWhy', 'orbPt', 'orbFrac', 'orbLevel', 'ORB_LABEL'].map(konst).join('')
+const src = ['renderLive', 'renderMartingale', 'renderRing', 'renderOverview', 'renderOvSyms', 'renderCtl', 'renderGauge', 'orbitGauge', 'renderSummary'].map(fn).join('')
+    + ['mgOf', 'activePairs', 'ovChartSyms', 'SUM_LEVELS', 'stopOf', 'stopLimit', 'noStopWhy', 'orbPt', 'orbFrac', 'orbLevel', 'ORB_LABEL'].map(konst).join('')
     + (main.includes('const stopRoom = ') ? konst('stopRoom') : '') + 'const ORB_C = 170, ORB_R = 150;';
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 
@@ -36,7 +36,7 @@ function screen(live, { orbita = true, hasBot = true } = {}) {
     };
     // o resto do main.js (gráficos, tabelas, KPIs) vira função vazia: aqui só interessam os cartões
     const scope = new Proxy(known, { has: (t, k) => k in t || (typeof k === 'string' && !(k in globalThis) && k !== 'live'), get: (t, k) => k in t ? t[k] : k === Symbol.unscopables ? undefined : () => '' });
-    new Function('scope', 'live', `with (scope) { ${src} renderLive(live); }`)(scope, live);
+    new Function('scope', 'live', `with (scope) { ${src} renderLive(live); renderSummary(); }`)(scope, live);
     const text = (id) => els[id].innerHTML || els[id].textContent;
     return { visible: Object.values(els).filter(e => !e.hidden).map(e => e.id), text, els };
 }
@@ -69,6 +69,14 @@ assert.deepStrictEqual([t.text('gauge-v'), t.text('gauge-l'), t.text('orb-stop')
 t = screen(live({ stop: null, forward_test: {}, ladder: { pairs: {}, legs: [] } }), { hasBot: false });
 assert.ok(t.visible.includes('gauge-card') && !t.visible.includes('ctl-card'));
 assert.deepStrictEqual([t.text('gauge-v'), t.text('gauge-l'), t.text('orb-stop'), t.els['orb-sat'].style.display], ['—', '—', 'Stop —', 'none']);
+// estado do robô no anel: texto e bolinha na mesma cor (aviso pausado, erro parado, neutro sem robô), só o robô rodando fica verde
+const css = fs.readFileSync(path.join(web, 'static/css/orbita.css'), 'utf8');
+for (const [summary, hasBot, tone, label, color] of [[{ running: true, paused: true }, true, 'warn', 'Robô pausado', '--warn'], [{ running: false, paused: false }, true, 'bad', 'Robô parado', '--bad'],
+    [{ running: true, paused: false }, true, 'ok', 'Robô funcionando', null], [{}, false, 'off', 'Conta só para acompanhamento', '--text-muted']]) {
+    t = screen(live({ ladder: escada, summary: { last_balance: 100, ...summary } }), { hasBot });
+    assert.deepStrictEqual([t.els['orb-robot-p'].className, t.text('orb-robot')], ['orb-robot ' + tone, label]);
+    if (color) assert.ok(css.includes(`.orb-robot.${tone} span { color:var(${color}); }`), tone);
+}
 // fora do martingale nada disso aparece
 t = screen(live({}));
 assert.ok(!t.visible.includes('gauge-card') && !t.visible.includes('legs-card') && t.visible.includes('hold-card'));
