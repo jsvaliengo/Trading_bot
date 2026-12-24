@@ -104,6 +104,7 @@ small { font-size:max(12px, .86em); }
 .top .chip, .top .tag { display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600; line-height:1.2; padding:5px 12px; border-radius:var(--radius-sm); }
 .top .chip { background:var(--bg-elevated); color:var(--text-dim); text-decoration:none; }
 .top a.chip:hover { color:var(--text); }
+#profile-tag.active { color:var(--good); border-color:color-mix(in srgb, var(--good) 55%, transparent); }   /* robô operando com este perfil */
 .ctx .env { font:inherit; padding:0; background:none; color:var(--text); }
 .ctx .env.env-mainnet { color:var(--bad); }
 .ctx .env::after { content:"·"; margin-left:6px; color:var(--text-muted); }

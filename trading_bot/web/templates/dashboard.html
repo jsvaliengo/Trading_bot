@@ -132,6 +132,8 @@
 <div class="demo-strip" id="demo-strip" hidden role="note"><b>Conta DEMO</b>, valores fictícios<span id="demo-strip-x" hidden> · Créditos não são consumidos</span></div>
 
 <div class="banner" id="pause-banner" hidden role="status"></div>
+<!-- Créditos em US$ 2 ou menos (main.js renderCreditNotice): fica até a recarga cair, sem botão de fechar -->
+<div class="banner credit-banner" id="credit-banner" hidden role="status"><span id="credit-banner-t"></span><button class="btn btn-xs" type="button" id="credit-banner-buy">Comprar créditos</button></div>
 <!-- PIX a caminho (main.js renderPixPending): cobrança Asaas em aberto até o crédito cair; depois "Crédito lançado" por alguns segundos -->
 <div class="banner pix-note pix-banner" id="pix-banner" hidden role="status" aria-live="polite"></div>
 {% if require_2fa_admin and user.role == 'admin' and not user.totp_enabled %}
@@ -167,7 +169,7 @@
         <article class="kpi" hidden><div class="kpi-h"><div class="kpi-row"><b class="kpi-v" id="kpi-funding">—</b><span class="kpi-d" id="kpi-funding-d" hidden></span></div><span class="kpi-l">Financiamento acumulado{{ info("Soma das taxas de financiamento pagas e recebidas desde o início. Financiamento é a taxa que comprados e vendidos trocam em intervalos fixos nos contratos perpétuos.") }}</span><small class="kpi-s" id="kpi-funding-s">—</small></div><div class="kpi-cv"><canvas id="kpi-funding-spark" role="img" aria-label="Resultado acumulado, últimos 30 dias"></canvas></div></article>
         <!-- risco em uma célula: nível, queda contra o limite (barra com o limite marcado), stop e quanto falta (renderStatus) -->
         <div class="kpi kpi-risk" id="kpi-risk"><span class="kpi-l">Risco{{ info("A queda do saldo desde o pico comparada ao limite da conta. O traço vermelho na barra é o limite; ao lado, o stop de portfólio e quanto falta até ele.") }}<b id="kpi-risk-l">—</b></span><div class="rk-bar" id="kpi-risk-bar" role="progressbar" aria-label="Queda desde o pico sobre o limite" aria-valuemin="0" aria-valuemax="100"><i></i><em></em></div>
-            <dl class="rk-rows"><div><dt>queda</dt><dd id="kpi-risk-dd">—</dd></div><div><dt>stop</dt><dd id="kpi-risk-stop">—</dd></div><div><dt>limite</dt><dd id="kpi-risk-lim">—</dd></div><div><dt>faltam</dt><dd id="kpi-risk-room">—</dd></div></dl></div>
+            <dl class="rk-rows"><div><dt>queda</dt><dd id="kpi-risk-dd">—</dd></div><div><dt>stop</dt><dd id="kpi-risk-stop">—</dd></div><div><dt>limite</dt><dd id="kpi-risk-lim">—</dd></div><div><dt>faltam</dt><dd id="kpi-risk-room">—</dd></div></dl><small class="rk-note" id="kpi-risk-note" hidden></small></div>
     </section>
     {% if layout == 'orbita' %}</div>{% endif %}
 

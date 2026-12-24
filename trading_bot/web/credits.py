@@ -35,6 +35,7 @@ GRACE_S = 3600          # carência pro reconciler acertar pnl_net/fees antes de
 SETTLE_EVERY_S = 60.0   # /api/live liquida no máximo 1× por minuto por conta
 DAEMON_EVERY_S = 300.0  # thread do dashboard: todas as contas com worker, mesmo sem ninguém no painel
 LOW_FLOOR_USD = 5.0     # aviso amarelo: saldo < max(5, 2 × último consumo)
+NOTICE_USD = 2.0        # aviso fixo no topo do painel do cliente: saldo ≤ US$ 2
 MIN_TOPUP_BRL = 50.0    # recarga mínima por PIX (TERMOS §4)
 GAUGE_N = 30            # card Créditos: média de consumo sobre as últimas N rodadas cobradas
 WARN_PCT, BAD_PCT = 15.0, 10.0   # semáforo do card: saldo ≤ 15% da última recarga amarelo, ≤ 10% vermelho
@@ -92,7 +93,7 @@ def gauge(ledger: List[Dict[str, Any]], balance: float, pct: float, topup: Optio
     """Card Créditos: {avg_cycle_cost, cycles_left, last_topup_usd, pct_of_topup, level}. `ledger` = credit_ledger() (mais
     novo primeiro); `topup` = platform.last_topup(). Média = últimas GAUGE_N rodadas cobradas (ref `ia:` é o assistente, não
     rodada). Referência do semáforo = recarga mais recente; sem recarga, o maior saldo já visto no ledger. level: exempt
-    (pct 0 / demo) | bad (saldo ≤ 0 ou ≤ BAD_PCT) | warn (≤ WARN_PCT) | ok."""
+    (pct 0 / demo) | bad (saldo ≤ 0 ou ≤ BAD_PCT) | warn (≤ WARN_PCT, ou saldo ≤ NOTICE_USD) | ok."""
     costs = [e["amount"] for e in ledger if e["kind"] == "consume" and not str(e.get("ref") or "").startswith("ia:")][:GAUGE_N]
     avg = round(sum(costs) / len(costs), 4) if costs else None
     if topup is None:
@@ -106,7 +107,7 @@ def gauge(ledger: List[Dict[str, Any]], balance: float, pct: float, topup: Optio
         level = "exempt"
     elif balance <= 0 or (frac is not None and frac <= BAD_PCT):
         level = "bad"
-    elif frac is not None and frac <= WARN_PCT:
+    elif balance <= NOTICE_USD or (frac is not None and frac <= WARN_PCT):
         level = "warn"
     else:
         level = "ok"
@@ -126,8 +127,18 @@ def _charge_open(c: Dict[str, Any]) -> bool:
     return (exp if exp.tzinfo else exp.replace(tzinfo=timezone.utc)) > datetime.now(timezone.utc)
 
 
+def _notice(platform, account_id: int, pct: float, balance: float) -> Optional[str]:
+    """Aviso fixo no painel: None | low (0 < saldo ≤ NOTICE_USD) | blocked (sem saldo, ciclo novo não abre) | empty (sem saldo
+    só por causa do assistente de IA: o robô ainda abre, mesma conta da trava do settle_credits)."""
+    if pct <= 0 or balance > NOTICE_USD:
+        return None
+    if balance > 0:
+        return "low"
+    return "empty" if platform.credit_balance(account_id, trading_only=True) > 0 else "blocked"
+
+
 def summary(platform, account_id: int) -> Dict[str, Any]:
-    """{balance, credit_pct, demo, exhausted, low, ledger (últimos 50), pending_charges (PIX em aberto)} da conta + gauge()."""
+    """{balance, credit_pct, demo, exhausted, low, notice, ledger (últimos 50), pending_charges (PIX em aberto)} da conta + gauge()."""
     acc = platform.account(account_id) or {}
     pct = _pct(acc)
     balance = round(platform.credit_balance(account_id), 4)
@@ -138,7 +149,8 @@ def summary(platform, account_id: int) -> Dict[str, Any]:
                 "expires_at": c.get("expires_at")}
                for c in platform.pix_charges_open() if c.get("account_id") == account_id and _charge_open(c)]
     return {"balance": balance, "credit_pct": pct, "demo": _is_demo(acc), "exhausted": exhausted,
-            "low": pct > 0 and not exhausted and balance < max(LOW_FLOOR_USD, 2 * last), "ledger": ledger,
+            "low": pct > 0 and not exhausted and balance < max(LOW_FLOOR_USD, 2 * last),
+            "notice": _notice(platform, account_id, pct, balance), "ledger": ledger,
             "pending_charges": pending, **gauge(ledger, balance, pct, platform.last_topup(account_id))}
 
 

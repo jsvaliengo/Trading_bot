@@ -102,7 +102,7 @@ def test_topup_in_usdt_keeps_working_without_brl_columns(monkeypatch, tmp_path):
 def test_credits_modal_takes_brl():
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "label: 'Valor em R$'" in js and "amount_brl:" in js and "avançado: valor em USDT" in js
-    assert "fmt._brl(c.balance)" in js   # chip: equivalente em R$ com o toggle
+    assert "fmt.money(c.balance) + (inBrl()" in js   # chip: moeda principal, com o equivalente quando em R$
 
 
 def test_gate_writes_new_cycles_only_when_it_changes(monkeypatch, tmp_path):
@@ -128,7 +128,7 @@ def test_account_one_and_zero_pct_never_consume_nor_gate(monkeypatch, tmp_path):
     store = app.config["PLATFORM"]
     out = credits.settle_credits(store, 1, str(d))   # mesmo com um runtime_dir cheio de ciclos
     assert out == {"balance": 0.0, "credit_pct": 0.0, "demo": store.account(1)["environment"] == "demo", "exhausted": False,
-                   "low": False, "ledger": [], "pending_charges": [],
+                   "low": False, "notice": None, "ledger": [], "pending_charges": [],
                    "avg_cycle_cost": None, "cycles_left": None, "last_topup_usd": None, "pct_of_topup": None, "level": "exempt"}
     store.set_credit_pct(aid, 0)
     assert credits.settle_credits(store, aid, str(d))["ledger"] == [] and cf.read_control(str(d))["new_cycles"] is True
@@ -334,6 +334,35 @@ def test_buy_credits_pix_only_after_confirming_the_three_points():
     assert "bcOk.disabled = [...bcAcks.querySelectorAll('input')].some(i => !i.checked);" in js
     assert "e.stopPropagation(); closeBuyConfirm(false);" in js and "(!bc || bc.hidden)) closeForm(null);" in js
     assert ".modal.buy-confirm { z-index:101; }" in open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
+
+
+# ---------- aviso fixo de créditos baixos (saldo ≤ US$ 2) ----------
+@pytest.mark.parametrize("balance, notice, level", [(2.01, None, "ok"), (2.0, "low", "warn"), (0.01, "low", "bad"), (0.0, "blocked", "bad"), (-0.3, "blocked", "bad")])
+def test_notice_at_two_dollars(monkeypatch, tmp_path, balance, notice, level):
+    app, client, aid, plain, d = _setup(monkeypatch, tmp_path)
+    store = app.config["PLATFORM"]
+    store.add_credit(aid, "topup", 5.0, "manual", "")
+    store.add_credit(aid, "consume", round(5.0 - balance, 4), "x@1", "")
+    out = credits.summary(store, aid)
+    assert (out["balance"], out["notice"], out["level"]) == (pytest.approx(balance), notice, level)   # semáforo nunca verde com o aviso na tela
+    store.set_credit_pct(aid, 0)
+    assert credits.summary(store, aid)["notice"] is None   # conta que não paga créditos
+    store.set_credit_pct(aid, 20)
+    store.add_credit(aid, "topup", 10.0, "manual", "")
+    assert credits.summary(store, aid)["notice"] is None   # recarga: some
+
+
+def test_notice_matches_the_real_gate(monkeypatch, tmp_path):
+    """Saldo zerado pelo assistente de IA não trava o robô: o aviso não pode dizer que ele parou."""
+    app, client, aid, plain, d = _setup(monkeypatch, tmp_path)
+    store = app.config["PLATFORM"]
+    store.add_credit(aid, "topup", 1.0, "manual", "")
+    store.add_credit(aid, "consume", 1.5, "ia:1:1", "")
+    out = credits.settle_credits(store, aid, str(d))   # rodadas consomem 0,85 de 1,00
+    assert out["notice"] == "empty" and cf.read_control(str(d))["new_cycles"] is not False
+    store.add_credit(aid, "consume", 0.2, "y@1", "")
+    out = credits.settle_credits(store, aid, str(d))
+    assert out["notice"] == "blocked" and cf.read_control(str(d))["new_cycles"] is False
 
 
 # ---------- card "Créditos" da visão geral: gauge() puro + campos no summary ----------
