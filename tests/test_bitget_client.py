@@ -388,6 +388,24 @@ def test_rejected_order_returns_none(conn):
     assert conn.place_market_order(symbol="ADAUSDT", side="BUY", position_side="LONG", quantity=34) is None
 
 
+def test_margin_rejection_is_told_apart_and_never_marks_the_symbol(conn):
+    from trading_bot.core.martingale import is_margin_error
+    order = dict(symbol="ADAUSDT", side="BUY", position_side="LONG", quantity=34)
+    _order_routes(conn, ok=False)                              # 40762
+    assert conn.place_market_order(**order) is None
+    assert is_margin_error(conn.last_order_error) and conn.missing_symbols == set()
+    _order_routes(conn)
+    assert conn.place_market_order(**order) and conn.last_order_error is None
+
+
+def test_unmark_missing_persists(monkeypatch, tmp_path):
+    c = _make(monkeypatch, runtime_dir=tmp_path)
+    c._mark_missing("AAVEUSDT")
+    c._mark_missing("ARBUSDT")
+    c.unmark_missing("AAVEUSDT")
+    assert _make(monkeypatch, runtime_dir=tmp_path).missing_symbols == {"ARBUSDT"}
+
+
 def test_qty_below_min_is_bumped_to_min_not_dropped(conn):
     _order_routes(conn, base_vol="0.01")
     conn.place_market_order(symbol="BNBUSDT", side="BUY", position_side="LONG", quantity=0.006)  # preço subiu após o start

@@ -1535,6 +1535,105 @@ def test_base_rejected_twice_then_filled_resets_counter_and_keeps_pair():
     ex._mark_missing.assert_not_called()
 
 
+def _reject(ex, code, msg, only=None):
+    """place_market_order recusando como os clientes reais (None + last_order_error); `only` = filtro (symbol, side)."""
+    real, sent = ex.place_market_order, []
+
+    def place(**kw):
+        ex.last_order_error = None
+        if only is None or only == (kw["symbol"], kw["position_side"]):
+            sent.append(kw)
+            ex.last_order_error = type("ApiError", (Exception,), {"code": code})(msg)
+            return None
+        return real(**kw)
+    ex.place_market_order = place
+    return real, sent
+
+
+def _missing_ex(**kw):
+    ex = _Ex(**kw)
+    ex.missing_symbols = set()
+    ex._mark_missing = MagicMock(side_effect=ex.missing_symbols.add)
+    ex.unmark_missing = MagicMock(side_effect=ex.missing_symbols.discard)
+    return ex
+
+
+NO_MARGIN = ("40762", "The order amount exceeds the balance")
+
+
+def test_no_margin_never_burns_the_universe_and_waits_before_retrying(_one_slot_auto, monkeypatch, caplog):
+    """24/12/26: 3 recusas por margem (~4 s) marcavam a moeda como inexistente pra sempre e passavam pra próxima."""
+    clock = [1000.0]
+    monkeypatch.setattr(mg.time, "monotonic", lambda: clock[0])
+    ex = _missing_ex(balance=100.0, min_notional=1.0)
+    bot, r = _runner(ex)
+    _scored(r, ADA="green", BNB="green", TRX="green")
+    real, sent = _reject(ex, *NO_MARGIN)
+    caplog.set_level("WARNING")
+    for _ in range(12):
+        r.tick()
+    assert len(sent) == 1 and list(r.pairs) == ["ADAUSDT"] and ex.missing_symbols == set()
+    assert caplog.text.count("sem margem livre para a base LONG ADAUSDT") == 1 and "nova tentativa em 5 min" in caplog.text
+    clock[0] += mg.BASE_RETRY_BACKOFF_S
+    r.tick()
+    assert len(sent) == 2                                      # venceu o prazo: 1 tentativa, e espera de novo
+    ex.place_market_order = real                               # margem voltou
+    clock[0] += mg.BASE_RETRY_BACKOFF_S
+    r.tick()
+    assert len(ex.positions) == 2 and r._base_retry_at == {}
+
+
+@pytest.mark.parametrize("code,msg", [NO_MARGIN, ("40805", "Unsupported operation")])
+def test_rejected_base_never_drops_a_pair_whose_other_leg_is_open(_one_slot_auto, monkeypatch, code, msg):
+    """O SHORT aberto ficava órfão (sem alvo) quando a base LONG do mesmo par era recusada 3×."""
+    clock = [1000.0]
+    monkeypatch.setattr(mg.time, "monotonic", lambda: clock[0])
+    ex = _missing_ex(balance=100.0, min_notional=1.0)
+    bot, r = _runner(ex)
+    r.tick()
+    ex.positions = [p for p in ex.positions if p["side"] == "SHORT"]   # LONG fechou no alvo
+    real, sent = _reject(ex, code, msg, only=("ADAUSDT", "LONG"))
+    for _ in range(12):
+        r.tick()
+    assert "ADAUSDT" in r.pairs and ex.missing_symbols == set() and len(sent) == (1 if code == "40762" else 3)
+    ex.price = 98.9
+    r.tick()
+    assert ("ADAUSDT", "SHORT", "Martingale TP nível 1") in bot.closed
+
+
+def test_symbol_marked_missing_keeps_the_open_leg_until_target_and_leaves_when_flat(monkeypatch):
+    """40940/40034 numa adição marca o símbolo de verdade: sem ordens novas, mas o alvo da perna aberta vale."""
+    monkeypatch.setattr(config, "MARTINGALE_AUTO_PAIRS", False)
+    ex = _missing_ex(min_notional=1.0)
+    bot, r = _runner(ex)
+    r.tick()
+    ex.missing_symbols.add("ADAUSDT")
+    n = len(ex.orders)
+    ex.price = 98.5                                            # SHORT no alvo, LONG no degrau
+    for _ in range(3):
+        r.tick()
+    assert "ADAUSDT" in r.pairs and len(ex.orders) == n and [c[1] for c in bot.closed] == ["SHORT"]
+    ex.price = 101.0
+    r.tick()
+    assert [c[1] for c in bot.closed] == ["SHORT", "LONG"]
+    r.tick()
+    assert "ADAUSDT" not in r.pairs                            # zerado: aí sim o inexistente sai
+
+
+def test_boot_takes_back_an_open_position_of_a_symbol_marked_missing(monkeypatch, caplog):
+    monkeypatch.setattr(config, "MARTINGALE_AUTO_PAIRS", False)
+    ex = _missing_ex(min_notional=1.0)
+    ex.missing_symbols |= {"BNBUSDT", "TRXUSDT"}
+    ex.positions = [{"symbol": "BNBUSDT", "side": "SHORT", "entry_price": 100.0, "quantity": 0.1, "unrealized_pnl": 0.0, "mark_price": 100.0}]
+    caplog.set_level("WARNING")
+    bot, r = _runner(ex, pairs=("ADAUSDT", "TRXUSDT"))
+    assert list(r.pairs) == ["ADAUSDT", "BNBUSDT"] and ex.missing_symbols == {"TRXUSDT"}   # sem posição: segue fora
+    assert "BNBUSDT estava marcado como inexistente, mas tem posição aberta" in caplog.text
+    ex.price = 98.9
+    r.tick()
+    assert ("BNBUSDT", "SHORT") in [c[:2] for c in bot.closed]
+
+
 def test_rejected_level_add_backs_off_five_minutes_then_retries(monkeypatch, caplog):
     # 45121 (mark vs market) no LINK SHORT (05/12/26): a adição era retentada a cada tick, 26 erros em 4 min.
     clock = [1000.0]
