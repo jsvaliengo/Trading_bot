@@ -1174,7 +1174,9 @@ class TradingConfig:
         if not self.STATE_FILE_NAME:
             self.STATE_FILE_NAME = f"bot_state.{env_suffix}.json"
         if not self.LOCK_FILE_NAME:
-            self.LOCK_FILE_NAME = f"trading_bot.{env_suffix}.lock"
+            # Lock de motor da CONTA (um por RUNTIME_DIR), não por rede/APP_ENV: o standby do deploy espera
+            # neste arquivo, e um nome que mudasse entre versões deixaria duas cópias operando a mesma conta.
+            self.LOCK_FILE_NAME = "engine.lock"
         if not self.LOG_FILE_NAME:
             self.LOG_FILE_NAME = f"trading_bot.{env_suffix}.log"
         if not self.TRADE_DB_NAME:
