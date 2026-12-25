@@ -1157,6 +1157,12 @@ body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi-v { font-size
     #mg-list:not(.compact) { grid-template-columns:1fr; }
     #mg-list:not(.compact) > :last-child:nth-child(odd) { grid-column:auto; }
 }
+/* celular/toque: sem container-type na lista de posições. O WebKit (iPhone) monta o conteúdo de um container em dois passes; a
+   lista, refeita a cada poll (5 s), passava por altura 0 e a rolagem ia parar 1.000 px ou mais adiante, em outro cartão */
+@media (max-width: 760px), (pointer: coarse) {
+    #mg-list, #legs-card { container-type:normal; }
+    .leg-pair { grid-template-columns:1fr; }
+}
 .leg-grid dd { white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:anywhere; }
 
 /* ───────── Orbe DS, 3ª camada: menu lateral ─────────

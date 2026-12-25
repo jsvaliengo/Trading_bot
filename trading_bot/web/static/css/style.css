@@ -119,6 +119,8 @@ small { font-size:max(12px, .86em); }
 @container (width < 1180px) { .top .trend-n { display:none; } }
 @container (width < 1100px) { .top .ticker, #profile-tag { display:none; } .top .ctx { margin-left:auto; } }   /* como na tela <= 1180px: letreiro espremido não mostra nada */
 @container (width < 1000px) { .top .clock { display:none; } }
+/* celular/toque: as mesmas regras sem container (WebKit: ver "sem container-type" no shell.css) */
+@media (max-width: 760px), (max-width: 999px) and (pointer: coarse) { .top { container-type:normal; } .top .trend-n, .top .ticker, #profile-tag, .top .clock { display:none; } .top .ctx { margin-left:auto; } }
 .trend-ai { font-size:12px; font-weight:700; padding:0 4px; border-radius:3px; border:1px solid currentColor; color:var(--text-muted); line-height:1.2; }
 .trend-pop { position:absolute; top:calc(100% + 6px); left:12px;   /* ancorado no .top (o .top-id corta o que vaza); o main.js alinha ao selo */
     z-index:40; width:min(340px, calc(100vw - 24px)); display:flex; flex-direction:column; gap:6px; padding:12px 14px;

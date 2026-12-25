@@ -82,6 +82,14 @@
     // Conta demo: faixa fina em largura total no topo (ambiente vem do seletor de contas ou, com uma conta só, do body)
     if ((acctSel ? acctSel.selectedOptions[0].dataset.env : document.body.dataset.acctEnv) === 'demo' && $('demo-strip')) $('demo-strip').hidden = false;
     const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+    // Celular/toque: a tela só se move quando a pessoa a move. As listas ordenadas por risco/valor trocavam de lugar a cada
+    // poll (5 s) com o mercado andando; aqui a ordem da 1ª leitura fica até recarregar (item novo entra no fim).
+    const PHONE = matchMedia('(max-width: 760px), (pointer: coarse)'), steadyIds = {};
+    function steady(name, rows, id) {
+        const prev = steadyIds[name];
+        if (PHONE.matches && prev) { const at = (x) => { const i = prev.indexOf(id(x)); return i < 0 ? prev.length : i; }; rows = rows.slice().sort((a, b) => at(a) - at(b)); }
+        steadyIds[name] = rows.map(id); return rows;
+    }
     // Número que muda pisca de leve (só visual): a classe .tick reinicia uma transição curta no CSS; a 1ª carga não pisca.
     const tickObs = new MutationObserver((ms) => new Set(ms.map(m => (m.target.nodeType === 1 ? m.target : m.target.parentElement).closest('[data-tick]'))).forEach(t => {
         if (!t) return; const v = t.textContent; if (t._last !== undefined && t._last !== v) { t.classList.toggle('tick', false); void t.offsetWidth; t.classList.add('tick'); } t._last = v; }));
@@ -1088,7 +1096,7 @@
                 `<div class="leg-row" role="button" tabindex="0" aria-expanded="${open}" data-leg="${esc(k)}" title="${open ? 'Recolher' : 'Ver régua e detalhes de'} ${esc(coinBase(l.symbol))} ${esc(l.side)}" aria-label="${esc(coinBase(l.symbol))} ${esc(l.side)}: escada ${n0(l.level)} de ${n0(l.max_levels)}">${lad(l, flag)}</div>`,
                 `<b class="${cls(l.unrealized_pnl_usd)}">${fmt.money(l.unrealized_pnl_usd, { signed: true })}</b>${fl}`, k);
         };
-        const legs = (m.legs || []).slice().sort(byRisk), list = $('mg-list');
+        const legs = steady('legs', (m.legs || []).slice().sort(byRisk), legKey), list = $('mg-list');
         list.classList.toggle('compact', legsMode !== 'detailed');
         const pairs = new Map();   // ordem dos pares = ordem da perna mais crítica (legs já vem ordenado)
         for (const l of legs) (pairs.get(l.symbol) || pairs.set(l.symbol, []).get(l.symbol)).push(l);
@@ -1138,7 +1146,7 @@
             const n = isNum(l.mark_price) ? l.quantity * l.mark_price : (l.notional || 0);
             p.notional += n; p.upnl += l.unrealized_pnl_usd || 0; p.legs.push(l); if (l.side in side) side[l.side] += n;
         }
-        const list = Object.values(pairs).sort((a, b) => b.notional - a.notional), total = sum(list.map(p => p.notional)) || 1, draining = new Set((m && m.draining) || []), blk = blockedCoins();
+        const list = steady('ring', Object.values(pairs).sort((a, b) => b.notional - a.notional), p => p.symbol), total = sum(list.map(p => p.notional)) || 1, draining = new Set((m && m.draining) || []), blk = blockedCoins();
         $('ring-card').hidden = !m && !list.length;   // sem posição não há o que alocar: o gráfico ao lado ocupa a linha (CSS)
         if (ringSel && !pairs[ringSel]) ringSel = null;
         if (ringHover && !pairs[ringHover]) ringHover = null;
@@ -1424,7 +1432,9 @@
             const op = v ? (0.35 + 0.65 * Math.min(1, Math.abs(v.net) / maxAbs)).toFixed(2) : '';
             html += `<i class="${c}${future || before ? ' future' : ''}" style="${op ? `opacity:${op}` : ''}" title="${fmt.day(key)}${v ? `: ${fmt.money(v.net, { signed: true })} em ${pl(v.trades, 'operação', 'operações')}` : ''}"></i>`;
         }
-        root.innerHTML = html; root.scrollLeft = root.scrollWidth;   // histórico longo rola de lado: abre no dia mais recente
+        const seen = PHONE.matches && root.dataset.seen, left = root.scrollLeft;
+        root.innerHTML = html; root.scrollLeft = seen ? left : root.scrollWidth;   // histórico longo rola de lado: abre no dia mais recente e, no celular, fica onde a pessoa deixou
+        if (root.clientWidth) root.dataset.seen = '1';
         const n = (days || []).length, pos = (days || []).filter(d => d.net > 0).length;
         $('cal-sum').textContent = n ? `${pos} dias positivos / ${n - pos} negativos` : 'Nenhum dia com trade';
         // agregado semanal (segunda) / mensal
@@ -1810,7 +1820,8 @@
         const g = { lines: [], loaded: false, dec: 5 };
         g.legend = box.appendChild(document.createElement('div')); g.legend.className = 'ch-legend'; g.legend.hidden = true;
         const api = g.api = LightweightCharts.createChart(box, {
-            autoSize: true, localization: { locale: 'pt-BR', priceFormatter: (v) => fmt.num(v, g.dec) },
+            autoSize: true, handleScroll: { vertTouchDrag: false },   // dedo na vertical sobre o gráfico rola a página
+            localization: { locale: 'pt-BR', priceFormatter: (v) => fmt.num(v, g.dec) },
             layout: { background: { type: 'solid', color: cssv('--bg-card') }, textColor: cssv('--text-muted'), fontSize: 12, fontFamily: MONO },
             grid: { vertLines: { visible: false }, horzLines: { color: cssv('--grid') } },
             rightPriceScale: { borderColor: cssv('--border'), scaleMargins: { top: 0.05, bottom: 0.22 } },
@@ -2211,7 +2222,7 @@
         const v = tv[key] || (tv[key] = { sort: cfg.sort, dir: -1, f: '', q: '' });
         if (!v.bound) {
             v.bound = true;
-            const render = () => { v.page = 1; cfg.render(); };   // filtro/busca/ordenação voltam à página 1
+            const render = () => { v.page = 1; delete steadyIds[key]; cfg.render(); };   // filtro/busca/ordenação voltam à página 1 e reordenam
             $$('#' + key + '-filters .chip').forEach(b => b.addEventListener('click', () => { v.f = b.dataset.f; $$('#' + key + '-filters .chip').forEach(x => x.classList.toggle('on', x === b)); render(); }));
             $(key + '-q').addEventListener('input', (e) => { v.q = e.target.value.trim().toUpperCase(); render(); });
             $$('#' + key + '-table th[data-sort]').forEach(th => th.querySelector('button').addEventListener('click', () => {
@@ -2224,7 +2235,7 @@
         $(key + '-card').classList.toggle('filtered', !!(v.f || v.q));
         const get = cfg.cols[v.sort] || (() => null);
         const cmp = (a, b) => (a == null) - (b == null) || (typeof a === 'string' ? a.localeCompare(b) : (a - b));   // nulos sempre no fim
-        return rows.filter(r => (!v.f || cfg.match(r, v.f)) && (!v.q || cfg.text(r).includes(v.q))).sort((a, b) => cmp(get(a), get(b)) * v.dir);
+        return steady(key, rows.filter(r => (!v.f || cfg.match(r, v.f)) && (!v.q || cfg.text(r).includes(v.q))).sort((a, b) => cmp(get(a), get(b)) * v.dir), r => r.symbol || r);
     }
     const watchFilter = (sym, f) => { const c = (((state.live && state.live.sheet) || {}).scores || {})[sym] || {}; return f === 'active' ? activePairs().includes(sym) : c.color === f; };
     // corte em 8 DEPOIS do filtro por cor/busca, pra sobrar até 8 que satisfaçam
@@ -2261,7 +2272,9 @@
     $('ov-sym').addEventListener('change', () => { ovRotate(false); ovPick(); });   // escolha manual desliga a rotação pra não roubar o gráfico
     function ovRotate(on) { ov.rotate = on; const b = $('ov-rotate'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); try { localStorage.setItem(OV_ROTATE_KEY, on ? '1' : '0'); } catch (e) { /* storage bloqueado */ } }
     $('ov-rotate').addEventListener('click', () => ovRotate(!ov.rotate));
-    try { if (localStorage.getItem(OV_ROTATE_KEY) === '0') ovRotate(false); } catch (e) { /* storage bloqueado */ }
+    // no celular começa desligada (o gráfico trocava de moeda sozinho no meio da análise): só liga por escolha da pessoa
+    { let saved = null; try { saved = localStorage.getItem(OV_ROTATE_KEY); } catch (e) { /* storage bloqueado */ }
+      if (saved === '0' || (PHONE.matches && saved !== '1')) ovRotate(false); }
     function ovRotateTick() {   // pausa com a aba oculta, no gráfico expandido e com 1 par só
         if (!ov.rotate || document.hidden || !chart.hidden) return;
         const syms = Array.from($('ov-sym').options).map(o => o.value); if (syms.length < 2) return;
@@ -3414,6 +3427,7 @@
     // nome de cada página = rótulo do item do menu (um nome só em todo o site); vai para o título da aba e o cabeçalho
     const BASE_TITLE = document.title, HEADLINE = $('page-title').textContent;
     const pageLabel = (name) => { const a = $$('.nav a.nav-item').find(x => x.dataset.page === name && !x.dataset.target); return a ? a.querySelector('span').textContent : name; };
+    const pageY = {};   // rolagem de cada página no celular
     // hash = "pagina" ou "pagina/id-do-card" (link direto para um card: mostra a página e rola até ele, abrindo-o)
     function showPage(hash) {
         const [raw, rawTarget] = String(hash || '').split('/');
@@ -3421,6 +3435,7 @@
         const inPage = !!rawTarget && !!$(rawTarget) && !!$(rawTarget).closest(`.page[data-page="${name}"]`);   // "#sim/plan-card": card da página sem item no menu
         const target = ($$('.nav a[data-target]').some(a => a.dataset.target === rawTarget) || inPage) ? rawTarget : '';   // link antigo sem tile (#system/eng-card) ativa o tile da página
         const navTarget = $$('.nav a[data-target]').some(a => a.dataset.page === name && a.dataset.target === target) ? target : '';   // card sem item próprio no menu marca o item da página
+        const prev = document.body.dataset.pageNow; if (prev) pageY[prev] = window.scrollY;
         $$('.page').forEach(p => { p.hidden = p.dataset.page !== name; });
         document.body.dataset.pageNow = name;   // CSS: cards de saldo completos só no Início
         const label = pageLabel(name);
@@ -3452,6 +3467,7 @@
         coinsVisible(name === 'coins');
         accountsVisible(name === 'accounts');
         if (el && !el.hidden) el.scrollIntoView({ block: 'start' });
+        else if (PHONE.matches && prev && prev !== name) window.scrollTo(0, pageY[name] || 0);   // cada aba abre no topo ou onde ficou, não na altura da anterior
     }
     // página sem nenhum card visível (ex.: fora do martingale) mostra um aviso em vez de ficar em branco
     function pageEmpties() { $$('.page').forEach(p => { const e = p.querySelector('.page-empty'); if (e) e.hidden = Array.from(p.children).some(c => c !== e && !c.hidden); }); }

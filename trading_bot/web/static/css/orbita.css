@@ -249,6 +249,7 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-gauge { display:none; }
     .orb-hero .kpis-top { grid-template-columns:repeat(2, minmax(0,1fr)); grid-template-areas:"eq eq" "pnl net" "av un" "rk rk"; }
     .orb-hero .kpis-top > .kpi:has(#kpi-avail) { border-left:0 !important; } .orb-hero .kpis-top > .kpi:has(#kpi-avail) .kpi-h { padding-left:0; }
 }
+@media (max-width: 760px), (max-width: 1180px) and (pointer: coarse) { .orb-hero { container-type:normal; } }   /* 2 colunas já vêm da media de 1180px; WebKit: ver "sem container-type" no shell.css */
 .orb-hero .kpis-top .kpi { min-height:0; background:none; box-shadow:none; border-radius:0; overflow:visible; }
 .orb-hero .kpis-top > .kpi:has(#kpi-equity) { grid-area:eq; }
 .orb-hero .kpis-top > .kpi:has(#kpi-pnl) { grid-area:pnl; }
