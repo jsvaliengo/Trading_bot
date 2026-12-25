@@ -1101,19 +1101,13 @@ body:not(.loaded) .kpis-top .kpi-v * { visibility:hidden; }
 #watch-table td { padding-top:10px; padding-bottom:10px; }
 
 /* ───────── Orbe DS, 3ª camada ───────── */
-/* posições (compacto): nenhum valor cortado. Próx./Alvo ganham linha própria e quebram entre si, a % sempre ao lado;
-   a lista mede a própria largura: abaixo de 800px, uma perna por linha (LONG em cima, SHORT embaixo) */
-#mg-list { container-type:inline-size; }
+/* posições (compacto): nenhum valor cortado. Próx./Alvo ganham linha própria e quebram entre si, a % sempre ao lado */
 .leg.mini .leg-ladder { grid-template-columns:auto minmax(40px, 120px); row-gap:4px; }
 .leg.mini .leg-ladder span:last-child { grid-column:1 / -1; white-space:normal; overflow:visible; text-overflow:clip; color:var(--text-muted); }
 .leg.mini .leg-ladder span:last-child small { white-space:nowrap; }
 .leg.mini .leg-wait { white-space:normal; overflow:visible; flex-wrap:wrap; }
 .leg.mini .leg-wait small { overflow:visible; }
 .leg.mini .leg-id { flex-wrap:wrap; row-gap:4px; }
-@container (width < 800px) {
-    .leg-pair { grid-template-columns:1fr; }
-    #mg-list.compact .leg-pair > .leg.mini + .leg.mini { border-top:1px solid var(--border); }
-}
 @media (width <= 760px) { .leg.mini .leg-ladder small, .leg.mini .leg-wait small small { display:inline; } }
 
 /* alocação: anel menor centrado no espaço livre, legenda em duas colunas; o cartão acompanha o Desempenho sem buraco */
@@ -1151,18 +1145,10 @@ body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi-v { font-size
     .ov-strip #gauge-card .gauge { margin:0 auto; }
     .ov-strip #gauge-card .g-legend { margin-top:16px; }
 }
-/* posições "Detalhado": com o cartão estreito (ao lado da coluna lateral), uma perna por linha; valores quebram em vez de "…" */
-#legs-card { container-type:inline-size; }
-@container (width < 860px) {
-    #mg-list:not(.compact) { grid-template-columns:1fr; }
-    #mg-list:not(.compact) > :last-child:nth-child(odd) { grid-column:auto; }
-}
-/* celular/toque: sem container-type na lista de posições. O WebKit (iPhone) monta o conteúdo de um container em dois passes; a
-   lista, refeita a cada poll (5 s), passava por altura 0 e a rolagem ia parar 1.000 px ou mais adiante, em outro cartão */
-@media (max-width: 760px), (pointer: coarse) {
-    #mg-list, #legs-card { container-type:normal; }
-    .leg-pair { grid-template-columns:1fr; }
-}
+/* posições "Detalhado": com o cartão estreito (ao lado da coluna lateral), uma perna por linha; valores quebram em vez de "…"
+   (.lt860 = largura do cartão, posta pelo main.js; ver .ltN no style.css) */
+:where(#legs-card.lt860) #mg-list:not(.compact) { grid-template-columns:1fr; }
+:where(#legs-card.lt860) #mg-list:not(.compact) > :last-child:nth-child(odd) { grid-column:auto; }
 .leg-grid dd { white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:anywhere; }
 
 /* ───────── Orbe DS, 3ª camada: menu lateral ─────────

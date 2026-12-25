@@ -225,6 +225,7 @@
 
     // --top-h é a altura do topo fixo (scroll-margin-top dos cards).
     if (window.ResizeObserver) new ResizeObserver(([e]) => document.documentElement.style.setProperty('--top-h', e.target.offsetHeight + 'px')).observe(document.querySelector('.top'));
+    if (window.ResizeObserver) new ResizeObserver(([e]) => e.target.classList.toggle('lt860', e.contentRect.width < 860)).observe($('legs-card'));   // colunas do "Detalhado" (shell.css)
 
     // ───────── Topo + status ─────────
     // Créditos pré-pagos (conta com worker e credit_pct > 0): verde ok, amarelo baixo, vermelho esgotado (ciclos novos não abrem)
