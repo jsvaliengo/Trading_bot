@@ -244,12 +244,8 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-gauge { display:none; }
 .orb-hero .kpis-top { background:none; border:0; border-radius:0; box-shadow:none; display:grid; grid-template-columns:1.3fr 1fr 1fr 1fr; grid-template-areas:"eq eq eq eq" "pnl net av un" "rk rk rk rk"; gap:0; padding:28px 32px 24px; align-content:start; }
 /* herói estreito (menu aberto em tela média): KPIs em 2 colunas, como abaixo de 1180px; 4 colunas não cabem e o herói corta
    (até 1240px os 4 rótulos já quebravam em 2 linhas, ex.: 1440px com o menu aberto) */
-.orb-hero { container-type:inline-size; }
-@container (width < 1240px) {
-    .orb-hero .kpis-top { grid-template-columns:repeat(2, minmax(0,1fr)); grid-template-areas:"eq eq" "pnl net" "av un" "rk rk"; }
-    .orb-hero .kpis-top > .kpi:has(#kpi-avail) { border-left:0 !important; } .orb-hero .kpis-top > .kpi:has(#kpi-avail) .kpi-h { padding-left:0; }
-}
-@media (max-width: 760px), (max-width: 1180px) and (pointer: coarse) { .orb-hero { container-type:normal; } }   /* 2 colunas já vêm da media de 1180px; WebKit: ver "sem container-type" no shell.css */
+.orb-hero:where(.lt1240) .kpis-top { grid-template-columns:repeat(2, minmax(0,1fr)); grid-template-areas:"eq eq" "pnl net" "av un" "rk rk"; }   /* .lt1240: ver .ltN no style.css */
+.orb-hero:where(.lt1240) .kpis-top > .kpi:has(#kpi-avail) { border-left:0 !important; } .orb-hero:where(.lt1240) .kpis-top > .kpi:has(#kpi-avail) .kpi-h { padding-left:0; }
 .orb-hero .kpis-top .kpi { min-height:0; background:none; box-shadow:none; border-radius:0; overflow:visible; }
 .orb-hero .kpis-top > .kpi:has(#kpi-equity) { grid-area:eq; }
 .orb-hero .kpis-top > .kpi:has(#kpi-pnl) { grid-area:pnl; }
