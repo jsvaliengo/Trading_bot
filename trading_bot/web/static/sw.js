@@ -5,7 +5,7 @@ self.addEventListener('push', (e) => {
     let d = {};
     try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data && e.data.text() }; }
     e.waitUntil(self.registration.showNotification(d.title || 'Orbe', {
-        body: d.body || '', icon: '/static/icon-180.png', badge: '/static/favicon.svg', tag: d.tag, data: { url: d.url || '/' },
+        body: d.body || '', icon: '/static/icon-180.png?v=kepi', badge: '/static/favicon.svg', tag: d.tag, data: { url: d.url || '/' },
     }));
 });
 self.addEventListener('notificationclick', (e) => {

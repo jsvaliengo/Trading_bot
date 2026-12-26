@@ -98,7 +98,10 @@
     const ctx = () => KEPI.ctx(M);
     const calm = () => KEPI.calm(ctx()), pose = () => KEPI.pose(ctx()), art = KEPI.art;
     const big = (name) => name ? `<img class="app-kepi-g" src="${M.esc(art(`${name}-folha`))}" alt="" width="176" height="176" loading="lazy">` : '';
-    const empty = () => { const e = KEPI.idle(ctx()); return `<div class="app-empty">${big(e.img)}<b>Nenhuma posição aberta</b>${e.text}</div>`; };
+    // conta do próprio cliente no meio dos primeiros passos: sem robô ainda, ou com o robô novo subindo (sem moeda escolhida)
+    const setup = () => !M.accountHasBot() && !M.observer && document.body.dataset.role !== 'admin' && !!document.body.dataset.accountId;
+    const rising = () => KEPI.rising(ctx());
+    const empty = () => { const e = KEPI.idle({ ...ctx(), setup: setup() }); return `<div class="app-empty">${big(e.img)}<b>Nenhuma posição aberta</b>${e.text}</div>`; };
 
     // ───────── Início ─────────
     const LEVEL = { ok: 'Banca dentro do esperado', warn: 'Risco: atenção', bad: 'Risco alto', off: 'Sem dados do risco' };
@@ -122,9 +125,10 @@
             stopped: ['bad', 'Parado', 'Robô parado', 'Avise o operador.'],
             defensive: ['warn', 'Defensivo', `${who} em modo defensivo`, 'Mantém as abertas e não começa rodadas novas.'],
             on: ['ok', 'Funcionando', plain ? 'Robô funcionando' : 'Kepi está trabalhando', u.lastClose ? `Último fechamento há ${fmt.ago((Date.now() - u.lastClose) / 1000)}` : 'Nenhuma operação fechada ainda'] };
-        const [tone, pill, title, sub] = T[u.robot] || T.watch, k = u.stale ? 'off' : tone;
+        const wait = ['off', 'Sem robô', 'Robô ainda não liberado', setup() ? 'Conclua os primeiros passos para ele operar.' : 'Costuma levar cerca de 1 minuto.'];
+        const [tone, pill, title, sub] = setup() || rising() ? wait : T[u.robot] || T.watch, k = u.stale ? 'off' : tone;
         $('app-pill').className = `app-pill ${k}`; $('app-pill').querySelector('span').textContent = pill;
-        draw($('app-robot-t'), `<b class="st ${k}">${esc(title)}</b><small>${esc(u.stale && u.robot !== 'watch' ? `Última informação recebida. ${sub}` : sub)}</small>`);
+        draw($('app-robot-t'), `<b class="st ${k}">${esc(title)}</b><small>${esc(u.stale && u.robot !== 'watch' && !rising() ? `Última informação recebida. ${sub}` : sub)}</small>`);
         const p = pose(), face = $('app-kepi'), src = p && art(`${p}-cartao`);
         if (p && face.src !== src) face.src = src;
         face.hidden = !p;
@@ -249,9 +253,9 @@
             const own = M.accountHasBot() && !M.observer, opt = M.acctSel && M.acctSel.selectedOptions[0];
             if (opt) $('app-acct-n').textContent = opt.textContent;
             const env = opt ? opt.dataset.env : document.body.dataset.acctEnv;
-            if (M.observer) $('app-hello').textContent = 'Somente visualização'; else if (!M.accountHasBot()) $('app-hello').textContent = 'Só leitura'; else if (env === 'demo') $('app-hello').textContent = 'Demo, sem dinheiro real';
+            if (M.observer) $('app-hello').textContent = 'Somente visualização'; else if (!M.accountHasBot() && !setup()) $('app-hello').textContent = 'Só leitura'; else if (env === 'demo') $('app-hello').textContent = 'Demo, sem dinheiro real';
             if (!own) document.querySelectorAll('#app-robot button, #app-close-all').forEach(b => b.remove());
-            $('app-steps').hidden = M.accountHasBot() || M.observer || document.body.dataset.role === 'admin' || !document.body.dataset.accountId;
+            $('app-steps').hidden = !setup();
             if (M.observer) document.querySelector('#app-more [href="#creditos"]').closest('li').remove();
             bindSheet();
             $('app-acct').addEventListener('click', () => openSheet({ kind: 'accounts' }));

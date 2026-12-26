@@ -46,6 +46,7 @@ const C = (o) => ({ balance: 14.6, pct_of_topup: 80, cycles_left: 60, last_topup
     h = await app({ credits: C() }).go('creditos');
     assert.ok(/Recarga por PIX/.test(h) && /Assistente/.test(h) && /Rodada no lucro/.test(h) && /kepi-explicando/.test(h) && !/fmsg/.test(h));
     for (const o of [{ notice: 'low', level: 'bad', balance: 1.95 }, { notice: 'empty', level: 'bad', balance: 0 }, { notice: 'blocked', level: 'bad', balance: -0.12 }]) { h = await app({ credits: C(o) }).go('creditos'); assert.ok(!/kepi/.test(h) && /fmsg/.test(h), o.notice); }
+    h = await app({ credits: C({ notice: 'blocked', level: 'bad', balance: 0, last_topup_usd: null }) }).go('creditos'); assert.ok(/Você ainda não tem créditos/.test(h) && />Sem eles, o robô/.test(h) && !/acabaram|kepi/.test(h));
     assert.ok(!/kepi/.test(await app({ credits: C(), calm: false }).go('creditos')), 'painel fora do tranquilo: sem Kepi');
     h = await app({ credits: C({ level: 'exempt' }) }).go('creditos'); assert.ok(/não consome créditos/.test(h) && !/progressbar/.test(h));
     h = await app({ credits: C(), observer: true }).go('creditos'); assert.ok(!/#comprar/.test(h), 'quem só observa não compra');

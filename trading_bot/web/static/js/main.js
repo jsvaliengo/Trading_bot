@@ -263,6 +263,7 @@
     function creditNote(c, observer) {
         if (!c || !c.notice) return null;
         const bal = fmt.money(c.balance);
+        if (c.balance <= 0 && c.last_topup_usd === null) return { k: '', head: observer ? 'Esta conta ainda não tem créditos' : 'Você ainda não tem créditos', body: '. Sem eles, o robô não abre operações.' };   // nunca teve crédito: nada acabou nem parou
         if (c.notice === 'low') return { k: '', head: observer ? 'Os créditos desta conta estão acabando' : 'Seus créditos estão acabando', body: `: restam ${bal}. Sem créditos, o robô para de abrir novas operações.` };
         return { k: ' bad', head: observer ? 'Os créditos desta conta acabaram' : 'Seus créditos acabaram', body: ` (saldo: ${bal}). ` + (c.notice === 'empty' ? 'O robô ainda abre novas operações, mas vai parar sem recarga.'
             : 'O robô parou de abrir novas operações. As que já estão abertas continuam até fechar.') };
@@ -2107,7 +2108,7 @@
         if (stale) acts.push('Verifique sua conexão com a internet e recarregue a página.');
         // PIX a caminho: em vez de "Comprar créditos" (pagar de novo), diz que o crédito entra em minutos
         const note = creditNote(c, observer), pixOn = !observer && pixNote(c), pixWay = ', mas o seu PIX já está a caminho: o crédito entra em alguns minutos';
-        if (c && c.level !== 'exempt' && (c.exhausted || c.balance <= 0) && pixOn) acts.push(`Seus créditos acabaram${pixWay} e o robô volta a abrir rodadas novas.`);
+        if (c && c.level !== 'exempt' && (c.exhausted || c.balance <= 0) && pixOn) acts.push(`${note ? note.head : 'Seus créditos acabaram'}${pixWay} e o robô volta a abrir rodadas novas.`);
         else if (c && (c.level === 'warn' || c.level === 'bad') && pixOn && !(c.exhausted || c.balance <= 0)) acts.push(`${note ? note.head : 'Seus créditos estão ficando baixos'}${pixWay}.`);
         else if (note) acts.push(`${note.head}: veja o aviso no topo da página.`);
         else if (c && (c.level === 'warn' || c.level === 'bad')) acts.push((observer ? 'Os créditos desta conta' : 'Seus créditos') + ' estão ficando baixos' + (isNum(c.cycles_left) ? ` (cerca de ${c.cycles_left} rodadas)` : '') + '.' + (observer ? '' : ' <button type="button" class="btn btn-xs" data-buy>Comprar créditos</button>'));

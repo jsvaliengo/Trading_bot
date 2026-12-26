@@ -19,9 +19,10 @@
     const pose = (c) => calm(c) ? { on: 'trabalhando', paused: 'pausado' }[c.sum.robot] || '' : '';
     // onde ele explica em vez de mostrar o robô (assistente, primeiros passos): conta ainda sem robô também vale, se não houver alerta
     const helps = (c) => c.hasBot ? !!pose(c) : !c.observer && !c.sum.stale && c.sum.level !== 'bad';
+    const rising = ({ live: l, sum: u }) => u.robot === 'stopped' && !!((l || {}).start_coin || {}).needed;   // robô novo subindo, ainda sem moeda escolhida
     // "Nenhuma posição aberta": o desenho e a frase; `p` vazio = sem Kepi
     function idle(c, p = pose(c)) {
-        const { live: l, sum: u } = c, off = !c.hasBot ? 'Esta conta é só para acompanhamento.' : u.stale ? 'Sem dados novos: não dá para saber o que o robô está fazendo agora.' : (l.summary || {}).paused ? 'O robô está pausado e não abre operações novas.'
+        const { live: l, sum: u } = c, off = c.setup || rising(c) ? 'O robô ainda não foi ligado nesta conta.' : !c.hasBot ? 'Esta conta é só para acompanhamento.' : u.stale ? 'Sem dados novos: não dá para saber o que o robô está fazendo agora.' : (l.summary || {}).paused ? 'O robô está pausado e não abre operações novas.'
             : u.robot === 'stopped' ? 'O robô está parado. Avise o operador.' : (l.credits || {}).notice === 'blocked' ? 'Sem créditos, o robô não abre operações novas.' : (l.breaker || {}).active ? 'Em modo defensivo, o robô não abre operações novas.' : l.blocked_all ? 'Todas as moedas estão bloqueadas: o robô não abre operações novas.' : '';
         return { img: p === 'pausado' ? p : p && !off ? 'esperando' : '', text: off || (p ? 'Kepi está procurando a próxima entrada. Você não precisa fazer nada.' : 'O robô está procurando a próxima entrada.') };
     }
@@ -88,5 +89,5 @@
         document.body.classList.add('kepi-ok'); paint(); load(); setInterval(() => { if (!document.hidden) load(); }, 10000);   // o servidor sobe o robô em até 1 min: a lista anda sozinha
         return load;
     }
-    window.orbeKepi = { ctx, calm, pose, helps, idle, steps, art, remember, put, empty, web, start };
+    window.orbeKepi = { ctx, calm, pose, helps, rising, idle, steps, art, remember, put, empty, web, start };
 })();

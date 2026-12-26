@@ -24,6 +24,11 @@ assert.deepStrictEqual(run({ balance: 0, notice: 'blocked' }), { hidden: false, 
     text: 'Seus créditos acabaram (saldo: $0,00). O robô parou de abrir novas operações. As que já estão abertas continuam até fechar.' });
 assert.match(run({ balance: -0.5, notice: 'empty' }).text, /saldo: −\$0,50\)\. O robô ainda abre novas operações/);
 
+// conta nova, que nunca teve crédito: nada acabou nem parou, e o tom não é de erro; quem já teve crédito segue no aviso de esgotado
+assert.deepStrictEqual(run({ balance: 0, notice: 'blocked', last_topup_usd: null }), { hidden: false, cls: 'banner credit-banner', buy: true, text: 'Você ainda não tem créditos. Sem eles, o robô não abre operações.' });
+assert.match(run({ balance: 0, notice: 'blocked', last_topup_usd: null }, true).text, /^Esta conta ainda não tem créditos\./);
+assert.match(run({ balance: 0, notice: 'blocked', last_topup_usd: 18 }).text, /^Seus créditos acabaram/);
+
 // admin observando: vê o estado, sem botão e sem "seus"
 const obs = run({ balance: 1.5, notice: 'low' }, true);
 assert.strictEqual(obs.buy, false); assert.match(obs.text, /^Os créditos desta conta estão acabando: restam \$1,50\./);

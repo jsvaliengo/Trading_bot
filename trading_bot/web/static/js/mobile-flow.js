@@ -82,7 +82,7 @@
     }
     const senha = () => `${bar('ajustes')}<form class="fbody" data-form="senha" novalidate>${h1('Trocar a senha')}${err()}
         ${field('current', 'Senha atual', { pw: 1, ac: 'current-password' })}${field('new', 'Nova senha', { pw: 1, ac: 'new-password', hint: 'Mínimo de 8 caracteres.' })}${field('again', 'Repita a nova senha', { pw: 1, ac: 'new-password' })}
-        ${M.twofa ? field('code', 'Código do app autenticador', { code: 1 }) : ''}<div style="margin-top:16px">${submit('Trocar senha')}</div>${M.twofa ? btn(S.rec ? 'Usar o código do app' : 'Usar um código de recuperação', 'rec', 'txt') : ''}</form>`;
+        ${M.twofa ? field('code', 'Código do app autenticador', { code: 1 }) : ''}<div class="fend" style="margin-top:0">${submit('Trocar senha')}${M.twofa ? btn(S.rec ? 'Usar o código do app' : 'Usar um código de recuperação', 'rec', 'txt') : ''}</div></form>`;
     function etapas() {
         const t = S.tf, top = `${h1(TITLE.etapas)}<p class="lead">Além da senha, você digita um código de 6 dígitos gerado por um app, como Google Authenticator ou Authy.</p>`;
         if (!t) return `${bar('ajustes')}<div class="fbody">${top}${S.err ? `${err()}<div style="margin-top:16px">${btn('Tentar de novo', 'tf-retry')}</div>` : '<p class="sm" style="margin-top:16px" role="status">Preparando…</p>'}</div>`;
@@ -103,7 +103,7 @@
         const c = credits(), top = `${bar('perfil')}<div class="fbody pg">${h1('Créditos')}`;
         if (!c) return `${top}<p class="lead" style="margin:0 4px">${hasAccount() ? 'Carregando o saldo…' : 'Conecte a sua conta da Bitget para usar créditos.'}</p></div>`;
         const { fmt } = M, exempt = c.level === 'exempt', n = M.creditNote(c, M.observer), k = exempt ? '' : n ? n.k.trim() || 'warn' : { bad: 'bad', warn: 'warn' }[c.level] || '', p = M.observer ? null : M.pixNote(c), rows = c.ledger || [], pct = Math.max(0, Math.min(100, Number(c.pct_of_topup) || 0));
-        const notes = (n ? msg('warn', esc(n.head), esc(n.body.replace(/^[^.]*\d\)?\. /, '')), n.k.trim()) : '') + (p ? msg('wait', p.head, p.body, p.k === 'paid' ? 'ok' : '', 'status') : '');
+        const notes = (n ? msg('warn', esc(n.head), esc(n.body.replace(/^(?:[^.]*\d\)?)?\. /, '')), n.k.trim()) : '') + (p ? msg('wait', p.head, p.body, p.k === 'paid' ? 'ok' : '', 'status') : '');
         return `${top}${notes && `<div style="display:grid;gap:8px;margin-bottom:12px">${notes}</div>`}
             <section class="fcard fbal ${k}" aria-label="Saldo de créditos"><p>Saldo</p><p class="v">${esc(fmt.money(c.balance))}</p>
             ${exempt ? '<p class="sm" style="margin-top:8px">Esta conta não consome créditos.</p>' : `<div class="mt" role="progressbar" aria-label="Saldo sobre a última recarga" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><i style="width:${pct}%"></i></div><div class="two"><span>${M.isNum(c.cycles_left) ? `≈ ${c.cycles_left} rodada${c.cycles_left === 1 ? '' : 's'}` : 'Nenhuma rodada cobrada ainda'}</span>${M.isNum(c.last_topup_usd) ? `<span>última recarga ${esc(fmt.money(c.last_topup_usd))}</span>` : ''}</div>`}
