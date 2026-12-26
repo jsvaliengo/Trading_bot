@@ -31,6 +31,7 @@ from .auth import admin_required, login_required
 logger = logging.getLogger(__name__)
 
 MAX_TOPUP_BRL = 5000.0
+PIX_FEE_BRL = 1.99              # tarifa do Asaas por PIX recebido (TERMOS §4): só para a estimativa na tela; o crédito usa o netValue da API
 CHARGE_TTL_S = 30 * 60          # validade da cobrança no painel/poller (o QR do Asaas vale mais; pagamento tardio ainda credita)
 POLL_MIN_AGE_S = 120            # o poller só consulta cobranças com > 2 min (o webhook é o caminho rápido)
 TIMEOUT_S = 15

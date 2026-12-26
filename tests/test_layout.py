@@ -112,7 +112,7 @@ def test_login_page_follows_layout_cookie():
     assert "css/mesa.css" in client.get("/login").data.decode()
     client.set_cookie("orbe-layout", "x\"><script>")
     page = client.get("/login").data.decode()
-    assert "css/orbita.css" in page and "<script>" not in page.split("<body")[0].split("</title>")[1]
+    assert "css/orbita.css" in page and '"><script>' not in page and page.count("<script>") == 1   # só o da casca de celular
 
 
 def test_orbita_assets_exist_with_license():
@@ -121,3 +121,26 @@ def test_orbita_assets_exist_with_license():
         assert os.path.getsize(os.path.join(base, f)) > 1000, f
     lic = open(os.path.join(base, "fonts/Orbita-OFL.txt"), encoding="utf-8").read()
     assert "SIL Open Font License" in lic and "Unbounded" in lic and "Hanken Grotesk" in lic
+
+
+def test_mobile_login_never_reveals_user_and_disables_blocked_button():
+    """O login do celular (mesma página) mostra o mesmo erro para usuário que existe ou não; bloqueado, o botão leva o tempo de espera."""
+    from trading_bot.web.app import create_app
+    app, _ = create_app(_make_bot())
+    client = app.test_client()
+    page = client.get("/login").data.decode()
+    assert "data-blocked" not in page and 'id="help-open"' in page
+    token = page.split('name="csrf" value="')[1].split('"')[0]
+    posts = [client.post("/login", data={"username": u, "password": "errada", "csrf": token}) for u in ("admin", "ninguem")]
+    strip = [r.data.decode().replace("ninguem", "admin") for r in posts]
+    assert strip[0] == strip[1] and "inválidos" in strip[0]
+    for _ in range(6):
+        last = client.post("/login", data={"username": "admin", "password": "errada", "csrf": token})
+    assert last.status_code == 429 and 'data-blocked="15"' in last.data.decode()
+
+
+def test_pix_fee_estimate_matches_the_terms():
+    """A estimativa líquida do celular usa a tarifa de asaas.py, que é a dos Termos; o crédito de verdade usa o netValue da API."""
+    from trading_bot.web import asaas
+    with open("docs/TERMOS.md", encoding="utf-8") as f:
+        assert f"R$ {asaas.PIX_FEE_BRL:.2f} por PIX recebido".replace(".", ",") in f.read()

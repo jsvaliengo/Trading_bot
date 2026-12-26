@@ -8,7 +8,7 @@ const html = read('templates/dashboard.html'), js = read('static/js/mobile.js'),
 const head = html.match(/<script>(try\{if\(\(matchMedia\('\(pointer: coarse\)'\)[\s\S]*?)<\/script>/)[1];
 const mode = (w, h, coarse, saved = null) => { const dataset = {};
     vm.runInNewContext(head, { matchMedia: () => ({ matches: coarse }), navigator: { maxTouchPoints: coarse ? 5 : 0 }, screen: { width: w, height: h }, localStorage: { getItem: () => saved }, document: { documentElement: { dataset } }, Math });
-    return Object.keys(dataset).join(); };
+    return Object.keys(dataset).filter(k => k !== 'kepi').join(); };
 for (const [w, h] of [[440, 956], [956, 440], [390, 844], [375, 667]]) assert.strictEqual(mode(w, h, true), 'app', `${w}x${h}`);
 for (const [w, h] of [[744, 1133], [820, 1180], [1180, 820]]) assert.strictEqual(mode(w, h, true), '', `tablet ${w}x${h}`);
 for (const [w, h] of [[1280, 800], [1440, 900], [400, 800]]) assert.strictEqual(mode(w, h, false), '', `sem toque ${w}x${h}`);
@@ -31,7 +31,7 @@ for (const id of cards) assert.ok(ids.includes(id) || ['legs-card', 'perf-card']
 for (const a of ['pause', 'resume', 'close_all']) assert.ok(tpl.includes(`data-action="${a}"`), a);
 for (const id of [...tpl.matchAll(/arow\('[^']*', '[^']*', '', '([^']+)'/g)].map(m => m[1]).filter(x => x !== 'app-full')) assert.ok(full.includes(`id="${id}"`), 'Mais aponta para ' + id);
 assert.ok(/id="app-return" hidden/.test(full) && /setVersion\(false\)/.test(js) && /setVersion\(true\)/.test(js), 'ida e volta entre as versões');
-assert.ok(/<img id="app-kepi" alt="" width="56" height="56" hidden>/.test(tpl) && !full.includes('kepi') && !/kepi/i.test(main), 'Kepi só no molde do celular, com tamanho fixo');
+assert.ok(/<img id="app-kepi" alt="" width="56" height="56" hidden>/.test(tpl) && (full.replace(/dataset\.kepi|<div id="app-splash"[^\n]*/g, '').match(/kepi/g) || []).length === 0 && !/kepi/i.test(main), 'Kepi só no molde e na abertura do celular, com tamanho fixo');
 
 // 3) Posições e folha: mesma tela para martingale (conta do processo) e ladder (worker); observador sem botão nenhum
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), isNum = (v) => v !== null && v !== undefined && !isNaN(v);
@@ -48,7 +48,7 @@ function screen(key, { observer = false, bot = true, draining = [], blocked = fa
     const drainButton = new Function('legOut', 'accountHasBot', 'observer', 'esc', drainSrc + '; return drainButton;')(legOut, accountHasBot, observer, esc);
     const M = { state: { live, sum: {} }, fmt: new Proxy({}, { get: (_, k) => (v) => isNum(v) ? `${k}:${v}` : '—' }), esc, isNum, cls: (v) => v < 0 ? 'neg' : 'pos', sum: (a) => a.reduce((x, y) => x + y, 0), coinBase: (s) => s.replace('USDT', ''), mgOf, accountHasBot, observer,
         legFlag: () => '', legOut, legPnlAt: eval(pnlSrc), liqCell: () => '—', drainButton, closeCell: (p) => `<span class="pr-close" data-symbol="${esc(p.symbol)}"><button data-close="ask">Fechar</button></span>`, legOrder: () => ['SOLUSDT_LONG', 'SOLUSDT_SHORT'] };
-    const f = new Function('$', 'draw', 'document', 'SRC', block + '; return { set(m, s) { M = m; sheet = s; }, pairs, positions, homePositions, coinSheet, rule };')(el, (e, h) => { e.html = h; }, {}, '');
+    const f = new Function('$', 'draw', 'document', 'SRC', block + '; return { set(m, s) { M = m; sheet = s; }, pairs, positions, homePositions, coinSheet, rule };')(el, (e, h) => { e.html = h; }, { body: { dataset: {} } }, '');
     f.set(M, { sym: 'SOLUSDT' });
     const ps = f.pairs(); f.positions(ps); f.homePositions(ps);
     const long = f.coinSheet()[1]; f.set(M, { sym: 'SOLUSDT', side: 'SHORT' });
@@ -75,16 +75,16 @@ assert.ok(/if \(!own\) document\.querySelectorAll\('#app-robot button, #app-clos
 
 // 4) Kepi (nome e imagem) por estado: [cartão do Início, Controle do robô, "Nenhuma posição aberta"]; '' = sem imagem
 const stopTrade = [{ exit_time: '2026-12-24T10:00:00Z', close_reason: 'Stop de portfólio' }, { exit_time: '2026-12-23T10:00:00Z', close_reason: 'Take Profit' }];
-function kepi({ sum = {}, live = {}, hist = { recent_trades: [] }, bot = true } = {}) {
+function kepi({ sum = {}, live = {}, hist = { recent_trades: [] }, bot = true, body = {} } = {}) {
     const out = {}, el = (id) => (out[id] = out[id] || { classList: {}, querySelector: () => ({}) });
     const l = { summary: { running: true }, stop: { effective: true }, credits: { exhausted: false }, ...live };
     const M = { state: { live: l, hist, sum: { stale: false, robot: 'on', level: 'ok', lastClose: 0, ...sum } }, fmt: { ago: () => 'x' }, esc, accountHasBot: () => bot, observer: false, stopOf: (x) => x.stop || null };
-    const f = new Function('$', 'draw', 'document', 'SRC', block + '; return { set(m) { M = m; }, robot, empty };')(el, (e, h) => { e.html = h; }, {}, 'https://x.test/static/js/mobile.js?v=abc');
+    const f = new Function('$', 'draw', 'document', 'SRC', block + '; return { set(m) { M = m; }, robot, empty };')(el, (e, h) => { e.html = h; }, { body: { dataset: body } }, 'https://x.test/static/js/mobile.js?v=abc');
     f.set(M); f.robot(); const empty = f.empty(), all = [out['app-robot-t'].html, out['app-kepi-b'].html, empty].join(' ');
     const name = (s) => (String(s || '').match(/img\/kepi-([a-z-]+)\.webp\?v=abc/) || [, ''])[1];
     assert.strictEqual(out['app-kepi-b'].hidden, !out['app-kepi-b'].html);
     for (const t of all.match(/<img[^>]*>/g) || []) assert.ok(/alt="" width="176" height="176"/.test(t), t);
-    return { img: [out['app-kepi'].hidden ? '' : name(out['app-kepi'].src), name(out['app-kepi-b'].html), name(empty)], named: /Kepi/.test(all), empty };
+    return { img: [out['app-kepi'].hidden ? '' : name(out['app-kepi'].src), name(out['app-kepi-b'].html), name(empty)], named: /Kepi/.test(all), empty, card: out['app-robot-t'].html };
 }
 const PAUSED = { sum: { robot: 'paused' }, live: { summary: { running: true, paused: true } } }, NONE = ['', '', ''];
 assert.deepStrictEqual(kepi().img, ['trabalhando-cartao', 'trabalhando-folha', 'esperando-folha']);
@@ -102,10 +102,15 @@ for (const [why, o] of Object.entries({
 }
 assert.deepStrictEqual(kepi({ ...PAUSED, hist: { recent_trades: [{ exit_time: '2026-12-25T10:00:00Z', close_reason: 'Take Profit' }, ...stopTrade] } }).img[0], 'pausado-cartao', 'stop antigo, já superado');
 assert.ok(/robô está parado/.test(kepi({ sum: { robot: 'stopped' }, live: { summary: { running: false } } }).empty) && /Sem dados novos/.test(kepi({ sum: { stale: true } }).empty));
+// cliente no meio dos primeiros passos: nem "só leitura" nem "avise o operador"; conta de quem só acompanha e robô que parou de verdade seguem como eram
+const DOWN = { sum: { robot: 'stopped' }, live: { summary: { running: false } } }, MINE = { bot: false, sum: { robot: 'watch' }, body: { accountId: '1' } };
+let c1 = kepi(MINE); assert.ok(/Robô ainda não liberado/.test(c1.card) && /primeiros passos/.test(c1.card) && /ainda não foi ligado/.test(c1.empty) && !/acompanhamento/.test(c1.card + c1.empty));
+c1 = kepi({ ...DOWN, live: { ...DOWN.live, start_coin: { needed: true } } }); assert.ok(/Robô ainda não liberado/.test(c1.card) && !/Avise/.test(c1.card + c1.empty));
+assert.ok(/Avise o operador/.test(kepi(DOWN).card)); c1 = kepi({ ...MINE, body: { accountId: '1', role: 'admin' } }); assert.ok(/só para acompanhamento/.test(c1.card) && /só para acompanhamento/.test(c1.empty));
 assert.ok(!/kepi/i.test(own.long + own.short + drained.long), 'nem na folha de Fechar e Drenar');
 assert.ok(/body:has\(\.modal:not\(\[hidden\]\)\) #app-kepi-b \{ visibility:hidden/.test(css), 'nem atrás da confirmação de Fechar tudo');
 const imgs = fs.readdirSync(path.join(web, 'static/img')).sort();
-assert.deepStrictEqual(imgs, ['esperando-folha', 'pausado-cartao', 'pausado-folha', 'trabalhando-cartao', 'trabalhando-folha'].map(n => `kepi-${n}.webp`), 'só os WebP usados');
+assert.deepStrictEqual(imgs, ['acenando-abertura', 'esperando-folha', 'explicando-passos', 'pausado-cartao', 'pausado-folha', 'trabalhando-cartao', 'trabalhando-folha'].map(n => `kepi-${n}.webp`), 'só os WebP usados');
 
 // 5) Cartão de saldo: ganho verde, perda vermelha, zero e sem dado na cor do cartão; tons legíveis no âmbar (4,5:1)
 const cls = new Function('isNum', main.match(/const sgn = [^\n]*/)[0] + main.match(/const cls = [^\n]*/)[0] + '; return cls;')(isNum);
