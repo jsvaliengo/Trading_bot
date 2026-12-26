@@ -10,6 +10,8 @@
     // Layout do usuário (o servidor grava em <html data-layout>): os dados e handlers são os mesmos; só a Órbita troca os
     // renderizadores onde a estrutura muda (anéis das posições, órbita do herói) e dispensa a grade em pilhas da Mesa.
     const ORBITA = document.documentElement.dataset.layout === 'orbita';
+    // Casca de celular (mobile.js, que já moveu os cartões): só existe com <html data-app>; null no computador, no tablet e na versão completa
+    const APP = 'app' in document.documentElement.dataset ? window.orbeApp : null;
 
     // Conta exibida: o seletor do topo (só com >1 conta) define o ?account=N de toda rota de dados.
     // Lembrada em localStorage; sem seletor, o servidor usa a 1ª conta do usuário.
@@ -167,6 +169,15 @@
         if (l.level >= LEG_FLAG.badLevel || loss >= LEG_FLAG.badPct) return 'bad';
         if (l.level >= LEG_FLAG.warnLevel || loss >= LEG_FLAG.warnPct) return 'warn';
         return '';
+    }
+    const legPnlAt = (l, price) => (price - l.breakeven_price) * l.quantity * (l.side === 'LONG' ? 1 : -1);   // líquido: do empate (fees já descontadas)
+    // par fora de operação: "bloqueada" = o dono tirou na página Moedas; "drenando" = o operador tirou (Drenar): o aberto segue a escada até o alvo
+    const legOut = (m, sym) => blockedCoins().has(coinBase(sym)) ? 'bloqueada' : (m.draining || []).includes(sym) ? 'drenando' : '';
+    // Drenar/Manter (dono da conta); moeda bloqueada na página Moedas não tem: desfaz-se lá
+    function drainButton(m, sym) {
+        const canDrain = accountHasBot() && !observer, out = legOut(m, sym), dr = out === 'drenando';
+        if (!canDrain || out === 'bloqueada' || !(sym in (m.pairs || {}))) return '';
+        return `<button type="button" class="btn btn-quiet btn-xs leg-drain" data-drain="${esc(sym)}" data-on="${dr ? 0 : 1}" title="${dr ? 'Voltar a operar este par' : 'Encerrar esta moeda aos poucos: o que está aberto continua até o último degrau e fecha no alvo, sem reabrir. Outra moeda só entra quando esta fechar'}">${dr ? 'Manter' : 'Drenar'}</button>`;
     }
     // Liquidação só informa quando está perto: em cross com conta grande ela vem 0 ou a centenas de % da marca → "—".
     function liqCell(liq, mark) {
@@ -549,6 +560,7 @@
     const stopLimit = (st) => !st ? '—' : st.rule === 'usd' ? money0(st.limit_usd) + (st.effective ? ` (${fmt.flat(st.limit_pct)}%)` : '') : fmt.flat(st.limit_pct) + '%';
     const stopRoom = (st, eq) => st && st.effective && isNum(st.room_usd) && eq > 0 ? Math.max(0, st.room_usd / eq * 100) : null;   // folga em % do saldo
     const stopLevel = (st, dd) => !st ? '' : !st.effective ? 'hot' : dd >= st.limit_pct * 0.8 ? 'hot' : dd >= st.limit_pct * 0.5 ? 'warn' : '';
+    const netOf = (s, ft) => s.since_start ? s.since_start.net : ft.net_usd;   // resultado desde o início (fonte: ver renderStatus)
     const noStopWhy = (st) => `o limite de ${money0(st.limit_usd)} é maior que o saldo. O robô não corta a perda antes de o saldo acabar.`;
     function renderStatus(s, ft, e, positions) {
         const eq = s.last_balance;
@@ -591,7 +603,7 @@
         const bd = s.daily_pnl_breakdown || {};
         setTile('st-today', fmt.money(s.daily_pnl, { signed: true }), `operações ${fmt.money(bd.trades, { signed: true })} · Financiamento ${fmt.money(bd.funding, { signed: true })} · Taxas ${fmt.money(bd.commission, { signed: true })} · ${pl(s.closed_trades_today ?? 0, 'fechada', 'fechadas')}`, cls(s.daily_pnl), s.daily_pnl);
         // extrato da corretora (summary.since_start) quando disponível; senão o banco de trades (ft)
-        const ss = s.since_start, net = ss ? ss.net : ft.net_usd;
+        const ss = s.since_start, net = netOf(s, ft);
         const netEl = $('kpi-net'); netEl.innerHTML = esc(fmt.money(net, { signed: true })) + brlTag(net); netEl.className = 'kpi-v ' + cls(net);
         $('kpi-net-s').textContent = (ss
             ? `taxas ${fmt.money(ss.commission, { signed: true })} · Financiamento ${fmt.money(ss.funding, { signed: true })} · Extrato desde ${fmt.day(String(ss.from || '').slice(0, 10))}`
@@ -948,7 +960,7 @@
         const mgRuler = (l) => {
             const long = l.side === 'LONG', avg = l.avg_price, be = l.breakeven_price, tp = l.tp_price, st = l.stop_price, nx = l.next_add_price, mk = l.mark_price;
             if (![avg, be, tp].every(isNum)) return '';
-            const pnlNum = (p) => (p - be) * l.quantity * (long ? 1 : -1), pnlAt = (p) => fmt.money(pnlNum(p), { signed: true });   // líquido: do empate (fees já descontadas)
+            const pnlNum = (p) => legPnlAt(l, p), pnlAt = (p) => fmt.money(pnlNum(p), { signed: true });
             const marks = [[st, 'stop', 'Stop'], [nx, 'add', `Degrau ${l.level + 1}`], [be, 'entry', 'Empate'], [tp, 'tp', 'Alvo']].filter(m => isNum(m[0])).sort((a, b) => a[0] - b[0]);
             // Eixo: alvo → marco mais distante entre empate, degrau seguinte e preço, + margem (maior de alvo→empate, 1 passo da escada).
             // Stop entra no eixo se couber em até 3× esse trecho; mais longe que isso (stop de portfólio a 6× do preço) prende
@@ -980,17 +992,10 @@
         // conta sem robô ou perna que andou desde o último registro: degrau/teto desconhecidos aparecem como "—"
         const atTop = (l) => l.max_levels > 0 && l.level >= l.max_levels, n0 = (v) => isNum(v) ? v : '—';
         const fill = (l) => l.max_levels > 0 && isNum(l.level) ? (l.level / l.max_levels * 100).toFixed(1) : 0;
-        const draining = new Set(m.draining || []), blk = blockedCoins();
-        // par fora de operação: "bloqueada" = o dono tirou na página Moedas; "drenando" = o operador tirou (Drenar): o aberto segue a escada até o alvo
-        const outBadge = (sym) => blk.has(coinBase(sym)) ? '<span class="badge warn">bloqueada</span>' : draining.has(sym) ? '<span class="badge warn">drenando</span>' : '';
-        const waitTxt = (sym) => blk.has(coinBase(sym)) || draining.has(sym) ? 'não abre mais' : 'aguardando entrada';   // lado zerado
-        // Drenar/Manter (dono da conta): um botão por par, na primeira perna renderizada dele (moeda bloqueada na página Moedas não tem: desfaz-se lá)
-        const canDrain = accountHasBot() && !observer, drainSeen = new Set();
-        const drainBtn = (l) => {
-            if (!canDrain || blk.has(coinBase(l.symbol)) || !(l.symbol in (m.pairs || {})) || drainSeen.has(l.symbol)) return '';
-            drainSeen.add(l.symbol); const dr = draining.has(l.symbol);
-            return `<button type="button" class="btn btn-quiet btn-xs leg-drain" data-drain="${esc(l.symbol)}" data-on="${dr ? 0 : 1}" title="${dr ? 'Voltar a operar este par' : 'Encerrar esta moeda aos poucos: o que está aberto continua até o último degrau e fecha no alvo, sem reabrir. Outra moeda só entra quando esta fechar'}">${dr ? 'Manter' : 'Drenar'}</button>`;
-        };
+        const outBadge = (sym) => { const o = legOut(m, sym); return o === 'bloqueada' ? '<span class="badge warn">bloqueada</span>' : o ? '<span class="badge warn">drenando</span>' : ''; };
+        const waitTxt = (sym) => legOut(m, sym) ? 'não abre mais' : 'aguardando entrada';   // lado zerado
+        const drainSeen = new Set();   // um botão por par, na primeira perna renderizada dele
+        const drainBtn = (l) => { if (drainSeen.has(l.symbol)) return ''; const h = drainButton(m, l.symbol); if (h) drainSeen.add(l.symbol); return h; };
         const flagged = (m.legs || []).filter(l => isNum(l.quantity) && l.quantity > 0 && legFlag(l, s.last_balance));
         $('legs-flag').hidden = !flagged.length;
         $('legs-flag').className = 'legs-flag ' + (flagged.some(l => legFlag(l, s.last_balance) === 'bad') ? 'bad' : 'warn');
@@ -2055,11 +2060,11 @@
         const trades = (state.hist && state.hist.recent_trades) || [];
         const lastClose = Math.max(0, ...trades.map(t => t.exit_time ? new Date(t.exit_time).getTime() : 0).filter(isNum));
         const brk = l.breaker && l.breaker.active;
-        const robot = !hasBot ? ['off', 'Conta só para acompanhamento: não há robô operando nela.']
-            : s.paused ? ['warn', 'Robô pausado: mantém as posições abertas e não abre operações novas.']
-            : !s.running ? ['bad', 'Robô parado.']
-            : brk ? ['warn', 'Robô em modo defensivo: mantém as posições abertas e não começa rodadas novas.']
-            : ['ok', 'Robô funcionando' + (lastClose ? ` · Última operação fechada há ${fmt.ago((Date.now() - lastClose) / 1000)}` : '')];
+        const robot = !hasBot ? ['off', 'Conta só para acompanhamento: não há robô operando nela.', 'watch']
+            : s.paused ? ['warn', 'Robô pausado: mantém as posições abertas e não abre operações novas.', 'paused']
+            : !s.running ? ['bad', 'Robô parado.', 'stopped']
+            : brk ? ['warn', 'Robô em modo defensivo: mantém as posições abertas e não começa rodadas novas.', 'defensive']
+            : ['ok', 'Robô funcionando' + (lastClose ? ` · Última operação fechada há ${fmt.ago((Date.now() - lastClose) / 1000)}` : ''), 'on'];
         $('top-last').textContent = lastClose ? `fechou há ${fmt.ago((Date.now() - lastClose) / 1000)}` : '';   // status do topo
         $('sum-robot').className = 'sum-robot ' + (stale ? 'off' : robot[0]); $('sum-robot-t').textContent = (stale && hasBot ? 'Última informação recebida: ' : '') + robot[1];
         if (ORBITA) {   // centro do anel do herói: o estado do robô em poucas palavras e há quanto tempo fechou a última operação
@@ -2105,6 +2110,8 @@
         if (!stale && worst === 2) acts.push('Risco alto: acompanhe de perto e veja os detalhes no painel completo.');
         $('sum-act').className = 'sum-act' + (acts.length ? ' todo' : '');
         $('sum-act').innerHTML = acts.length ? acts.map(a => `<p>${a}</p>`).join('') : '<p>Nada a fazer agora.</p>';
+        state.sum = { stale, robot: robot[2], level: level[0], lines, floorTxt, lastClose };   // a casca de celular mostra o mesmo semáforo
+        if (APP) APP.render();
     }
     setInterval(() => { try { renderSummary(); } catch (err) { console.error('render do resumo falhou', err); } }, 15e3);   // "sem atualização" aparece mesmo sem chegar dado
     $('sum-act').addEventListener('click', (e) => { if (e.target.closest('[data-buy]')) $('buy-credits-btn').click(); });
@@ -2123,6 +2130,7 @@
         if (v === 'full' && was !== 'full') Object.values(charts).forEach(ch => ch.resize());   // canvas escondido nasce com 0px
     }
     $$('[data-view-set]').forEach(b => b.addEventListener('click', () => setView(b.dataset.viewSet, true)));
+    if (APP) viewPref = 'full';   // a casca já separa o essencial (Início) do resto (Mais)
     setView(viewPref, false);
 
     // ───────── Mercado (API pública da Bitget via /api/market/<par>) ─────────
@@ -2509,14 +2517,15 @@
         const b = Array.from($('hold-table').querySelectorAll('tr[data-hold]')).find(r => r.dataset.hold === k); if (b) b.querySelector('.hold-tgl').focus({ preventScroll: true });
     });
     // Drenar/Manter (dono da conta, card das escadas): POST /api/control/drain com CSRF; o snapshot seguinte traz `draining` atualizado
-    $('mg-list').addEventListener('click', async (e) => {
+    const onDrain = async (e) => {
         const btn = e.target.closest('[data-drain]'); if (!btn) return;
         const sym = btn.dataset.drain, on = btn.dataset.on === '1';
         if (!confirm(on ? `Drenar ${coinBase(sym)}?\n\nEla continua fazendo os próximos degraus do lado que já está aberto, até o limite da conta, e fecha no alvo. Depois de fechar, não abre de novo.\n\nOutra moeda só entra no lugar quando esta fechar.` : `Manter ${coinBase(sym)}? O par volta a operar normalmente.`)) return;
         btn.disabled = true;
         try { await apiPost('/api/control/drain', { symbol: sym, on }); reqRefresh(); }
         catch (err) { btn.disabled = false; const b = $('pause-banner'); b.textContent = 'Falha na drenagem: ' + err.message; b.className = 'banner bad'; b.hidden = false; }
-    });
+    };
+    $('mg-list').addEventListener('click', onDrain);
     // Atividade recente: 6 últimos eventos entre trades fechados, cobranças de crédito e PIX em aberto (recarga fica no extrato)
     function renderActivity() {
         const ev = ov.trades.filter(t => t.exit_time).map(t => ({ ts: t.exit_time, ic: sgn(t.pnl_net) < 0 ? '↘' : '↗', k: cls(t.pnl_net), title: `Fechou ${coinBase(t.symbol)} ${t.side}`, sym: coinBase(t.symbol), side: t.side, sub: fmt.dateTime(t.exit_time), v: fmt.money(t.pnl_net, { signed: true }), vk: cls(t.pnl_net), pill: ['ok', 'Concluído'] }));
@@ -2958,7 +2967,7 @@
     document.addEventListener('click', (e) => { if (!userMenu.hidden && !$('profile').contains(e.target)) menuOpen(false); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !userMenu.hidden) { menuOpen(false); profileBtn.focus(); } });
     { const mq = matchMedia('(max-width: 760px)'), tools = $('top-tools');
-      const place = () => (mq.matches ? $('um-tools') : $('clock').parentNode).insertBefore(tools, mq.matches ? null : $('clock'));
+      const place = () => (mq.matches || APP ? $('um-tools') : $('clock').parentNode).insertBefore(tools, mq.matches || APP ? null : $('clock'));
       place(); mq.addEventListener('change', place); }
     // Layout (Mesa | Órbita): grava no usuário e recarrega, porque o servidor escolhe a folha de estilo e a marcação
     $$('[data-layout-set]').forEach(b => b.addEventListener('click', async () => {
@@ -3427,12 +3436,13 @@
     const PAGES = $$('.page').map(p => p.dataset.page);
     // nome de cada página = rótulo do item do menu (um nome só em todo o site); vai para o título da aba e o cabeçalho
     const BASE_TITLE = document.title, HEADLINE = $('page-title').textContent;
-    const pageLabel = (name) => { const a = $$('.nav a.nav-item').find(x => x.dataset.page === name && !x.dataset.target); return a ? a.querySelector('span').textContent : name; };
+    const pageLabel = (name) => { const t = document.querySelector(`.page[data-page="${name}"]`).dataset.title; if (t) return t; const a = $$('.nav a.nav-item').find(x => x.dataset.page === name && !x.dataset.target); return a ? a.querySelector('span').textContent : name; };
     const pageY = {};   // rolagem de cada página no celular
     // hash = "pagina" ou "pagina/id-do-card" (link direto para um card: mostra a página e rola até ele, abrindo-o)
     function showPage(hash) {
         const [raw, rawTarget] = String(hash || '').split('/');
-        const name = PAGES.includes(raw) ? raw : PAGES[0];
+        const moved = APP && rawTarget && $(rawTarget) && $(rawTarget).closest('.page');   // casca de celular: o card mora em outra página
+        const name = moved ? moved.dataset.page : PAGES.includes(raw) ? raw : PAGES[0];
         const inPage = !!rawTarget && !!$(rawTarget) && !!$(rawTarget).closest(`.page[data-page="${name}"]`);   // "#sim/plan-card": card da página sem item no menu
         const target = ($$('.nav a[data-target]').some(a => a.dataset.target === rawTarget) || inPage) ? rawTarget : '';   // link antigo sem tile (#system/eng-card) ativa o tile da página
         const navTarget = $$('.nav a[data-target]').some(a => a.dataset.page === name && a.dataset.target === target) ? target : '';   // card sem item próprio no menu marca o item da página
@@ -3458,7 +3468,7 @@
         Object.values(charts).forEach(c => c.resize());   // canvas em página oculta nasce com 0px
         closeSidebar();
         marketVisible(name === 'market');
-        ovVisible(name === 'overview');
+        ovVisible(name === (APP ? 'chart' : 'overview'));
         fillsVisible(name === 'fills');
         taxVisible(name === 'tax');
         simVisible(name === 'sim');
@@ -3467,6 +3477,7 @@
         creditsVisible(name === 'credits');
         coinsVisible(name === 'coins');
         accountsVisible(name === 'accounts');
+        if (APP) APP.page(name);
         if (el && !el.hidden) el.scrollIntoView({ block: 'start' });
         else if (PHONE.matches && prev && prev !== name) window.scrollTo(0, pageY[name] || 0);   // cada aba abre no topo ou onde ficou, não na altura da anterior
     }
@@ -3508,6 +3519,8 @@
         if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
         e.preventDefault(); setFolded(!isFolded());
     });
+    if (APP) APP.start({ state, fmt, esc, isNum, cls, sum, coinBase, mgOf, accountHasBot, observer, acctSel, stopOf, stopRoom, orbFrac, netOf, noStopWhy, legFlag, legOut, legPnlAt, liqCell,
+        drainButton, onDrain, closeCell, onClose, legOrder: () => steadyIds.legs || [] });
     window.addEventListener('hashchange', () => showPage(location.hash.slice(1)));
     showPage(location.hash.slice(1));
     // Tema: grava em localStorage (o <head> aplica antes do primeiro paint). Os gráficos leem as cores ao nascer: destrói e redesenha.
