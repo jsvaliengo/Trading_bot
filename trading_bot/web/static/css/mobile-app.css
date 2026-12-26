@@ -163,6 +163,19 @@
 [data-app] .app-acts .pr-close :is([data-close="ask"], [data-close="yes"]) { background:var(--bad); color:var(--app-on-bad); }
 [data-app] .app-list .radio { flex:none; width:22px; height:22px; border-radius:50%; border:2px solid var(--text-muted); } [data-app] .app-list [aria-pressed="true"] .radio { border:7px solid var(--accent); }
 
+/* campo com letra menor que 16px faz o iPhone ampliar a página ao focar, e ela fica ampliada (escala = 16 / letra).
+   Regra única: o :not(id) a põe acima de toda classe e poupa o valor da recarga, que é maior de propósito */
+[data-app] :is(input, select, textarea):not(#ff-amount_brl) { font-size:16px; }
+
+/* Assistente: tela cheia, só a conversa rola; .kb = teclado aberto (assistant.js ajusta topo e altura ao que está visível) */
+[data-app] .assistant { inset:0; width:auto; border:0; border-radius:0; background:var(--bg-elevated); padding:env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); touch-action:pinch-zoom; outline:none; }
+[data-app] :is(.assistant-close, .assistant-send) { width:44px; height:44px; }
+[data-app] .assistant-messages { min-height:0; overscroll-behavior:contain; touch-action:manipulation; }
+[data-app] .assistant-form textarea { min-width:0; min-height:44px; overscroll-behavior:contain; touch-action:manipulation; }
+[data-app] .suggest { min-height:44px; }
+[data-app] .assistant.kb { padding-bottom:0; box-shadow:0 100vh var(--bg-elevated); } [data-app] .assistant.kb .cs { display:none; } [data-app] .assistant.kb .assistant-head { padding-bottom:10px; border-bottom:1px solid var(--border); }
+@media (orientation:landscape) { [data-app] .assistant.kb .chips { display:none; } [data-app] .assistant.kb textarea { max-height:72px; } }
+
 /* Gráfico: ocupa a altura que sobra entre o cabeçalho e as abas */
 [data-app] body .page #ov-chart { height:max(260px, calc(100vh - var(--app-top) - var(--app-tabs-pad) - 330px)); height:max(260px, calc(100dvh - var(--app-top) - var(--app-tabs-pad) - 330px)); }
 
