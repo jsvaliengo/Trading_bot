@@ -115,10 +115,12 @@ small { font-size:max(12px, .86em); }
 .top .trend { white-space:nowrap; cursor:pointer; font-family:inherit; }
 .trend:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }   /* dentro: o .top-id corta o que vaza */
 /* topo estreito (tela média ou menu aberto): o selo fica só "BTC em queda" + IA; 1h/24h seguem no title */
-.top { container-type:inline-size; }
-@container (width < 1180px) { .top .trend-n { display:none; } }
-@container (width < 1100px) { .top .ticker, #profile-tag { display:none; } .top .ctx { margin-left:auto; } }   /* como na tela <= 1180px: letreiro espremido não mostra nada */
-@container (width < 1000px) { .top .clock { display:none; } }
+/* classes .ltN = largura do bloco < N px, postas pelo script logo depois do herói (dashboard.html). Não usar container-type num
+   bloco que os dados refazem: o WebKit (iPhone, Safari) monta o conteúdo dele em dois passes, o bloco passa por altura 0 e a
+   rolagem pula para outro cartão a cada poll. :where() não soma especificidade. */
+.top:where(.lt1180) .trend-n { display:none; }
+.top:where(.lt1100) .ticker, :where(.top.lt1100) #profile-tag { display:none; } .top:where(.lt1100) .ctx { margin-left:auto; }   /* como na tela <= 1180px: letreiro espremido não mostra nada */
+.top:where(.lt1000) .clock { display:none; }
 .trend-ai { font-size:12px; font-weight:700; padding:0 4px; border-radius:3px; border:1px solid currentColor; color:var(--text-muted); line-height:1.2; }
 .trend-pop { position:absolute; top:calc(100% + 6px); left:12px;   /* ancorado no .top (o .top-id corta o que vaza); o main.js alinha ao selo */
     z-index:40; width:min(340px, calc(100vw - 24px)); display:flex; flex-direction:column; gap:6px; padding:12px 14px;

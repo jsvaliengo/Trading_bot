@@ -172,6 +172,8 @@
             <dl class="rk-rows"><div><dt>queda</dt><dd id="kpi-risk-dd">—</dd></div><div><dt>stop</dt><dd id="kpi-risk-stop">—</dd></div><div><dt>limite</dt><dd id="kpi-risk-lim">—</dd></div><div><dt>faltam</dt><dd id="kpi-risk-room">—</dd></div></dl><small class="rk-note" id="kpi-risk-note" hidden></small></div>
     </section>
     {% if layout == 'orbita' %}</div>{% endif %}
+    <!-- largura do topo e do herói em classes .ltN (regras no style.css e orbita.css); aqui, e não no main.js, para valer já na 1ª pintura -->
+    <script>[['.top', 1180, 1100, 1000], ['.orb-hero', 1240]].forEach(([s, ...ns]) => { const el = document.querySelector(s); if (el && window.ResizeObserver) new ResizeObserver(([e]) => ns.forEach(n => el.classList.toggle('lt' + n, e.contentRect.width < n))).observe(el); });</script>
 
     <div class="page" data-page="overview">
         <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>

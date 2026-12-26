@@ -4158,7 +4158,7 @@ def test_overview_positions_table_paginates_four_rows():
     assert "renderHold(((state.live || {}).positions) || [])" in hold_js.split("const holdPage = ")[1]   # sem fetch
     tv_js = js.split("function tableView(")[1].split("const watchFilter")[0]
     handlers = tv_js.split("const render = ")[1].split("\n", 1)[1]
-    assert "const render = () => { v.page = 1; cfg.render(); };" in tv_js and "cfg.render();" not in handlers
+    assert "const render = () => { v.page = 1; delete steadyIds[key]; cfg.render(); };" in tv_js and "cfg.render();" not in handlers
 
 
 def test_defensive_route_sets_bot_flag_and_live_carries_breaker():
