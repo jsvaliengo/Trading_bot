@@ -2559,7 +2559,7 @@ def test_summary_block_uses_the_real_stop_and_the_risk_panel_levels(tmp_path):
     assert "const VIEW_KEY = 'tradingbot-view:' + (document.body.dataset.userId || '0');" in js
     assert "let viewPref = document.body.dataset.role === 'admin' ? 'full' : 'simple';" in js
     assert "if (name === 'overview') setView(target ? 'full' : viewPref, false);" in js
-    assert 'body[data-view="simple"] .page[data-page="overview"] > :not(#sum-card):not(#report-card):not(.ov-grid),' in css
+    assert 'body[data-view="simple"] .page[data-page="overview"] > :not(#sum-card):not(#report-card):not(#start-card):not(.ov-grid),' in css
     # Simples mantém os botões essenciais do Controle rápido (o mesmo card, sem duplicar): some o resto da grade, os parâmetros
     # e o modo defensivo (vira selo quando ativo); observador e conta sem robô seguem sem controles
     hide = css.split('.ov-grid > :not(.ov-strip)')[1].split("{ display:none !important; }")[0]

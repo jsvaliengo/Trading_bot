@@ -14,6 +14,8 @@
     const APP = 'app' in document.documentElement.dataset && window.orbeApp || null;
     if (!APP) delete document.documentElement.dataset.app;   // mobile.js não chegou (rede, troca de versão): sem isto o CSS esconderia o menu antigo sem pôr outro
 
+    const KEPI = window.orbeKepi;   // kepi.js; sem ele (troca de versão) o painel segue, só sem o mascote
+
     // Conta exibida: o seletor do topo (só com >1 conta) define o ?account=N de toda rota de dados.
     // Lembrada em localStorage; sem seletor, o servidor usa a 1ª conta do usuário.
     const ACCT_KEY = 'tradingbot-account', acctSel = document.getElementById('acct-sel');
@@ -561,6 +563,7 @@
     // Stop da conta em TODAS as telas: o disparo real que o servidor calcula com a função do robô (live.stop) ou, no Donchian, a parada
     // por queda do teste. null = sem dado: "—", nunca um limite padrão nem veredito verde. effective false = stop em $ ≥ pico.
     const stopOf = (l, ft) => (l && l.stop) || (isNum(ft.dd_limit_pct) ? { effective: true, rule: 'pct', limit_pct: ft.dd_limit_pct, floor_usd: ft.dd_floor_equity, room_usd: ft.dd_room_usd } : null);
+    const kepiM = { state, stopOf, accountHasBot, observer };
     const stopLimit = (st) => !st ? '—' : st.rule === 'usd' ? money0(st.limit_usd) + (st.effective ? ` (${fmt.flat(st.limit_pct)}%)` : '') : fmt.flat(st.limit_pct) + '%';
     const stopRoom = (st, eq) => st && st.effective && isNum(st.room_usd) && eq > 0 ? Math.max(0, st.room_usd / eq * 100) : null;   // folga em % do saldo
     const stopLevel = (st, dd) => !st ? '' : !st.effective ? 'hot' : dd >= st.limit_pct * 0.8 ? 'hot' : dd >= st.limit_pct * 0.5 ? 'warn' : '';
@@ -1046,7 +1049,6 @@
         // SHORT; degrau 3+ em dourado) + painel do par escolhido com as duas pernas, Drenar e Fechar. Compacto = resumo de
         // cada perna; Detalhado = o card completo (régua de saída e grade) das duas. Mesmos botões/handlers da Mesa.
         function orbitLegs(groups) {
-            if (!groups.length) return `<p class="empty">${accountHasBot() ? 'Nenhum par na escada (estratégia não iniciou ou nenhum par cabe na ordem base).' : 'Sem posições abertas.'}</p>`;
             if (!groups.some(ls => ls[0].symbol === orbSel)) orbSel = groups[0][0].symbol;   // padrão: o par mais crítico (ordem byRisk)
             const pt = (a, r) => `${(60 + r * Math.sin(a * Math.PI / 180)).toFixed(2)} ${(60 - r * Math.cos(a * Math.PI / 180)).toFixed(2)}`;
             const seg = (a0, a1) => `M${pt(a0, 48)}A48 48 0 0 1 ${pt(a1, 48)}`;
@@ -1110,6 +1112,7 @@
         list.classList.toggle('compact', legsMode !== 'detailed');
         const pairs = new Map();   // ordem dos pares = ordem da perna mais crítica (legs já vem ordenado)
         for (const l of legs) (pairs.get(l.symbol) || pairs.set(l.symbol, []).get(l.symbol)).push(l);
+        if (!pairs.size) { if (KEPI && !APP) KEPI.empty(list, KEPI.ctx(kepiM)); else list.innerHTML = '<p class="empty">Nenhuma posição aberta</p>'; return; }
         if (ORBITA) { list.innerHTML = orbitLegs([...pairs.values()]); return; }
         const tot = { LONG: 0, SHORT: 0 };
         const rows = [...pairs.values()].map(ls => {
@@ -1123,13 +1126,12 @@
                 ${half(S, false)}</tr>`
                 + (open.length ? `<tr class="bk-det"><td colspan="11"><div class="leg-pair">${open.map(l => card(l, legsMode !== 'detailed')).join('')}</div></td></tr>` : '');
         });
-        list.innerHTML = rows.length ? `<table class="book"><caption class="sr-only">Posições abertas: LONG à esquerda, SHORT à direita de cada par</caption>
+        list.innerHTML = `<table class="book"><caption class="sr-only">Posições abertas: LONG à esquerda, SHORT à direita de cada par</caption>
             <colgroup><col class="c-act"><col><col><col class="c-ld"><col class="c-pnl"><col class="c-pair"><col class="c-pnl"><col class="c-ld"><col><col><col class="c-act"></colgroup>
             <thead><tr class="bk-side"><th colspan="5" class="l">LONG</th><th class="bk-pair">Par</th><th colspan="5" class="s">SHORT</th></tr>
             <tr><th><span class="sr-only">Ações</span></th><th class="r">Próx. degrau</th><th class="r">Alvo</th><th>Escada</th><th class="r">P&amp;L</th><th class="bk-pair">Preço</th><th class="r">P&amp;L</th><th>Escada</th><th class="r">Alvo</th><th class="r">Próx. degrau</th><th><span class="sr-only">Ações</span></th></tr></thead>
             <tbody>${rows.join('')}</tbody>
-            <tfoot><tr><td colspan="5" class="r">LONG <b class="${cls(tot.LONG)}">${fmt.money(tot.LONG, { signed: true })}</b></td><td class="bk-pair"></td><td colspan="5">SHORT <b class="${cls(tot.SHORT)}">${fmt.money(tot.SHORT, { signed: true })}</b></td></tr></tfoot></table>`
-            : `<p class="empty">${accountHasBot() ? 'Nenhum par na escada (estratégia não iniciou ou nenhum par cabe na ordem base).' : 'Sem posições abertas.'}</p>`;
+            <tfoot><tr><td colspan="5" class="r">LONG <b class="${cls(tot.LONG)}">${fmt.money(tot.LONG, { signed: true })}</b></td><td class="bk-pair"></td><td colspan="5">SHORT <b class="${cls(tot.SHORT)}">${fmt.money(tot.SHORT, { signed: true })}</b></td></tr></tfoot></table>`;
     }
 
     // ───────── Anel da carteira ─────────
@@ -2116,7 +2118,7 @@
         $('sum-act').className = 'sum-act' + (acts.length ? ' todo' : '');
         $('sum-act').innerHTML = acts.length ? acts.map(a => `<p>${a}</p>`).join('') : '<p>Nada a fazer agora.</p>';
         state.sum = { stale, robot: robot[2], level: level[0], lines, floorTxt, lastClose };   // a casca de celular mostra o mesmo semáforo
-        if (APP) APP.render();
+        if (APP) APP.render(); else if (KEPI) KEPI.web(KEPI.ctx(kepiM), $('sum-robot-t').textContent);
     }
     setInterval(() => { try { renderSummary(); } catch (err) { console.error('render do resumo falhou', err); } }, 15e3);   // "sem atualização" aparece mesmo sem chegar dado
     $('sum-act').addEventListener('click', (e) => { if (e.target.closest('[data-buy]')) $('buy-credits-btn').click(); });
@@ -2133,6 +2135,7 @@
         $('sum-more').hidden = v !== 'simple';
         if (save) { viewPref = v; try { localStorage.setItem(VIEW_KEY, v); } catch (e) { /* storage bloqueado */ } }
         if (v === 'full' && was !== 'full') Object.values(charts).forEach(ch => ch.resize());   // canvas escondido nasce com 0px
+        if (was && was !== v) renderSummary();   // Kepi aparece na Mesa simples e não na completa
     }
     $$('[data-view-set]').forEach(b => b.addEventListener('click', () => setView(b.dataset.viewSet, true)));
     if (APP) viewPref = 'full';   // a casca já separa o essencial (Início) do resto (Mais)
@@ -2945,7 +2948,8 @@
             $('ctl-resume').disabled = $('btn-resume').disabled = true;
             $('ctl-resume').title = 'Escolha a moeda inicial antes de dar play';
         }
-        if (mine && sc.needed && startCoinShown !== String(accountId())) { startCoinShown = String(accountId()); openStartCoin(true, true); }
+        const steps = !APP && $('start-card');   // nos primeiros passos a moeda tem a vez dela na lista: nada de abrir sozinho
+        if (mine && sc.needed && !steps && startCoinShown !== String(accountId())) { startCoinShown = String(accountId()); openStartCoin(true, true); }
     }
     async function openStartCoin(first, auto) {
         if (APP && APP.flow) return APP.flow.startCoin(auto);
@@ -3161,6 +3165,7 @@
             if (IS_ADMIN && usersForOwner.length) fields.push({ name: 'user_id', label: 'Dono', type: 'select', value: String(ME_ID), options: usersForOwner.map(u => [String(u.id), `${u.display_name || u.username} (${u.username})`]) });
             fields.push(CPF_FIELD);
             const out = await formModal({ title: 'Nova conta', hint: 'As chaves são cifradas ao salvar e não são exibidas depois. O perfil inicial sai da banca: menos de 2.000 USDT = Moderado; 2.000 ou mais = Agressivo (você troca depois na Estratégia).', submit: 'Cadastrar', fields: fields.concat(KEY_FIELDS), onSubmit: (v) => apiPost('/api/accounts', v) });
+            if (out && startLoad) { location.hash = '#overview'; return startLoad(); }   // primeiros passos: a lista conta o que vem depois
             if (out) { loadAccounts(); formModal({ title: 'Conta cadastrada', hint: 'Use "Testar conexão" para validar as chaves. O seletor de conta no topo aparece depois de recarregar a página.' }); }
         });
         acctTable.addEventListener('click', async (e) => {
@@ -3533,6 +3538,7 @@
         if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
         e.preventDefault(); setFolded(!isFolded());
     });
+    const startLoad = KEPI && !APP && $('start-card') ? KEPI.start({ ...kepiM, fmt, esc, reqRefresh, openStartCoin: () => openStartCoin(true) }) : null;
     if (APP) APP.start({ state, fmt, esc, isNum, cls, sum, coinBase, mgOf, accountHasBot, observer, acctSel, stopOf, stopRoom, orbFrac, netOf, noStopWhy, legFlag, legOut, legPnlAt, liqCell,
         drainButton, onDrain, closeCell, onClose, legOrder: () => steadyIds.legs || [],
         apiPost, formModal, twofaCodes, twofa: TWOFA, buyConfirm, creditPct, creditNote, pixNote, brlIn, fmtBrl, fxRate, inBrl, reqRefresh, askCode, acctId: () => accountId() || document.body.dataset.accountId, selectAccount: (id) => { try { localStorage.setItem(ACCT_KEY, id); } catch (e) { /* storage bloqueado */ } }, MIN_TOPUP_BRL, MAX_TOPUP_BRL, QUICK_BRL });
