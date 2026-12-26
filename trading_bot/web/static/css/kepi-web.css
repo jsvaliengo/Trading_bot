@@ -1,0 +1,35 @@
+/* Kepi no computador e no tablet; o celular (<html data-app>) tem o dele no mobile-app.css e no mobile-flow.css.
+   Todo lugar tem caixa de tamanho fixo, reservada mesmo sem a imagem: nenhum cartão muda de altura quando ele entra ou sai.
+   Sem conta conectada (data-account-id vazio) nada é reservado: ali ele não aparece. */
+.kepi-now { position:absolute; object-fit:contain; pointer-events:none; }
+/* nem na confirmação de Fechar/Drenar nem atrás dela */
+body:has(.modal:not([hidden]), [data-close="yes"]) :is(.kepi-now, .kepi-empty img, .ai-avatar img, .kepi-hello) { visibility:hidden; }
+
+/* Órbita: em pé na abertura do anel, abaixo dos números; Pico e Stop vão para as pontas do arco */
+.orb-ring .kepi-now { left:50%; top:73%; width:176px; height:176px; transform:translateX(-50%); background:radial-gradient(closest-side, rgba(150,95,255,.34), rgba(150,95,255,.12) 55%, transparent); }
+:where(body:not([data-account-id=""])) .orb-ring .orb-end.l { left:9%; } :where(body:not([data-account-id=""])) .orb-ring .orb-end.r { right:3%; }
+:where(body:not([data-account-id=""])) .orb-hero .orb-ring { margin-bottom:80px; }   /* ele passa do anel: a legenda fica abaixo dele mesmo com o cartão ainda sem os dados */
+.orb-hero:not(.lt1240) .kepi-now { width:104px; height:104px; } :where(body:not([data-account-id=""])) .orb-hero:not(.lt1240) .orb-ring { margin-bottom:8px; }
+@media (max-width: 1180px) { .orb-ring .kepi-now { top:84%; width:148px; height:148px; } :where(body:not([data-account-id=""])) .orb-hero .orb-ring { margin-bottom:112px; } }
+@media (max-width: 860px) { .orb-ring .kepi-now { top:80%; width:96px; height:96px; } :where(body:not([data-account-id=""])) .orb-hero .orb-ring { margin-bottom:44px; } }
+
+/* Mesa simples: à direita do Resumo; a Mesa completa não tem Kepi (kepi.js) */
+#sum-card .kepi-now { right:22px; bottom:14px; width:124px; height:124px; }
+[data-layout="mesa"]:not([data-app]) #sum-card { position:relative; }
+[data-layout="mesa"]:not([data-app]) body[data-view="simple"]:not([data-account-id=""]) #sum-card > :is(.sum-risk, .sum-robot, .sum-act) { margin-right:150px; }
+
+/* nenhuma posição aberta */
+[data-layout="mesa"] .kepi-empty { padding:10px var(--panel-pad); } .kepi-empty { font-size:14px; color:var(--text-dim); } .kepi-empty b { display:block; margin-bottom:4px; font-size:16px; font-weight:600; color:var(--text); }
+[data-layout="orbita"] .kepi-empty { display:flex; align-items:center; gap:18px; min-height:152px; padding:8px 20px; } .kepi-empty img { flex:none; object-fit:contain; }
+
+/* assistente: o rosto cobre o selo "IA" */
+.ai-avatar { position:relative; overflow:hidden; } .ai-avatar img, .kepi-hello { display:none; }
+html:not([data-app]) body:not([data-account-id=""]) .assistant:not([data-scope="operator"]) .ai-avatar { width:36px; height:36px; }
+.kepi-ok .assistant:not([data-scope="operator"]) .ai-avatar img { display:block; position:absolute; inset:0; width:100%; height:100%; background:#15101f; }
+.kepi-ok .assistant .kepi-hello { display:block; flex:none; align-self:center; }
+
+/* login: em pé na borda do cartão, que não sai do lugar com ou sem ele */
+.login-card { position:relative; }
+html[data-kepi]:not([data-app]) .login-kepi { position:absolute; left:50%; bottom:calc(100% - 4px); display:block !important; transform:translateX(-50%); }
+html:not([data-app]) .login-kepi img { display:block; width:auto; height:min(240px, calc(50vh - 214px)); }
+@media (max-width: 600px), (max-height: 640px) { html[data-kepi]:not([data-app]) .login-kepi { display:none !important; } }

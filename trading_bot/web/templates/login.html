@@ -16,11 +16,12 @@
     <link rel="stylesheet" href="{{ static_url('css/style.css') }}">
     {% if layout == 'orbita' %}<link rel="stylesheet" href="{{ static_url('css/orbita.css') }}">{% else %}<link rel="stylesheet" href="{{ static_url('css/mesa.css') }}">{% endif %}
     <link rel="stylesheet" href="{{ static_url('css/login.css') }}">
+    <link rel="stylesheet" href="{{ static_url('css/kepi-web.css') }}">
     <link rel="stylesheet" href="{{ static_url('css/mobile-app.css') }}">
     <link rel="stylesheet" href="{{ static_url('css/mobile-flow.css') }}">
     <!-- celular: mesmo critério do painel (dashboard.html). Tudo que só existe nele nasce com `hidden` e a classe m-on, que o CSS preso a
-         [data-app] mostra: no computador a tela é a de sempre. data-kepi: o último estado visto neste aparelho não era de alerta (mobile.js) -->
-    <script>try{if((matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0)&&Math.min(screen.width,screen.height)<=500&&localStorage.getItem('orbe-mobile')!=='full'){var d=document.documentElement.dataset,t=localStorage.getItem('tradingbot-theme');d.app='';if(localStorage.getItem('orbe-calm')!=='0')d.kepi='';if(t==='light'||t==='dark')d.theme=t;}}catch(e){}</script>
+         [data-app] mostra: no computador a tela é a de sempre, com Kepi em pé no cartão (kepi-web.css). data-kepi: o último estado visto neste aparelho não era de alerta (kepi.js) -->
+    <script>try{if(localStorage.getItem('orbe-calm')!=='0')document.documentElement.dataset.kepi='';if((matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0)&&Math.min(screen.width,screen.height)<=500&&localStorage.getItem('orbe-mobile')!=='full'){var d=document.documentElement.dataset,t=localStorage.getItem('tradingbot-theme');d.app='';if(t==='light'||t==='dark')d.theme=t;}}catch(e){}</script>
 </head>
 <body class="login-body">
 <main class="login-card" aria-labelledby="login-title">
