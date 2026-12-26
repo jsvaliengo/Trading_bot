@@ -8,7 +8,7 @@ const html = read('templates/dashboard.html'), js = read('static/js/mobile.js'),
 const head = html.match(/<script>(try\{if\(\(matchMedia\('\(pointer: coarse\)'\)[\s\S]*?)<\/script>/)[1];
 const mode = (w, h, coarse, saved = null) => { const dataset = {};
     vm.runInNewContext(head, { matchMedia: () => ({ matches: coarse }), navigator: { maxTouchPoints: coarse ? 5 : 0 }, screen: { width: w, height: h }, localStorage: { getItem: () => saved }, document: { documentElement: { dataset } }, Math });
-    return Object.keys(dataset).join(); };
+    return Object.keys(dataset).filter(k => k !== 'kepi').join(); };
 for (const [w, h] of [[440, 956], [956, 440], [390, 844], [375, 667]]) assert.strictEqual(mode(w, h, true), 'app', `${w}x${h}`);
 for (const [w, h] of [[744, 1133], [820, 1180], [1180, 820]]) assert.strictEqual(mode(w, h, true), '', `tablet ${w}x${h}`);
 for (const [w, h] of [[1280, 800], [1440, 900], [400, 800]]) assert.strictEqual(mode(w, h, false), '', `sem toque ${w}x${h}`);
@@ -31,7 +31,7 @@ for (const id of cards) assert.ok(ids.includes(id) || ['legs-card', 'perf-card']
 for (const a of ['pause', 'resume', 'close_all']) assert.ok(tpl.includes(`data-action="${a}"`), a);
 for (const id of [...tpl.matchAll(/arow\('[^']*', '[^']*', '', '([^']+)'/g)].map(m => m[1]).filter(x => x !== 'app-full')) assert.ok(full.includes(`id="${id}"`), 'Mais aponta para ' + id);
 assert.ok(/id="app-return" hidden/.test(full) && /setVersion\(false\)/.test(js) && /setVersion\(true\)/.test(js), 'ida e volta entre as versões');
-assert.ok(/<img id="app-kepi" alt="" width="56" height="56" hidden>/.test(tpl) && !full.includes('kepi') && !/kepi/i.test(main), 'Kepi só no molde do celular, com tamanho fixo');
+assert.ok(/<img id="app-kepi" alt="" width="56" height="56" hidden>/.test(tpl) && (full.replace(/dataset\.kepi|<div id="app-splash"[^\n]*/g, '').match(/kepi/g) || []).length === 0 && !/kepi/i.test(main), 'Kepi só no molde e na abertura do celular, com tamanho fixo');
 
 // 3) Posições e folha: mesma tela para martingale (conta do processo) e ladder (worker); observador sem botão nenhum
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), isNum = (v) => v !== null && v !== undefined && !isNaN(v);
@@ -105,5 +105,5 @@ assert.ok(/robô está parado/.test(kepi({ sum: { robot: 'stopped' }, live: { su
 assert.ok(!/kepi/i.test(own.long + own.short + drained.long), 'nem na folha de Fechar e Drenar');
 assert.ok(/body:has\(\.modal:not\(\[hidden\]\)\) #app-kepi-b \{ visibility:hidden/.test(css), 'nem atrás da confirmação de Fechar tudo');
 const imgs = fs.readdirSync(path.join(web, 'static/img')).sort();
-assert.deepStrictEqual(imgs, ['esperando-folha', 'pausado-cartao', 'pausado-folha', 'trabalhando-cartao', 'trabalhando-folha'].map(n => `kepi-${n}.webp`), 'só os WebP usados');
+assert.deepStrictEqual(imgs, ['acenando-abertura', 'esperando-folha', 'explicando-passos', 'pausado-cartao', 'pausado-folha', 'trabalhando-cartao', 'trabalhando-folha'].map(n => `kepi-${n}.webp`), 'só os WebP usados');
 console.log('mobile-app: ok');

@@ -114,5 +114,5 @@ def register(app: Flask) -> None:
             limiter.record_failure(ip)
             limiter.record_failure(f"2fa:user:{user_id}")
             logger.warning(f"2FA falhou: user_id={user_id} ip={ip}")
-        return render_template("login.html", error=error, next="/", csrf_token=auth.csrf_token(), username="", pending=True,
+        return render_template("login.html", error=error, next="/", csrf_token=auth.csrf_token(), username="", pending=True, blocked=status == 429,
                                environment="testnet" if getattr(config, "USE_TESTNET", False) else "mainnet"), status
