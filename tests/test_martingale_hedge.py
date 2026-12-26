@@ -59,6 +59,12 @@ def _no_add_interval(monkeypatch):
     monkeypatch.setattr(config, "MARTINGALE_MIN_ADD_INTERVAL_SECONDS", 0)
 
 
+@pytest.fixture(autouse=True)
+def _no_transfer_wait(monkeypatch):
+    # aqui a perda é simulada na carteira; a espera pela confirmação de saque tem testes em test_martingale_transfers.py
+    monkeypatch.setattr(mg, "TRANSFER_CONFIRM_SECONDS", 0.0)
+
+
 PROFILE = {"key": "aggressive"}   # perfil da conta "no platform.db" (os testes trocam em runtime)
 BLOCKED = {"coins": [], "all": False}   # moedas que o dono bloqueou "no platform.db" + marca "todas, inclusive as novas"
 START = {"coins": None}           # moeda inicial escolhida "no platform.db" (None = o dono ainda não escolheu)
