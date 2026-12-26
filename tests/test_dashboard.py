@@ -897,7 +897,8 @@ def test_theme_toggle_applies_before_first_paint_and_never_follows_os():
     assert b'<meta name="color-scheme" content="dark light">' in html
     assert html.index(b"tradingbot-theme") < html.index(b"</head>") and b'id="theme-toggle"' in html
     assert b"prefers-color-scheme" not in html and b"prefers-color-scheme" not in login_page
-    assert b"tradingbot-theme" not in login_page
+    # no login o tema salvo só vale na casca do celular; no computador ele continua sempre escuro
+    assert login_page.index(b"<=500&&") < login_page.index(b"tradingbot-theme") < login_page.index(b"</head>") and login_page.count(b"tradingbot-theme") == 1
     css = open("trading_bot/web/static/css/style.css", encoding="utf-8").read()
     assert "prefers-color-scheme" not in css and 'color-scheme: dark' in css.split("[data-theme=")[0]
     assert 'color-scheme: light' in css.split('[data-theme="light"]')[1].split("}")[0]
