@@ -911,7 +911,7 @@ def test_shell_sidebar_kpis_and_pages():
     assert "localStorage.getItem('orbe-side')" in html   # estado recolhido aplicado no <head>, antes do primeiro paint
     assert html.count('class="nav-item" href=') == 13 and html.count('title="') >= 14   # 13 itens (admin: + Clientes, Créditos, Usuários); nome no tooltip (rail só com ícones)
     assert 'href="#system" data-page="system" title="Sistema"' in html and 'href="#system/eng-card"' not in html   # Motor Donchian fica oculto fora do Donchian: um tile só
-    pages = re.findall(r'<div class="page" data-page="([^"]+)"', html)
+    pages = re.findall(r'<div class="page" data-page="([^"]+)"', html.split('<template id="app-tpl">')[0])   # o molde da casca de celular é inerte no computador
     assert pages == ["overview", "pnl", "sheet", "coins", "market", "fills", "tax", "sim", "accounts", "users", "clients", "credits", "system"]
     nav = html.split('<nav class="nav" id="nav">')[1].split("</nav>")[0]
     assert set(re.findall(r'data-page="([^"]+)"', nav)) == set(pages)
@@ -950,7 +950,7 @@ def test_live_always_carries_sheet_and_js_renders_it_without_runner():
     assert sheet["rows"] and sheet["current"] == 1 and sheet["rows"][1][1] == 300   # $320 → faixa 300
     assert sheet["scores"] == {} and sheet["green"] and sheet["red"]
     html = client.get("/").data.decode()
-    assert html.count('class="empty page-empty"') == 7
+    assert html.split('<template id="app-tpl">')[0].count('class="empty page-empty"') == 7
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "$('sheet-card').hidden = !sheet; renderSheet(sheet" in js and "function pageEmpties(" in js
 
@@ -1232,8 +1232,9 @@ def test_overview_tables_have_filters_sort_and_drain_button():
     assert 'data-role="admin"' in html and 'data-role="admin"' not in maria.get("/").data.decode()
     js = client.get("/static/js/main.js").data.decode()
     legs_js = js.split("function renderLegs(")[1].split("// ───────── Anel da carteira")[0]
-    assert "const canDrain = accountHasBot() && !observer" in legs_js and "data-drain=" in legs_js
-    assert "$('mg-list').addEventListener('click', async (e) => {\n        const btn = e.target.closest('[data-drain]')" in js
+    drain_js = js.split("function drainButton(")[1].split("\n    }")[0]   # o mesmo botão no card e na folha do celular
+    assert "const canDrain = accountHasBot() && !observer" in drain_js and "data-drain=" in drain_js and "drainButton(m, l.symbol)" in legs_js
+    assert "$('mg-list').addEventListener('click', onDrain);" in js and "const onDrain = async (e) => {\n        const btn = e.target.closest('[data-drain]')" in js
     assert js.count("function tableView(") == 1 and "tableView('hold'" in js and "tableView('watch'" in js
     assert "data-drain=" in js and "'/api/control/drain'" in js and "confirm(on ?" in js and "'Manter' : 'Drenar'" in js
     assert '<span class="badge warn">drenando</span>' in js
@@ -2453,7 +2454,7 @@ def test_info_buttons_open_a_popover_instead_of_a_native_title():
     assert ('{% macro info(text) %}<button type="button" class="info" aria-label="Mais informações" aria-expanded="false"'
             ' data-info="{{ text }}">i</button>{% endmacro %}') in tpl
     # todo título de card leva o botão (ficam de fora só a manchete da página e um título só para leitor de tela)
-    bare = [h for h in re.findall(r"<h2[^>]*>.*?</h2>", tpl, flags=re.S) if "{{ info(" not in h]
+    bare = [h for h in re.findall(r"<h2[^>]*>.*?</h2>", tpl.split('<template id="app-tpl">')[0], flags=re.S) if "{{ info(" not in h]
     assert bare == ['<h2 class="headline-t" id="page-title">Sua banca, em foco.</h2>', '<h2 id="ov-chart-h" class="sr-only">Gráfico do par</h2>']
     for hid in ("sum-h", "risk-h", "report-h", "eq-h", "ft-h"):   # os componentes novos também
         assert re.search(r'<h2 id="%s">[^<{]+\{\{ info\("' % hid, tpl), hid
@@ -3691,7 +3692,7 @@ def test_worker_account_reads_state_and_trades_from_worker_files(monkeypatch, tm
     assert s["since_start"]["net"] == pytest.approx(9.409) and s["since_start"]["commission"] == pytest.approx(-0.081)
     assert s["funding_fee_total"] == pytest.approx(-0.01) and s["roi_percent"] == pytest.approx(s["total_pnl"] / 85.591 * 100, abs=1e-3)
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()   # KPI "Desde o início" lê o extrato, DB só como fallback
-    assert "const ss = s.since_start, net = ss ? ss.net : ft.net_usd;" in js
+    assert "const ss = s.since_start, net = netOf(s, ft);" in js and "const netOf = (s, ft) => s.since_start ? s.since_start.net : ft.net_usd;" in js
     assert [(p["symbol"], p["strategy_name"], p["mark_price"]) for p in live["positions"]] == [("ADAUSDT", "martingale_hedge", 0.51)]
     assert len(made) == 1 and made[0].creds == _FAKE_KEYS
     assert isinstance(app.config["HANDLES"][aid], acc_mod.WorkerAccount) and app.config["HANDLES"][aid].peak_equity == 160.0

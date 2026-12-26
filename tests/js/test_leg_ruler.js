@@ -9,6 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, '../../trading_bot/web/static/j
 const body = src.match(/const mgRuler = \(l\) => \{[\s\S]*?\n {8}\};\n/)[0];
 const isNum = (v) => v !== null && v !== undefined && !isNaN(v);   // eslint-disable-line no-unused-vars
 const fmt = { money: (v) => v.toFixed(2), price: (v) => String(v), pct: (v) => String(v) };   // eslint-disable-line no-unused-vars
+const legPnlAt = eval(src.match(/const legPnlAt = ([^\n]*?);   \/\//)[1]);   // eslint-disable-line no-unused-vars
 const cls = (v) => (v < 0 ? 'neg' : 'pos');   // eslint-disable-line no-unused-vars
 const mgRuler = eval('(' + body.replace('const mgRuler = ', '').trim().replace(/;$/, '') + ')');
 
