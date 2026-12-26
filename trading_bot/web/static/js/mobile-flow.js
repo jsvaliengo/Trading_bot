@@ -5,7 +5,7 @@
  */
 (function () {
     'use strict';
-    const APP = window.orbeApp; if (!APP) return;
+    const APP = window.orbeApp, KEPI = window.orbeKepi; if (!APP) return;
     const $ = (id) => document.getElementById(id), root = document.documentElement;
     const TITLE = { perfil: 'Perfil', ajustes: 'Ajustes', senha: 'Trocar a senha', etapas: 'Verificação em duas etapas', creditos: 'Créditos', comprar: 'Comprar créditos', outro: 'Outro valor', pix: 'Pagar com PIX', pago: 'Crédito lançado',
         boas: 'Boas-vindas', opera: 'Como Kepi opera', risco: 'O risco', paga: 'Como você paga', passos: 'Primeiros passos', termos: 'Termos de uso', conecta1: 'Conectar a Bitget', conecta2: 'Chave da Bitget', conexao: 'Conexão', moeda: 'Moeda inicial', pronto: 'Robô ligado' };
@@ -188,7 +188,6 @@
     const risco = () => lesson(1, 'opera', '', ART2, 'O risco é de verdade', '<b>Você pode perder a banca inteira.</b> Se o preço não volta, a perda cresce a cada degrau. O stop fecha tudo quando a queda chega ao limite. Ele ajuda, mas não garante.', btn('Próximo', 'risk'));
     const paga = () => lesson(2, 'risco', skip('passos'), art3(), 'Como você paga', `Quando uma rodada fecha no lucro, <b>${esc(M.creditPct())}% do lucro líquido</b> sai dos seus créditos. Rodada no prejuízo não paga nada, e não há mensalidade. Créditos comprados não são devolvidos.`, link('Continuar', '#passos'));
 
-    const STEP = [['Conectar a Bitget', 'Com uma chave sem permissão de saque.'], ['Comprar créditos', 'Eles pagam o serviço. A partir de R$ 50.'], ['Liberar o robô', 'O servidor libera sozinho depois da conexão.'], ['Escolher a moeda', 'Em qual moeda o robô começa.'], ['Ligar o robô', 'Ele só opera depois que você ligar.']];
     async function loadSteps() {
         try {
             await loadMe(true); const a = me.accounts.find(x => String(x.id) === String(M.acctId())) || null;
@@ -198,20 +197,14 @@
         if (now !== 'passos') return;
         paint(); clearTimeout(timer); timer = setTimeout(loadSteps, 10000);   // o servidor sobe o robô em até 1 min: a lista anda sozinha
     }
-    function stepsDone() {
-        const { a, c } = S.st, l = M.state.live || {}, sc = l.start_coin, s = l.summary || {}, ok = !!a && a.last_check_ok !== false, bot = ok && a.has_bot && !!s.running, coin = bot && !!sc && !sc.needed;   // has_bot sozinho é só o pedido: sem vaga no servidor o robô não sobe
-        return [ok, !!c && (c.level === 'exempt' || c.balance > 0), bot, coin, coin && !s.paused];
-    }
     function passos() {
         if (!S.st) return `${bar(noAcct() ? 'paga' : from)}<div class="fbody pg">${h1('Primeiros passos')}${err() || ''}${S.err ? btn('Tentar de novo', 'st-retry') : '<p class="sm" style="padding:0 4px" role="status">Carregando…</p>'}</div>`;
-        const { a, c } = S.st, d = stepsDone(), at = d.indexOf(false), bad = !!a && a.last_check_ok === false, wait = d[0] && !d[2];
-        const [title, text] = at < 0 ? ['Tudo pronto', 'O robô está ligado.'] : d[4] ? ['Faltam os créditos', 'O robô está ligado, mas não abre operação nova sem créditos.'] : bad ? ['Falta acertar a chave', 'A Bitget recusou a chave da sua conta.'] : wait ? ['Quase lá', 'O robô costuma ficar liberado em cerca de 1 minuto. Se demorar, o operador precisa abrir uma vaga no servidor.'] : !a ? ['Vamos deixar tudo pronto', 'São 5 passos. Dá para parar e voltar depois.'] : ['Continue de onde parou', 'Faltam poucos passos para o robô operar.'];
-        const sub = [d[0] && esc(a.label || 'Conta conectada'), d[1] && (c.level === 'exempt' ? 'Esta conta não consome créditos' : `Saldo: ${esc(M.fmt.money(c.balance))}`), wait && 'Aguardando o servidor', d[3] && ((M.state.live.start_coin || {}).chosen || []).map(esc).join(', ')];
+        const { a, c } = S.st, { d, at, bad, wait, title, text, sub } = KEPI.steps.now(M, a, c);
         const coin = btn('Escolher a moeda', 'coin'), main = !a ? btn('Conectar a Bitget', 'connect') + link('Ler os termos de uso', '#termos', 'txt') : bad ? btn('Trocar as chaves', 'rekey')
             : at < 0 ? link('Ver o painel', '#overview') : (!d[1] ? link('Comprar créditos', '#comprar') : '') + (!d[2] ? link('Falar com o suporte', WHATS, '') + '<p class="sm">Segunda a sexta, das 9h às 18h, pelo WhatsApp.</p>' : !d[3] ? d[1] ? coin : btn('Escolher a moeda', 'coin', '') : d[4] ? link('Ver o painel', '#overview', '') : btn('Ligar o robô', 'ask-on', d[1] ? 'pri' : ''));
         return `${bar(noAcct() ? 'paga' : from === 'passos' ? 'overview' : from, noAcct() ? '<a class="sk" href="#perfil">Perfil</a>' : '')}<div class="fbody pg"><div class="fsay" style="padding:0 4px 14px"><div>${h1(title)}<p class="sm" style="margin-top:8px;font-size:16px">${text}</p></div>${!bad && nice() ? kepi(wait ? 'esperando-folha' : 'explicando-passos') : ''}</div>${err()}
-            <ol class="flist fst">${STEP.map(([b, s], i) => `<li class="${d[i] ? 'done' : i === at ? 'now' : ''}"><span class="m" aria-hidden="true">${d[i] ? ic('ok') : i + 1}</span><span class="t"><b>${b}</b><small>${sub[i] || (d[i] ? 'Pronto' : s)}</small></span></li>`).join('')}</ol>
-            ${a ? '' : '<p class="sm" style="padding:12px 4px 0">Tenha em mãos o seu CPF e a conta na Bitget com futuros e modo hedge ligados. Depósito mínimo recomendado, na Bitget: 90 USDT.</p>'}<div class="fend">${main}</div></div>`;
+            <ol class="flist fst">${KEPI.steps.list.map(([b, s], i) => `<li class="${d[i] ? 'done' : i === at ? 'now' : ''}"><span class="m" aria-hidden="true">${d[i] ? ic('ok') : i + 1}</span><span class="t"><b>${b}</b><small>${sub[i] || s}</small></span></li>`).join('')}</ol>
+            ${a ? '' : `<p class="sm" style="padding:12px 4px 0">${KEPI.steps.need}</p>`}<div class="fend">${main}</div></div>`;
     }
 
     // termos: o texto é o do servidor, pelo mesmo renderizador da página /termos (só nós de texto, sem HTML do arquivo)

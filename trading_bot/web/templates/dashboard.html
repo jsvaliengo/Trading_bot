@@ -20,6 +20,7 @@
     {% if layout == 'orbita' %}<link rel="preload" href="{{ static_url('fonts/Unbounded-Variable.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="{{ static_url('fonts/HankenGrotesk-Variable.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ static_url('css/orbita.css') }}">{% else %}<link rel="stylesheet" href="{{ static_url('css/mesa.css') }}">{% endif %}
+    <link rel="stylesheet" href="{{ static_url('css/kepi-web.css') }}">
     <link rel="stylesheet" href="{{ static_url('css/mobile-app.css') }}">
     <link rel="stylesheet" href="{{ static_url('css/mobile-flow.css') }}">
     <!-- casca de celular, decidida antes do primeiro paint: toque E menor lado da tela até 500px (telefone em pé ou deitado; tablet começa em 744px).
@@ -29,7 +30,7 @@
          Mesa nasce recolhida (trilho de ícones), Órbita nasce aberta -->
     <script>try{var t=localStorage.getItem('tradingbot-theme');if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;var sd=localStorage.getItem('{{ 'orbe-side-orbita' if layout == 'orbita' else 'orbe-side' }}');if({{ 'sd==="folded"'|safe if layout == 'orbita' else 'sd!=="open"'|safe }})document.documentElement.dataset.side="folded";}catch(e){}</script>
 </head>
-<body data-app-version="{{ config.STATIC_VERSION }}" data-environment="{{ environment }}" data-acct-env="{{ accounts[0].environment if accounts else '' }}" data-account-id="{{ accounts[0].id if accounts else '' }}" data-profile="{{ accounts[0].strategy_profile if accounts else 'aggressive' }}" data-profile-auto="{{ '1' if accounts and accounts[0].strategy_profile_auto else '0' }}" data-poll-interval="{{ poll_interval }}" data-strategy="{{ strategy }}" data-csrf="{{ csrf_token }}" data-push-key="{{ push_key }}" data-user-id="{{ user.id }}" data-role="{{ user.role }}" data-2fa="{{ '1' if user.totp_enabled else '0' }}" data-has-bot="{{ '1' if accounts and accounts[0].id in bots else '0' }}" data-proc="{{ '1' if accounts and accounts[0].id in proc else '0' }}">
+<body{% if not accounts and user.role != 'admin' %} class="no-acct"{% endif %} data-app-version="{{ config.STATIC_VERSION }}" data-environment="{{ environment }}" data-acct-env="{{ accounts[0].environment if accounts else '' }}" data-account-id="{{ accounts[0].id if accounts else '' }}" data-profile="{{ accounts[0].strategy_profile if accounts else 'aggressive' }}" data-profile-auto="{{ '1' if accounts and accounts[0].strategy_profile_auto else '0' }}" data-poll-interval="{{ poll_interval }}" data-strategy="{{ strategy }}" data-csrf="{{ csrf_token }}" data-push-key="{{ push_key }}" data-user-id="{{ user.id }}" data-role="{{ user.role }}" data-2fa="{{ '1' if user.totp_enabled else '0' }}" data-has-bot="{{ '1' if accounts and accounts[0].id in bots else '0' }}" data-proc="{{ '1' if accounts and accounts[0].id in proc else '0' }}">
 <!-- abertura do celular (mobile-flow.css, mobile.js): cobre o esqueleto enquanto o painel carrega. No computador fica escondida e a imagem nem é baixada -->
 <div id="app-splash" aria-hidden="true" hidden><img class="kepi" src="{{ static_url('img/kepi-acenando-abertura.webp') }}" alt="" width="320" height="320" loading="lazy"><div class="wm"><svg viewBox="0 0 72 72" fill="none" stroke-width="9"><circle cx="36" cy="36" r="24" stroke="var(--app-track)"/><circle cx="36" cy="36" r="24" stroke="#f4b440" stroke-linecap="round" stroke-dasharray="113 151" transform="rotate(-90 36 36)"/><circle cx="36" cy="36" r="6.500" fill="#f4b440"/></svg>Orbe</div><p>Sua banca, em foco.</p><div class="load"><i></i></div></div>
 {# Botão "i" de informação: abre um balão com a explicação no mouse, no foco do teclado e no toque/clique (main.js: infoPop). O texto vai em data-info; nada de title nativo. #}
@@ -40,6 +41,7 @@
     <div class="gauge orb-ring">
         <svg viewBox="0 0 340 340" aria-hidden="true"><path class="g-track" d="M63.9 276.1A150 150 0 1 1 276.1 276.1"/><path class="g-ticks" d="M75.2 264.8L82.3 257.7M60.2 246.9L65.1 243.4M48.6 226.6L54.0 224.1M40.6 204.7L50.2 202.1M36.5 181.7L42.5 181.2M36.5 158.3L42.5 158.8M40.6 135.3L50.2 137.9M48.6 113.4L54.0 115.9M60.2 93.1L65.1 96.6M75.2 75.2L82.3 82.3M93.1 60.2L96.6 65.1M113.4 48.6L115.9 54.0M135.3 40.6L137.9 50.2M158.3 36.5L158.8 42.5M181.7 36.5L181.2 42.5M204.7 40.6L202.1 50.2M226.6 48.6L224.1 54.0M246.9 60.2L243.4 65.1M264.8 75.2L257.7 82.3M279.8 93.1L274.9 96.6M291.4 113.4L286.0 115.9M299.4 135.3L289.8 137.9M303.5 158.3L297.5 158.8M303.5 181.7L297.5 181.2M299.4 204.7L289.8 202.1M291.4 226.6L286.0 224.1M279.8 246.9L274.9 243.4M264.8 264.8L257.7 257.7"/><path class="g-val" id="gauge-arc" d=""/><circle class="orb-sat-h" id="orb-sat-h" cx="63.9" cy="276.1" r="15"/><circle class="orb-sat" id="orb-sat" cx="63.9" cy="276.1" r="7"/></svg>
         <div class="g-center"><p class="orb-robot" id="orb-robot-p"><i aria-hidden="true"></i><span id="orb-robot">—</span></p><b id="gauge-v">—</b><small>de folga até o stop</small><span id="gauge-l">—</span><small id="orb-last"></small></div>
+        <img class="kepi-now" id="kepi-now" alt="" width="176" height="176" hidden><!-- Kepi: o kepi.js escolhe a imagem ou nenhuma -->
         <span class="orb-end l">Pico</span><span class="orb-end r" id="orb-stop">Stop —</span>
     </div>
     <ul class="g-legend" id="gauge-legend"></ul>
@@ -184,6 +186,8 @@
     <script>[['.top', 1180, 1100, 1000], ['.orb-hero', 1240]].forEach(([s, ...ns]) => { const el = document.querySelector(s); if (el && window.ResizeObserver) new ResizeObserver(([e]) => ns.forEach(n => el.classList.toggle('lt' + n, e.contentRect.width < n))).observe(el); });</script>
 
     <div class="page" data-page="overview">
+    {% if not accounts and user.role != 'admin' %}<!-- Cliente sem conta conectada: os primeiros passos no lugar do painel, que não tem o que mostrar (kepi.js). No celular a tela é a do mobile-flow.js -->
+    <section class="card start" id="start-card" aria-labelledby="start-h"><img id="start-kepi" alt="" width="260" height="260" hidden><div id="start-body"></div></section>{% endif %}
         <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>
     <!-- Resumo em linguagem simples, logo abaixo dos cards de saldo: o robô está funcionando, qual o risco agora (semáforo
          = o pior item do painel de risco, sempre com o número e o limite ao lado), quanto sobra se o limite for atingido e
@@ -196,6 +200,7 @@
                 <button class="chip" type="button" data-view-set="full" aria-pressed="false" title="O resumo e o painel inteiro: risco detalhado, gráficos e posições">Completo</button>
             </div>
         </header>
+        {% if layout != 'orbita' %}<img class="kepi-now" id="kepi-now" alt="" width="124" height="124" hidden>{% endif %}
         <p class="sum-robot" id="sum-robot"><i class="sum-dot" aria-hidden="true"></i><span id="sum-robot-t">—</span></p>
         <div class="sum-risk" id="sum-risk" role="status" aria-live="polite">
             <span class="sum-level" id="sum-level"><i class="sum-ic" id="sum-ic" aria-hidden="true">?</i><span id="sum-level-t">Risco: —</span></span>
@@ -1152,6 +1157,7 @@
 <script src="https://unpkg.com/chart.js@4.4.1/dist/chart.umd.js"></script>
 <script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<script src="{{ static_url('js/kepi.js') }}"></script>
 <script src="{{ static_url('js/mobile.js') }}"></script>
 <script src="{{ static_url('js/mobile-flow.js') }}"></script>
 <script src="{{ static_url('js/main.js') }}"></script>

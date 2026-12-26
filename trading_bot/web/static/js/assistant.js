@@ -95,7 +95,7 @@
     const scopeTabs = $('assistant-scope');
     function showScope() {
         scopeTabs.querySelectorAll('.chip').forEach(c => { const on = c.dataset.scope === scope; c.classList.toggle('on', on); c.setAttribute('aria-selected', on ? 'true' : 'false'); });
-        $('assistant-hint').textContent = HINT[scope]; input.placeholder = PLACEHOLDER[scope];
+        panel.dataset.scope = scope; $('assistant-hint').textContent = HINT[scope]; input.placeholder = PLACEHOLDER[scope];
     }
     const acctChip = scopeTabs.querySelector('[data-scope="account"]');
     if (acctChip) acctChip.hidden = !hasBot;   // conta exibida sem robô: só primeiros passos (e operador para o admin)
@@ -115,11 +115,17 @@
     const fmtTime = (ts) => (ts ? new Date(ts) : new Date()).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const scrollDown = () => { msgs.scrollTop = msgs.scrollHeight; };
 
+    // Computador: o rosto do Kepi por cima do selo "IA". Quem decide se ele aparece é o CSS: conta em ordem (body.kepi-ok, do kepi.js) e fora do Operador
+    const KEPI = app ? null : window.orbeKepi;
+    function kepiImg(name, size) { const i = document.createElement('img'); i.alt = ''; i.width = i.height = size; i.src = KEPI.art(name); return i; }
+    function face(av) { if (KEPI) av.appendChild(kepiImg('esperando-cartao', 36)); }
+    face(panel.querySelector('.assistant-head .ai-avatar'));
+
     // Bolha (estrutura da conversa de chamados do CRM): usuário à direita, IA à esquerda com avatar; rodapé "leu: …" + hora.
     function bubble(role, text, tools, ts) {
         const el = document.createElement('div');
         el.className = 'msg msg-' + role;   // prefixo: 'assistant' sozinho colidiria com .assistant (o painel)
-        if (role === 'assistant') { const av = document.createElement('span'); av.className = 'ai-avatar'; av.setAttribute('aria-hidden', 'true'); av.textContent = 'IA'; el.appendChild(av); }
+        if (role === 'assistant') { const av = document.createElement('span'); av.className = 'ai-avatar'; av.setAttribute('aria-hidden', 'true'); av.textContent = 'IA'; face(av); el.appendChild(av); }
         const body = document.createElement('div'); body.className = 'msg-body';
         const b = document.createElement('div'); b.className = 'msg-bubble';
         if (role === 'assistant') b.appendChild(window.renderAssistantMarkdown(text)); else b.textContent = text;
@@ -144,7 +150,9 @@
     const fail = (text) => bubble('system', text);
     function emptyState() {
         msgs.innerHTML = '';
-        const el = bubble('assistant', WELCOME[scope]);
+        const kepi = KEPI && scope !== 'operator' && document.body.classList.contains('kepi-ok');
+        if (kepi && scope === 'onboarding') { const i = kepiImg('explicando-passos', 150); i.className = 'kepi-hello'; msgs.appendChild(i); }
+        const el = bubble('assistant', kepi ? WELCOME[scope].replace('Olá. Eu', 'Olá, eu sou o Kepi. Eu') : WELCOME[scope]);
         const wrap = document.createElement('div'); wrap.className = 'assistant-suggest';
         SUGGEST[scope].forEach((q) => {
             const c = document.createElement('button'); c.type = 'button'; c.className = 'suggest'; c.textContent = q;

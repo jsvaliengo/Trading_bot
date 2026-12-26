@@ -2,6 +2,7 @@
 'use strict';
 const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
 const web = path.join(__dirname, '../../trading_bot/web'), read = (f) => fs.readFileSync(path.join(web, f), 'utf8');
+const kepiWin = {}; vm.runInNewContext(read('static/js/kepi.js'), { window: kepiWin, document: { currentScript: { src: 'https://x.test/static/js/kepi.js' }, documentElement: { dataset: { app: '' } } } });
 const src = read('static/js/mobile-flow.js'), css = read('static/css/mobile-flow.css'), dash = read('templates/dashboard.html'), login = read('templates/login.html');
 const num = (v, d = 2) => Number(v).toFixed(d).replace('.', ','), tick = () => new Promise(r => setTimeout(r, 0));
 
@@ -14,7 +15,7 @@ function app({ me = {}, credits = null, observer = false, bot = true, calm = tru
         querySelector: (q) => { const p = (q.match(/^\.app-scr\[data-page="(\w+)"\]$/) || [])[1]; return p ? (scr[p] = scr[p] || Object.assign(node(p), { page: p })) : node(q); }, addEventListener: (k, f) => { (on[k] = on[k] || []).push(f); } };
     const APP = { draw: (el, h) => { html[el.page] = h; }, art: (n) => `/kepi-${n}.webp`, calm: () => calm, openSheet(o) { html.sheet = o.html; }, closeSheet() {} };
     const fetch = async (url) => { calls.push('GET ' + url); const [status, body] = url === '/api/me' ? [200, { pix_fee_brl: 2, ...me }] : replies[url.split('?')[0]] || [500, {}]; return { ok: status < 400, status, json: async () => body }; };
-    const window = { orbeApp: APP, renderAssistantMarkdown: (t) => t, addEventListener() {}, scrollTo() {} };
+    const window = { orbeApp: APP, orbeKepi: kepiWin.orbeKepi, renderAssistantMarkdown: (t) => t, addEventListener() {}, scrollTo() {} };
     vm.runInNewContext(src, { window, document, location, fetch, history: { state: null }, MutationObserver: class { observe() {} }, FormData: class { constructor(f) { return Object.entries(f.values); } }, setTimeout: () => 0, clearTimeout() {}, navigator: {}, localStorage: { getItem: (k) => k in store ? store[k] : null, setItem: (k, v) => { store[k] = v; } }, Object, Promise });
     const notes = read('static/js/main.js'), M = { state: { live: { credits, summary: { running: true }, ...live } }, observer, twofa, esc: (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), isNum: (v) => v != null && !isNaN(v), accountHasBot: () => bot, fmt: { num, money: (v) => '$' + num(v), dateTime: (v) => v, time: () => '10:11' },
         creditPct: () => 20, creditNote: new Function('fmt', notes.match(/function creditNote\(c, observer\) \{[\s\S]*?\n {4}\}/)[0] + '; return creditNote;')({ money: (v) => '$' + num(v) }), pixNote: () => null, inBrl: () => false, fxRate: () => fx, fmtBrl: (v) => 'R$ ' + num(v), brlIn: (s) => parseFloat(String(s).replace(',', '.')), reqRefresh() {}, askCode: async () => '', acctId: () => accountId, selectAccount() {}, coinBase: (c) => c, MIN_TOPUP_BRL: 50, MAX_TOPUP_BRL: 5000, QUICK_BRL: [50, 100],

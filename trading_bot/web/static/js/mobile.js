@@ -5,10 +5,10 @@
  */
 (function () {
     'use strict';
-    const root = document.documentElement, $ = (id) => document.getElementById(id), KEY = 'orbe-mobile', SRC = document.currentScript.src;
+    const root = document.documentElement, $ = (id) => document.getElementById(id), KEY = 'orbe-mobile', KEPI = window.orbeKepi;
     const setVersion = (full) => { try { if (full) localStorage.setItem(KEY, 'full'); else localStorage.removeItem(KEY); } catch (e) { /* storage bloqueado */ } location.reload(); };
     if ('appOff' in root.dataset) { $('app-return').hidden = false; $('app-return').addEventListener('click', () => setVersion(false)); }
-    if (!('app' in root.dataset)) return;
+    if (!('app' in root.dataset) || !KEPI) return;
 
     const TABS = ['overview', 'positions', 'chart', 'pnl', 'more'];
     const page = (name) => document.querySelector(`.page[data-page="${name}"]`);
@@ -94,25 +94,11 @@
         }
         return `<svg class="app-orb" viewBox="0 0 48 48" fill="none" stroke-width="5" aria-hidden="true">${h}</svg>`;
     }
-    // Kepi (nome e imagem) só com a conta em ordem: dado novo, robô ligado ou pausado por escolha, stop com efeito, sem risco alto (inclui
-    // margem apertada) e com créditos. Fora disso o texto é direto ("Robô …") e não há imagem. É a única porta: todo Kepi passa por aqui.
-    function calm() {
-        const l = M.state.live, u = M.state.sum || {}, stop = M.stopOf(l, l.forward_test || {}), at = (t) => t.exit_time ? new Date(t.exit_time).getTime() : 0;
-        const last = ((M.state.hist || {}).recent_trades || []).reduce((a, t) => !a || at(t) > at(a) ? t : a, null);
-        // o servidor chama de "pausa manual" também a pausa do stop de portfólio: quem conta a verdade é o último fechamento (sem histórico ainda, espera)
-        const fell = u.robot === 'paused' && (!M.state.hist || /drawdown|stop/i.test((l.health || {}).paused_reason || '') || /stop de portf/i.test((last || {}).close_reason || ''));
-        return !u.stale && ['on', 'paused', 'defensive'].includes(u.robot) && u.level !== 'bad' && !!stop && !!stop.effective && !(l.credits || {}).exhausted && !fell;
-    }
-    // desenho do momento; em modo defensivo Kepi não está trabalhando, então não há imagem
-    const pose = () => calm() ? { on: 'trabalhando', paused: 'pausado' }[M.state.sum.robot] || '' : '';
-    const art = (name) => { const u = new URL(SRC); u.pathname = u.pathname.replace(/js\/[^/]*$/, `img/kepi-${name}.webp`); return u.href; };   // mantém o ?v= do deploy
+    // Kepi: a regra é a do kepi.js, a mesma do computador
+    const ctx = () => KEPI.ctx(M);
+    const calm = () => KEPI.calm(ctx()), pose = () => KEPI.pose(ctx()), art = KEPI.art;
     const big = (name) => name ? `<img class="app-kepi-g" src="${M.esc(art(`${name}-folha`))}" alt="" width="176" height="176" loading="lazy">` : '';
-    const empty = () => {
-        const l = M.state.live, u = M.state.sum || {}, off = !M.accountHasBot() ? 'Esta conta é só para acompanhamento.' : u.stale ? 'Sem dados novos: não dá para saber o que o robô está fazendo agora.' : (l.summary || {}).paused ? 'O robô está pausado e não abre operações novas.'
-            : u.robot === 'stopped' ? 'O robô está parado. Avise o operador.' : (l.credits || {}).notice === 'blocked' ? 'Sem créditos, o robô não abre operações novas.' : (l.breaker || {}).active ? 'Em modo defensivo, o robô não abre operações novas.' : l.blocked_all ? 'Todas as moedas estão bloqueadas: o robô não abre operações novas.' : '';
-        const p = pose(), img = p === 'pausado' ? p : p && !off ? 'esperando' : '';
-        return `<div class="app-empty">${big(img)}<b>Nenhuma posição aberta</b>${off || (p ? 'Kepi está procurando a próxima entrada. Você não precisa fazer nada.' : 'O robô está procurando a próxima entrada.')}</div>`;
-    };
+    const empty = () => { const e = KEPI.idle(ctx()); return `<div class="app-empty">${big(e.img)}<b>Nenhuma posição aberta</b>${e.text}</div>`; };
 
     // ───────── Início ─────────
     const LEVEL = { ok: 'Banca dentro do esperado', warn: 'Risco: atenção', bad: 'Risco alto', off: 'Sem dados do risco' };
@@ -255,10 +241,6 @@
     // abertura: sai no 1º dado, na 1ª falha ou no tempo limite; nunca segura o painel, que carrega por baixo dela
     const opened = () => { const s = $('app-splash'); if (s) s.remove(); };
     setTimeout(opened, 3000);
-    // só um sinal no aparelho: "o último estado visto era tranquilo?". A abertura e o login o leem antes de mostrar Kepi
-    let calmSaved = null;
-    function saveCalm() { const v = calm() ? '1' : '0'; if (v !== calmSaved) try { localStorage.setItem('orbe-calm', calmSaved = v); } catch (e) { /* storage bloqueado */ } }
-
     window.orbeApp = {
         opened, draw, art, calm, openSheet, closeSheet,
         start(api) {
@@ -286,7 +268,7 @@
         render() {
             if (this.flow) this.flow.render();
             const l = M && M.state.live; if (!l) return;
-            saveCalm();
+            KEPI.remember(calm());
             const ps = pairs(), s = l.summary || {}, name = document.body.dataset.pageNow;
             hero(); robot(); homePositions(ps); positions(ps); drawSheet();
             const close = $('app-close-all'); if (close) { close.disabled = !(l.positions || []).length; close.hidden = !ps.length; }
