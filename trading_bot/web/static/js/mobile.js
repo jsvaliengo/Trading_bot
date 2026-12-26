@@ -214,10 +214,10 @@
         const rows = acctSel ? [...acctSel.options].map(o => [o.value, o.textContent, real(o.dataset.env) + (o.dataset.owner !== me ? ' · somente visualização' : ''), o.selected]) : [['', $('app-acct-n').textContent, real(document.body.dataset.acctEnv), true]];
         return ['Contas', `<ul class="app-list">${rows.map(([v, n, d, on]) => `<li><button type="button" class="app-row" data-app-acct="${esc(v)}" aria-pressed="${on}"><span class="radio" aria-hidden="true"></span><span class="t"><b>${esc(n)}</b><small>${esc(d)}</small></span></button></li>`).join('')}</ul><a class="btn app-wide" href="#accounts">Gerenciar contas</a>`];
     }
-    const SHEETS = { coin: coinSheet, health: healthSheet, accounts: accountSheet };
+    const SHEETS = { coin: coinSheet, health: healthSheet, accounts: accountSheet, text: () => [sheet.title, sheet.html] };
     function drawSheet() { if (!sheet) return; const [t, html] = SHEETS[sheet.kind](); $('app-sheet-t').textContent = t; draw($('app-sheet-b'), html); }
     function openSheet(s) {
-        if (!M || !M.state.live && s.kind !== 'accounts') return;
+        if (!M || !M.state.live && !['accounts', 'text'].includes(s.kind)) return;
         sheet = s; focusBack = document.activeElement; $('app-sheet-b').replaceChildren(); drawSheet(); $('app-sheet-b').scrollTop = 0;
         $('app-sheet').hidden = false; document.querySelector('.shell').inert = true; $('app-sheet-t').focus({ preventScroll: true });
     }
@@ -252,15 +252,24 @@
         });
     }
 
+    // abertura: sai no 1º dado, na 1ª falha ou no tempo limite; nunca segura o painel, que carrega por baixo dela
+    const opened = () => { const s = $('app-splash'); if (s) s.remove(); };
+    setTimeout(opened, 3000);
+    // só um sinal no aparelho: "o último estado visto era tranquilo?". A abertura e o login o leem antes de mostrar Kepi
+    let calmSaved = null;
+    function saveCalm() { const v = calm() ? '1' : '0'; if (v !== calmSaved) try { localStorage.setItem('orbe-calm', calmSaved = v); } catch (e) { /* storage bloqueado */ } }
+
     window.orbeApp = {
+        opened, draw, art, calm, openSheet, closeSheet,
         start(api) {
             M = api;
+            if (this.flow) this.flow.start(api);
             const own = M.accountHasBot() && !M.observer, opt = M.acctSel && M.acctSel.selectedOptions[0];
             if (opt) $('app-acct-n').textContent = opt.textContent;
             const env = opt ? opt.dataset.env : document.body.dataset.acctEnv;
             if (M.observer) $('app-hello').textContent = 'Somente visualização'; else if (!M.accountHasBot()) $('app-hello').textContent = 'Só leitura'; else if (env === 'demo') $('app-hello').textContent = 'Demo, sem dinheiro real';
             if (!own) document.querySelectorAll('#app-robot button, #app-close-all').forEach(b => b.remove());
-            if (M.observer) document.querySelector('[data-app-click="buy-credits-btn"]').closest('li').remove();
+            if (M.observer) document.querySelector('#app-more [href="#creditos"]').closest('li').remove();
             bindSheet();
             $('app-acct').addEventListener('click', () => openSheet({ kind: 'accounts' }));
             $('app-home').addEventListener('click', (e) => { const x = e.target.closest('[data-app-open], [data-app-coin]'); if (x) openSheet(x.dataset.appCoin ? { kind: 'coin', sym: x.dataset.appCoin } : { kind: x.dataset.appOpen }); });
@@ -274,7 +283,9 @@
             $('fx-toggle').addEventListener('click', () => this.render());
         },
         render() {
+            if (this.flow) this.flow.render();
             const l = M && M.state.live; if (!l) return;
+            saveCalm();
             const ps = pairs(), s = l.summary || {}, name = document.body.dataset.pageNow;
             hero(); robot(); homePositions(ps); positions(ps); drawSheet();
             const close = $('app-close-all'); if (close) { close.disabled = !(l.positions || []).length; close.hidden = !ps.length; }
@@ -285,6 +296,7 @@
         },
         page(name) {
             closeSheet();
+            if (this.flow) this.flow.page(name);
             const tab = TABS.includes(name); $('app-up').hidden = tab;
             if (!tab) $('app-tab-more').setAttribute('aria-current', 'true');
             try { this.render(); } catch (err) { console.error('render da casca falhou', err); }   // dado estranho não pode travar a navegação

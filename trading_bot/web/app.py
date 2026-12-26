@@ -265,6 +265,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             next=auth.safe_next(request.values.get("next")),
             csrf_token=auth.csrf_token(),
             username=request.form.get("username", "")[:128],
+            blocked=status == 429,
             pending=bool(session.get(auth.PENDING_KEY)) and request.method == "GET",
             environment="testnet" if getattr(config, "USE_TESTNET", False) else "mainnet",
             # antes do login não há usuário: o cookie (gravado ao trocar o layout) só escolhe a folha de estilo
@@ -303,7 +304,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
     def me():
         user = auth.current_user()
         rows = [{**a, "has_bot": accounts.has_bot(a["id"])} for a in app.config["PLATFORM"].accounts_for(user["id"])]
-        return jsonify({"user": user, "accounts": rows, "asaas": app.config.get("ASAAS_CLIENT") is not None})
+        return jsonify({"user": user, "accounts": rows, "asaas": app.config.get("ASAAS_CLIENT") is not None, "pix_fee_brl": asaas.PIX_FEE_BRL})
 
     def created_ms(acc):
         return int(datetime.fromisoformat(acc["created_at"]).timestamp() * 1000)

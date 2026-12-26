@@ -16,6 +16,11 @@
     <link rel="stylesheet" href="{{ static_url('css/style.css') }}">
     {% if layout == 'orbita' %}<link rel="stylesheet" href="{{ static_url('css/orbita.css') }}">{% else %}<link rel="stylesheet" href="{{ static_url('css/mesa.css') }}">{% endif %}
     <link rel="stylesheet" href="{{ static_url('css/login.css') }}">
+    <link rel="stylesheet" href="{{ static_url('css/mobile-app.css') }}">
+    <link rel="stylesheet" href="{{ static_url('css/mobile-flow.css') }}">
+    <!-- celular: mesmo critério do painel (dashboard.html). Tudo que só existe nele nasce com `hidden` e a classe m-on, que o CSS preso a
+         [data-app] mostra: no computador a tela é a de sempre. data-kepi: o último estado visto neste aparelho não era de alerta (mobile.js) -->
+    <script>try{if((matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0)&&Math.min(screen.width,screen.height)<=500&&localStorage.getItem('orbe-mobile')!=='full'){var d=document.documentElement.dataset,t=localStorage.getItem('tradingbot-theme');d.app='';if(localStorage.getItem('orbe-calm')!=='0')d.kepi='';if(t==='light'||t==='dark')d.theme=t;}}catch(e){}</script>
 </head>
 <body class="login-body">
 <main class="login-card" aria-labelledby="login-title">
@@ -27,19 +32,23 @@
         </div>
     </div>
 
+    <h2 class="m-on" hidden>{{ 'Digite o código' if pending else 'Que bom ver você' }}</h2>
     {% if error %}
-    <p class="login-error" role="alert">{{ error }}</p>
+    <p class="login-error" role="alert">{{ error }}{% if 'inválidos' in error %}<span class="m-on" hidden> Confira e tente de novo.</span>{% endif %}</p>
+    {% else %}
+    <p class="login-lead m-on" hidden>{{ 'São 6 dígitos, no Google Authenticator ou Authy.' if pending else 'Entre para ver a sua conta.' }}</p>
     {% endif %}
 
     {% if pending %}
     <form method="post" action="/login/2fa" class="login-form" novalidate>
         <input type="hidden" name="csrf" value="{{ csrf_token }}">
         <label class="login-field">
-            <span>Código do app autenticador</span>
-            <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required autofocus placeholder="6 dígitos">
+            <span id="code-l">Código do app autenticador</span>
+            <input type="text" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required autofocus placeholder="6 dígitos">
         </label>
         <p class="login-hint">Abra o Google Authenticator (ou Authy) e digite o código de 6 dígitos. Sem o celular? Use um dos códigos de recuperação que você guardou.</p>
-        <button type="submit" class="btn login-submit">Confirmar</button>
+        <button type="submit" class="btn login-submit"{% if blocked %} data-blocked="5"{% endif %}>Confirmar</button>
+        <button type="button" class="login-link m-on" id="code-swap" hidden>Usar um código de recuperação</button>
     </form>
     <form method="post" action="/logout" class="login-back"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button type="submit" class="btn btn-quiet">Voltar</button></form>
     {% else %}
@@ -51,16 +60,32 @@
             <input type="text" name="username" value="{{ username }}" autocomplete="username" autocapitalize="none" spellcheck="false" required {% if not username %}autofocus{% endif %}>
         </label>
         <label class="login-field">
-            <span>Senha</span>
-            <input type="password" name="password" autocomplete="current-password" required {% if username %}autofocus{% endif %}>
+            <span id="password-l">Senha</span>
+            <input type="password" id="password" aria-labelledby="password-l" name="password" autocomplete="current-password" required {% if username %}autofocus{% endif %}>
+            <button type="button" class="login-eye m-on" id="password-eye" aria-pressed="false" aria-label="Mostrar a senha" hidden><svg class="app-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"/></svg></button>
         </label>
         <label class="login-remember">
             <input type="checkbox" name="remember" value="1">
             <span>Manter conectado neste aparelho</span>
         </label>
-        <button type="submit" class="btn login-submit">Entrar</button>
+        <button type="submit" class="btn login-submit"{% if blocked %} data-blocked="15"{% endif %}>Entrar</button>
+        <button type="button" class="login-link m-on" id="help-open" aria-haspopup="dialog" hidden>Preciso de ajuda para entrar</button>
     </form>
+    {% if not error %}<div class="login-kepi m-on" hidden><img class="kepi" src="{{ static_url('img/kepi-acenando-abertura.webp') }}" alt="" width="290" height="290" loading="lazy"></div>{% endif %}
     {% endif %}
 </main>
+{% if not pending %}
+<div class="app-sheet" id="help" role="dialog" aria-modal="true" aria-labelledby="help-t" hidden>
+    <div class="app-sheet-card"><div class="app-grab"><h2 id="help-t" tabindex="-1">Ajuda para entrar</h2><button type="button" class="x" id="help-x" aria-label="Fechar a ajuda"><svg class="app-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <div class="app-sheet-b">
+            <p><b>Esqueci a senha.</b> O operador cria uma nova para você. Depois, troque em Ajustes.</p>
+            <p><b>Ainda não tenho acesso.</b> O operador cria o seu usuário.</p>
+            <p><b>Perdi o app do código.</b> Use um dos códigos de recuperação que você guardou.</p>
+            <a class="fb pri" href="https://wa.me/5511985909902" target="_blank" rel="noopener">Falar com o suporte</a>
+            <p class="sm c">WhatsApp, segunda a sexta, das 9h às 18h.</p>
+        </div></div>
+</div>
+{% endif %}
+<script src="{{ static_url('js/login.js') }}"></script>
 </body>
 </html>
