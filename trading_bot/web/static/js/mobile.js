@@ -81,6 +81,8 @@
         return (p.out ? `<span class="app-bd">${p.out}</span>` : '') + (w ? `<span class="app-bd${w === 'risco' ? ' bad' : ''}">${w}</span>` : ''); };
     const waiting = (p) => p.out ? 'não abre mais' : (M.state.live.summary || {}).paused ? 'robô pausado' : 'aguardando entrada';
     const capped = (l) => l.max_levels > 0 && l.level >= l.max_levels;
+    // por que o robô não fará o próximo degrau (martingale.py, _leg_tick/_can_add): bloqueada pelo dono ou pausado; drenada CONTINUA os degraus
+    const held = (l) => M.legOut(M.mgOf(M.state.live), l.symbol) === 'bloqueada' ? 'moeda bloqueada' : (M.state.live.summary || {}).paused ? 'robô pausado' : '';
 
     // anel da moeda: um gomo por degrau, Long por fora e Short por dentro
     function orb(p) {
@@ -92,7 +94,9 @@
         }
         return `<svg class="app-orb" viewBox="0 0 48 48" fill="none" stroke-width="5" aria-hidden="true">${h}</svg>`;
     }
-    const empty = () => `<div class="app-empty"><b>Nenhuma posição aberta</b>${!M.accountHasBot() ? 'Esta conta é só para acompanhamento.' : (M.state.live.summary || {}).paused ? 'O robô está pausado e não abre operações novas.' : 'Kepi está procurando a próxima entrada. Você não precisa fazer nada.'}</div>`;
+    const empty = () => { const l = M.state.live; return `<div class="app-empty"><b>Nenhuma posição aberta</b>${!M.accountHasBot() ? 'Esta conta é só para acompanhamento.' : (l.summary || {}).paused ? 'O robô está pausado e não abre operações novas.'
+        : (l.credits || {}).notice === 'blocked' ? 'Sem créditos, o robô não abre operações novas.' : (l.breaker || {}).active ? 'Em modo defensivo, o robô não abre operações novas.' : l.blocked_all ? 'Todas as moedas estão bloqueadas: o robô não abre operações novas.'
+        : 'Kepi está procurando a próxima entrada. Você não precisa fazer nada.'}</div>`; };
 
     // ───────── Início ─────────
     const LEVEL = { ok: 'Banca dentro do esperado', warn: 'Risco: atenção', bad: 'Risco alto', off: 'Sem dados do risco' };
@@ -114,7 +118,7 @@
         const { fmt, esc, state } = M, l = state.live, s = l.summary || {}, u = state.sum || {}, why = (l.health || {}).paused_reason || '', stop = M.stopOf(l, l.forward_test || {});
         const plain = u.stale || u.level === 'bad' || (!!stop && !stop.effective) || /drawdown|stop/i.test(why), who = plain ? 'Robô' : 'Kepi está';
         const T = { watch: ['off', 'Só leitura', 'Conta só para acompanhamento', 'Não há robô operando nela.'],
-            paused: ['warn', 'Pausado', `${who} pausado`, `${why ? `Motivo: ${why}. ` : ''}As posições abertas ainda fecham no alvo.`],
+            paused: ['warn', 'Pausado', `${who} pausado`, `${why ? `Motivo: ${why}. ` : ''}Não abre nem reforça posições; as abertas ainda fecham no alvo.`],
             stopped: ['bad', 'Parado', 'Robô parado', 'Avise o operador.'],
             defensive: ['warn', 'Defensivo', `${who} em modo defensivo`, 'Mantém as abertas e não começa rodadas novas.'],
             on: ['ok', 'Funcionando', plain ? 'Robô funcionando' : 'Kepi está trabalhando', u.lastClose ? `Última operação fechada há ${fmt.ago((Date.now() - u.lastClose) / 1000)}` : 'Nenhuma operação fechada ainda'] };
@@ -136,7 +140,7 @@
     // ───────── Posições ─────────
     const ladder = (l) => l.max_levels > 0 ? `<span class="app-lad" aria-hidden="true">${Array.from({ length: l.max_levels }, (_, i) => `<i${i < l.level ? ' class="on"' : ''}></i>`).join('')}</span>` : '';
     const gap = (pct) => M.isNum(pct) ? `<small>falta ${M.fmt.pct(Math.abs(pct), 2, false)}</small>` : '';
-    const tri = (l) => `<span class="app-tri"><span><em>Preço médio</em><b>${M.fmt.price(l.avg_price)}</b></span><span><em>Alvo</em><b>${M.fmt.price(l.tp_price)}</b>${gap(l.tp_pct)}</span><span><em>Próx. degrau</em>${capped(l) ? '<b>Teto</b><small>último degrau</small>' : `<b>${M.fmt.price(l.next_add_price)}</b>${gap(l.next_add_pct)}`}</span></span>`;
+    const tri = (l) => `<span class="app-tri"><span><em>Preço médio</em><b>${M.fmt.price(l.avg_price)}</b></span><span><em>Alvo</em><b>${M.fmt.price(l.tp_price)}</b>${gap(l.tp_pct)}</span><span><em>Próx. degrau</em>${capped(l) ? '<b>Teto</b><small>último degrau</small>' : held(l) ? `<b>—</b><small>${held(l)}</small>` : `<b>${M.fmt.price(l.next_add_price)}</b>${gap(l.next_add_pct)}`}</span></span>`;
     function positions(ps) {
         const { esc, fmt } = M, all = ps.flatMap(p => p.open), mg = !!M.mgOf(M.state.live).legs;
         const total = (s) => { const v = all.filter(l => l.side === s).map(l => l.unrealized_pnl_usd).filter(M.isNum); return v.length ? signed(M.sum(v)) : '—'; };
@@ -156,7 +160,7 @@
         const { fmt, esc } = M, money = (v, t) => M.isNum(v) ? `${signed(v)} ${t}` : '';
         const m = [['Alvo', l.tp_price, '--good', money(l.tp_pnl_usd, 'se fechar aqui')], ['Preço agora', l.mark_price, '--text', money(l.unrealized_pnl_usd, 'agora')],
             ['Preço médio', l.avg_price, '--app-info', M.isNum(l.breakeven_price) ? `empata em ${fmt.price(l.breakeven_price)}, com as taxas` : ''],
-            [`Degrau ${M.isNum(l.level) ? l.level + 1 : 'seguinte'}`, capped(l) ? null : l.next_add_price, '--accent', money(l.next_add_pnl_usd, 'se chegar; o robô reforça aqui')]].filter(r => M.isNum(r[1])).sort((a, b) => b[1] - a[1]);
+            [`Degrau ${M.isNum(l.level) ? l.level + 1 : 'seguinte'}`, capped(l) || held(l) ? null : l.next_add_price, '--accent', money(l.next_add_pnl_usd, 'se chegar; o robô reforça aqui')]].filter(r => M.isNum(r[1])).sort((a, b) => b[1] - a[1]);
         if (m.length < 2) return '';
         const H = 46 * m.length + 48, hi = m[0][1], lo = m[m.length - 1][1], y = (v) => 24 + (hi > lo ? (hi - v) / (hi - lo) : 0.5) * (H - 48), Y = m.map(r => y(r[1])), at = [...Y], z = m.length - 1;
         for (let i = 1; i <= z; i++) at[i] = Math.max(at[i], at[i - 1] + 48);
@@ -178,7 +182,9 @@
             pos && ['Liquidação', M.liqCell(pos.liquidation_price, pos.mark_price)], pos && ['Aberta há', fmt.dur(age)]])
             : kv([M.isNum(l.next_add_price) && ['Próxima entrada', fmt.price(l.next_add_price)], M.isNum(l.tp_price) && ['Alvo', fmt.price(l.tp_price)]]);
         const drain = M.drainButton(p.m, p.sym), close = own && pos ? M.closeCell(pos) : '';
-        return [M.coinBase(p.sym), `${seg}<div>${isOpen(l) ? rule(l) : `<p class="wait">Sem posição neste lado: ${waiting(p)}.</p>`}</div><button type="button" class="btn app-wide" data-app-chart="${esc(p.sym)}">Ver no gráfico</button><div class="app-acts">${drain}${close}</div>${drain || close ? `<p class="hint">${drain ? `${p.out ? 'Manter: o par volta a operar.' : 'Drenar: sai aos poucos, no alvo.'} ` : ''}${close ? `Fechar: sai agora do ${SIDE[l.side]}, a mercado.` : ''}</p>` : ''}<div>${facts}</div>`];
+        const hint = [p.out === 'bloqueada' ? 'Moeda bloqueada: não faz novos degraus, fecha no alvo e não reabre.' : p.out ? 'Drenando: continua os degraus até o limite da conta, fecha no alvo e não reabre.' : '',
+            !drain ? '' : p.out ? 'Manter: volta a operar normalmente.' : 'Drenar: continua os degraus até o limite da conta, fecha no alvo e não reabre.', close && `Fechar: sai agora do ${SIDE[l.side]}, a mercado.`].filter(Boolean).join(' ');
+        return [M.coinBase(p.sym), `${seg}<div>${isOpen(l) ? rule(l) : `<p class="wait">Sem posição neste lado: ${waiting(p)}.</p>`}</div><button type="button" class="btn app-wide" data-app-chart="${esc(p.sym)}">Ver no gráfico</button><div class="app-acts">${drain}${close}</div>${hint ? `<p class="hint">${hint}</p>` : ''}<div>${facts}</div>`];
     }
     function healthSheet() {
         const { fmt, esc, state } = M, l = state.live, s = l.summary || {}, stop = M.stopOf(l, l.forward_test || {}), no = !!stop && !stop.effective, u = state.sum || {}, peak = stop && M.isNum(stop.peak_usd) ? stop.peak_usd : (l.forward_test || {}).peak_equity;
