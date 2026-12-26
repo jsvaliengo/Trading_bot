@@ -31,7 +31,7 @@ for (const id of cards) assert.ok(ids.includes(id) || ['legs-card', 'perf-card']
 for (const a of ['pause', 'resume', 'close_all']) assert.ok(tpl.includes(`data-action="${a}"`), a);
 for (const id of [...tpl.matchAll(/arow\('[^']*', '[^']*', '', '([^']+)'/g)].map(m => m[1]).filter(x => x !== 'app-full')) assert.ok(full.includes(`id="${id}"`), 'Mais aponta para ' + id);
 assert.ok(/id="app-return" hidden/.test(full) && /setVersion\(false\)/.test(js) && /setVersion\(true\)/.test(js), 'ida e volta entre as versões');
-assert.strictEqual(tpl.split('id="app-kepi"').length, 2, 'um ponto só para o mascote');
+assert.ok(/<img id="app-kepi" alt="" width="56" height="56" hidden>/.test(tpl) && !full.includes('kepi') && !/kepi/i.test(main), 'Kepi só no molde do celular, com tamanho fixo');
 
 // 3) Posições e folha: mesma tela para martingale (conta do processo) e ladder (worker); observador sem botão nenhum
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), isNum = (v) => v !== null && v !== undefined && !isNaN(v);
@@ -48,7 +48,7 @@ function screen(key, { observer = false, bot = true, draining = [], blocked = fa
     const drainButton = new Function('legOut', 'accountHasBot', 'observer', 'esc', drainSrc + '; return drainButton;')(legOut, accountHasBot, observer, esc);
     const M = { state: { live, sum: {} }, fmt: new Proxy({}, { get: (_, k) => (v) => isNum(v) ? `${k}:${v}` : '—' }), esc, isNum, cls: (v) => v < 0 ? 'neg' : 'pos', sum: (a) => a.reduce((x, y) => x + y, 0), coinBase: (s) => s.replace('USDT', ''), mgOf, accountHasBot, observer,
         legFlag: () => '', legOut, legPnlAt: eval(pnlSrc), liqCell: () => '—', drainButton, closeCell: (p) => `<span class="pr-close" data-symbol="${esc(p.symbol)}"><button data-close="ask">Fechar</button></span>`, legOrder: () => ['SOLUSDT_LONG', 'SOLUSDT_SHORT'] };
-    const f = new Function('$', 'draw', 'document', block + '; return { set(m, s) { M = m; sheet = s; }, pairs, positions, homePositions, coinSheet, rule };')(el, (e, h) => { e.html = h; }, {});
+    const f = new Function('$', 'draw', 'document', 'SRC', block + '; return { set(m, s) { M = m; sheet = s; }, pairs, positions, homePositions, coinSheet, rule };')(el, (e, h) => { e.html = h; }, {}, '');
     f.set(M, { sym: 'SOLUSDT' });
     const ps = f.pairs(); f.positions(ps); f.homePositions(ps);
     const long = f.coinSheet()[1]; f.set(M, { sym: 'SOLUSDT', side: 'SHORT' });
@@ -72,4 +72,38 @@ for (const [s, why] of [[blk, 'moeda bloqueada'], [paused, 'robô pausado']]) as
 assert.ok(!/aos poucos/.test(js + tpl), 'drenar não é sair aos poucos');
 for (const o of [{ observer: true }, { bot: false }]) for (const k of ['martingale', 'ladder']) { const s = screen(k, o); assert.ok(!/data-drain|data-close/.test(s.long + s.short + s.pos + s.home), 'sem ação para ' + JSON.stringify(o)); }
 assert.ok(/if \(!own\) document\.querySelectorAll\('#app-robot button, #app-close-all'\)\.forEach\(b => b\.remove\(\)\)/.test(js), 'Pausar/Retomar/Fechar tudo saem do DOM para quem só observa');
+
+// 4) Kepi (nome e imagem) por estado: [cartão do Início, Controle do robô, "Nenhuma posição aberta"]; '' = sem imagem
+const stopTrade = [{ exit_time: '2026-12-24T10:00:00Z', close_reason: 'Stop de portfólio' }, { exit_time: '2026-12-23T10:00:00Z', close_reason: 'Take Profit' }];
+function kepi({ sum = {}, live = {}, hist = { recent_trades: [] }, bot = true } = {}) {
+    const out = {}, el = (id) => (out[id] = out[id] || { classList: {}, querySelector: () => ({}) });
+    const l = { summary: { running: true }, stop: { effective: true }, credits: { exhausted: false }, ...live };
+    const M = { state: { live: l, hist, sum: { stale: false, robot: 'on', level: 'ok', lastClose: 0, ...sum } }, fmt: { ago: () => 'x' }, esc, accountHasBot: () => bot, observer: false, stopOf: (x) => x.stop || null };
+    const f = new Function('$', 'draw', 'document', 'SRC', block + '; return { set(m) { M = m; }, robot, empty };')(el, (e, h) => { e.html = h; }, {}, 'https://x.test/static/js/mobile.js?v=abc');
+    f.set(M); f.robot(); const empty = f.empty(), all = [out['app-robot-t'].html, out['app-kepi-b'].html, empty].join(' ');
+    const name = (s) => (String(s || '').match(/img\/kepi-([a-z-]+)\.webp\?v=abc/) || [, ''])[1];
+    assert.strictEqual(out['app-kepi-b'].hidden, !out['app-kepi-b'].html);
+    for (const t of all.match(/<img[^>]*>/g) || []) assert.ok(/alt="" width="176" height="176"/.test(t), t);
+    return { img: [out['app-kepi'].hidden ? '' : name(out['app-kepi'].src), name(out['app-kepi-b'].html), name(empty)], named: /Kepi/.test(all), empty };
+}
+const PAUSED = { sum: { robot: 'paused' }, live: { summary: { running: true, paused: true } } }, NONE = ['', '', ''];
+assert.deepStrictEqual(kepi().img, ['trabalhando-cartao', 'trabalhando-folha', 'esperando-folha']);
+assert.deepStrictEqual(kepi(PAUSED).img, ['pausado-cartao', 'pausado-folha', 'pausado-folha']);
+assert.deepStrictEqual(kepi({ live: { blocked_all: true } }).img, ['trabalhando-cartao', 'trabalhando-folha', ''], 'tudo bloqueado: não está procurando entrada');
+assert.deepStrictEqual(kepi({ sum: { level: 'warn' } }).img[0], 'trabalhando-cartao', 'atenção ainda não é risco alto');
+assert.deepStrictEqual(kepi({ sum: { robot: 'defensive' }, live: { breaker: { active: true } } }).img, NONE, 'defensivo: sem imagem');
+for (const [why, o] of Object.entries({
+    'stop ausente': { live: { stop: null } }, 'stop sem efeito': { live: { stop: { effective: false } } }, 'risco alto ou margem apertada': { sum: { level: 'bad' } },
+    'dado velho': { sum: { stale: true, level: 'off' } }, 'robô parado': { sum: { robot: 'stopped' }, live: { summary: { running: false } } }, 'sem créditos': { live: { credits: { exhausted: true, notice: 'blocked' } } },
+    'créditos zerados pelo assistente': { live: { credits: { exhausted: true, notice: 'empty' } } }, 'só leitura': { sum: { robot: 'watch' }, bot: false }, 'resumo ainda não calculado': { sum: { robot: undefined } },
+    'pausado por queda (motivo)': { ...PAUSED, live: { ...PAUSED.live, health: { paused_reason: 'drawdown ≥ 20% do pico' } } }, 'pausado pelo stop de portfólio': { ...PAUSED, live: { ...PAUSED.live, health: { paused_reason: 'pausa manual (dashboard ou Telegram)' } }, hist: { recent_trades: stopTrade } },
+    'pausado, histórico não chegou': { ...PAUSED, hist: null }, 'pausado sem stop': { ...PAUSED, live: { ...PAUSED.live, stop: null } } })) {
+    const k = kepi(o); assert.deepStrictEqual(k.img, NONE, why); assert.strictEqual(k.named, false, 'nome: ' + why);
+}
+assert.deepStrictEqual(kepi({ ...PAUSED, hist: { recent_trades: [{ exit_time: '2026-12-25T10:00:00Z', close_reason: 'Take Profit' }, ...stopTrade] } }).img[0], 'pausado-cartao', 'stop antigo, já superado');
+assert.ok(/robô está parado/.test(kepi({ sum: { robot: 'stopped' }, live: { summary: { running: false } } }).empty) && /Sem dados novos/.test(kepi({ sum: { stale: true } }).empty));
+assert.ok(!/kepi/i.test(own.long + own.short + drained.long), 'nem na folha de Fechar e Drenar');
+assert.ok(/body:has\(\.modal:not\(\[hidden\]\)\) #app-kepi-b \{ visibility:hidden/.test(css), 'nem atrás da confirmação de Fechar tudo');
+const imgs = fs.readdirSync(path.join(web, 'static/img')).sort();
+assert.deepStrictEqual(imgs, ['esperando-folha', 'pausado-cartao', 'pausado-folha', 'trabalhando-cartao', 'trabalhando-folha'].map(n => `kepi-${n}.webp`), 'só os WebP usados');
 console.log('mobile-app: ok');
