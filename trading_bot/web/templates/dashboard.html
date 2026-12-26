@@ -20,6 +20,10 @@
     {% if layout == 'orbita' %}<link rel="preload" href="{{ static_url('fonts/Unbounded-Variable.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="{{ static_url('fonts/HankenGrotesk-Variable.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ static_url('css/orbita.css') }}">{% else %}<link rel="stylesheet" href="{{ static_url('css/mesa.css') }}">{% endif %}
+    <link rel="stylesheet" href="{{ static_url('css/mobile-app.css') }}">
+    <!-- casca de celular, decidida antes do primeiro paint: toque E menor lado da tela até 500px (telefone em pé ou deitado; tablet começa em 744px).
+         "Usar a versão completa" grava orbe-mobile=full neste aparelho -->
+    <script>try{if((matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0)&&Math.min(screen.width,screen.height)<=500)document.documentElement.dataset[localStorage.getItem('orbe-mobile')==='full'?'appOff':'app']='';}catch(e){}</script>
     <!-- tema e menu recolhido antes do primeiro paint (sem flash); o botão do topo e o "Recolher menu" gravam a escolha.
          Mesa nasce recolhida (trilho de ícones), Órbita nasce aberta -->
     <script>try{var t=localStorage.getItem('tradingbot-theme');if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;var sd=localStorage.getItem('{{ 'orbe-side-orbita' if layout == 'orbita' else 'orbe-side' }}');if({{ 'sd==="folded"'|safe if layout == 'orbita' else 'sd!=="open"'|safe }})document.documentElement.dataset.side="folded";}catch(e){}</script>
@@ -123,6 +127,7 @@
             <button class="um-item" type="button" id="password-btn">Trocar a senha</button>
             <button class="um-item" type="button" id="twofa-btn" title="Verificação em duas etapas com app autenticador">Segurança: 2FA {{ 'ativo' if user.totp_enabled else 'inativo' }}</button>
             {% if push_key %}<button class="um-item" type="button" id="push-btn" title="Notificação do navegador/celular a cada operação fechada">Ativar notificações</button><small class="um-note" id="push-state"></small>{% endif %}
+            <button class="um-item" type="button" id="app-return" hidden>Usar a versão para celular</button>
             <a class="um-item" href="/termos">Termos de uso</a>
             <form action="/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="um-item" type="submit">Sair</button></form>
         </div>
@@ -1063,9 +1068,87 @@
     </div>
 </div>
 
+<!-- Casca de celular (mobile.js + mobile-app.css): molde inerte; só o telefone com <html data-app> o clona e MOVE os cartões acima
+     para as páginas daqui, com os mesmos ids e handlers. Computador, tablet e a versão completa nunca o veem. -->
+<template id="app-tpl">
+{% macro aic(d, c='') %}<svg class="app-ic {{ c }}" viewBox="0 0 24 24" aria-hidden="true">{{ d|safe }}</svg>{% endmacro %}
+{% set chev = '<path d="M9 6l6 6-6 6"/>' %}
+{% macro arow(icon, label, page='', click='', value='') %}<li>{% if page %}<a class="app-row" href="#{{ page }}">{% else %}<button type="button" class="app-row" data-app-click="{{ click }}">{% endif %}{{ aic(icon) }}<span class="t">{{ label }}</span>{% if value %}<span class="e" id="{{ value }}"></span>{% endif %}{{ aic(chev, 'chev') }}{% if page %}</a>{% else %}</button>{% endif %}</li>{% endmacro %}
+<header class="app-head" id="app-head">
+    <h1 class="sr-only">Orbe</h1>
+    <button type="button" class="app-acct" id="app-acct" aria-haspopup="dialog"><small id="app-hello">Olá, {{ user.display_name or user.username }}</small><span><b id="app-acct-n">{{ accounts[0].label if accounts else exchange_label }}</b>{{ aic('<path d="M6 9l6 6 6-6"/>', 'chev') }}</span><span class="sr-only">trocar de conta</span></button>
+    <a class="app-pill" id="app-pill" href="#robot"><i aria-hidden="true"></i><span>Carregando</span></a>
+</header>
+<section id="app-home">
+    <div class="app-hero" id="app-hero"><div class="a"><div><p>Saldo total</p><p class="v">—</p></div></div></div>
+    <div class="app-robot" id="app-robot">
+        <span id="app-kepi" hidden></span><!-- mascote: ponto único para encaixá-lo quando o desenho estiver aprovado -->
+        <div class="t" id="app-robot-t"></div>
+        <button type="button" class="btn" id="app-pause" data-action="pause" hidden>Pausar</button>
+        <button type="button" class="btn btn-primary" id="app-resume" data-action="resume" hidden>Retomar</button>
+        <button type="button" class="btn btn-primary" id="app-start-coin" hidden>Escolher moeda</button>
+    </div>
+    <div class="app-sec"><h2>Posições</h2><a href="#positions">Ver todas</a></div>
+    <div id="app-home-pos"></div>
+</section>
+<div class="page" data-page="positions" data-title="Posições" hidden>
+    <p class="app-legs-note" id="app-legs-note"></p>
+    <div id="app-pos"></div>
+    <button type="button" class="btn btn-danger app-wide" id="app-close-all" data-action="close_all">Fechar todas as posições</button>
+</div>
+<div class="page" data-page="chart" data-title="Gráfico" hidden><p class="empty page-empty" hidden>Esta conta não tem moedas em operação para mostrar. Os preços ficam em Mais, Mercado.</p></div>
+<div class="page" data-page="more" data-title="Mais" hidden><div class="app-more" id="app-more">
+    <h2>Sua conta</h2><ul>
+        {{ arow('<path d="M4 18a9 9 0 1 1 16 0"/><path d="M12 14l4-4"/>', 'Saldo e risco', 'risk') }}
+        {{ arow('<rect x="5" y="8" width="14" height="10" rx="3"/><path d="M12 4v4M9.500 13h.01M14.500 13h.01"/>', 'Controle do robô', 'robot') }}
+        {{ arow('<path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M16 3.500A9 9 0 0 1 20.500 8H16z"/>', 'Alocação', 'alloc') }}
+        {{ arow('<rect x="3" y="6" width="18" height="12" rx="3"/><path d="M3 10.500h18"/>', 'Créditos', '', 'buy-credits-btn', 'app-v-credits') }}
+        {{ arow('<circle cx="9" cy="9" r="5.500"/><path d="M16 9.500a5.500 5.500 0 1 1-6.500 6.500"/>', 'Moedas', 'coins') }}
+        {{ arow('<path d="M5 6h14M5 12h9M5 18h5"/>', 'Estratégia', 'sheet', '', 'app-v-profile') }}
+        {{ arow('<path d="M4 8h13l-3-3M20 16H7l3 3"/>', 'Contas', 'accounts') }}
+        {{ arow('<path d="M6 18L18 6"/><circle cx="7.500" cy="7.500" r="2.500"/><circle cx="16.500" cy="16.500" r="2.500"/>', 'Taxas e impostos', 'tax') }}
+    </ul>
+    <h2>Análise</h2><ul>
+        {{ arow('<path d="M4 17l5-5 4 3 7-8M15 7h5v5"/>', 'BTC e moedas da estratégia', 'watch') }}
+        {{ arow('<path d="M7 4v16M17 4v16M4 8h6M4 14h6M14 7h6M14 15h6"/>', 'Mercado', 'market') }}
+        {{ arow('<path d="M3 12h4l2-5 4 10 2-5h6"/>', 'Atividade', 'activity') }}
+        {{ arow('<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>', 'Execuções', 'fills') }}
+        {{ arow('<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>', 'Simulações', 'sim') }}
+    </ul>
+    <h2>Ajuda e aplicativo</h2><ul>
+        {% if assistant_enabled %}{{ arow('<path d="M5 5h14a1.500 1.500 0 0 1 1.500 1.500v8A1.500 1.500 0 0 1 19 16h-7l-5 4v-4H5a1.500 1.500 0 0 1-1.500-1.500v-8A1.500 1.500 0 0 1 5 5z"/>', 'Assistente', '', 'assistant-btn') }}{% endif %}
+        {{ arow('<circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/>', 'Perfil, segurança e aparência', '', 'profile-btn') }}
+        {{ arow('<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>', 'Sistema', 'system') }}
+        {{ arow('<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>', 'Usar a versão completa', '', 'app-full') }}
+    </ul>
+    {% if user.role == 'admin' %}<h2>Só para administradores</h2><ul>
+        {{ arow('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 13h3M8 17h6"/>', 'Clientes', 'clients') }}
+        {{ arow('<rect x="3" y="6" width="18" height="12" rx="3"/><path d="M3 10.500h18"/>', 'Créditos dos clientes', 'credits') }}
+        {{ arow('<circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/>', 'Usuários', 'users') }}
+    </ul>{% endif %}
+</div></div>
+<div class="page" data-page="robot" data-title="Controle do robô" hidden><p class="empty page-empty" hidden>Conta só para acompanhamento: não há robô operando nela.</p></div>
+<div class="page" data-page="risk" data-title="Saldo e risco" hidden></div>
+<div class="page" data-page="alloc" data-title="Alocação" hidden><p class="empty page-empty" hidden>Nenhuma posição aberta agora: não há o que dividir.</p></div>
+<div class="page" data-page="watch" data-title="BTC e moedas" hidden><section class="card" id="app-btc" aria-labelledby="app-btc-h"><header class="card-head"><h2 id="app-btc-h">Tendência do BTC</h2></header></section></div>
+<div class="page" data-page="activity" data-title="Atividade" hidden></div>
+<section class="card" id="app-cal" aria-label="P&amp;L diário"></section>
+<nav class="app-tabs" id="app-tabs" aria-label="Seções">
+    <a href="#overview" data-page="overview">{{ aic('<circle cx="12" cy="12" r="8.5" opacity=".4"/><path d="M12 3.5a8.5 8.5 0 1 1-8.5 8.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/>') }}Início</a>
+    <a href="#positions" data-page="positions">{{ aic('<path d="M4 19h4v-4h4v-4h4V7h4"/>') }}Posições</a>
+    <a href="#chart" data-page="chart" class="mid">{{ aic('<path d="M7 4v3M7 15v4M17 5v4M17 16v3"/><rect x="4.5" y="7" width="5" height="8" rx="1"/><rect x="14.5" y="9" width="5" height="7" rx="1"/>') }}Gráfico</a>
+    <a href="#pnl" data-page="pnl">{{ aic('<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8.500 3v4M15.500 3v4"/>') }}Resultado</a>
+    <a href="#more" data-page="more" id="app-tab-more">{{ aic('<path d="M5 7h14M5 12h14M5 17h14"/>') }}Mais</a>
+</nav>
+<div class="app-sheet" id="app-sheet" role="dialog" aria-modal="true" aria-labelledby="app-sheet-t" hidden>
+    <div class="app-sheet-card"><div class="app-grab" id="app-grab"><h2 id="app-sheet-t" tabindex="-1"></h2><button type="button" class="x" id="app-sheet-x" aria-label="Fechar a folha">{{ aic('<path d="M6 6l12 12M18 6L6 18"/>') }}</button></div><div class="app-sheet-b" id="app-sheet-b"></div></div>
+</div>
+</template>
+
 <script src="https://unpkg.com/chart.js@4.4.1/dist/chart.umd.js"></script>
 <script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<script src="{{ static_url('js/mobile.js') }}"></script>
 <script src="{{ static_url('js/main.js') }}"></script>
 {% if assistant_enabled %}<script src="{{ static_url('js/assistant-md.js') }}"></script><script src="{{ static_url('js/assistant.js') }}"></script>{% endif %}
 </body>
