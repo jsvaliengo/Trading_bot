@@ -514,6 +514,10 @@ def test_income_history_maps_bills_ascending(conn, monkeypatch):
     ("bonus_issue", "5", "0", [("bonus_issue", "5")]),
     ("tipo_novo", "-1.10", "-0.20", [("tipo_novo", "-1.30")]), ("tipo_novo", "0", "", []),
     ("", "2", "0", [("unknown", "2")]),
+    # a doc não diz o sinal do amount: vale a direção do nome do tipo, venha como vier
+    ("trans_to_exchange", "40", "0", [("TRANSFER", "-40")]), ("trans_to_exchange", "-40", "0", [("TRANSFER", "-40")]),
+    ("trans_to_otc", "7.5", "0", [("TRANSFER", "-7.5")]), ("trans_from_cross", "40", "0", [("TRANSFER", "40")]),
+    ("risk_captital_user_transfer", "9", "0", [("risk_captital_user_transfer", "9")]),                 # fundo de seguro: não é saque nem depósito
 ])
 def test_every_bill_type_is_counted_or_kept_visible(conn, monkeypatch, kind, amount, fee, want):
     monkeypatch.setattr(bg.time, "time", lambda: 1700000400.0)

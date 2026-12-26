@@ -17,8 +17,10 @@ import logging
 import math
 import os
 import re
+import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import astuple, dataclass, field
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from ..execution.engine import _fill_price, _round_qty_for_min_notional
@@ -29,6 +31,7 @@ from ..services.martingale_pair_score import (COINTECH2U_RED, COINTECH2U_SHEET, 
 from ..services.pair_blocklist import AccountBlocklist
 from ..services.strategy_profiles import AccountProfile, profile_row
 from .config import config
+from .equity import simulated_balance
 
 if TYPE_CHECKING:
     from .bot import TradingBot
@@ -43,6 +46,14 @@ BASE_REJECT_LIMIT = 3             # bases rejeitadas seguidas (qualquer código)
 ADD_RETRY_BACKOFF_S = 300.0       # adição de nível recusada pela exchange: espera antes de tentar de novo
 DRAIN_TEXT = "o que está aberto continua até o último degrau e fecha no alvo (moeda bloqueada só espera o alvo), sem reabrir; outra moeda só entra quando ela fechar"
 BASE_RETRY_BACKOFF_S = 300.0      # base recusada por falta de margem, ou com a outra perna aberta: idem
+# Saque/depósito × stop de portfólio (docs/MARTINGALE_HEDGE.md, "Saque e depósito")
+TRANSFER_QUERY_TIMEOUT_S = 3.0      # extrato consultado antes de disparar o stop: não espera mais que isto por tick
+TRANSFER_CONFIRM_SECONDS = 20.0     # queda da carteira que explicaria o stop: prazo total pro registro aparecer; depois dispara
+TRANSFER_LOOKBACK_MS = 600_000      # essa consulta relê 10 min antes do último tick sem stop
+TRANSFER_SKEW_MS = 2_000            # relógio da corretora × hora em que o tick viu a carteira mudar
+TRANSFER_LAG_MS = 60_000            # registro mais novo que isto sem mudança na carteira: espera o saldo refletir
+MARKS_MAX = 100                     # mudanças da carteira guardadas (fills, funding, transferências) pro registro atrasado
+WALLET_EPS = 0.01                   # US$: abaixo disto é ruído de arredondamento
 # Falta de margem/saldo por corretora: Bitget 40762/43012/40754, OKX 51008/51127/51131, Binance -2018/-2019
 MARGIN_ERROR_CODES = {"40762", "43012", "40754", "51008", "51127", "51131", "-2018", "-2019"}
 _MARGIN_ERROR_TEXT = re.compile(r"insufficient\b.*\b(balance|margin|fund)|(margin|balance)\b.*\binsufficient|exceeds the balance", re.I)
@@ -147,6 +158,15 @@ def portfolio_stop_hit(equity: float, peak: float, stop_pct: float, stop_usdt: f
     return peak > 0 and equity <= portfolio_stop_floor(peak, stop_pct, stop_usdt)
 
 
+def peak_after_transfer(peak: float, equity_before: float, amount: float, by_percent: bool) -> float:
+    """Pico do stop depois de um saque (amount < 0) ou depósito, com a queda acumulada até ali intacta na régua do
+    stop em uso: em $, desloca o pico pelo valor (pico − equity não muda); em %, escala pico e equity juntos
+    (equity ÷ pico não muda). Descontar dólares no stop em % aumentaria a queda percentual e dispararia sozinho."""
+    if by_percent and equity_before > 0:
+        return max(0.0, peak * (equity_before + amount) / equity_before)
+    return max(0.0, peak + amount)
+
+
 def is_margin_error(err: Optional[Exception]) -> bool:
     """A exchange recusou a ordem por falta de margem (condição da conta, não do símbolo)?"""
     return err is not None and (str(getattr(err, "code", "")) in MARGIN_ERROR_CODES or bool(_MARGIN_ERROR_TEXT.search(str(err))))
@@ -183,6 +203,18 @@ class Leg:
 
     def reset(self) -> None:
         self.level, self.last_fill, self.avg, self.qty, self.base, self.add_retry_at = 0, 0.0, 0.0, 0.0, 0.0, 0.0
+
+
+@dataclass
+class WalletMark:
+    """A carteira mudou entre dois ticks (fill, funding, transferência). Guarda o antes, pra refazer o pico quando o
+    registro da transferência chegar, mesmo atrasado ou depois de um reinício."""
+    seen_ms: int              # tick que viu a mudança
+    equity: float             # equity do tick anterior
+    peak: float               # pico antes da mudança
+    delta: float              # quanto a carteira mudou
+    high: float               # maior equity vista daqui até a próxima mudança
+    flow: float = 0.0         # parte de `delta` já confirmada como transferência
 
 
 @dataclass
@@ -296,6 +328,13 @@ class MartingaleRunner:
         self._stop_row: Optional[int] = None    # faixa do pico (stop)
         self.capital: float = 0.0
         self.peak: float = 0.0
+        # saque/depósito fora do pico; tudo persistido no bot_state (transfer_state), no mesmo save que o pico
+        self._transfers_since: int = int(time.time() * 1000)   # registro anterior a isto já está na referência do pico
+        self._applied_transfers: List[str] = []
+        self._marks: List[WalletMark] = []
+        self._last: Optional[Tuple[int, float, float]] = None   # último tick: (ms, carteira, equity)
+        self._last_ok: Optional[Tuple[int, float]] = None        # último tick sem stop: (ms, carteira)
+        self._stop_hit_at: Optional[float] = None                # monotonic do 1º tick da sequência com o piso cruzado
         self.pairs: Dict[str, PairPlan] = {}
         self.saved_legs: Dict[str, Dict[str, Dict[str, Any]]] = {}   # do bot_state, aplicado em start()
         self.saved_pairs: List[str] = []                              # idem: conjunto atual de pares
@@ -387,6 +426,7 @@ class MartingaleRunner:
         self.capital = float(ex.get_account_balance())
         if self.peak <= 0:
             self.peak = float(self.bot.drawdown_equity(self.capital))
+            self._reset_transfer_reference()
         # Pares iniciais: escolha NOVA do dono no painel > conjunto do state (conta que já opera; o ranking o mantém)
         # > nada (aguarda a escolha, pausado). A env MARTINGALE_PAIRS não é mais default. Posição aberta na exchange
         # entra sempre, pra seguir gerenciada (TP/adições) mesmo fora da escolha.
@@ -581,22 +621,27 @@ class MartingaleRunner:
         bot, ex, c = self.bot, self.bot.exchange, config
         try:
             positions = ex.get_open_positions(force_refresh=True)
-            equity = float(bot.drawdown_equity(ex.get_account_balance()))
+            wallet = float(ex.get_account_balance())
+            equity = float(bot.drawdown_equity(wallet))
         except Exception as exc:
             logger.warning(f"⚠️ Martingale: exchange indisponível ({exc}) — tick adiado")
             return
         if equity <= 0:   # Bitget/OKX devolvem 0.0 em falha de API: 0 ≤ piso dispararia o stop de portfólio
             self._log_zero_equity(getattr(ex, "account_read_error", None))
+            if equity == wallet == 0 and getattr(ex, "account_read_error", "sem o campo") is None:
+                self._note_equity(0.0, 0.0)   # saque total de verdade, não falha de leitura
             return
         if self._zero_equity is not None:
             logger.info(f"✅ Martingale: equity ${equity:.2f} lida — ticks retomados")
             self._zero_equity = None
-        self.peak = max(self.peak, equity)
+        self._note_equity(wallet, equity)
         self._breaker_tick()
         self._follow_sheet(equity)   # stop novo vale já neste tick; base nova só em ciclo novo (Leg.base)
         if portfolio_stop_hit(equity, self.peak, self.stop_pct, self.stop_usdt):
-            self._portfolio_stop(positions, equity)
+            if not self._stop_is_transfer(wallet, equity):
+                self._portfolio_stop(positions, equity)
             return
+        self._last_ok, self._stop_hit_at = self._last[:2], None
         by_key = {f"{p['symbol']}_{p['side']}": p for p in positions}
         busy = self._held = {k.rsplit("_", 1)[0] for k in by_key}
         for sym in [s for s, p in self.pairs.items() if s in self.excluded and s not in busy
@@ -624,6 +669,130 @@ class MartingaleRunner:
                 continue
             for side in SIDES:
                 self._leg_tick(plan, plan.legs[side], by_key.get(f"{sym}_{side}"), price)
+
+    # ---- saque/depósito: fora do pico do stop (docs/MARTINGALE_HEDGE.md, "Saque e depósito") ----
+    def _note_equity(self, wallet: float, equity: float) -> None:
+        """Sobe o pico e, se a carteira mudou desde o último tick, marca o antes (WalletMark)."""
+        now_ms = int(time.time() * 1000)
+        if self._last is not None and abs(wallet - self._last[1]) >= WALLET_EPS:
+            self._marks.append(WalletMark(now_ms, self._last[2], self.peak, wallet - self._last[1], equity))
+            del self._marks[:-MARKS_MAX]
+        elif self._marks:
+            self._marks[-1].high = max(self._marks[-1].high, equity)
+        self._last = (now_ms, wallet, equity)
+        self.peak = max(self.peak, equity)
+
+    def _reset_transfer_reference(self) -> None:
+        """O pico acabou de recomeçar na equity atual: transferência anterior a agora já está nele."""
+        self._marks.clear()
+        self._transfers_since = int(time.time() * 1000)
+
+    def apply_transfers(self, events: List[Dict[str, Any]]) -> List[float]:
+        """Tira do pico os saques/depósitos CONFIRMADOS pela corretora (get_income_history TRANSFER), uma vez por id, e
+        salva. Devolve os valores aplicados. Nada aqui é inferido do saldo: sem registro, o pico não muda."""
+        if simulated_balance(config):   # equity simulada (cap + realizado): transferência não entra nela
+            return []
+        now_ms, before, applied = int(time.time() * 1000), self.peak, []
+        for ev in sorted(events, key=lambda e: int(e.get("time") or 0)):
+            try:
+                ts, amount = int(ev.get("time") or 0), float(ev.get("income") or 0)
+            except (TypeError, ValueError):
+                continue
+            ev_id = self.bot._build_transfer_event_id(ev)
+            if (ev.get("incomeType", "TRANSFER") != "TRANSFER" or str(ev.get("asset") or "USDT").upper() != "USDT" or not amount
+                    or not math.isfinite(amount) or ts <= self._transfers_since or ev_id in self._applied_transfers):
+                continue
+            # a mudança da carteira que contém a transferência: mesmo sinal e valor mais próximo (pode vir somada a taxa/P&L)
+            i = min((i for i, m in enumerate(self._marks) if m.seen_ms >= ts - TRANSFER_SKEW_MS
+                     and (m.delta - m.flow) * amount > 0 and abs(m.delta - m.flow) >= abs(amount) / 2),
+                    key=lambda i: abs(self._marks[i].delta - self._marks[i].flow - amount), default=None)
+            if i is None and ts > now_ms - TRANSFER_LAG_MS:
+                continue                      # o saldo ainda não refletiu: fica pra próxima consulta
+            self._applied_transfers.append(ev_id)
+            if i is None and amount > 0:
+                continue                      # depósito sem o antes: o pico já o absorveu ao subir com a equity
+            if i is None:
+                # saque sem o antes (estado antigo): equity_before = pico, o ajuste que menos afrouxa nos dois modos
+                self._marks.append(WalletMark(now_ms, self.peak, self.peak, amount, self._last[2] if self._last else 0.0))
+                i = len(self._marks) - 1
+            self._marks[i].flow += amount
+            self._replay_peak(i)
+            applied.append(amount)
+        del self._applied_transfers[:-config.CAPITAL_TRANSFER_TRACKED_IDS_LIMIT]
+        if applied:
+            net = sum(applied)
+            self._announce(f"{'saque' if net < 0 else 'depósito'} de ${abs(net):.2f} confirmado pela corretora: pico do stop de "
+                           f"portfólio ${before:.2f} → ${self.peak:.2f}. Transferência não conta como perda nem ganho.")
+            try:
+                self.bot.save_state()
+            except Exception as exc:
+                logger.warning(f"⚠️ Martingale: estado não salvo após ajuste do pico por transferência: {exc}")
+        return applied
+
+    def _replay_peak(self, i: int) -> None:
+        """Refaz o pico da i-ésima mudança da carteira em diante, com as transferências confirmadas em cada uma."""
+        peak = self._marks[i].peak
+        for m in self._marks[i:]:
+            m.peak = peak
+            peak = max(peak_after_transfer(peak, m.equity, m.flow, self.stop_usdt <= 0), m.high)
+        self.peak = peak
+
+    def _query_transfers(self) -> List[Dict[str, Any]]:
+        """Transferências recentes com prazo curto (thread: o timeout HTTP do cliente é bem maior); falha ou lentidão = []."""
+        since = max(self._transfers_since, (self._last_ok[0] if self._last_ok else 0) - TRANSFER_LOOKBACK_MS)
+        out: List[List[Dict[str, Any]]] = []
+
+        def run() -> None:
+            try:
+                out.append(self.bot.exchange.get_income_history(income_type="TRANSFER", limit=1000, start_time=since) or [])
+            except Exception as exc:
+                logger.warning(f"⚠️ Martingale: extrato indisponível antes do stop de portfólio ({exc})")
+
+        t = threading.Thread(target=run, name="stop-transfers", daemon=True)
+        t.start()
+        t.join(TRANSFER_QUERY_TIMEOUT_S)
+        return out[0] if out else []
+
+    def _stop_is_transfer(self, wallet: float, equity: float) -> bool:
+        """Piso cruzado: True adia o stop neste tick. Só (a) se um saque confirmado agora tira a equity do stop, ou (b) por
+        até TRANSFER_CONFIRM_SECONDS enquanto a queda da CARTEIRA desde o último tick bom é o que cruza o piso (o saldo cai
+        antes de o registro aparecer). Perda não realizada que cruza sozinha, ou prazo vencido, dispara."""
+        now = time.monotonic()
+        if self._stop_hit_at is None:
+            self._stop_hit_at = now
+        applied = self.apply_transfers(self._query_transfers())
+        if applied:
+            self._follow_sheet(equity)
+            if not portfolio_stop_hit(equity, self.peak, self.stop_pct, self.stop_usdt):
+                return True
+        if self._last_ok is None:
+            return False
+        dropped = self._last_ok[1] + sum(applied) - wallet       # sem o que já foi confirmado
+        if equity + dropped <= self.stop_floor() or time.monotonic() - self._stop_hit_at >= TRANSFER_CONFIRM_SECONDS:
+            return False
+        if self._stop_hit_at == now:
+            logger.warning(f"⏳ Martingale: a carteira caiu ${dropped:.2f} e cruzou o piso do stop — até {TRANSFER_CONFIRM_SECONDS:g} s "
+                           "para a corretora confirmar um saque; sem confirmação, o stop dispara")
+        return True
+
+    def transfer_state(self) -> Dict[str, Any]:
+        return {"since_ms": self._transfers_since, "applied": list(self._applied_transfers), "last": self._last,
+                "last_ok": self._last_ok, "marks": [astuple(m) for m in self._marks]}
+
+    def load_transfer_state(self, saved: Any, saved_at: Optional[str]) -> None:
+        """Do bot_state. Estado antigo, sem estes campos: o pico salvo vale como está e só conta transferência feita
+        depois daquele save (inclui a janela do próprio deploy)."""
+        try:
+            if saved:
+                marks, last, ok = [WalletMark(*m) for m in saved["marks"]], saved["last"], saved["last_ok"]
+                self._transfers_since, self._applied_transfers = int(saved["since_ms"]), list(saved["applied"])
+                self._marks, self._last = marks, (int(last[0]), float(last[1]), float(last[2])) if last else None
+                self._last_ok = (int(ok[0]), float(ok[1])) if ok else None   # troca de processo no meio da espera: o prazo recomeça
+            elif saved_at:
+                self._transfers_since = int(datetime.fromisoformat(saved_at).timestamp() * 1000)
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            logger.warning(f"⚠️ Martingale: histórico de transferências do estado ilegível ({exc}); conta só a partir de agora")
+
     def _save_if_moved(self) -> None:
         """Grava o state quando uma perna abre, sobe de nível, reconcilia a quantidade ou fecha: o painel da conta com
         worker lê posições e escada do bot_state, e o save periódico (minutos) as mostraria atrasadas. Nunca levanta
@@ -820,6 +989,7 @@ class MartingaleRunner:
                 leg.reset()
         self.bot.paused = True
         peak, self.peak = self.peak, equity       # próximo ciclo (se um humano retomar) mede do zero
+        self._reset_transfer_reference()
         self.bot.telegram.send_message(
             f"🛑 <b>MARTINGALE — STOP DE PORTFÓLIO</b>\nEquity ${equity:.2f} caiu ${peak - equity:.2f} "
             f"do pico ${peak:.2f}. {len(positions) - len(failed)} posição(ões) fechadas a mercado"

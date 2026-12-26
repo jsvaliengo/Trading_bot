@@ -642,7 +642,7 @@ class BitgetConnection:
         """Lista Binance-like {incomeType, income, symbol, time, asset}, ascendente.
         Bill de trade vira COMMISSION (fee) e, se não é abertura, REALIZED_PNL (amount), inclusive liquidação
         (burst_*_loss_query); contract_*settle_fee vira FUNDING_FEE (amount); trans_* (depósito/saque entre
-        carteiras, ex. trans_from_exchange) vira TRANSFER (amount, sinal da Bitget). Margem da posição é ignorada.
+        carteiras, ex. trans_from_exchange) vira TRANSFER (amount; sinal pela direção do tipo: trans_to_* sai, trans_from_* entra). Margem da posição é ignorada.
         Qualquer outro tipo com valor (bônus, copy trade, tipo novo) sai com o próprio businessType: ninguém o soma
         como P&L, mas ele não some. `balance` é o saldo que a Bitget informa no bill."""
         try:
@@ -658,7 +658,9 @@ class BitgetConnection:
                 if bt in FUNDING_TYPES:
                     items.append(("FUNDING_FEE", b.get("amount") or "0"))
                 elif bt.startswith("trans_"):
-                    items.append(("TRANSFER", b.get("amount") or "0"))
+                    # a doc não diz o sinal do amount; o nome diz a direção (trans_to_* = saiu dos futuros)
+                    value = Decimal(str(b.get("amount") or 0))
+                    items.append(("TRANSFER", -abs(value) if bt.startswith("trans_to_") else abs(value) if bt.startswith("trans_from_") else value))
                 elif "open" in bt or "close" in bt or bt.startswith(TRADE_PREFIXES):
                     if "open" not in bt and _f(b.get("amount")) != 0:
                         items.append(("REALIZED_PNL", b.get("amount")))
