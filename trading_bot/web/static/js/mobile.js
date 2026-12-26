@@ -115,7 +115,7 @@
         const title = no ? 'Sem stop efetivo' : u.stale ? 'Sem atualização' : LEVEL[lv] || LEVEL.off;
         const why = no ? M.noStopWhy(stop).replace(/^o/, 'O') : u.stale || hot ? (u.lines || [])[0] || '' : stop && M.isNum(stop.floor_usd) ? `O stop é em ${fmt.money(stop.floor_usd)}` : 'Stop: —';
         draw($('app-hero'), `<div class="a"><div><p>Saldo total</p><p class="v${eq.length > 13 ? ' xl' : eq.length > 9 ? ' l' : ''}">${esc(eq)}</p><p>${esc(fmt.moneyAlt(s.last_balance))}</p></div>${ring}</div>
-            <div class="two"><div><span>Hoje</span><b>${esc(signed(s.daily_pnl))}</b></div><div><span>Desde o início</span><b>${esc(signed(net))}</b></div></div>
+            <div class="two"><div><span>Hoje</span>${amount(s.daily_pnl)}</div><div><span>Desde o início</span>${amount(net)}</div></div>
             <button type="button" class="hf${no || lv === 'bad' ? ' x' : ''}" data-app-open="health" aria-haspopup="dialog"><span class="t"><b>${esc(title)}</b><small>${esc(why)}</small></span>${chev}</button>`);
     }
     function robot() {
