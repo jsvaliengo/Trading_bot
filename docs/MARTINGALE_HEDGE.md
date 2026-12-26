@@ -48,6 +48,31 @@ aberta em one-way), a estratégia **não inicia** e o bot fica pausado, com log 
 
 Com o bot **pausado** (manual ou pelo stop): TPs ainda fecham pernas; nada abre nem adiciona.
 
+### Saque e depósito
+
+Transferência não é ganho nem perda: ao ser confirmada no extrato da corretora, sai do pico do stop, uma vez por registro.
+
+| Stop em uso | Novo pico | Exemplo: pico 1.000, equity 850, saque de 300 (equity 550) |
+|---|---|---|
+| em $ (agressivo) | pico − saque | 700: a queda segue $150 |
+| em % (moderado, conservador) | pico × equity depois ÷ equity antes | 647: a queda segue 15% (com 700 ela viraria 21,4% e o saque dispararia o stop de 20%) |
+
+Depósito é o mesmo cálculo com o sinal trocado: não apaga a queda acumulada. Saque total zera a referência.
+
+- **Só com registro.** Na Bitget, `GET /api/v2/mix/account/bill` com `businessType` `trans_from_*` / `trans_to_*` em USDT
+  ([doc](https://www.bitget.com/docs/catalog/classic-contract-account/classic-contract-account), 10 chamadas/s por usuário).
+  P&L, taxa, funding, liquidação, bônus e fundo de seguro não contam; queda de saldo sozinha nunca mexe no pico.
+- **Quando consulta:** a cada `CAPITAL_TRANSFER_CHECK_INTERVAL_SECONDS` (`check_for_deposit`, relê 24 h) e sempre antes de
+  disparar o stop (no máximo 3 s por tick).
+- **O saldo cai antes de o registro aparecer.** Se é a queda da *carteira* desde o último tick bom que cruza o piso, o stop espera
+  até 20 s pela confirmação, sem abrir nem adicionar; sem ela, dispara. Perda não realizada que cruza o piso por si só não espera.
+- **Persistência:** `martingale_transfers` no `bot_state`, no mesmo save do pico (ids aplicados, último tick, mudanças da carteira).
+  Estado antigo sem o campo: o pico salvo vale como está e só conta transferência posterior àquele save.
+- **Casamento:** cada registro é ligado à mudança de carteira de valor mais próximo. Se um P&L oposto de pelo menos metade da
+  transferência cair no mesmo tick, a ligação pode errar; o erro no pico nunca passa do valor transferido e o stop segue ativo.
+- **Limites:** saque pequeno cujo registro atrase além da checagem deixa o pico alto (stop mais apertado) até chegar. Cruzar para
+  uma faixa menor da planilha usa o stop em $ dessa faixa. A OKX não devolve transferências: lá vale o comportamento antigo.
+
 ## Parâmetros (env `TRADING_BOT_MARTINGALE_*`)
 
 | env | padrão | o que é |

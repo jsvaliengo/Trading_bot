@@ -900,6 +900,7 @@ class TradingBot:
                 self.peak_equity = float(state['donchian_peak_equity'])
             if getattr(self, 'martingale', None) is not None and state.get('martingale_peak_equity'):
                 self.martingale.peak = float(state['martingale_peak_equity'])
+                self.martingale.load_transfer_state(state.get('martingale_transfers'), state.get('saved_at'))
             if getattr(self, 'martingale', None) is not None and state.get('martingale_legs'):
                 self.martingale.saved_legs = dict(state['martingale_legs'])
             if getattr(self, 'martingale', None) is not None and state.get('martingale_pairs'):
@@ -2660,6 +2661,9 @@ class TradingBot:
                 limit=1000,
                 start_time=start_time
             )
+
+            if transfer_events and getattr(self, 'martingale', None) is not None:
+                self.martingale.apply_transfers(transfer_events)   # pico do stop de portfólio (dedupe próprio)
 
             if not transfer_events:
                 self.last_transfer_check_ts_ms = now_ts_ms
