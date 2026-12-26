@@ -873,8 +873,14 @@ def test_mobile_first_pwa_metas_hero_and_tabbar():
     tabbar = re.findall(r'<nav class="tabbar"[^>]*>(.*?)</nav>', html, re.S)[0]
     for page in re.findall(r'data-page="([^"]+)"', tabbar):
         assert f'<div class="page" data-page="{page}"' in html
-    assert client.get("/static/manifest.webmanifest").status_code == 200
-    assert client.get("/static/icon-180.png").status_code == 200
+    icons = client.get("/static/manifest.webmanifest").get_json(force=True)["icons"]
+    assert {i.get("purpose") for i in icons} == {None, "any", "maskable"}
+    for icon in icons:   # existe, tem o tamanho declarado e é opaco (o iOS pinta transparência de preto)
+        resp = client.get(icon["src"])
+        assert resp.status_code == 200 and resp.data.startswith(b"\x89PNG"), icon["src"]
+        width, height = (int.from_bytes(resp.data[i:i + 4], "big") for i in (16, 20))
+        assert f"{width}x{height}" == icon["sizes"], icon["src"]
+        assert resp.data[25] == 2 and b"tRNS" not in resp.data.split(b"IDAT")[0], icon["src"]   # RGB sem alfa
     css = open("trading_bot/web/static/css/login.css", encoding="utf-8").read()
     assert "font-size:16px" in css.split(".login-field input {")[1].split("}")[0]
 
