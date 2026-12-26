@@ -107,8 +107,11 @@
     const pose = () => calm() ? { on: 'trabalhando', paused: 'pausado' }[M.state.sum.robot] || '' : '';
     const art = (name) => { const u = new URL(SRC); u.pathname = u.pathname.replace(/js\/[^/]*$/, `img/kepi-${name}.webp`); return u.href; };   // mantém o ?v= do deploy
     const big = (name) => name ? `<img class="app-kepi-g" src="${M.esc(art(`${name}-folha`))}" alt="" width="176" height="176" loading="lazy">` : '';
+    // conta do próprio cliente no meio dos primeiros passos: sem robô ainda, ou com o robô novo subindo (sem moeda escolhida)
+    const setup = () => !M.accountHasBot() && !M.observer && document.body.dataset.role !== 'admin' && !!document.body.dataset.accountId;
+    const rising = () => (M.state.sum || {}).robot === 'stopped' && !!((M.state.live || {}).start_coin || {}).needed;
     const empty = () => {
-        const l = M.state.live, u = M.state.sum || {}, off = !M.accountHasBot() ? 'Esta conta é só para acompanhamento.' : u.stale ? 'Sem dados novos: não dá para saber o que o robô está fazendo agora.' : (l.summary || {}).paused ? 'O robô está pausado e não abre operações novas.'
+        const l = M.state.live, u = M.state.sum || {}, off = setup() || rising() ? 'O robô ainda não foi ligado nesta conta.' : !M.accountHasBot() ? 'Esta conta é só para acompanhamento.' : u.stale ? 'Sem dados novos: não dá para saber o que o robô está fazendo agora.' : (l.summary || {}).paused ? 'O robô está pausado e não abre operações novas.'
             : u.robot === 'stopped' ? 'O robô está parado. Avise o operador.' : (l.credits || {}).notice === 'blocked' ? 'Sem créditos, o robô não abre operações novas.' : (l.breaker || {}).active ? 'Em modo defensivo, o robô não abre operações novas.' : l.blocked_all ? 'Todas as moedas estão bloqueadas: o robô não abre operações novas.' : '';
         const p = pose(), img = p === 'pausado' ? p : p && !off ? 'esperando' : '';
         return `<div class="app-empty">${big(img)}<b>Nenhuma posição aberta</b>${off || (p ? 'Kepi está procurando a próxima entrada. Você não precisa fazer nada.' : 'O robô está procurando a próxima entrada.')}</div>`;
@@ -136,9 +139,10 @@
             stopped: ['bad', 'Parado', 'Robô parado', 'Avise o operador.'],
             defensive: ['warn', 'Defensivo', `${who} em modo defensivo`, 'Mantém as abertas e não começa rodadas novas.'],
             on: ['ok', 'Funcionando', plain ? 'Robô funcionando' : 'Kepi está trabalhando', u.lastClose ? `Último fechamento há ${fmt.ago((Date.now() - u.lastClose) / 1000)}` : 'Nenhuma operação fechada ainda'] };
-        const [tone, pill, title, sub] = T[u.robot] || T.watch, k = u.stale ? 'off' : tone;
+        const wait = ['off', 'Sem robô', 'Robô ainda não liberado', setup() ? 'Conclua os primeiros passos para ele operar.' : 'Costuma levar cerca de 1 minuto.'];
+        const [tone, pill, title, sub] = setup() || rising() ? wait : T[u.robot] || T.watch, k = u.stale ? 'off' : tone;
         $('app-pill').className = `app-pill ${k}`; $('app-pill').querySelector('span').textContent = pill;
-        draw($('app-robot-t'), `<b class="st ${k}">${esc(title)}</b><small>${esc(u.stale && u.robot !== 'watch' ? `Última informação recebida. ${sub}` : sub)}</small>`);
+        draw($('app-robot-t'), `<b class="st ${k}">${esc(title)}</b><small>${esc(u.stale && u.robot !== 'watch' && !rising() ? `Última informação recebida. ${sub}` : sub)}</small>`);
         const p = pose(), face = $('app-kepi'), src = p && art(`${p}-cartao`);
         if (p && face.src !== src) face.src = src;
         face.hidden = !p;
@@ -214,10 +218,10 @@
         const rows = acctSel ? [...acctSel.options].map(o => [o.value, o.textContent, real(o.dataset.env) + (o.dataset.owner !== me ? ' · somente visualização' : ''), o.selected]) : [['', $('app-acct-n').textContent, real(document.body.dataset.acctEnv), true]];
         return ['Contas', `<ul class="app-list">${rows.map(([v, n, d, on]) => `<li><button type="button" class="app-row" data-app-acct="${esc(v)}" aria-pressed="${on}"><span class="radio" aria-hidden="true"></span><span class="t"><b>${esc(n)}</b><small>${esc(d)}</small></span></button></li>`).join('')}</ul><a class="btn app-wide" href="#accounts">Gerenciar contas</a>`];
     }
-    const SHEETS = { coin: coinSheet, health: healthSheet, accounts: accountSheet };
+    const SHEETS = { coin: coinSheet, health: healthSheet, accounts: accountSheet, text: () => [sheet.title, sheet.html] };
     function drawSheet() { if (!sheet) return; const [t, html] = SHEETS[sheet.kind](); $('app-sheet-t').textContent = t; draw($('app-sheet-b'), html); }
     function openSheet(s) {
-        if (!M || !M.state.live && s.kind !== 'accounts') return;
+        if (!M || !M.state.live && !['accounts', 'text'].includes(s.kind)) return;
         sheet = s; focusBack = document.activeElement; $('app-sheet-b').replaceChildren(); drawSheet(); $('app-sheet-b').scrollTop = 0;
         $('app-sheet').hidden = false; document.querySelector('.shell').inert = true; $('app-sheet-t').focus({ preventScroll: true });
     }
@@ -252,15 +256,25 @@
         });
     }
 
+    // abertura: sai no 1º dado, na 1ª falha ou no tempo limite; nunca segura o painel, que carrega por baixo dela
+    const opened = () => { const s = $('app-splash'); if (s) s.remove(); };
+    setTimeout(opened, 3000);
+    // só um sinal no aparelho: "o último estado visto era tranquilo?". A abertura e o login o leem antes de mostrar Kepi
+    let calmSaved = null;
+    function saveCalm() { const v = calm() ? '1' : '0'; if (v !== calmSaved) try { localStorage.setItem('orbe-calm', calmSaved = v); } catch (e) { /* storage bloqueado */ } }
+
     window.orbeApp = {
+        opened, draw, art, calm, openSheet, closeSheet,
         start(api) {
             M = api;
+            if (this.flow) this.flow.start(api);
             const own = M.accountHasBot() && !M.observer, opt = M.acctSel && M.acctSel.selectedOptions[0];
             if (opt) $('app-acct-n').textContent = opt.textContent;
             const env = opt ? opt.dataset.env : document.body.dataset.acctEnv;
-            if (M.observer) $('app-hello').textContent = 'Somente visualização'; else if (!M.accountHasBot()) $('app-hello').textContent = 'Só leitura'; else if (env === 'demo') $('app-hello').textContent = 'Demo, sem dinheiro real';
+            if (M.observer) $('app-hello').textContent = 'Somente visualização'; else if (!M.accountHasBot() && !setup()) $('app-hello').textContent = 'Só leitura'; else if (env === 'demo') $('app-hello').textContent = 'Demo, sem dinheiro real';
             if (!own) document.querySelectorAll('#app-robot button, #app-close-all').forEach(b => b.remove());
-            if (M.observer) document.querySelector('[data-app-click="buy-credits-btn"]').closest('li').remove();
+            $('app-steps').hidden = !setup();
+            if (M.observer) document.querySelector('#app-more [href="#creditos"]').closest('li').remove();
             bindSheet();
             $('app-acct').addEventListener('click', () => openSheet({ kind: 'accounts' }));
             $('app-home').addEventListener('click', (e) => { const x = e.target.closest('[data-app-open], [data-app-coin]'); if (x) openSheet(x.dataset.appCoin ? { kind: 'coin', sym: x.dataset.appCoin } : { kind: x.dataset.appOpen }); });
@@ -274,7 +288,9 @@
             $('fx-toggle').addEventListener('click', () => this.render());
         },
         render() {
+            if (this.flow) this.flow.render();
             const l = M && M.state.live; if (!l) return;
+            saveCalm();
             const ps = pairs(), s = l.summary || {}, name = document.body.dataset.pageNow;
             hero(); robot(); homePositions(ps); positions(ps); drawSheet();
             const close = $('app-close-all'); if (close) { close.disabled = !(l.positions || []).length; close.hidden = !ps.length; }
@@ -285,6 +301,7 @@
         },
         page(name) {
             closeSheet();
+            if (this.flow) this.flow.page(name);
             const tab = TABS.includes(name); $('app-up').hidden = tab;
             if (!tab) $('app-tab-more').setAttribute('aria-current', 'true');
             try { this.render(); } catch (err) { console.error('render da casca falhou', err); }   // dado estranho não pode travar a navegação

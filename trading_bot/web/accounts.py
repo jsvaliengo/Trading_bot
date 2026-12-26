@@ -29,7 +29,7 @@ from ..core.martingale import portfolio_stop_floor
 from ..services.martingale_pair_score import (COINTECH2U_RED, COINTECH2U_SHEET, rank_pairs, rank_score, sheet_row_index,
                                               strategy_universe)
 from ..services.strategy_profiles import PROFILES, default_profile_for, profile_row
-from . import auth, credits, fx, worker_supervisor
+from . import auth, credits, fx, terms, worker_supervisor
 from .data import _pair_scores, collect_summary
 from .auth import admin_required, login_required
 from .platform import ENVIRONMENTS
@@ -413,6 +413,12 @@ def register(app: Flask) -> None:
         owner = int(body.get("user_id") or user["id"]) if user["role"] == "admin" else int(user["id"])
         if store.user(owner) is None:
             return _bad("dono não existe", 404)
+        if user["role"] != "admin":   # o operador cadastra pelo cliente sem aceitar por ele
+            accepted = terms.status(store, owner)
+            if accepted is None:
+                return _bad("termos de uso indisponíveis agora; tente de novo", 503)
+            if not accepted["accepted_at"]:
+                return _bad("leia e aceite os termos de uso antes de conectar a conta", 409)
         environment = str(body.get("environment") or "demo").lower()
         if environment not in ENVIRONMENTS:
             return _bad("ambiente precisa ser demo ou prod")

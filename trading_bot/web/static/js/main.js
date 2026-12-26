@@ -32,11 +32,11 @@
     const envName = (env) => env === 'prod' ? 'PROD' : 'DEMO', envTag = (env) => `<span class="tag env-${envName(env).toLowerCase()}">${envName(env)}</span>`;
     if (acctSel) { const env = acctSel.selectedOptions[0].dataset.env, t = document.getElementById('acct-env'); t.className = `tag env-${envName(env).toLowerCase()}`; t.textContent = envName(env); }
     if (acctSel) acctSel.addEventListener('change', () => { try { localStorage.setItem(ACCT_KEY, acctSel.value); } catch (e) { /* storage bloqueado */ } location.reload(); });
-    // Sessão expirou: qualquer /api/* com 401 manda pro login e volta pra cá depois.
+    // Sessão expirou: qualquer /api/* com 401 manda pro login e volta pra cá depois (código errado ao ativar o 2FA também é 401, com mensagem na tela).
     const rawFetch = window.fetch.bind(window);
     window.fetch = async (url, opts) => {
         const r = await rawFetch(withAccount(url), opts);
-        if (r.status === 401 && String(url).startsWith('/api/')) location.href = '/login?next=' + encodeURIComponent(location.pathname);
+        if (r.status === 401 && String(url).startsWith('/api/') && !/^\/api\/2fa\/enable/.test(url)) location.href = '/login?next=' + encodeURIComponent(location.pathname);
         const v = r.headers.get('X-App-Version');
         // 502/503/504 sem X-App-Version vem do Caddy (painel reiniciando no deploy), não do app: aviso até ele voltar
         if (String(url).startsWith('/')) deployToast(!v && r.status >= 502 && r.status <= 504);
@@ -63,6 +63,7 @@
         const a = document.activeElement;
         return !!document.querySelector('[aria-modal="true"]:not([hidden]), #assistant:not([hidden])')
             || !!(a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)))
+            || 'busy' in document.body.dataset   // tela do celular com algo em andamento (PIX na tela, formulário)
             || Date.now() - lastTyped < 30000;
     };
     function checkAppVersion(v) {
@@ -260,6 +261,7 @@
     function creditNote(c, observer) {
         if (!c || !c.notice) return null;
         const bal = fmt.money(c.balance);
+        if (c.balance <= 0 && c.last_topup_usd === null) return { k: '', head: observer ? 'Esta conta ainda não tem créditos' : 'Você ainda não tem créditos', body: '. Sem eles, o robô não abre operações.' };   // nunca teve crédito: nada acabou nem parou
         if (c.notice === 'low') return { k: '', head: observer ? 'Os créditos desta conta estão acabando' : 'Seus créditos estão acabando', body: `: restam ${bal}. Sem créditos, o robô para de abrir novas operações.` };
         return { k: ' bad', head: observer ? 'Os créditos desta conta acabaram' : 'Seus créditos acabaram', body: ` (saldo: ${bal}). ` + (c.notice === 'empty' ? 'O robô ainda abre novas operações, mas vai parar sem recarga.'
             : 'O robô parou de abrir novas operações. As que já estão abertas continuam até fechar.') };
@@ -348,8 +350,8 @@
     // ou false (Voltar, Esc ou clique no fundo). Esc aqui não chega ao document: não fecha o "Comprar créditos" de baixo.
     const bc = $('buy-confirm'), bcOk = $('buy-confirm-ok'), bcAcks = $('buy-confirm-acks');
     let bcResolve = null, bcFocus = null;
-    function buyConfirm(v) {
-        const rate = fxRate(), usdt = rate ? ` (≈ ${esc(fmt.num(v / rate, 2))} USDT)` : '';
+    function buyConfirm(v, net = v) {   // net: valor já sem a tarifa do PIX, quando a tela o conhece
+        const rate = fxRate(), usdt = rate ? ` (≈ ${esc(fmt.num(net / rate, 2))} USDT)` : '';
         $('buy-confirm-sum').innerHTML = `Você vai gerar um PIX de <b>${esc(fmtBrl(v))}</b>${usdt} em créditos. Leia e marque os três pontos para continuar.`;
         bcAcks.innerHTML = [
             ['O crédito paga o serviço.', `A cada rodada que fecha no lucro, ${creditPct()}% do lucro líquido sai dele. Sem crédito, o robô não abre rodadas novas.`],
@@ -405,6 +407,7 @@
     // Cliente: como pagar. Valor em R$ → BR Code com valor gerado no servidor (QR em SVG + copia-e-cola); sem chave PIX no env só a instrução.
     let asaasOn = null;   // /api/me.asaas: PIX automático (cobrança dinâmica + webhook) ligado no servidor
     async function buyCredits() {
+        if (APP && APP.flow) { location.hash = '#comprar'; return; }
         if (asaasOn === null) { try { const r = await fetch('/api/me', { credentials: 'include' }); asaasOn = !!(await r.json()).asaas; } catch (e) { asaasOn = false; } }
         return asaasOn ? buyCreditsAsaas() : buyCreditsStatic();
     }
@@ -1747,6 +1750,7 @@
     let lastClosed = null;
     function applyLive(l) {
         document.body.classList.add('loaded');   // qualquer resposta (com ou sem snapshot) tira o esqueleto
+        if (APP) APP.opened();
         state.stale = !l || !l.summary;
         if (state.stale) { renderProfileTag(); return; }
         state.live = l;
@@ -1968,7 +1972,7 @@
         if (polling || document.hidden) return;
         polling = true;
         const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 10000);
-        try { const r = await fetch('/api/live', { credentials: 'include', signal: ctl.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); applyLive(await r.json()); } catch (e) { console.warn('Poll falhou:', e); setConn('down'); state.stale = true; renderProfileTag(); } finally { clearTimeout(t); polling = false; }
+        try { const r = await fetch('/api/live', { credentials: 'include', signal: ctl.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); applyLive(await r.json()); } catch (e) { console.warn('Poll falhou:', e); if (APP) APP.opened(); setConn('down'); state.stale = true; renderProfileTag(); } finally { clearTimeout(t); polling = false; }
     }
     setTimeout(() => document.body.classList.add('loaded'), 6000);   // sem resposta nenhuma: volta ao "—" em vez de brilhar para sempre
     function startPolling() { pollOnce(); }   // a repetição é o contador de 1 s abaixo (reqRefresh): um poller só
@@ -2102,7 +2106,7 @@
         if (stale) acts.push('Verifique sua conexão com a internet e recarregue a página.');
         // PIX a caminho: em vez de "Comprar créditos" (pagar de novo), diz que o crédito entra em minutos
         const note = creditNote(c, observer), pixOn = !observer && pixNote(c), pixWay = ', mas o seu PIX já está a caminho: o crédito entra em alguns minutos';
-        if (c && c.level !== 'exempt' && (c.exhausted || c.balance <= 0) && pixOn) acts.push(`Seus créditos acabaram${pixWay} e o robô volta a abrir rodadas novas.`);
+        if (c && c.level !== 'exempt' && (c.exhausted || c.balance <= 0) && pixOn) acts.push(`${note ? note.head : 'Seus créditos acabaram'}${pixWay} e o robô volta a abrir rodadas novas.`);
         else if (c && (c.level === 'warn' || c.level === 'bad') && pixOn && !(c.exhausted || c.balance <= 0)) acts.push(`${note ? note.head : 'Seus créditos estão ficando baixos'}${pixWay}.`);
         else if (note) acts.push(`${note.head}: veja o aviso no topo da página.`);
         else if (c && (c.level === 'warn' || c.level === 'bad')) acts.push((observer ? 'Os créditos desta conta' : 'Seus créditos') + ' estão ficando baixos' + (isNum(c.cycles_left) ? ` (cerca de ${c.cycles_left} rodadas)` : '') + '.' + (observer ? '' : ' <button type="button" class="btn btn-xs" data-buy>Comprar créditos</button>'));
@@ -2941,9 +2945,10 @@
             $('ctl-resume').disabled = $('btn-resume').disabled = true;
             $('ctl-resume').title = 'Escolha a moeda inicial antes de dar play';
         }
-        if (mine && sc.needed && startCoinShown !== String(accountId())) { startCoinShown = String(accountId()); openStartCoin(true); }
+        if (mine && sc.needed && startCoinShown !== String(accountId())) { startCoinShown = String(accountId()); openStartCoin(true, true); }
     }
-    async function openStartCoin(first) {
+    async function openStartCoin(first, auto) {
+        if (APP && APP.flow) return APP.flow.startCoin(auto);
         const id = accountId() || document.body.dataset.accountId;
         let d;
         try { d = await fetch(`/api/accounts/${encodeURIComponent(id)}/start_coins`, { credentials: 'include' }).then(r => r.json()); }
@@ -3004,10 +3009,13 @@
         const out = await formModal({ title: 'Ativar 2FA', hint: 'Instale o <b>Google Authenticator</b> ou <b>Authy</b> no celular, toque em adicionar e aponte a câmera para o QR. Depois digite o código que aparecer.',
             body, fields: [CODE_FIELD], submit: 'Ativar', onSubmit: (v) => apiPost('/api/2fa/enable', { code: v.code }) });
         if (!out || !out.recovery) return;
-        const codes = out.recovery;
+        await twofaCodes(out.recovery);
+        location.reload();   // menu/gate passam a refletir "2FA ativo"
+    }
+    function twofaCodes(codes) {   // mostrados uma vez só; resolve ao fechar
         const shown = formModal({ title: '2FA ativado', body: `<p class="cs">Guarde estes <b>códigos de recuperação</b> num lugar seguro (anotados ou no gerenciador de senhas). Cada um entra UMA vez no lugar do app, se você perder o celular. Eles não serão mostrados de novo.</p><ul class="twofa-codes">${codes.map(c => `<li>${esc(c)}</li>`).join('')}</ul><button type="button" class="btn btn-quiet btn-xs" id="secret-copy">Copiar</button>` });
         const b = $('secret-copy'); if (b) b.addEventListener('click', async () => { try { await navigator.clipboard.writeText(codes.join('\n')); b.textContent = 'Copiado'; } catch (e) { b.textContent = 'Selecione e copie'; } });
-        shown.then(() => location.reload());   // menu/gate passam a refletir "2FA ativo"
+        return shown;
     }
     async function twofaDisable() {
         menuOpen(false);
@@ -3142,6 +3150,11 @@
     if (acctTable) {
         $('accounts-new').addEventListener('click', async () => {
             if (IS_ADMIN && !usersForOwner) { try { const r = await fetch('/api/users', { credentials: 'include' }); usersForOwner = ((await r.json()).users || []).filter(u => u.active); } catch (e) { usersForOwner = []; } }
+            if (!IS_ADMIN) {   // o servidor exige o aceite da versão vigente antes de o cliente conectar uma conta
+                const t = await fetch('/api/me', { credentials: 'include' }).then(r => r.json()).then(d => d.terms).catch(() => null);
+                if (t && !t.accepted_at && !await formModal({ title: 'Termos de uso', hint: `Antes de conectar uma conta, leia os <a href="/termos" target="_blank" rel="noopener">termos de uso</a> (versão ${esc(t.version)}, de ${esc(t.date)}). Eles explicam o risco de perder todo o capital e como o serviço é cobrado.`,
+                    submit: 'Li e aceito os termos', onSubmit: () => apiPost('/api/me/terms', { version: t.version }) })) return;
+            }
             const fields = [{ name: 'exchange', label: 'Exchange', type: 'select', value: 'bitget', options: [['bitget', 'Bitget (futuros USDT-M)']] },
                             { name: 'label', label: 'Rótulo', placeholder: 'ex.: Bitget principal', hint: 'Como a conta aparece no seletor do topo' },
                             ENV_FIELD];
@@ -3521,7 +3534,8 @@
         e.preventDefault(); setFolded(!isFolded());
     });
     if (APP) APP.start({ state, fmt, esc, isNum, cls, sum, coinBase, mgOf, accountHasBot, observer, acctSel, stopOf, stopRoom, orbFrac, netOf, noStopWhy, legFlag, legOut, legPnlAt, liqCell,
-        drainButton, onDrain, closeCell, onClose, legOrder: () => steadyIds.legs || [] });
+        drainButton, onDrain, closeCell, onClose, legOrder: () => steadyIds.legs || [],
+        apiPost, formModal, twofaCodes, twofa: TWOFA, buyConfirm, creditPct, creditNote, pixNote, brlIn, fmtBrl, fxRate, inBrl, reqRefresh, askCode, acctId: () => accountId() || document.body.dataset.accountId, selectAccount: (id) => { try { localStorage.setItem(ACCT_KEY, id); } catch (e) { /* storage bloqueado */ } }, MIN_TOPUP_BRL, MAX_TOPUP_BRL, QUICK_BRL });
     window.addEventListener('hashchange', () => showPage(location.hash.slice(1)));
     showPage(location.hash.slice(1));
     // Tema: grava em localStorage (o <head> aplica antes do primeiro paint). Os gráficos leem as cores ao nascer: destrói e redesenha.

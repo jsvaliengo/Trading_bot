@@ -61,3 +61,15 @@ def _start_unpaused(monkeypatch):
         cfg = getattr(mod, "config", None)
         if hasattr(cfg, "START_PAUSED"):   # duck typing: depois do reload a classe também é outra
             monkeypatch.setattr(cfg, "START_PAUSED", False)
+
+
+@pytest.fixture(autouse=True)
+def _engine_lock_held(tmp_path_factory):
+    """Os testes que mandam ordem (cliente mockado) rodam como o processo dono da conta: seguram um lock de
+    motor de verdade (engine_lock). Os testes do próprio lock soltam; o fixture repõe no teste seguinte."""
+    from trading_bot.core import engine_lock
+
+    if not engine_lock.held():
+        engine_lock.release()
+        engine_lock.acquire(str(tmp_path_factory.getbasetemp() / "engine.test.lock"))
+    yield

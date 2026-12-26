@@ -23,7 +23,7 @@ from flask_socketio import SocketIO, emit
 
 from ..core.config import config, exchange_label
 from ..core.martingale import set_pair_drain
-from . import accounts, asaas, assistant_routes, auth, credits, forward_test, klines, twofa, users, webpush, worker_supervisor
+from . import accounts, asaas, assistant_routes, auth, credits, forward_test, klines, terms, twofa, users, webpush, worker_supervisor
 from .auth import login_required
 from .data import (_deploy_info, collect_forward_test, collect_history, collect_live, collect_martingale, collect_positions,
                    collect_snapshot, collect_summary, income_since, income_totals)
@@ -127,6 +127,7 @@ def create_app(bot) -> tuple[Flask, SocketIO]:
     users.register(app)
     accounts.register(app)
     twofa.register(app)
+    terms.register(app)
     asaas.register(app)
     assistant_routes.register(app)
     if webpush.enabled():
@@ -265,6 +266,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             next=auth.safe_next(request.values.get("next")),
             csrf_token=auth.csrf_token(),
             username=request.form.get("username", "")[:128],
+            blocked=status == 429,
             pending=bool(session.get(auth.PENDING_KEY)) and request.method == "GET",
             environment="testnet" if getattr(config, "USE_TESTNET", False) else "mainnet",
             # antes do login não há usuário: o cookie (gravado ao trocar o layout) só escolhe a folha de estilo
@@ -303,7 +305,8 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
     def me():
         user = auth.current_user()
         rows = [{**a, "has_bot": accounts.has_bot(a["id"])} for a in app.config["PLATFORM"].accounts_for(user["id"])]
-        return jsonify({"user": user, "accounts": rows, "asaas": app.config.get("ASAAS_CLIENT") is not None})
+        return jsonify({"user": user, "accounts": rows, "asaas": app.config.get("ASAAS_CLIENT") is not None, "pix_fee_brl": asaas.PIX_FEE_BRL,
+                        "terms": terms.status(app.config["PLATFORM"], user["id"])})
 
     def created_ms(acc):
         return int(datetime.fromisoformat(acc["created_at"]).timestamp() * 1000)
