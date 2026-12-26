@@ -2944,9 +2944,10 @@
             $('ctl-resume').disabled = $('btn-resume').disabled = true;
             $('ctl-resume').title = 'Escolha a moeda inicial antes de dar play';
         }
-        if (mine && sc.needed && startCoinShown !== String(accountId())) { startCoinShown = String(accountId()); openStartCoin(true); }
+        if (mine && sc.needed && startCoinShown !== String(accountId())) { startCoinShown = String(accountId()); openStartCoin(true, true); }
     }
-    async function openStartCoin(first) {
+    async function openStartCoin(first, auto) {
+        if (APP && APP.flow) return APP.flow.startCoin(auto);
         const id = accountId() || document.body.dataset.accountId;
         let d;
         try { d = await fetch(`/api/accounts/${encodeURIComponent(id)}/start_coins`, { credentials: 'include' }).then(r => r.json()); }
@@ -3148,6 +3149,11 @@
     if (acctTable) {
         $('accounts-new').addEventListener('click', async () => {
             if (IS_ADMIN && !usersForOwner) { try { const r = await fetch('/api/users', { credentials: 'include' }); usersForOwner = ((await r.json()).users || []).filter(u => u.active); } catch (e) { usersForOwner = []; } }
+            if (!IS_ADMIN) {   // o servidor exige o aceite da versão vigente antes de o cliente conectar uma conta
+                const t = await fetch('/api/me', { credentials: 'include' }).then(r => r.json()).then(d => d.terms).catch(() => null);
+                if (t && !t.accepted_at && !await formModal({ title: 'Termos de uso', hint: `Antes de conectar uma conta, leia os <a href="/termos" target="_blank" rel="noopener">termos de uso</a> (versão ${esc(t.version)}, de ${esc(t.date)}). Eles explicam o risco de perder todo o capital e como o serviço é cobrado.`,
+                    submit: 'Li e aceito os termos', onSubmit: () => apiPost('/api/me/terms', { version: t.version }) })) return;
+            }
             const fields = [{ name: 'exchange', label: 'Exchange', type: 'select', value: 'bitget', options: [['bitget', 'Bitget (futuros USDT-M)']] },
                             { name: 'label', label: 'Rótulo', placeholder: 'ex.: Bitget principal', hint: 'Como a conta aparece no seletor do topo' },
                             ENV_FIELD];
@@ -3528,7 +3534,7 @@
     });
     if (APP) APP.start({ state, fmt, esc, isNum, cls, sum, coinBase, mgOf, accountHasBot, observer, acctSel, stopOf, stopRoom, orbFrac, netOf, noStopWhy, legFlag, legOut, legPnlAt, liqCell,
         drainButton, onDrain, closeCell, onClose, legOrder: () => steadyIds.legs || [],
-        apiPost, formModal, twofaCodes, twofa: TWOFA, buyConfirm, creditPct, creditNote, pixNote, brlIn, fmtBrl, fxRate, inBrl, reqRefresh, MIN_TOPUP_BRL, MAX_TOPUP_BRL, QUICK_BRL });
+        apiPost, formModal, twofaCodes, twofa: TWOFA, buyConfirm, creditPct, creditNote, pixNote, brlIn, fmtBrl, fxRate, inBrl, reqRefresh, askCode, acctId: () => accountId() || document.body.dataset.accountId, selectAccount: (id) => { try { localStorage.setItem(ACCT_KEY, id); } catch (e) { /* storage bloqueado */ } }, MIN_TOPUP_BRL, MAX_TOPUP_BRL, QUICK_BRL });
     window.addEventListener('hashchange', () => showPage(location.hash.slice(1)));
     showPage(location.hash.slice(1));
     // Tema: grava em localStorage (o <head> aplica antes do primeiro paint). Os gráficos leem as cores ao nascer: destrói e redesenha.

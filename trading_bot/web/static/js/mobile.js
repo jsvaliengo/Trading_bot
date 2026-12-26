@@ -269,6 +269,7 @@
             const env = opt ? opt.dataset.env : document.body.dataset.acctEnv;
             if (M.observer) $('app-hello').textContent = 'Somente visualização'; else if (!M.accountHasBot()) $('app-hello').textContent = 'Só leitura'; else if (env === 'demo') $('app-hello').textContent = 'Demo, sem dinheiro real';
             if (!own) document.querySelectorAll('#app-robot button, #app-close-all').forEach(b => b.remove());
+            $('app-steps').hidden = M.accountHasBot() || M.observer || document.body.dataset.role === 'admin' || !document.body.dataset.accountId;
             if (M.observer) document.querySelector('#app-more [href="#creditos"]').closest('li').remove();
             bindSheet();
             $('app-acct').addEventListener('click', () => openSheet({ kind: 'accounts' }));

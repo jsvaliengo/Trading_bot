@@ -1091,6 +1091,7 @@
         <button type="button" class="btn btn-primary" id="app-resume" data-action="resume" hidden>Retomar</button>
         <button type="button" class="btn btn-primary" id="app-start-coin" hidden>Escolher moeda</button>
     </div>
+    <a class="app-row" id="app-steps" href="#passos" hidden><span class="t"><b>Continue os primeiros passos</b><small>Falta pouco para o robô operar.</small></span><svg class="app-ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
     <div class="app-sec"><h2>Posições</h2><a href="#positions">Ver todas</a></div>
     <div id="app-home-pos"></div>
 </section>
@@ -1154,6 +1155,7 @@
 <script src="{{ static_url('js/mobile.js') }}"></script>
 <script src="{{ static_url('js/mobile-flow.js') }}"></script>
 <script src="{{ static_url('js/main.js') }}"></script>
-{% if assistant_enabled %}<script src="{{ static_url('js/assistant-md.js') }}"></script><script src="{{ static_url('js/assistant.js') }}"></script>{% endif %}
+<script src="{{ static_url('js/assistant-md.js') }}"></script>
+{% if assistant_enabled %}<script src="{{ static_url('js/assistant.js') }}"></script>{% endif %}
 </body>
 </html>

@@ -40,6 +40,12 @@ CREATE TABLE IF NOT EXISTS users (
     totp_recovery_enc TEXT,
     layout TEXT NOT NULL DEFAULT 'orbita'
 );
+CREATE TABLE IF NOT EXISTS terms_acceptances (
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    version TEXT NOT NULL,
+    accepted_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, version)
+);
 CREATE TABLE IF NOT EXISTS accounts (
     id INTEGER PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id),
@@ -330,6 +336,17 @@ class PlatformStore:
             raise ValueError("layout precisa ser mesa ou orbita")
         with self._lock, self._conn:
             self._conn.execute("UPDATE users SET layout = ? WHERE id = ?", (layout, user_id))
+
+    # ---- aceite dos termos de uso (web/terms.py) ----
+    def accept_terms(self, user_id: int, version: str) -> None:
+        """Grava quem aceitou, a versão e a hora (UTC). Aceitar de novo a mesma versão mantém a data do primeiro aceite."""
+        with self._lock, self._conn:
+            self._conn.execute("INSERT OR IGNORE INTO terms_acceptances (user_id, version, accepted_at) VALUES (?, ?, ?)",
+                               (user_id, version, datetime.now(timezone.utc).isoformat()))
+
+    def terms_accepted_at(self, user_id: int, version: str) -> Optional[str]:
+        rows = self._select("SELECT accepted_at FROM terms_acceptances WHERE user_id = ? AND version = ?", (user_id, version))
+        return rows[0]["accepted_at"] if rows else None
 
     # ---- 2FA (TOTP) ----
     @staticmethod

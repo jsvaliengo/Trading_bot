@@ -5,23 +5,23 @@ const web = path.join(__dirname, '../../trading_bot/web'), read = (f) => fs.read
 const src = read('static/js/mobile-flow.js'), css = read('static/css/mobile-flow.css'), dash = read('templates/dashboard.html'), login = read('templates/login.html');
 const num = (v, d = 2) => Number(v).toFixed(d).replace('.', ','), tick = () => new Promise(r => setTimeout(r, 0));
 
-function app({ me = {}, credits = null, observer = false, bot = true, calm = true, twofa = false, replies = {}, fx = 5, accountId = '1' } = {}) {
+function app({ me = {}, credits = null, observer = false, bot = true, calm = true, twofa = false, replies = {}, fx = 5, accountId = '1', live = {}, store = {} } = {}) {
     const html = {}, on = {}, els = {}, calls = [], node = (id) => ({ id, dataset: {}, hidden: true, textContent: '', style: {}, append() {}, replaceChildren() {}, addEventListener() {}, setAttribute() {}, scrollIntoView() {}, focus() {}, querySelector: () => node(''), click() { calls.push('click ' + id); } });
     const byId = (id) => els[id] = els[id] || node(id);
     byId('app-head').dataset = { name: 'Marina Alves', user: 'marina' }; byId('app-acct-n').textContent = 'Conta 1'; els['push-btn'] = els['push-state'] = null;
     const location = { hash: '', replace(h) { this.hash = h; }, reload() {} }, scr = {};
     const document = { documentElement: { dataset: {} }, body: { dataset: { accountId }, toggleAttribute() {} }, createElement: () => { const n = node(''); n.isPage = true; return n; }, getElementById: byId, activeElement: null,
         querySelector: (q) => { const p = (q.match(/^\.app-scr\[data-page="(\w+)"\]$/) || [])[1]; return p ? (scr[p] = scr[p] || Object.assign(node(p), { page: p })) : node(q); }, addEventListener: (k, f) => { (on[k] = on[k] || []).push(f); } };
-    const APP = { draw: (el, h) => { html[el.page] = h; }, art: (n) => `/kepi-${n}.webp`, calm: () => calm, openSheet() {}, closeSheet() {} };
+    const APP = { draw: (el, h) => { html[el.page] = h; }, art: (n) => `/kepi-${n}.webp`, calm: () => calm, openSheet(o) { html.sheet = o.html; }, closeSheet() {} };
     const fetch = async (url) => { calls.push('GET ' + url); const [status, body] = url === '/api/me' ? [200, { pix_fee_brl: 2, ...me }] : replies[url.split('?')[0]] || [500, {}]; return { ok: status < 400, status, json: async () => body }; };
-    const window = { orbeApp: APP, addEventListener() {}, scrollTo() {} };
-    vm.runInNewContext(src, { window, document, location, fetch, history: { state: null }, MutationObserver: class { observe() {} }, FormData: class { constructor(f) { return Object.entries(f.values); } }, setTimeout: () => 0, clearTimeout() {}, navigator: {}, Object, Promise });
-    const notes = read('static/js/main.js'), M = { state: { live: { credits, summary: { running: true } } }, observer, twofa, esc: (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), isNum: (v) => v != null && !isNaN(v), accountHasBot: () => bot, fmt: { num, money: (v) => '$' + num(v), dateTime: (v) => v, time: () => '10:11' },
-        creditPct: () => 20, creditNote: new Function('fmt', notes.match(/function creditNote\(c, observer\) \{[\s\S]*?\n {4}\}/)[0] + '; return creditNote;')({ money: (v) => '$' + num(v) }), pixNote: () => null, inBrl: () => false, fxRate: () => fx, fmtBrl: (v) => 'R$ ' + num(v), brlIn: (s) => parseFloat(String(s).replace(',', '.')), reqRefresh() {}, MIN_TOPUP_BRL: 50, MAX_TOPUP_BRL: 5000, QUICK_BRL: [50, 100],
-        buyConfirm: async (v, net) => { calls.push(`confirma ${v} ${num(net)}`); return true; }, apiPost: async (url, b) => { calls.push('POST ' + url); const [st, r] = replies[url]; if (st >= 400) throw new Error(r.error); return r; } };
+    const window = { orbeApp: APP, renderAssistantMarkdown: (t) => t, addEventListener() {}, scrollTo() {} };
+    vm.runInNewContext(src, { window, document, location, fetch, history: { state: null }, MutationObserver: class { observe() {} }, FormData: class { constructor(f) { return Object.entries(f.values); } }, setTimeout: () => 0, clearTimeout() {}, navigator: {}, localStorage: { getItem: (k) => k in store ? store[k] : null, setItem: (k, v) => { store[k] = v; } }, Object, Promise });
+    const notes = read('static/js/main.js'), M = { state: { live: { credits, summary: { running: true }, ...live } }, observer, twofa, esc: (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), isNum: (v) => v != null && !isNaN(v), accountHasBot: () => bot, fmt: { num, money: (v) => '$' + num(v), dateTime: (v) => v, time: () => '10:11' },
+        creditPct: () => 20, creditNote: new Function('fmt', notes.match(/function creditNote\(c, observer\) \{[\s\S]*?\n {4}\}/)[0] + '; return creditNote;')({ money: (v) => '$' + num(v) }), pixNote: () => null, inBrl: () => false, fxRate: () => fx, fmtBrl: (v) => 'R$ ' + num(v), brlIn: (s) => parseFloat(String(s).replace(',', '.')), reqRefresh() {}, askCode: async () => '', acctId: () => accountId, selectAccount() {}, coinBase: (c) => c, MIN_TOPUP_BRL: 50, MAX_TOPUP_BRL: 5000, QUICK_BRL: [50, 100],
+        buyConfirm: async (v, net) => { calls.push(`confirma ${v} ${num(net)}`); return true; }, apiPost: async (url, b) => { calls.push('POST ' + url); if (b) calls.push([url, b]); const [st, r] = replies[url]; if (st >= 400) throw new Error(r.error); return r; } };
     APP.flow.start(M);
     const click = async (f, data = {}) => { const b = { dataset: { f, ...data } }; for (const h of on.click) h({ target: { closest: () => b } }); await tick(); await tick(); await tick(); };
-    return { html, calls, location, click, flow: APP.flow, go: async (p) => { APP.flow.page(p); await tick(); await tick(); await tick(); return html[p]; }, submit: async (name, values) => { for (const h of on.submit) h({ preventDefault() {}, target: { closest: () => ({ dataset: { form: name }, values }) } }); await tick(); await tick(); await tick(); } };
+    return { html, calls, location, store, click, flow: APP.flow, go: async (p) => { APP.flow.page(p); await tick(); await tick(); await tick(); return html[p]; }, submit: async (name, values) => { for (const h of on.submit) h({ preventDefault() {}, target: { closest: () => ({ dataset: { form: name }, values }) } }); await tick(); await tick(); await tick(); } };
 }
 const C = (o) => ({ balance: 14.6, pct_of_topup: 80, cycles_left: 60, last_topup_usd: 18.15, level: 'ok', notice: null, ledger: [{ kind: 'topup', ref: 'asaas:1', amount: 18.15, ts: 'a' }, { kind: 'consume', ref: 'ia:9', amount: 0.01, ts: 'b' }, { kind: 'consume', ref: 'BTC:1', amount: 0.3, ts: 'c' }], ...o });
 
@@ -58,8 +58,31 @@ const C = (o) => ({ balance: 14.6, pct_of_topup: 80, cycles_left: 60, last_topup
     a = app({ replies: { '/api/me/password': [403, { error: 'senha atual não confere' }] } }); const shape = (x) => x.replace(/<div class="fslot">[\s\S]*?<label/, '<label').match(/<(label|form|h1)\b/g).join(); h = await a.go('senha'); const before = shape(h);
     await a.submit('senha', { current: 'x', new: 'y', again: 'y' }); assert.ok(/senha atual não confere/.test(a.html.senha)); assert.strictEqual(shape(a.html.senha), before); assert.strictEqual((h.match(/class="fslot"/g) || []).length, (a.html.senha.match(/class="fslot"/g) || []).length);
 
+    // primeiros passos: cliente sem conta cai na entrada; a tela de risco não tem Pular e nada passa por cima dela
+    const NEW = { me: { accounts: [], terms: { version: '1.3', date: '08/12/2026', accepted_at: null } }, accountId: '', bot: false, live: { summary: {} } }, OK = { ...NEW.me.terms, accepted_at: 'x' };
+    a = app(NEW); await a.go('overview'); assert.strictEqual(a.location.hash, '#boas'); h = await a.go('boas'); assert.ok(/href="#risco">Pular/.test(h) && /kepi-acenando/.test(h), 'cliente novo vê o Kepi');
+    assert.ok(/href="#risco">Pular/.test(await a.go('opera'))); h = await a.go('risco'); assert.ok(!/Pular/.test(h) && !/kepi/.test(h) && /perder a banca inteira/.test(h));
+    await a.go('passos'); assert.strictEqual(a.location.hash, '#risco', 'passos antes do risco volta para o risco'); await a.go('risco'); await a.click('risk'); assert.strictEqual(a.location.hash, '#paga'); assert.deepStrictEqual(a.store, { 'orbe-risk': '1' });
+    h = await a.go('passos'); assert.ok(/Conectar a Bitget/.test(h) && !/class="done"/.test(h)); await a.go('overview'); assert.strictEqual(a.location.hash, '#passos', 'depois do risco, a volta é na lista');
+    for (const o of [{ ...NEW, observer: true }, { live: { summary: {} } }]) { a = app(o); await a.go('overview'); assert.strictEqual(a.location.hash, '', 'observador e quem já tem conta seguem no painel'); }
+
+    // termos antes da chave; real marcado
+    a = app({ ...NEW, store: { 'orbe-risk': '1' }, replies: { '/api/docs/termos': [200, {}], '/api/me/terms': [200, { terms: OK }], '/api/accounts': [201, { account: { id: 9 } }] } }); await a.go('conecta1'); assert.strictEqual(a.location.hash, '#passos', 'sem aceite não há conexão');
+    await a.go('passos'); await a.click('connect'); assert.strictEqual(a.location.hash, '#termos');
+    await a.click('accept'); h = await a.go('conecta1'); assert.ok(a.calls.some(c => c[0] === '/api/me/terms' && c[1].version === '1.3') && /data-v="prod"/.test(h) && /aria-checked="true" data-f="env" data-v="prod"/.test(h));
+
+    // cada passo é marcado pelo que o servidor diz; pedido de robô sem robô rodando é espera, não pronto
+    const acc = (o) => ({ id: 1, label: 'Conta 1', last_check_ok: true, has_bot: true, ...o }), step = async (o, x = {}) => { const t = app({ me: { accounts: [acc(o)], terms: OK }, replies: { '/api/accounts/1/credits': [200, x.c || C()] }, store: { 'orbe-risk': '1' }, ...x }); const out = await t.go('passos'); return [(out.match(/class="done"/g) || []).length, out, t]; };
+    let [n, o] = await step({}, { live: { summary: { running: false } } }); assert.ok(n === 2 && /Quase lá/.test(o) && /Falar com o suporte/.test(o));
+    [n, o] = await step({}, { live: { summary: { running: true, paused: true }, start_coin: { needed: true, chosen: null } } }); assert.ok(n === 3 && /data-f="coin"/.test(o));
+    [n, o, a] = await step({}, { live: { summary: { running: true, paused: true }, start_coin: { needed: false, chosen: ['ADA'] } } }); assert.ok(n === 4 && /data-f="ask-on"/.test(o)); await a.click('ask-on'); assert.ok(/ADA/.test(a.html.sheet) && !a.calls.includes('POST /api/control/resume'), 'ligar pede confirmação');
+    [n, o] = await step({ last_check_ok: false }, {}); assert.ok(/data-f="rekey"/.test(o) && !/kepi/.test(o), 'chave recusada: sem Kepi');
+    [n, o] = await step({}, { c: C({ balance: 0, level: 'bad' }), calm: false, live: { summary: { running: true, paused: false }, start_coin: { needed: false } } }); assert.ok(n === 4 && /Faltam os créditos/.test(o) && !/ask-on/.test(o) && !/kepi/.test(o));
+    for (const [x, kepi] of [[{}, true], [{ calm: false }, false]]) assert.strictEqual(/kepi-trabalhando/.test(await app({ ...x }).go('pronto')), kepi);
+
     // nada sensível guardado no aparelho nem no endereço; estilo preso ao celular, sem container
-    assert.ok(!/localStorage|sessionStorage|console\./.test(src + read('static/js/login.js')));
+    assert.deepStrictEqual([...(src + read('static/js/login.js')).matchAll(/(?:local|session)Storage\.\w+\('([^']+)'/g)].map(m => m[1]), ['orbe-risk', 'orbe-risk']);   // só "já viu a tela de risco"
+    assert.ok(!/console\./.test(src));
     const flat = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@keyframes[^\n]*/g, '').replace(/@media[^{]*\{/g, '');
     for (const m of flat.matchAll(/(?:^|[{}])\s*([^{}]+?)\s*\{/g)) for (const part of m[1].split(/,(?![^(]*\))/)) assert.ok(/^\s*\[data-app\]/.test(part), 'regra sem [data-app]: ' + m[1]);
     assert.ok(!/container(-type)?\s*:/.test(css));
