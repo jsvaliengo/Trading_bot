@@ -30,7 +30,7 @@ function screen(live, { orbita = true, hasBot = true } = {}) {
         state: { live, hist: null }, ov: { sym: null }, ORBITA: orbita, observer: false, isNum, accountHasBot: () => hasBot,
         fmt: { money, pct: (v, d) => isNum(v) ? v.toFixed(d) + '%' : '—', flat: String, num: (v, d) => v.toFixed(d) },
         money0: (v) => '$' + Math.round(v), esc: String, coinBase: (s) => String(s).replace(/USDT$/, ''), coinColor: () => '', sum: (a) => a.reduce((x, y) => x + y, 0),
-        blockedCoins: () => new Set(), closing: new Set(), watchSyms: () => [], miniSyms: () => [], steady: (_, rows) => rows, APP: null, legsLast: null, ringSel: null, ringHover: null, ringData: null,
+        blockedCoins: () => new Set(), closing: new Set(), watchSyms: () => [], miniSyms: () => [], steady: (_, rows) => rows, APP: null, KEPI: null, legsLast: null, ringSel: null, ringHover: null, ringData: null,
         RING_GAP: 4, RING_CR: 4, RING_RO: 147, RING_RI: 121, RING_COLORS: 5,
         setTile: (id, v, foot) => { els[id].textContent = v; els[id].foot = foot; }, pl: (n, one) => `${n} ${one}`,
     };
