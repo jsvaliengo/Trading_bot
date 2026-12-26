@@ -201,6 +201,7 @@
 [data-app] #app-btc .trend-pop :is(p, small) { font-size:14px; }
 [data-app] #app-cal .pnl-cal .day { min-height:46px; }
 @media (max-width: 400px) { [data-app] .app-hero .v { font-size:33px; } [data-app] .app-hero .v.l { font-size:25px; } [data-app] .app-hero .v.xl { font-size:18px; } [data-app] .app-head { gap:4px; } [data-app] .app-pill { padding:0 12px; } [data-app] .app-robot { gap:9px; } [data-app] .app-robot .btn { min-width:0; } [data-app] #app-kepi:not([hidden]) { width:48px; height:48px; margin:0 0 0 -6px; } }
+@media (max-width: 374px) { [data-app] .app-robot { gap:6px; padding-left:14px; } [data-app] .app-robot .st { gap:6px; font-size:15px; white-space:nowrap; } [data-app] .app-robot .btn { padding:0 10px; } }   /* "Kepi está trabalhando" numa linha só em 360 px */
 /* deitado: abas numa linha só, para sobrar tela */
 @media (orientation: landscape) { [data-app] body .page #ov-chart { height:max(200px, calc(100vh - var(--app-top) - var(--app-tabs-pad) - 210px)); height:max(200px, calc(100dvh - var(--app-top) - var(--app-tabs-pad) - 210px)); } [data-app] .app-tabs a { height:46px; flex-direction:row; gap:8px; } [data-app] .app-tabs .mid { justify-content:center; padding:0; } [data-app] .app-tabs .mid .app-ic { position:static; width:34px; height:34px; margin:0; padding:7px; box-shadow:none; } [data-app] .app-tabs .mid[aria-current] .app-ic { box-shadow:0 0 0 2px var(--bg-card), 0 0 0 4px #f4b440; } }
 @media (prefers-reduced-motion: reduce) { [data-app] .app-sheet-card { animation:none; } }
