@@ -10,6 +10,9 @@
     const btn = $('assistant-btn'), panel = $('assistant'), msgs = $('assistant-messages'), form = $('assistant-form'),
         input = $('assistant-input'), send = $('assistant-send'), quota = $('assistant-quota');
     if (!btn || !panel) return;
+    // Casca de celular (mobile.js): tela cheia. O foco no campo fica por conta do toque: focar sozinho abriria o teclado sobre a conversa.
+    const app = 'app' in document.documentElement.dataset, vv = window.visualViewport, shell = document.querySelector('.shell');
+    const focusInput = () => { if (!app) input.focus(); };
     let billing = null;
     function renderQuota() {
         const b = billing; if (!b) return;
@@ -100,7 +103,7 @@
     scopeTabs.addEventListener('click', (e) => {
         const b = e.target.closest('.chip'); if (!b || b.dataset.scope === scope) return;
         scope = b.dataset.scope; showScope();
-        loadConversation(); loadHistory(); input.focus();
+        loadConversation(); loadHistory(); focusInput();
     });
 
     const SUGGEST = { account: ['Como está minha conta hoje?', 'Quanto já ganhei desde o início?', 'Por que tem posição aberta com prejuízo?'],
@@ -164,14 +167,33 @@
     function newConversation() {
         conversationId = null;
         try { sessionStorage.removeItem(key()); } catch (e) { /* storage bloqueado */ }
-        emptyState(); input.focus();
+        emptyState(); focusInput();
     }
     // Textarea cresce com o texto (até ~6 linhas); volta a 1 linha depois de enviar.
     const autoGrow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 160) + 'px'; };
     input.addEventListener('input', autoGrow);
 
-    btn.addEventListener('click', () => { panel.hidden = !panel.hidden; if (!panel.hidden) { loadHistory(); input.focus(); } });
-    const close = () => { panel.hidden = true; btn.focus(); };
+    // O teclado do iPhone não encolhe a página, só o visualViewport: com ele aberto o painel ocupa a parte visível. Fechado, vale o CSS.
+    function fitKeyboard() {
+        const open = document.documentElement.clientHeight - vv.height * vv.scale > 120;
+        if (open && vv.scale > 1.01) return;   // zoom feito pela pessoa: o painel não persegue os dedos
+        panel.style.cssText = open ? `top:${vv.offsetTop}px;bottom:auto;height:${vv.height}px` : '';
+        if (open !== panel.classList.contains('kb')) { panel.classList.toggle('kb', open); scrollDown(); }
+    }
+    let backY = 0;
+    if (app && vv) { vv.addEventListener('resize', fitKeyboard); vv.addEventListener('scroll', fitKeyboard); }
+
+    btn.addEventListener('click', () => {
+        panel.hidden = !panel.hidden; if (panel.hidden) return;
+        loadHistory(); focusInput();
+        if (app) { backY = window.scrollY; shell.inert = true; panel.tabIndex = -1; panel.focus({ preventScroll: true }); }
+    });
+    const close = () => {
+        panel.hidden = true;
+        if (!app) { btn.focus(); return; }
+        shell.inert = false; window.scrollTo(0, backY);
+        document.querySelector('[data-app-click="assistant-btn"]').focus({ preventScroll: true });
+    };
     $('assistant-close').addEventListener('click', close);
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) close(); });
     $('assistant-new').addEventListener('click', newConversation);
@@ -205,7 +227,7 @@
             fail('Sem resposta do servidor');
         } finally {
             send.disabled = quotaHit;
-            input.disabled = false; input.focus();
+            input.disabled = false; focusInput();
         }
     });
 })();
