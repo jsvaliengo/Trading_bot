@@ -26,12 +26,18 @@ const rotates = (phone, saved) => { let on = true; new Function('PHONE', 'localS
 assert.deepStrictEqual([rotates(true, null), rotates(true, '0'), rotates(true, '1')], [false, false, true]);
 assert.deepStrictEqual([rotates(false, null), rotates(false, '0'), rotates(false, '1')], [true, false, true]);
 
-// WebKit (iPhone): bloco com container-type refeito a cada poll passa por altura 0 e a rolagem salta para outro cartão.
-// Todo container-type novo precisa sair no celular/toque ou ter altura fixa (.mk-chart/#chart-box, os gráficos).
-const FIXED = ['.mk-chart', '#chart-box'], on = new Set(), off = new Set();
-for (const f of fs.readdirSync(path.join(web, 'css'))) {
-    const css = fs.readFileSync(path.join(web, 'css', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    for (const m of css.matchAll(/([^{};]+)\{([^{}]*container-type:\s*([\w-]+)[^{}]*)\}/g)) for (const s of m[1].split(',')) (m[3] === 'normal' ? off : on).add(s.trim());
-}
-assert.deepStrictEqual([...on].filter(s => !off.has(s) && !FIXED.includes(s)), []);
+// WebKit (iPhone e Safari): bloco com container-type refeito a cada poll passa por altura 0 e a rolagem salta para outro
+// cartão. Só os gráficos (.mk-chart/#chart-box, altura fixa) podem ser container; largura de bloco vem das classes .ltN.
+const css = fs.readdirSync(path.join(web, 'css')).map(f => fs.readFileSync(path.join(web, 'css', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')).join('\n');
+const boxes = [...css.matchAll(/([^{};]+)\{[^{}]*container(?:-type)?:/g)].flatMap(m => m[1].split(',').map(s => s.trim()));
+assert.deepStrictEqual(boxes, ['.mk-chart', '#chart-box']);
+// as classes .ltN que o CSS usa são as que o script do dashboard.html liga, pela largura do bloco
+const html = fs.readFileSync(path.join(web, '../templates/dashboard.html'), 'utf8'), sizer = html.match(/<script>(\[\['\.top', [^\n]+)<\/script>/)[1];
+const widths = (w) => { const on = {}; const el = (s) => ({ classList: { toggle: (c, v) => { if (v) (on[s] = on[s] || []).push(c); } } });
+    class RO { constructor(cb) { this.cb = cb; } observe() { this.cb([{ contentRect: { width: w } }]); } }
+    new Function('document', 'window', 'ResizeObserver', sizer)({ querySelector: el }, { ResizeObserver: RO }, RO); return on; };
+assert.deepStrictEqual(widths(1240), {});
+assert.deepStrictEqual(widths(1179.5), { '.top': ['lt1180'], '.orb-hero': ['lt1240'] });
+assert.deepStrictEqual(widths(390), { '.top': ['lt1180', 'lt1100', 'lt1000'], '.orb-hero': ['lt1240'] });
+assert.deepStrictEqual([...new Set(css.match(/\.(?:top|orb-hero):where\(\.lt\d+\)|\.top\.lt\d+/g).map(s => s.match(/lt\d+/)[0]))].sort(), ['lt1000', 'lt1100', 'lt1180', 'lt1240']);
 console.log('phone-still: ok');
