@@ -5,7 +5,7 @@
  */
 (function () {
     'use strict';
-    const root = document.documentElement, $ = (id) => document.getElementById(id), KEY = 'orbe-mobile';
+    const root = document.documentElement, $ = (id) => document.getElementById(id), KEY = 'orbe-mobile', SRC = document.currentScript.src;
     const setVersion = (full) => { try { if (full) localStorage.setItem(KEY, 'full'); else localStorage.removeItem(KEY); } catch (e) { /* storage bloqueado */ } location.reload(); };
     if ('appOff' in root.dataset) { $('app-return').hidden = false; $('app-return').addEventListener('click', () => setVersion(false)); }
     if (!('app' in root.dataset)) return;
@@ -94,9 +94,25 @@
         }
         return `<svg class="app-orb" viewBox="0 0 48 48" fill="none" stroke-width="5" aria-hidden="true">${h}</svg>`;
     }
-    const empty = () => { const l = M.state.live; return `<div class="app-empty"><b>Nenhuma posição aberta</b>${!M.accountHasBot() ? 'Esta conta é só para acompanhamento.' : (l.summary || {}).paused ? 'O robô está pausado e não abre operações novas.'
-        : (l.credits || {}).notice === 'blocked' ? 'Sem créditos, o robô não abre operações novas.' : (l.breaker || {}).active ? 'Em modo defensivo, o robô não abre operações novas.' : l.blocked_all ? 'Todas as moedas estão bloqueadas: o robô não abre operações novas.'
-        : 'Kepi está procurando a próxima entrada. Você não precisa fazer nada.'}</div>`; };
+    // Kepi (nome e imagem) só com a conta em ordem: dado novo, robô ligado ou pausado por escolha, stop com efeito, sem risco alto (inclui
+    // margem apertada) e com créditos. Fora disso o texto é direto ("Robô …") e não há imagem. É a única porta: todo Kepi passa por aqui.
+    function calm() {
+        const l = M.state.live, u = M.state.sum || {}, stop = M.stopOf(l, l.forward_test || {}), at = (t) => t.exit_time ? new Date(t.exit_time).getTime() : 0;
+        const last = ((M.state.hist || {}).recent_trades || []).reduce((a, t) => !a || at(t) > at(a) ? t : a, null);
+        // o servidor chama de "pausa manual" também a pausa do stop de portfólio: quem conta a verdade é o último fechamento (sem histórico ainda, espera)
+        const fell = u.robot === 'paused' && (!M.state.hist || /drawdown|stop/i.test((l.health || {}).paused_reason || '') || /stop de portf/i.test((last || {}).close_reason || ''));
+        return !u.stale && ['on', 'paused', 'defensive'].includes(u.robot) && u.level !== 'bad' && !!stop && !!stop.effective && !(l.credits || {}).exhausted && !fell;
+    }
+    // desenho do momento; em modo defensivo Kepi não está trabalhando, então não há imagem
+    const pose = () => calm() ? { on: 'trabalhando', paused: 'pausado' }[M.state.sum.robot] || '' : '';
+    const art = (name) => { const u = new URL(SRC); u.pathname = u.pathname.replace(/js\/[^/]*$/, `img/kepi-${name}.webp`); return u.href; };   // mantém o ?v= do deploy
+    const big = (name) => name ? `<img class="app-kepi-g" src="${M.esc(art(`${name}-folha`))}" alt="" width="176" height="176" loading="lazy">` : '';
+    const empty = () => {
+        const l = M.state.live, u = M.state.sum || {}, off = !M.accountHasBot() ? 'Esta conta é só para acompanhamento.' : u.stale ? 'Sem dados novos: não dá para saber o que o robô está fazendo agora.' : (l.summary || {}).paused ? 'O robô está pausado e não abre operações novas.'
+            : u.robot === 'stopped' ? 'O robô está parado. Avise o operador.' : (l.credits || {}).notice === 'blocked' ? 'Sem créditos, o robô não abre operações novas.' : (l.breaker || {}).active ? 'Em modo defensivo, o robô não abre operações novas.' : l.blocked_all ? 'Todas as moedas estão bloqueadas: o robô não abre operações novas.' : '';
+        const p = pose(), img = p === 'pausado' ? p : p && !off ? 'esperando' : '';
+        return `<div class="app-empty">${big(img)}<b>Nenhuma posição aberta</b>${off || (p ? 'Kepi está procurando a próxima entrada. Você não precisa fazer nada.' : 'O robô está procurando a próxima entrada.')}</div>`;
+    };
 
     // ───────── Início ─────────
     const LEVEL = { ok: 'Banca dentro do esperado', warn: 'Risco: atenção', bad: 'Risco alto', off: 'Sem dados do risco' };
@@ -113,18 +129,20 @@
             <div class="two"><div><span>Hoje</span><b>${esc(signed(s.daily_pnl))}</b></div><div><span>Desde o início</span><b>${esc(signed(net))}</b></div></div>
             <button type="button" class="hf${no || lv === 'bad' ? ' x' : ''}" data-app-open="health" aria-haspopup="dialog"><span class="t"><b>${esc(title)}</b><small>${esc(why)}</small></span>${chev}</button>`);
     }
-    // O nome Kepi só aparece com a conta em ordem: sem stop, risco alto, parada por queda ou sem dado novo, o texto é direto ("Robô …")
     function robot() {
-        const { fmt, esc, state } = M, l = state.live, s = l.summary || {}, u = state.sum || {}, why = (l.health || {}).paused_reason || '', stop = M.stopOf(l, l.forward_test || {});
-        const plain = u.stale || u.level === 'bad' || (!!stop && !stop.effective) || /drawdown|stop/i.test(why), who = plain ? 'Robô' : 'Kepi está';
+        const { fmt, esc, state } = M, l = state.live, s = l.summary || {}, u = state.sum || {}, why = (l.health || {}).paused_reason || '', plain = !calm(), who = plain ? 'Robô' : 'Kepi está';
         const T = { watch: ['off', 'Só leitura', 'Conta só para acompanhamento', 'Não há robô operando nela.'],
             paused: ['warn', 'Pausado', `${who} pausado`, `${why ? `Motivo: ${why}. ` : ''}Não abre nem reforça posições; as abertas ainda fecham no alvo.`],
             stopped: ['bad', 'Parado', 'Robô parado', 'Avise o operador.'],
             defensive: ['warn', 'Defensivo', `${who} em modo defensivo`, 'Mantém as abertas e não começa rodadas novas.'],
-            on: ['ok', 'Funcionando', plain ? 'Robô funcionando' : 'Kepi está trabalhando', u.lastClose ? `Última operação fechada há ${fmt.ago((Date.now() - u.lastClose) / 1000)}` : 'Nenhuma operação fechada ainda'] };
+            on: ['ok', 'Funcionando', plain ? 'Robô funcionando' : 'Kepi está trabalhando', u.lastClose ? `Último fechamento há ${fmt.ago((Date.now() - u.lastClose) / 1000)}` : 'Nenhuma operação fechada ainda'] };
         const [tone, pill, title, sub] = T[u.robot] || T.watch, k = u.stale ? 'off' : tone;
         $('app-pill').className = `app-pill ${k}`; $('app-pill').querySelector('span').textContent = pill;
         draw($('app-robot-t'), `<b class="st ${k}">${esc(title)}</b><small>${esc(u.stale && u.robot !== 'watch' ? `Última informação recebida. ${sub}` : sub)}</small>`);
+        const p = pose(), face = $('app-kepi'), src = p && art(`${p}-cartao`);
+        if (p && face.src !== src) face.src = src;
+        face.hidden = !p;
+        $('app-kepi-b').hidden = !p; draw($('app-kepi-b'), p ? `${big(p)}<b>${esc(title)}</b>` : '');
         const own = M.accountHasBot() && !M.observer, need = !!(l.start_coin && l.start_coin.needed);
         if (!own) return;   // observador e só leitura: os botões nem existem (start os remove)
         $('app-pause').hidden = !!s.paused; $('app-resume').hidden = !s.paused || need; $('app-resume').disabled = $('ctl-resume').disabled; $('app-start-coin').hidden = !need;
