@@ -106,4 +106,17 @@ assert.ok(!/kepi/i.test(own.long + own.short + drained.long), 'nem na folha de F
 assert.ok(/body:has\(\.modal:not\(\[hidden\]\)\) #app-kepi-b \{ visibility:hidden/.test(css), 'nem atrás da confirmação de Fechar tudo');
 const imgs = fs.readdirSync(path.join(web, 'static/img')).sort();
 assert.deepStrictEqual(imgs, ['acenando-abertura', 'esperando-folha', 'explicando-passos', 'pausado-cartao', 'pausado-folha', 'trabalhando-cartao', 'trabalhando-folha'].map(n => `kepi-${n}.webp`), 'só os WebP usados');
+
+// 5) Cartão de saldo: ganho verde, perda vermelha, zero e sem dado na cor do cartão; tons legíveis no âmbar (4,5:1)
+const cls = new Function('isNum', main.match(/const sgn = [^\n]*/)[0] + main.match(/const cls = [^\n]*/)[0] + '; return cls;')(isNum);
+function hero(daily_pnl, net) {
+    const out = {}, M = { state: { live: { summary: { last_balance: 90, daily_pnl } }, sum: {} }, fmt: new Proxy({}, { get: (_, k) => (v) => isNum(v) ? `${k}:${v}` : '—' }), esc, isNum, cls, stopOf: () => null, stopRoom: () => null, netOf: () => net };
+    const f = new Function('$', 'draw', 'document', 'SRC', block + '; return { set(m) { M = m; }, hero };')((id) => (out[id] = out[id] || {}), (e, h) => { e.html = h; }, {}, '');
+    f.set(M); f.hero(); return [...out['app-hero'].html.matchAll(/<\/span><b class="([^"]*)">([^<]*)<\/b><\/div>/g)].map(m => [m[1].trim(), m[2]]);
+}
+assert.deepStrictEqual(hero(2.15, -14.3), [['pos', 'money:2.15'], ['neg', 'money:-14.3']]);
+assert.deepStrictEqual(hero(0, null), [['', 'money:0'], ['', '—']]);
+const lum = (h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4).reduce((a, c, i) => a + c * [.2126, .7152, .0722][i], 0);
+const amber = css.match(/\.app-hero \{[^}]*background:(#\w{6})/)[1];
+for (const k of ['pos', 'neg']) assert.ok((lum(amber) + .05) / (lum(css.match(new RegExp(`\\.app-hero \\.two \\.${k} \\{ color:(#\\w{6})`))[1]) + .05) >= 4.5, 'contraste de ' + k);
 console.log('mobile-app: ok');
