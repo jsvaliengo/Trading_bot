@@ -31,6 +31,7 @@
 [data-app][data-theme="light"] body { background:var(--bg-app); }
 [data-app] :is(.shell, .main) { padding:0; margin:0; min-width:0; }
 [data-app] .main { min-height:100vh; }
+[data-app] body :is(.wrap, .page, .headline, #app-home) { border:0; background:none; box-shadow:none; }   /* a Mesa desenha painéis e linhas entre os blocos */
 [data-app] .wrap { display:block; max-width:720px; margin:0 auto; padding:8px var(--app-r) calc(54px + var(--app-tabs-pad) + 40px) var(--app-l); }
 [data-app] .page:not([hidden]) { display:flex; flex-direction:column; gap:12px; }
 [data-app] .page > * { margin:0; min-width:0; }
@@ -160,7 +161,7 @@
 [data-app] .app-list .radio { flex:none; width:22px; height:22px; border-radius:50%; border:2px solid var(--text-muted); } [data-app] .app-list [aria-pressed="true"] .radio { border:7px solid var(--accent); }
 
 /* Gráfico: ocupa a altura que sobra entre o cabeçalho e as abas */
-[data-app] #ov-chart { height:max(260px, calc(100vh - var(--app-top) - var(--app-tabs-pad) - 330px)); height:max(260px, calc(100dvh - var(--app-top) - var(--app-tabs-pad) - 330px)); }
+[data-app] body .page #ov-chart { height:max(260px, calc(100vh - var(--app-top) - var(--app-tabs-pad) - 330px)); height:max(260px, calc(100dvh - var(--app-top) - var(--app-tabs-pad) - 330px)); }
 
 /* Mais */
 [data-app] .app-more h2 { margin:0; padding:16px 4px 8px; font:600 15px var(--font-sans); color:var(--text-dim); } [data-app] .app-more h2:first-child { padding-top:0; }
@@ -185,10 +186,15 @@
 [data-app] #app-cal .pnl-cal .day { min-height:46px; }
 @media (max-width: 400px) { [data-app] .app-hero .v { font-size:33px; } [data-app] .app-hero .v.l { font-size:25px; } [data-app] .app-hero .v.xl { font-size:18px; } [data-app] .app-head { gap:4px; } [data-app] .app-pill { padding:0 12px; } [data-app] .app-robot .btn { min-width:0; } }
 /* deitado: abas numa linha só, para sobrar tela */
-@media (orientation: landscape) { [data-app] #ov-chart { height:max(200px, calc(100vh - var(--app-top) - var(--app-tabs-pad) - 210px)); height:max(200px, calc(100dvh - var(--app-top) - var(--app-tabs-pad) - 210px)); } [data-app] .app-tabs a { height:46px; flex-direction:row; gap:8px; } [data-app] .app-tabs .mid { justify-content:center; padding:0; } [data-app] .app-tabs .mid .app-ic { position:static; width:34px; height:34px; margin:0; padding:7px; box-shadow:none; } [data-app] .app-tabs .mid[aria-current] .app-ic { box-shadow:0 0 0 2px var(--bg-card), 0 0 0 4px #f4b440; } }
+@media (orientation: landscape) { [data-app] body .page #ov-chart { height:max(200px, calc(100vh - var(--app-top) - var(--app-tabs-pad) - 210px)); height:max(200px, calc(100dvh - var(--app-top) - var(--app-tabs-pad) - 210px)); } [data-app] .app-tabs a { height:46px; flex-direction:row; gap:8px; } [data-app] .app-tabs .mid { justify-content:center; padding:0; } [data-app] .app-tabs .mid .app-ic { position:static; width:34px; height:34px; margin:0; padding:7px; box-shadow:none; } [data-app] .app-tabs .mid[aria-current] .app-ic { box-shadow:0 0 0 2px var(--bg-card), 0 0 0 4px #f4b440; } }
 @media (prefers-reduced-motion: reduce) { [data-app] .app-sheet-card { animation:none; } }
 [data-app] .info::after { inset:-14px; }
 [data-app] #um-tools, [data-app] #top-tools { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; }
-[data-app] summary { min-height:44px; }
+[data-app] summary { min-height:44px !important; }
 [data-app] :is(.filters, .tfilt) select { -webkit-appearance:none; appearance:none; padding:0 32px 0 12px; border-radius:12px; border:1px solid var(--border-strong); color:var(--text); background:var(--bg-app) linear-gradient(45deg, transparent 50%, var(--text-muted) 50%) right 17px center / 6px 6px no-repeat; }
 [data-app] .orb-hero { display:none; }   /* vazio: o medidor e os KPIs foram para Saldo e risco */
+/* quem usa a Mesa no computador: os cartões reaproveitados ganham aqui o canto e a folga da casca */
+[data-app][data-layout="mesa"] body .page .card:not(.app-legs-note) { border:0; border-radius:20px; padding:16px; }
+[data-app][data-layout="mesa"] body .page details.card > summary { margin:0; padding:0; }
+[data-app][data-layout="mesa"] body #gauge-card:not([hidden]) { flex-direction:column; align-items:center; gap:8px; }
+[data-app] body .page #ov-chart { flex:none; min-height:0; }

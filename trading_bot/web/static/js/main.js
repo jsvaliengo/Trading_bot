@@ -11,7 +11,8 @@
     // renderizadores onde a estrutura muda (anéis das posições, órbita do herói) e dispensa a grade em pilhas da Mesa.
     const ORBITA = document.documentElement.dataset.layout === 'orbita';
     // Casca de celular (mobile.js, que já moveu os cartões): só existe com <html data-app>; null no computador, no tablet e na versão completa
-    const APP = 'app' in document.documentElement.dataset ? window.orbeApp : null;
+    const APP = 'app' in document.documentElement.dataset && window.orbeApp || null;
+    if (!APP) delete document.documentElement.dataset.app;   // mobile.js não chegou (rede, troca de versão): sem isto o CSS esconderia o menu antigo sem pôr outro
 
     // Conta exibida: o seletor do topo (só com >1 conta) define o ?account=N de toda rota de dados.
     // Lembrada em localStorage; sem seletor, o servidor usa a 1ª conta do usuário.

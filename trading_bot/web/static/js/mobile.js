@@ -263,7 +263,7 @@
             closeSheet();
             const tab = TABS.includes(name); $('app-up').hidden = tab;
             if (!tab) $('app-tab-more').setAttribute('aria-current', 'true');
-            this.render();
+            try { this.render(); } catch (err) { console.error('render da casca falhou', err); }   // dado estranho não pode travar a navegação
         },
     };
 })();
