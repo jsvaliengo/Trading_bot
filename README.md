@@ -139,18 +139,17 @@ OPENAI_API_KEY=
 ```
 TRADING_BOT_DASHBOARD_ENABLED=true
 TRADING_BOT_DASHBOARD_PORT=5050
-TRADING_BOT_DASHBOARD_USERNAME= / _PASSWORD=     # credenciais da tela de login (e do Basic Auth em /api/*)
+TRADING_BOT_DASHBOARD_USERNAME= / _PASSWORD=     # credenciais da tela de login
 TRADING_BOT_DASHBOARD_SECRET_KEY=                # assina o cookie de sessão; vazio = aleatória a cada boot (sessões caem no restart)
 TRADING_BOT_DASHBOARD_SESSION_DAYS=30            # validade do "manter conectado"
 TRADING_BOT_DASHBOARD_HTTPS=false                # true atrás de TLS (Caddy): cookie Secure
 TRADING_BOT_DASHBOARD_TRUST_PROXY=false          # true atrás de proxy: rate limit do login usa X-Forwarded-For
 ```
 
-Acesso: `GET /` sem sessão redireciona para `/login` (tela própria, no lugar do popup de
-Basic Auth do navegador). O login cria um cookie assinado (HttpOnly, SameSite=Lax); "Sair" no
-topo encerra a sessão. Rotas `/api/*` continuam aceitando Basic Auth para scripts/curl
-(`curl -u user:senha http://127.0.0.1:5050/api/live`); sem sessão nem Basic respondem 401 JSON.
-Login tem rate limit de 5 falhas / 15 min por IP. Na VM, gere uma chave fixa com
+Acesso: `GET /` sem sessão redireciona para `/login`. O login cria um cookie assinado
+(HttpOnly, SameSite=Lax) ligado a um registro no servidor; "Sair" encerra esse registro e trocar
+a senha encerra as outras sessões do usuário. Rotas `/api/*` usam a mesma sessão; sem ela respondem
+401 JSON. Login tem rate limit de 5 falhas / 15 min por IP e por usuário. Na VM, gere uma chave fixa com
 `python -c "import secrets;print(secrets.token_hex(32))"` em `TRADING_BOT_DASHBOARD_SECRET_KEY`
 para a sessão sobreviver a deploys.
 
@@ -179,13 +178,13 @@ Em produção o bot roda sob um wrapper de auto-restart (`scripts/run_bot_loop.s
 
 ## 📈 Dashboard web
 
-Painel de observação e controle em tempo real (Flask + SocketIO), **opt-in** e protegido por HTTP Basic Auth (`127.0.0.1:5050`).
+Painel de observação e controle em tempo real (Flask + SocketIO), **opt-in** e protegido por login (`127.0.0.1:5050`).
 
 - **Overview single-screen:** equity, posições abertas (com barra visual `SL ─ entrada ─ preço ─ TP`), trades recentes (com régua de MFE), win/loss, P&L por moeda, **distribuição de MFE**, drawdown e regime.
 - **Controles:** Pausar / Retomar / Fechar tudo (com panic guard).
 - Tempo real via SocketIO, com fallback para polling em `/api/snapshot`.
 
-> ⚠️ Hoje bind em localhost + basic auth. **Antes de expor remotamente**, configure TLS + proxy reverso (e idealmente 2FA).
+> ⚠️ Hoje bind em localhost + login. **Antes de expor remotamente**, configure TLS + proxy reverso (e idealmente 2FA).
 
 ---
 

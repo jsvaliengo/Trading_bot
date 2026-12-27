@@ -108,7 +108,7 @@ class DashboardServer:
                 from . import income_ledger
                 income_ledger.start_daemon(self._app)   # guarda extrato da corretora + PTAX (base do relatório do IR)
             self._started = True
-            logger.info(f"📊 Dashboard ativo em http://{host}:{port}/ (auth Basic obrigatória)")
+            logger.info(f"📊 Dashboard ativo em http://{host}:{port}/ (login obrigatório)")
             return True
 
     def stop(self) -> None:
@@ -126,7 +126,8 @@ class DashboardServer:
         if not self._started or self._socketio is None:
             return
         try:
-            self._socketio.emit(event, payload)
+            from .app import broadcast
+            broadcast(self._app, self._socketio, event, payload)
         except Exception:
             # Falha de WebSocket não pode derrubar o trading.
             logger.exception(f"📊 Falha ao emitir {event} no SocketIO")
