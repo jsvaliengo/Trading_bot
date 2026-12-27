@@ -10,8 +10,8 @@ const src = ['renderCtlSeg', 'renderStartCoin'].map(f => main.match(new RegExp(`
 function render(layout, s, { brk = {}, sc = null, observer = false } = {}) {
     const els = {}, opened = [];
     const $ = (id) => els[id] || (els[id] = { cls: new Set(), classList: { toggle(c, on) { on ? els[id].cls.add(c) : els[id].cls.delete(c); } } });
-    const f = new Function('$', 'ORBITA', 'observer', 'accountId', 'openStartCoin', `let startCoinShown = null;${src}return { renderCtlSeg, renderStartCoin };`)(
-        $, layout === 'orbita', observer, () => 9, (first) => opened.push(first));
+    const f = new Function('$', 'ORBITA', 'observer', 'accountId', 'openStartCoin', 'APP', `let startCoinShown = null;${src}return { renderCtlSeg, renderStartCoin };`)(
+        $, layout === 'orbita', observer, () => 9, (first) => opened.push(first), {});
     const poll = () => { f.renderCtlSeg(s, !!s.running && !s.paused, brk); f.renderStartCoin(sc); };
     poll(); poll();
     const now = ['ctl-resume', 'ctl-pause'].filter(id => els[id].cls.has('now'));

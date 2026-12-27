@@ -68,6 +68,7 @@ def _screen_starts(screen_log: Path):
 def test_no_worker_enabled_starts_only_account_1(fake_env, tmp_path):
     env, screen_log = fake_env
     (tmp_path / "runtime" / "accounts" / "2").mkdir(parents=True)  # dir sem marcador
+    _write_exec(tmp_path / "bin" / "screen", f'[[ "$1" == "-ls" ]] && printf "\\t42.bot-acc2\\t(Detached)\\n"\nprintf "%s\\n" "$*" >> "{screen_log}"\n')
     res = _run_update_server(env)
     assert res.returncode == 0, res.stdout + res.stderr
 
@@ -76,7 +77,7 @@ def test_no_worker_enabled_starts_only_account_1(fake_env, tmp_path):
     assert starts[0].startswith("-dmS bot bash -lc ")
     assert "BOT_MODULE='trading_bot.core.bot'" in starts[0]
     assert "BOT_ARGS" not in starts[0]
-    assert "-S bot-acc2 -X quit" in screen_log.read_text()  # parado, não relançado
+    assert "-S 42.bot-acc2 -X quit" in screen_log.read_text()  # parado (pelo id exato), não relançado
     assert "Conta 2 sem worker.enabled" in res.stdout
 
 

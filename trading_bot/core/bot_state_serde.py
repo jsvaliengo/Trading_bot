@@ -22,6 +22,7 @@ from .trade_store import trading_day
 
 # Marcador do update_server.sh (epoch em segundos) no RUNTIME_DIR da conta: "este stop é um deploy".
 DEPLOY_RESUME_MARKER = "deploy_resume.lock"
+STANDBY_READY_FILE = "standby.ready"   # pid do processo novo do deploy esperando o lock de motor
 DEPLOY_RESUME_MAX_AGE_S = 15 * 60
 _CLOCK_SKEW_S = 60
 

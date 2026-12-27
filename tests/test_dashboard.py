@@ -230,6 +230,11 @@ def _post(client, path, body):
     return client.post(path, json=body, headers={"X-CSRF-Token": _csrf(client)})
 
 
+def _accept_terms(client):
+    """Cliente aceita os termos vigentes: exigido antes de conectar a própria conta (test_terms.py)."""
+    assert _post(client, "/api/me/terms", {"version": client.get("/api/me").get_json()["terms"]["version"]}).status_code == 200
+
+
 def test_platform_migration_adds_role_and_active_and_user_1_is_admin(tmp_path):
     """Banco da fase 1 (sem role/active) ganha as colunas no boot; usuário 1 vira admin; login recusa inativo."""
     import sqlite3
@@ -2536,7 +2541,7 @@ def test_summary_block_uses_the_real_stop_and_the_risk_panel_levels(tmp_path):
     assert "const VIEW_KEY = 'tradingbot-view:' + (document.body.dataset.userId || '0');" in js
     assert "let viewPref = document.body.dataset.role === 'admin' ? 'full' : 'simple';" in js
     assert "if (name === 'overview') setView(target ? 'full' : viewPref, false);" in js
-    assert 'body[data-view="simple"] .page[data-page="overview"] > :not(#sum-card):not(#report-card):not(.ov-grid),' in css
+    assert 'body[data-view="simple"] .page[data-page="overview"] > :not(#sum-card):not(#report-card):not(#start-card):not(.ov-grid),' in css
     # Simples mantém os botões essenciais do Controle rápido (o mesmo card, sem duplicar): some o resto da grade, os parâmetros
     # e o modo defensivo (vira selo quando ativo); observador e conta sem robô seguem sem controles
     hide = css.split('.ov-grid > :not(.ov-strip)')[1].split("{ display:none !important; }")[0]
@@ -2916,6 +2921,7 @@ def test_account_environment_api_probe_and_handle_use_account_environment(monkey
     store.create_user("maria", "senha-forte")
     maria = app.test_client()
     _login(maria, user="maria", pw="senha-forte")
+    _accept_terms(maria)
     assert _post(maria, "/api/accounts", {"label": "x", "environment": "staging", **_FAKE_NEW}).status_code == 400
     r = _post(maria, "/api/accounts", {"label": "Bitget real", "environment": "prod", **_FAKE_NEW})
     aid = r.get_json()["account"]["id"]
@@ -3273,6 +3279,7 @@ def test_new_account_profile_follows_equity_until_user_picks(monkeypatch):
     uid = app.config["PLATFORM"].create_user("maria", "senha-forte")
     maria = app.test_client()
     _login(maria, user="maria", pw="senha-forte")
+    _accept_terms(maria)
     acc = _post(maria, "/api/accounts", {"label": "nova", "user_id": uid, **_FAKE_NEW}).get_json()["account"]
     aid = acc["id"]
     assert acc["strategy_profile"] == "moderate" and acc["strategy_profile_auto"] is True and acc["last_check_ok"] is True
@@ -3867,6 +3874,7 @@ def test_worker_marker_lifecycle_admin_route_and_worker_state(monkeypatch, tmp_p
     _login(admin)
     _login(maria, user="maria", pw="senha-forte")
     monkeypatch.setattr(acc_mod, "probe", lambda *a, **k: {"ok": False, "error": "apikey inválida"})
+    _accept_terms(maria)
     aid = _post(maria, "/api/accounts", {"label": "nova", **_FAKE_NEW}).get_json()["account"]["id"]
     marker = tmp_path / "rt" / "accounts" / str(aid) / "worker.enabled"
     assert not marker.exists()
