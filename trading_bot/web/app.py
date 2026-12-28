@@ -28,6 +28,7 @@ from .auth import login_required
 from .data import (_deploy_info, collect_forward_test, collect_history, collect_live, collect_martingale, collect_positions,
                    collect_snapshot, collect_summary, income_since, income_totals)
 from .platform import LAYOUTS, PlatformStore
+from . import api_usage
 
 logger = logging.getLogger(__name__)
 
@@ -352,7 +353,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         row["max_level"] = max((int(leg["level"]) for leg in legs if leg.get("quantity") or leg.get("qty")), default=None)
         return row
 
-    clients_cache = {"at": float("-inf"), "rows": [], "updated_at": None}
+    clients_cache = {"at": float("-inf"), "rows": [], "running": set(), "updated_at": None}
 
     @app.route("/api/admin/clients")
     @auth.admin_required
@@ -363,10 +364,10 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             running, cap = worker_supervisor.running_workers(), worker_supervisor.max_workers()
             rows = [{**client_row(a), "worker_state": worker_supervisor.worker_state(a, running, cap - len(running), app.config["BOTS"])}
                     for a in visible_accounts(auth.current_user())]
-            clients_cache.update(at=time.monotonic(), rows=rows, workers={"running": len(running), "max": cap},
+            clients_cache.update(at=time.monotonic(), rows=rows, running=running, workers={"running": len(running), "max": cap},
                                  updated_at=datetime.now(timezone.utc).isoformat())
         return jsonify({"ok": True, "clients": clients_cache["rows"], "workers": clients_cache["workers"],
-                        "updated_at": clients_cache["updated_at"]})
+                        "bitget": api_usage.overview(clients_cache["running"]), "updated_at": clients_cache["updated_at"]})
 
     @app.route("/api/admin/credits")
     @auth.admin_required
