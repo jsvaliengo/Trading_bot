@@ -24,7 +24,7 @@
         el('app-head').append($('profile'));
         const cal = $('pnl-cal'); el('app-cal').append($('pnl-cal-sub').closest('.card-head'), cal.previousElementSibling, cal);
         page('pnl').prepend(el('app-cal'));
-        main.prepend(el('app-head')); main.append(el('app-tabs')); document.body.append(el('app-sheet'));
+        main.prepend(el('app-head'), el('app-hero')); main.append(el('app-tabs')); document.body.append(el('app-sheet'));
         page('overview').prepend(el('app-home'));
         wrap.append(...t.querySelectorAll('.page'));
         for (const [name, keys] of Object.entries(MOVES)) {
@@ -255,7 +255,8 @@
             if (M.observer) document.querySelector('#app-more [href="#creditos"]').closest('li').remove();
             bindSheet();
             $('app-acct').addEventListener('click', () => openSheet({ kind: 'accounts' }));
-            $('app-home').addEventListener('click', (e) => { const x = e.target.closest('[data-app-open], [data-app-coin]'); if (x) openSheet(x.dataset.appCoin ? { kind: 'coin', sym: x.dataset.appCoin } : { kind: x.dataset.appOpen }); });
+            $('app-hero').addEventListener('click', (e) => { const x = e.target.closest('[data-app-open]'); if (x) openSheet({ kind: x.dataset.appOpen }); });
+            $('app-home').addEventListener('click', (e) => { const x = e.target.closest('[data-app-coin]'); if (x) openSheet({ kind: 'coin', sym: x.dataset.appCoin }); });
             $('app-pos').addEventListener('click', (e) => { const x = e.target.closest('[data-app-coin]'); if (x) openSheet({ kind: 'coin', sym: x.dataset.appCoin }); });
             if (own) $('app-start-coin').addEventListener('click', () => $('ctl-start-coin').click());
             $('app-more').addEventListener('click', (e) => {
@@ -266,6 +267,8 @@
             $('fx-toggle').addEventListener('click', () => this.render());
         },
         render() {
+            // barra do sistema (Android, Safari): a cor do topo da página, âmbar só no Início
+            document.querySelector('meta[name="theme-color"]').content = document.body.dataset.pageNow === 'overview' ? '#f4b440' : getComputedStyle(root).getPropertyValue('--bg-app').trim();
             if (this.flow) this.flow.render();
             const l = M && M.state.live; if (!l) return;
             KEPI.remember(calm());
