@@ -770,11 +770,13 @@ class TradeStore:
 
     def pnl_by_symbol(self) -> List[Dict[str, Any]]:
         """P&L líquido acumulado por símbolo (trades fechados), do maior |valor|
-        pro menor. Base da viz "P&L por moeda" do dashboard."""
+        pro menor, com quantos fecharam no lucro (`wins`). Base da viz "P&L por moeda" e do
+        "Sua moeda" do Resumo de agora no dashboard."""
         try:
             with self._lock:
                 rows = self._conn.execute(
-                    "SELECT symbol, COALESCE(SUM(pnl_net),0) AS net, COUNT(*) AS trades "
+                    "SELECT symbol, COALESCE(SUM(pnl_net),0) AS net, COUNT(*) AS trades, "
+                    "COALESCE(SUM(CASE WHEN pnl_net > 0 THEN 1 ELSE 0 END),0) AS wins "
                     "FROM trades WHERE status='closed' GROUP BY symbol"
                 ).fetchall()
         except Exception:
@@ -785,6 +787,7 @@ class TradeStore:
                 "symbol": r["symbol"],
                 "net": round(float(r["net"] or 0.0), 4),
                 "trades": int(r["trades"] or 0),
+                "wins": int(r["wins"] or 0),
             }
             for r in rows
         ]

@@ -187,31 +187,83 @@
     <!-- largura do topo e do herói em classes .ltN (regras no style.css e orbita.css); aqui, e não no main.js, para valer já na 1ª pintura -->
     <script>[['.top', 1180, 1100, 1000], ['.orb-hero', 1240]].forEach(([s, ...ns]) => { const el = document.querySelector(s); if (el && window.ResizeObserver) new ResizeObserver(([e]) => ns.forEach(n => el.classList.toggle('lt' + n, e.contentRect.width < n))).observe(el); });</script>
 
-    <div class="page" data-page="overview">
-    {% if not accounts and user.role != 'admin' %}<!-- Cliente sem conta conectada: os primeiros passos no lugar do painel, que não tem o que mostrar (kepi.js). No celular a tela é a do mobile-flow.js -->
-    <section class="card start" id="start-card" aria-labelledby="start-h"><img id="start-kepi" alt="" width="260" height="260" hidden><div id="start-body"></div></section>{% endif %}
-        <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>
-    <!-- Resumo em linguagem simples, logo abaixo dos cards de saldo: o robô está funcionando, qual o risco agora (semáforo
-         = o pior item do painel de risco, sempre com o número e o limite ao lado), quanto sobra se o limite for atingido e
-         se há algo a fazer. O seletor Simples | Completo esconde ou mostra o resto do Dashboard (preferência por usuário;
-         cliente começa no Simples, admin no Completo). Preenchido pelo main.js (renderSummary). -->
+    <!-- Resumo de agora, em destaque logo abaixo do saldo (só no Início, antes do cartão do robô): a manchete diz numa frase se
+         está tudo em ordem (robô, risco e a semana) e os quadros respondem o que quem só quer acompanhar pergunta: qual o risco
+         agora (semáforo = o pior item do painel de risco, sempre com o número e o limite ao lado, e quanto sobra se o limite for
+         atingido), quanto a sua moeda já deu ou tirou e com quantas operações no lucro, qual a melhor moeda agora pelo ranking
+         da estratégia e como foram os últimos 7 dias; embaixo, só quando há, o que fazer. O seletor Simples | Completo esconde ou
+         mostra o resto do Dashboard (preferência por usuário; cliente começa no Simples, admin no Completo). Preenchido pelo
+         main.js (renderSummary; os quadros de moeda e semana em sumFacts + renderSumFacts). -->
     <section class="card sum" id="sum-card" aria-labelledby="sum-h">
-        <header class="card-head"><h2 id="sum-h">Resumo de agora{{ info("O essencial em linguagem simples: se o robô está funcionando, qual é o risco agora e se você precisa fazer alguma coisa. O risco mostrado é sempre o pior item do painel Risco da conta. Simples mostra este resumo e os botões principais do robô; Completo mostra o painel inteiro.") }}</h2>
+        <header class="card-head"><h2 id="sum-h">Resumo de agora{{ info("O essencial em linguagem simples: se está tudo em ordem, o risco agora (o pior item do painel Risco da conta), quanto as suas moedas já deram ou tiraram, a melhor moeda pelo ranking da estratégia, os últimos 7 dias e se há algo a fazer. Simples mostra só o resumo e o robô; Completo, o painel inteiro.") }}</h2>
             <div class="chips sum-view" role="group" aria-label="Quanto do painel mostrar">
-                <button class="chip" type="button" data-view-set="simple" aria-pressed="false" title="Só o essencial: saldo, robô, risco e o que fazer">Simples</button>
+                <button class="chip" type="button" data-view-set="simple" aria-pressed="false" title="Só o essencial: saldo, resumo, robô e o que fazer">Simples</button>
                 <button class="chip" type="button" data-view-set="full" aria-pressed="false" title="O resumo e o painel inteiro: risco detalhado, gráficos e posições">Completo</button>
             </div>
         </header>
         {% if layout != 'orbita' %}<img class="kepi-now" id="kepi-now" alt="" width="124" height="124" hidden>{% endif %}
         <p class="sum-robot" id="sum-robot"><i class="sum-dot" aria-hidden="true"></i><span id="sum-robot-t">—</span></p>
-        <div class="sum-risk" id="sum-risk" role="status" aria-live="polite">
-            <span class="sum-level" id="sum-level"><i class="sum-ic" id="sum-ic" aria-hidden="true">?</i><span id="sum-level-t">Risco: —</span></span>
-            <div class="sum-lines" id="sum-lines"></div>
-            <p class="sum-worst" id="sum-worst" hidden></p>
+        <p class="sum-verdict" id="sum-verdict"><b class="sum-verdict-t" id="sum-verdict-t">—</b> <span class="sum-verdict-d" id="sum-verdict-d"></span></p>
+        <div class="sum-facts" id="sum-facts">
+            <div class="sum-fact sum-risk" id="sum-risk" role="status" aria-live="polite">
+                <h3 class="sum-fact-h">Risco agora</h3>
+                <p class="sum-fact-v sum-level" id="sum-level"><span id="sum-level-t">—</span></p>
+                <div class="sum-fact-d" id="sum-lines"></div>
+            </div>
+            <article class="sum-fact" id="sum-coin" aria-labelledby="sum-coin-h" hidden><h3 class="sum-fact-h" id="sum-coin-h">Sua moeda</h3><p class="sum-fact-v" id="sum-coin-v"></p><div class="sum-fact-d" id="sum-coin-d"></div></article>
+            <article class="sum-fact" id="sum-best" aria-labelledby="sum-best-h" hidden><h3 class="sum-fact-h" id="sum-best-h">Melhor moeda agora</h3><p class="sum-fact-v" id="sum-best-v"></p><div class="sum-fact-d" id="sum-best-d"></div></article>
+            <article class="sum-fact" id="sum-week" aria-labelledby="sum-week-h" hidden><h3 class="sum-fact-h" id="sum-week-h">Últimos 7 dias</h3><p class="sum-fact-v" id="sum-week-v"></p><div class="sum-fact-d" id="sum-week-d"></div></article>
         </div>
-        <div class="sum-act" id="sum-act"></div>
-        <button class="sum-more" id="sum-more" type="button" data-view-set="full" hidden>Ver painel completo ↓</button>
+        <div class="sum-act" id="sum-act" hidden></div>
     </section>
+
+    <!-- Robô em destaque, logo abaixo do saldo e do Resumo de agora (só no Início, em conta com robô): o saldo segue sendo a primeira coisa da
+         página e o robô vem em seguida, antes das posições. Um cartão só: em cima o status, com o estado real na cor do estado
+         (funcionando, pausado, defensivo, parado, sem crédito, sem moeda inicial, sem atualização), o que ele faz agora e
+         moedas/posições/última operação; embaixo o Controle rápido (#ctl-card; o observador vê só os parâmetros). Preenchido pelo
+         main.js (botStatus + renderBotStatus no renderSummary; renderCtlSeg e renderCtl). -->
+    <section class="bot-st" id="bot-st" aria-labelledby="bot-st-h" hidden><div class="bot-st-in">
+        <span class="bot-st-ic" aria-hidden="true"><i data-i="dot"></i><svg data-i="pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg><svg data-i="shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"/></svg><svg data-i="stop" viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg><svg data-i="alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 6v8M12 18h.01"/></svg></span>
+        <div class="bot-st-tx">
+            <h2 class="bot-st-h" id="bot-st-h">Status do robô{{ info("O que o robô está fazendo agora. Funcionando: abre rodadas novas sozinho. Pausado: não abre operações novas, mas segue cuidando das posições abertas. Modo defensivo: sem rodadas novas; as escadas abertas seguem.") }}</h2>
+            <p class="bot-st-t" id="bot-st-t" role="status" aria-live="polite">—</p>
+            <p class="bot-st-d" id="bot-st-d"></p>
+        </div>
+        <dl class="bot-st-kv">
+            <div><dt>Moedas</dt><dd id="bot-st-coins">—</dd></div>
+            <div><dt>Posições abertas</dt><dd id="bot-st-pos">—</dd></div>
+            <div><dt>Última operação</dt><dd id="bot-st-last">—</dd></div>
+        </dl>
+        <button class="btn pill-btn bot-st-act" id="bot-st-act" type="button" hidden>Comprar créditos</button>
+    </div>
+        <!-- Controle rápido: pausar/retomar, modo defensivo, ciclos novos, parâmetros da faixa (só leitura), moeda inicial e
+             Fechar tudo (os data-action de sempre, com confirmação). As moedas ficam nos fatos do status, logo acima. -->
+        <section class="bot-ctl" id="ctl-card" aria-labelledby="ctl-h" hidden>
+            <header class="card-head"><h2 id="ctl-h">Controle rápido{{ info("Comandos do robô. Pausar: ele não abre operações novas, mas as posições abertas continuam. Retomar: volta a operar. Modo defensivo: mantém as posições e não começa rodadas novas. Fechar tudo encerra todas as posições pelo preço de mercado.") }}</h2></header>
+            <div class="seg" role="group" aria-label="Entradas">
+                <button class="seg-b" id="ctl-pause" data-action="pause" type="button">Pausar</button>
+                <button class="seg-b" id="ctl-resume" data-action="resume" type="button">Retomar</button>
+                <button class="seg-b defensive" id="ctl-defensive" data-action="defensive" type="button" title="Freio de mercado: sem rodadas novas; escadas abertas seguem">{{ 'Defensivo' if layout == 'orbita' else 'Modo defensivo' }}</button>
+            </div>
+            <span class="badge warn" id="ctl-def-tag" hidden>Modo defensivo ativo</span>
+            <dl class="ctl-kv">
+                <div title="Ligado quando o robô não está pausado e há crédito; sem botão: depende do crédito e da pausa"><dt>Novos ciclos</dt><dd id="ctl-cycles">—</dd></div>
+                <div><dt>Alavancagem</dt><dd id="ctl-lev">—</dd></div>
+                <div><dt>1ª ordem</dt><dd id="ctl-first">—</dd></div>
+                <div><dt>Stop</dt><dd id="ctl-stop">—</dd></div>
+                <div><dt>Faixa</dt><dd id="ctl-band">—</dd></div>
+            </dl>
+            <div class="ctl-acts">
+                <button class="btn btn-quiet btn-xs ctl-start-coin" id="ctl-start-coin" type="button" hidden title="Escolher outra moeda para o robô começar (com o robô pausado)">Trocar moeda inicial</button>
+                <button class="btn pill-btn ctl-close" id="ctl-close" data-action="close_all" type="button" title="Fechar todas as posições a mercado (pede confirmação)">Fechar tudo</button>
+            </div>
+        </section>
+    </section>
+
+    <div class="page" data-page="overview">
+    {% if not accounts and user.role != 'admin' %}<!-- Cliente sem conta conectada: os primeiros passos no lugar do painel, que não tem o que mostrar (kepi.js). No celular a tela é a do mobile-flow.js -->
+    <section class="card start" id="start-card" aria-labelledby="start-h"><img id="start-kepi" alt="" width="260" height="260" hidden><div id="start-body"></div></section>{% endif %}
+        <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>
     <!-- Painel de risco, logo abaixo dos cards de saldo: queda atual contra o limite, margem em uso e distância até a
          liquidação da CONTA: numa estratégia alavancada com várias entradas é o que o usuário mais precisa ver. O
          stop de portfólio entra como 4º item quando há martingale neste processo. As barras enchem conforme o risco
@@ -253,28 +305,8 @@
     <!-- Grade da visão geral (12 colunas; no celular empilha na mesma ordem). Cada card lê /api/live, /api/history,
          credits e /api/market/*; as seções detalhadas (escadas, resumo, performance) vêm depois da grade. -->
     <div class="ov-grid">
-        <!-- 1. O que se age: faixa com controle rápido e folga até o stop (lado a lado), depois as posições abertas na largura toda -->
+        <!-- 1. O que se age: a folga até o stop (o Controle rápido mora no cartão do robô, abaixo do saldo), depois as posições abertas na largura toda -->
         <div class="c12 ov-col ov-strip">
-        <!-- 4b. Controle rápido: pausar/retomar, ciclos novos, parâmetros da faixa (só leitura) e Fechar tudo (ações existentes) -->
-        <section class="card c4" id="ctl-card" aria-labelledby="ctl-h" hidden>
-            <header class="card-head"><h2 id="ctl-h">Controle rápido{{ info("Comandos do robô. Pausar: ele não abre operações novas, mas as posições abertas continuam. Retomar: volta a operar. Modo defensivo: mantém as posições e não começa rodadas novas. Fechar tudo encerra todas as posições pelo preço de mercado.") }}</h2></header>
-            <div class="seg" role="group" aria-label="Entradas">
-                <button class="seg-b" id="ctl-pause" data-action="pause" type="button">Pausar</button>
-                <button class="seg-b" id="ctl-resume" data-action="resume" type="button">Retomar</button>
-                <button class="seg-b defensive" id="ctl-defensive" data-action="defensive" type="button" title="Freio de mercado: sem rodadas novas; escadas abertas seguem">{{ 'Defensivo' if layout == 'orbita' else 'Modo defensivo' }}</button>
-            </div>
-            <span class="badge warn" id="ctl-def-tag" hidden>Modo defensivo ativo</span>
-            <dl class="ctl-kv">
-                <div title="Ligado quando o robô não está pausado e há crédito; sem botão: depende do crédito e da pausa"><dt>Novos ciclos</dt><dd id="ctl-cycles">—</dd></div>
-                <div><dt>Alavancagem</dt><dd id="ctl-lev">—</dd></div>
-                <div><dt>Par</dt><dd id="ctl-pair">—</dd></div>
-                <div><dt>1ª ordem</dt><dd id="ctl-first">—</dd></div>
-                <div><dt>Stop</dt><dd id="ctl-stop">—</dd></div>
-                <div><dt>Faixa</dt><dd id="ctl-band">—</dd></div>
-            </dl>
-            <button class="btn btn-quiet btn-xs ctl-start-coin" id="ctl-start-coin" type="button" hidden title="Escolher outra moeda para o robô começar (com o robô pausado)">Trocar moeda inicial</button>
-            <button class="btn pill-btn ctl-close" id="ctl-close" data-action="close_all" type="button" title="Fechar todas as posições a mercado (pede confirmação)">Fechar tudo</button>
-        </section>
             <!-- 5b. Saúde da banca: folga até o stop de portfólio (gauge) + drawdown; na Órbita vira o anel do herói -->
             {% if layout != 'orbita' %}{{ gauge_card() }}{% endif %}
         </div>

@@ -16,7 +16,7 @@ body:has(.modal:not([hidden]), [data-close="yes"]) :is(.kepi-now, .kepi-empty im
 /* Mesa simples: à direita do Resumo; a Mesa completa não tem Kepi (kepi.js) */
 #sum-card .kepi-now { right:22px; bottom:14px; width:124px; height:124px; }
 [data-layout="mesa"]:not([data-app]) #sum-card { position:relative; }
-[data-layout="mesa"]:not([data-app]) body[data-view="simple"] #sum-card > :is(.sum-risk, .sum-robot, .sum-act) { margin-right:150px; }
+[data-layout="mesa"]:not([data-app]) body[data-view="simple"] #sum-card > :is(.sum-verdict, .sum-facts, .sum-robot, .sum-act) { margin-right:150px; }
 
 /* nenhuma posição aberta */
 [data-layout="mesa"] .kepi-empty { padding:10px var(--panel-pad); } .kepi-empty { font-size:14px; color:var(--text-dim); } .kepi-empty b { display:block; margin-bottom:4px; font-size:16px; font-weight:600; color:var(--text); }
@@ -35,7 +35,7 @@ html:not([data-app]) .login-kepi img { display:block; width:auto; height:min(240
 @media (max-width: 600px), (max-height: 640px) { html[data-kepi]:not([data-app]) .login-kepi { display:none !important; } }
 
 /* primeiros passos (cliente ainda sem conta): sem conta não há saldo, estado nem créditos a mostrar */
-html:not([data-app]) .no-acct :is(.orb-hero, .kpis-top, #ctx-chip, #ro-tag, .top-acct, .side-id .env, #buy-credits-btn, .page[data-page="overview"] > :not(#start-card)) { display:none !important; }
+html:not([data-app]) .no-acct :is(.orb-hero, .kpis-top, #ctx-chip, #ro-tag, .top-acct, .side-id .env, #buy-credits-btn, #sum-card, #bot-st, .page[data-page="overview"] > :not(#start-card)) { display:none !important; }   /* Resumo e robô ficam fora da .page */
 html:not([data-app]) .no-acct .top-tools { margin-left:auto; }
 #start-card { display:grid; grid-template-columns:260px minmax(0,1fr); gap:36px; align-items:center; padding:32px 40px; }
 #start-kepi { object-fit:contain; } #start-kepi[hidden] { display:block !important; visibility:hidden; }

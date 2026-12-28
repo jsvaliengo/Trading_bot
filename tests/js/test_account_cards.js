@@ -10,7 +10,7 @@ const main = fs.readFileSync(path.join(web, 'static/js/main.js'), 'utf8');
 const html = fs.readFileSync(path.join(web, 'templates/dashboard.html'), 'utf8');
 const fn = (n) => main.match(new RegExp(`    function ${n}\\([\\s\\S]+?\\n    }\\n`))[0];
 const konst = (n) => main.match(new RegExp(`    const ${n} = [^\\n]+\\n`))[0];
-const src = ['renderLive', 'renderMartingale', 'renderRing', 'renderOverview', 'renderOvSyms', 'renderCtl', 'renderGauge', 'orbitGauge', 'stopSay', 'renderSummary'].map(fn).join('')
+const src = ['renderLive', 'renderMartingale', 'renderRing', 'renderOverview', 'renderOvSyms', 'renderCtl', 'renderGauge', 'orbitGauge', 'stopSay', 'renderSummary', 'botStatus', 'renderBotStatus'].map(fn).join('')
     + ['mgOf', 'activePairs', 'ovChartSyms', 'SUM_LEVELS', 'stopOf', 'stopLimit', 'orbPt', 'orbFrac', 'orbLevel', 'ORB_LABEL'].map(konst).join('')
     + (main.includes('const stopRoom = ') ? konst('stopRoom') : '') + 'const ORB_C = 170, ORB_R = 150;';
 const isNum = (v) => typeof v === 'number' && isFinite(v);
@@ -22,7 +22,7 @@ function screen(live, { orbita = true, hasBot = true } = {}) {
     const els = {};
     for (const [tag, id] of html.matchAll(/<[a-z][^>]*\sid="([\w-]+)"[^>]*>/g)) {
         els[id] = { id, hidden: /\shidden[\s>]/.test(tag), mg: /class="[^"]*\bmg-only\b/.test(tag), textContent: '', innerHTML: '', className: { baseVal: '' }, style: { setProperty() {} },
-            options: [], classList: { toggle() {} }, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, appendChild() {}, querySelectorAll: () => [] };
+            options: [], classList: { toggle() {} }, dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, appendChild() {}, querySelectorAll: () => [] };
     }
     const money = (v) => isNum(v) ? '$' + v.toFixed(2) : '—';
     const known = {
@@ -47,7 +47,7 @@ const ok25 = { effective: true, rule: 'pct', peak_usd: 110, limit_usd: 27.5, flo
 const none = { effective: false, rule: 'usd', peak_usd: 110, limit_usd: 300, floor_usd: null, limit_pct: null, room_usd: null };
 const live = (extra) => ({ summary: { last_balance: 100, running: true, paused: false }, positions: [{ symbol: 'ADAUSDT', side: 'LONG' }],
     forward_test: { drawdown_pct: 9.09 }, sheet: { rows: [['1', 90]], current: 0 }, stop: ok25, breaker: {}, martingale: null, ladder: null, ...extra });
-const cards = ['gauge-v', 'gauge-l', 'gauge-legend', 'st-stop', 'ctl-lev', 'ctl-first', 'ctl-stop', 'ctl-band', 'ctl-pair', 'ring-list'];
+const cards = ['gauge-v', 'gauge-l', 'gauge-legend', 'st-stop', 'ctl-lev', 'ctl-first', 'ctl-stop', 'ctl-band', 'bot-st-coins', 'ring-list'];   // moedas: nos fatos do cartão do robô
 
 for (const orbita of [true, false]) {
     for (const stop of [ok25, none, null]) {

@@ -241,6 +241,8 @@
     // --top-h é a altura do topo fixo (scroll-margin-top dos cards).
     if (window.ResizeObserver) new ResizeObserver(([e]) => document.documentElement.style.setProperty('--top-h', e.target.offsetHeight + 'px')).observe(document.querySelector('.top'));
     if (window.ResizeObserver) new ResizeObserver(([e]) => e.target.classList.toggle('lt860', e.contentRect.width < 860)).observe($('legs-card'));   // colunas do "Detalhado" (shell.css)
+    if (window.ResizeObserver) new ResizeObserver(([e]) => [1180, 1000, 760, 560].forEach(n => e.target.classList.toggle('lt' + n, e.contentRect.width < n))).observe($('bot-st'));   // cartão do robô e Controle (shell/mesa/orbita.css)
+    if (window.ResizeObserver) new ResizeObserver(([e]) => [1120, 520].forEach(n => e.target.classList.toggle('lt' + n, e.contentRect.width < n))).observe($('sum-facts'));   // blocos do Resumo de agora (shell.css)
 
     // ───────── Topo + status ─────────
     // Créditos pré-pagos (conta com worker e credit_pct > 0): verde ok, amarelo baixo, vermelho esgotado (ciclos novos não abrem)
@@ -543,11 +545,11 @@
         if (s.paused) {
             const why = (h && h.paused_reason) || 'Motivo não registrado';
             banner.textContent = `Bot pausado: ${why}. Posições abertas seguem monitoradas; nenhuma entrada nova.`;
-            banner.className = 'banner' + (/drawdown/.test(why) ? ' bad' : '');
+            banner.className = 'banner bot-dup' + (/drawdown/.test(why) ? ' bad' : '');   // bot-dup: no Início o Status do robô já diz isso (CSS esconde)
             banner.hidden = false;
         } else if (!s.running) {
             banner.textContent = 'Loop principal parado. O dashboard responde, mas o bot não está ciclando.';
-            banner.className = 'banner bad'; banner.hidden = false;
+            banner.className = 'banner bad bot-dup'; banner.hidden = false;
         } else if (e && e.last_bar_processed_at && Date.now() - new Date(e.last_bar_processed_at).getTime() > BAR_MS + 45 * 60e3) {
             banner.textContent = `A última barra processada foi às ${fmt.dateTime(e.last_bar_processed_at)}: o motor deveria ter processado uma barra nova. Verifique o log.`;
             banner.className = 'banner bad'; banner.hidden = false;
@@ -1928,19 +1930,22 @@
     }
     // snapshot novo: as linhas do modal e da aba Mercado acompanham
     function chartSync() { if (cg) chartLevels(cg, cg.sym); if (mk.g) chartLevels(mk.g, mk.sym); if (ov.g) chartLevels(ov.g, ov.sym); }
+    // tira o gráfico da caixa (timer e instância): ao fechar e antes de abrir outro par no mesmo modal
+    function dropChart() {
+        if (cg) { clearInterval(cg.timer); cg.api.remove(); cg = null; }
+        $('chart-box').textContent = '';
+    }
     function openChart(sym) {
-        closeChart(true);
+        dropChart();
         $('chart-title').textContent = sym;
         lastFocus = document.activeElement; chart.hidden = false; $('chart-close').focus();
         if (!window.LightweightCharts) { $('chart-box').textContent = 'Biblioteca do gráfico não carregou.'; return; }
         cg = buildChart($('chart-box')); cg.sym = sym; cg.timer = setInterval(chartLoad, 5000);
         chartLoad();
     }
-    function closeChart(keepOpen) {
-        if (cg) { clearInterval(cg.timer); cg.api.remove(); cg = null; $('chart-box').textContent = ''; }
-        if (keepOpen) return;
-        chart.hidden = true; if (lastFocus) lastFocus.focus();
-    }
+    // sem parâmetro de propósito: é ouvinte de clique direto, e o evento chegava como `keepOpen` (o X esvaziava o gráfico e
+    // deixava o modal aberto; no celular o voltar, que clica no X, também não fechava)
+    function closeChart() { dropChart(); chart.hidden = true; if (lastFocus) lastFocus.focus(); }
     document.addEventListener('click', (e) => { const b = e.target.closest('[data-chart]'); if (b) openChart(b.dataset.chart); });
     $('chart-close').addEventListener('click', closeChart);
     chart.addEventListener('click', (e) => { if (e.target === chart) closeChart(); });
@@ -2085,6 +2090,105 @@
     let liveAt = 0;
     const STALE_MS = Math.max(60e3, 6 * pollInterval);
     const SUM_LEVELS = [['ok', 'Dentro do esperado', '✓'], ['warn', 'atenção', '!'], ['bad', 'alto', '!']];
+    // Status do robô em destaque (#bot-st, logo abaixo do saldo): a mesma ordem do Resumo (pausado > parado > defensivo), mais a
+    // moeda inicial e o crédito, que também travam rodadas novas. k = cor, i = ícone, t = estado em letra grande, d = o que
+    // ele faz agora; buy = mostra "Comprar créditos" (nunca para observador). Pausar/Retomar/defensivo e a moeda inicial são
+    // os botões do Controle rápido, no mesmo cartão. Pausa pelo limite de queda (drawdown) fica vermelha, como o aviso de cima.
+    function botStatus(s, { h, brk, sc, credits, stale, staleSec, npos, mine }) {
+        const seguem = npos === 1 ? 'a posição aberta segue monitorada' : npos ? `as ${npos} posições abertas seguem monitoradas` : '';
+        const noCredit = !!credits && credits.level !== 'exempt' && (!!credits.exhausted || credits.balance <= 0);
+        const st = stale ? { k: 'off', i: 'dot', t: 'Sem atualização', d: `Sem dados novos há ${fmt.ago(staleSec)}: o robô pode ter mudado de estado. Verifique a conexão e recarregue a página.` }
+            : s.paused && sc && sc.needed ? { k: 'warn', i: 'pause', t: 'Aguardando a moeda inicial', d: 'O robô está pausado e não opera nenhuma moeda até você escolher. Depois é só retomar.' }
+            : s.paused ? { k: /drawdown/.test((h && h.paused_reason) || '') ? 'bad' : 'warn', i: 'pause', t: 'Pausado', d: `Não abre operações novas${seguem ? '; ' + seguem : ''}.${h && h.paused_reason ? ` Motivo: ${h.paused_reason}.` : ''}` }
+            : !s.running ? { k: 'bad', i: 'stop', t: 'Parado', d: 'O robô não está ciclando: não abre operações nem acompanha as posições. Avise o operador.' }
+            : brk && brk.active ? { k: 'warn', i: 'shield', t: 'Modo defensivo',
+                d: (brk.manual ? 'Ligado por você' : `Freio automático${brk.reason ? ` (${brk.reason})` : ''}${brk.until ? ` até ${fmt.time(brk.until)}` : ''}`) + `: sem rodadas novas${npos ? '; as escadas abertas seguem com entradas, alvo e stop' : ''}.` }
+            : noCredit ? { k: 'bad', i: 'alert', t: 'Sem créditos', d: `Não abre rodadas novas até você recarregar${seguem ? '; ' + seguem : ''}.`, buy: true }
+            : { k: 'ok', i: 'dot', t: 'Funcionando', d: `Abre rodadas novas sozinho${npos ? ` e acompanha ${npos === 1 ? 'a posição aberta' : `as ${npos} posições abertas`}` : ''}.` };
+        if (!mine) st.buy = false;
+        return st;
+    }
+    function renderBotStatus(st, lastClose, pairs, npos) {
+        const box = $('bot-st'); box.hidden = !st; if (!st) return;
+        box.className = ['bot-st', st.k, ...String(box.className).split(' ').filter(c => /^lt\d+$/.test(c))].join(' '); box.dataset.i = st.i;   // as .ltN da largura (ResizeObserver) ficam
+        const set = (id, v) => { const el = $(id); if (el.textContent !== v) el.textContent = v; };   // aria-live: só fala quando o estado muda
+        set('bot-st-t', st.t); set('bot-st-d', st.d);
+        set('bot-st-coins', pairs.join(', ') || '—'); box.dataset.coins = pairs.length > 3 ? 'many' : 'few';   // muitas: a lista quebra em linhas
+        set('bot-st-pos', String(npos));
+        set('bot-st-last', lastClose ? `há ${fmt.ago((Date.now() - lastClose) / 1000)}` : '—');
+        $('bot-st-act').hidden = !st.buy;
+    }
+    // Quadros do Resumo de agora, sem DOM (tests/js/test_summary_facts.js). `l` = /api/live, `hist` = /api/history (null até
+    // chegar). Cada quadro: h (título), v (valor, HTML), sub (uma linha curta) e rows ([rótulo, valor HTML]), ou null quando não
+    // há o que dizer. Rótulo e número em vez de frase: quem só quer ver bate o olho na coluna da direita.
+    //  · coin: as moedas em operação com o que já fecharam desde o início (pnl_by_symbol: líquido, operações e quantas no
+    //    lucro), o que está em aberto agora (pernas da escada; sem escada, as posições) e quanto isso é do capital inicial;
+    //  · best: a 1ª do ranking da estratégia (o mesmo "Melhores agora" da página Estratégia, sem as vermelhas da planilha e as
+    //    bloqueadas pela pessoa) e onde estão as moedas da conta;
+    //  · week: os últimos 7 dias do histórico por dia (dia UTC, como o "Resultado de hoje").
+    const SUM_COLOR = { green: ['verde', 'verdes'], yellow: ['amarela', 'amarelas'], red: ['vermelha', 'vermelhas'] };
+    function sumFacts(l, hist, now = Date.now()) {
+        const money = (v) => `<span class="${cls(v)}">${esc(fmt.money(v, { signed: true }))}</span>`, coin = (sym) => `<b>${esc(coinBase(sym))}</b>`;
+        const since = (v) => (v > 0 ? 'lucro' : v < 0 ? 'prejuízo' : 'zero a zero') + ' desde o início', s = l.summary || {};
+        const out = { coin: null, best: null, week: null };
+        // 1. as moedas da conta (uma: "Sua moeda"; várias: "Suas moedas")
+        const syms = activePairs(l), by = {}, open = {};
+        ((hist && hist.pnl_by_symbol) || []).forEach(r => { by[r.symbol] = r; });
+        const legs = (mgOf(l).legs || []).filter(x => isNum(x.quantity) && x.quantity > 0 && isNum(x.unrealized_pnl_usd));
+        (legs.length ? legs : (l.positions || []).filter(p => isNum(p.unrealized_pnl_usd))).forEach(x => { open[x.symbol] = (open[x.symbol] || 0) + x.unrealized_pnl_usd; });
+        const openRow = syms.some(x => x in open) ? ['Em aberto agora', money(sum(syms.map(x => open[x] || 0)))] : null;
+        const cap = isNum(s.initial_capital) && s.initial_capital > 0 ? s.initial_capital : null;
+        const capRow = (v) => cap && v ? ['Sobre o capital inicial', `<span class="${cls(v)}">${esc(fmt.pct(v / cap * 100, 2))}</span>`] : null;
+        const none = hist ? 'nenhuma operação fechada ainda' : '';
+        if (syms.length === 1) {
+            const sym = syms[0], r = by[sym], done = !!(r && r.trades);
+            out.coin = { h: 'Sua moeda', v: coin(sym) + (done ? ' ' + money(r.net) : ''), sub: done ? since(r.net) : none,
+                rows: [done && (isNum(r.wins) ? ['Operações com lucro', `${r.wins} de ${r.trades}`] : ['Operações fechadas', String(r.trades)]), openRow, done && capRow(r.net)] };
+        } else if (syms.length > 1) {
+            const done = syms.map(x => by[x]).filter(r => r && r.trades).sort((a, b) => b.net - a.net), total = sum(done.map(r => r.net));
+            const top = done[0], low = done.length > 1 ? done[done.length - 1] : null;
+            out.coin = { h: `Suas moedas (${syms.length})`, v: done.length ? money(total) : '<span>—</span>', sub: done.length ? since(total) : none,
+                rows: [done.length > 1 && ['Moedas no lucro', `${done.filter(r => r.net > 0).length} de ${done.length}`],
+                    top && ['Mais rendeu', `${coin(top.symbol)} ${money(top.net)}`], low && low.net < top.net && ['Menos rendeu', `${coin(low.symbol)} ${money(low.net)}`],
+                    openRow, done.length && capRow(total)] };
+        }
+        // 2. melhor moeda agora, pelo ranking da estratégia (o mesmo score: pouca oscilação, sem tendência forte e com volume)
+        const sh = l.sheet || {}, scores = sh.scores || {}, blk = l.blocked_all ? { has: () => true } : new Set(l.blocked_coins || []);
+        const ranked = (sh.ranking || []).filter(r => !r.sheet_red && isNum(r.score) && !blk.has(coinBase(r.symbol))).sort((a, b) => a.rank - b.rank);
+        if (ranked.length) {
+            const top = ranked[0], sc = scores[top.symbol] || {}, color = SUM_COLOR[sc.color], place = (sym) => ranked.findIndex(r => r.symbol === sym) + 1;
+            const why = sc.color === 'green' ? 'Oscila pouco, sem tendência forte e com volume.' : (sc.reasons || []).length ? `Com ressalvas: ${esc(sc.reasons.join('; '))}.` : '';
+            const count = {};
+            syms.forEach(x => { const c = (scores[x] || {}).color; if (SUM_COLOR[c]) count[c] = (count[c] || 0) + 1; });
+            const reds = syms.filter(x => x !== top.symbol && (scores[x] || {}).color === 'red');
+            const mine = syms.length !== 1 ? null : syms[0] === top.symbol ? 'é esta' : place(syms[0]) ? `${coin(syms[0])} em ${place(syms[0])}º` : `${coin(syms[0])} fora do ranking`;
+            out.best = { h: 'Melhor moeda agora', v: coin(top.symbol) + (color ? ` <span class="sum-tag ${esc(sc.color)}">${color[0]}</span>` : ''),
+                sub: why + (syms.length > 1 && syms.includes(top.symbol) ? ' O robô já opera nela.' : ''),
+                rows: [['No ranking', `1º${ranked.length > 1 ? `, à frente de ${coin(ranked[1].symbol)}` : ''}`], mine && ['Sua moeda', mine],
+                    syms.length > 1 && ['Suas moedas', Object.keys(SUM_COLOR).filter(c => count[c]).map(c => `${count[c]} ${SUM_COLOR[c][count[c] === 1 ? 0 : 1]}`).join(', ') || 'sem score ainda'],
+                    reds.length && ['A estratégia evita', reds.map(coin).join(', ')]] };
+        }
+        // 3. últimos 7 dias (hoje e os 6 anteriores)
+        if (hist) {
+            const from = new Date(now - 6 * 864e5).toISOString().slice(0, 10), days = (hist.daily_history || []).filter(d => d.day >= from && d.trades > 0);
+            const dm = (d) => `${d.day.slice(8, 10)}/${d.day.slice(5, 7)}`, byNet = [...days].sort((a, b) => b.net - a.net);
+            const net = sum(days.map(d => d.net)), trades = sum(days.map(d => d.trades)), wins = sum(days.map(d => d.wins || 0)), worst = byNet[byNet.length - 1];
+            out.week = days.length
+                ? { h: 'Últimos 7 dias', v: money(net), net, trades, sub: `${pl(trades, 'operação fechada', 'operações fechadas')}, ${wins} com lucro`,
+                    rows: [['Melhor dia', `${dm(byNet[0])} ${money(byNet[0].net)}`], worst.net < 0 && worst !== byNet[0] && ['Pior dia', `${dm(worst)} ${money(worst.net)}`]] }
+                : { h: 'Últimos 7 dias', v: '<span>—</span>', net: 0, trades: 0, sub: 'nenhuma operação fechada', rows: [] };
+        }
+        for (const f of Object.values(out)) if (f) f.rows = f.rows.filter(Boolean);
+        return out;
+    }
+    const sumRows = (rows) => rows.length ? `<dl class="sum-kv">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : '';
+    function renderSumFacts(f) {
+        for (const k of ['coin', 'best', 'week']) {
+            const box = $('sum-' + k), x = f[k]; box.hidden = !x; if (!x) continue;
+            $(`sum-${k}-h`).textContent = x.h; $(`sum-${k}-v`).innerHTML = x.v;
+            $(`sum-${k}-d`).innerHTML = (x.sub ? `<p class="sum-sub">${x.sub}</p>` : '') + sumRows(x.rows);
+        }
+    }
     function renderSummary() {
         const l = state.live; if (!l || !$('sum-card')) return;
         const s = l.summary || {}, ft = l.forward_test || {}, pos = l.positions || [], stop = stopOf(l, ft), say = stopSay(l), c = l.credits, h = l.health || {};
@@ -2104,26 +2208,40 @@
             $('orb-robot-p').className = 'orb-robot ' + (stale ? 'off' : robot[0]); $('orb-robot').textContent = robot[1].split(/[:·.]/)[0].trim();
             $('orb-last').textContent = lastClose ? `fechou uma operação há ${fmt.ago((Date.now() - lastClose) / 1000)}` : '';
         }
-        // 2. risco: uma frase por item visível do painel de risco, com o nível da barra dele
-        const lv = (id) => ({ hot: 2, warn: 1 }[riskLv[id]] || 0), items = [];
+        renderBotStatus(hasBot ? botStatus(s, { h, brk: l.breaker, sc: l.start_coin, credits: c, stale, staleSec: (Date.now() - liveAt) / 1000, npos: pos.length, mine: !observer }) : null,
+            lastClose, activePairs().map(coinBase), pos.length);
+        // 2. risco: uma frase por item visível do painel de risco, com o nível da barra dele (a casca de celular e o Kepi usam as
+        // frases; a do stop vem do stopSay e leva a marca 'stop'); no quadro, o mesmo item vira rótulo e número, na cor do nível quando pede atenção
+        const lv = (id) => ({ hot: 2, warn: 1 }[riskLv[id]] || 0), items = [], rows = [];
+        const dd = ft.drawdown_pct, tone = (n, v) => `<span class="${['', 'warn', 'bad'][n]}">${esc(v)}</span>`;
         if (say.kind === 'off') items.push([2, `${say.head}. ${say.how}`, 'stop']);
         else if (say.kind === 'fell') items.push([stop && !stop.effective ? 2 : 1, `${say.head}. ${say.act}`, 'stop']);
-        else if (stop || isNum(ft.drawdown_pct)) items.push([lv('rk-dd-m'), `${say.head}.`, 'stop']);
-        if (!$('tile-liq').hidden && s.liquidation) items.push([lv('rk-liq-m'),
-            `O saldo pode cair ${fmt.pct(s.liquidation.cushion_pct, 1, false)} antes de a corretora fechar tudo à força (liquidação); abaixo de 15% é crítico.`]);
-        if (pos.length) items.push([lv('rk-margin-m'), `${$('rk-margin').textContent} do saldo está preso como garantia das posições; acima de 70% é crítico.`]);
+        else if (stop || isNum(dd)) items.push([lv('rk-dd-m'), `${say.head}.`, 'stop']);
+        if (say.kind !== 'off' && isNum(dd)) {
+            rows.push(['Queda desde o maior saldo', tone(lv('rk-dd-m'), dd < 0.05 ? 'nenhuma' : fmt.pct(dd, 1, false))]);
+            if (stop) rows.push(['Queda que dispara o stop', esc(stopLimit(stop))]);
+        }
+        if (!$('tile-liq').hidden && s.liquidation) {
+            items.push([lv('rk-liq-m'), `O saldo pode cair ${fmt.pct(s.liquidation.cushion_pct, 1, false)} antes de a corretora fechar tudo à força (liquidação); abaixo de 15% é crítico.`]);
+            rows.push(['Folga até a liquidação', tone(lv('rk-liq-m'), fmt.pct(s.liquidation.cushion_pct, 1, false))]);
+        }
+        if (pos.length) {
+            items.push([lv('rk-margin-m'), `${$('rk-margin').textContent} do saldo está preso como garantia das posições; acima de 70% é crítico.`]);
+            rows.push(['Margem em uso', tone(lv('rk-margin-m'), $('rk-margin').textContent)]);
+        }
         items.sort((a, b) => b[0] - a[0]);   // estável: no empate vale a ordem acima (queda, liquidação, margem)
         const worst = items.length ? items[0][0] : 0;
         const level = stale ? ['off', 'Sem atualização', '?'] : !stop && !worst ? ['off', '—', '?'] : SUM_LEVELS[worst];   // sem dado do stop não há verde
-        $('sum-risk').className = 'sum-risk ' + level[0]; $('sum-ic').textContent = level[2]; $('sum-level-t').textContent = 'Risco: ' + level[1];
+        $('sum-risk').className = 'sum-fact sum-risk ' + level[0]; $('sum-level-t').textContent = level[1][0].toUpperCase() + level[1].slice(1);   // o quadro já se chama "Risco agora"
         const lines = stale ? [`Sem dados novos há ${fmt.ago((Date.now() - liveAt) / 1000)}: os números desta tela podem estar desatualizados.`]
             : !items.length ? ['Nenhuma posição aberta agora.']
             : (worst ? items.filter(i => i[0] > 0) : items.slice(0, 1)).map(i => i[1]);
-        $('sum-lines').innerHTML = lines.map(t => `<p>${esc(t)}</p>`).join('');
-        // 3. em que saldo o robô para e o que acontece lá (em qualquer cor)
-        const w = $('sum-worst');
-        const floorTxt = say.kind === 'off' ? '' : say.kind === 'fell' ? say.how : [say.at && say.at + '.', say.act].filter(Boolean).join(' ');
-        w.hidden = stale || !floorTxt; w.textContent = floorTxt;
+        // 3. em que saldo o robô para e o que acontece lá (em qualquer cor; os textos são os do stopSay)
+        if (!stale && say.kind === 'ok') rows.push(['Falta para o stop', esc(fmt.money(stop.room_usd))], ['Stop (saldo em que o robô para)', esc('≈ ' + fmt.money(stop.floor_usd))]);
+        const riskSub = stale || say.kind === 'off' || say.kind === 'fell' || !items.length ? lines[0]
+            : say.kind === 'hit' ? `${say.head}. ${say.act}`
+            : say.kind === 'ok' ? (l.stop ? 'No stop, o robô fecha todas as posições.' : 'No stop, o robô pausa e não abre operações novas.') : '';
+        $('sum-lines').innerHTML = (riskSub ? `<p class="sum-sub">${esc(riskSub)}</p>` : '') + (stale ? '' : sumRows(rows));
         // 4. preciso fazer alguma coisa?
         const acts = [];
         if (stale) acts.push('Verifique sua conexão com a internet e recarregue a página.');
@@ -2136,9 +2254,23 @@
         if (hasBot && s.paused) acts.push(`O robô está pausado: ${esc(h.paused_reason || 'Motivo não registrado')}. Ele só volta a abrir operações quando for retomado.`);
         else if (hasBot && !s.running) acts.push('O robô está parado. Avise o operador.');
         if (!stale && worst === 2) acts.push('Risco alto: acompanhe de perto e veja os detalhes no painel completo.');
-        $('sum-act').className = 'sum-act' + (acts.length ? ' todo' : '');
-        $('sum-act').innerHTML = acts.length ? acts.map(a => `<p>${a}</p>`).join('') : '<p>Nada a fazer agora.</p>';
-        state.sum = { stale, robot: robot[2], level: level[0], lines, others: stale ? [] : items.filter(i => i[0] > 0 && !i[2]).map(i => i[1]), lastClose };   // a casca de celular mostra o mesmo semáforo
+        $('sum-act').hidden = !acts.length; $('sum-act').innerHTML = acts.map(a => `<p>${a}</p>`).join('');   // nada a fazer: a manchete já diz
+        // 5. quadros (sua moeda, melhor moeda agora, últimos 7 dias) e a manchete: uma frase com o robô, o risco e a semana
+        const facts = sumFacts(l, state.hist); renderSumFacts(facts);
+        const verdict = stale ? ['off', 'Sem atualização', 'Os números abaixo podem estar desatualizados.']
+            : !hasBot ? ['off', 'Só acompanhamento', 'Esta conta não tem robô operando: aqui você acompanha saldo, posições e resultados.']
+            : !s.running ? ['bad', 'Robô parado'] : worst === 2 ? ['bad', 'Risco alto'] : s.paused ? ['warn', 'Robô pausado']
+            : acts.length ? ['warn', 'Precisa da sua atenção'] : worst === 1 ? ['warn', 'Atenção ao risco'] : level[0] === 'off' ? ['off', 'Robô funcionando'] : ['ok', 'Tudo em ordem'];
+        if (verdict.length < 3) {
+            const wk = facts.week, said = [s.paused ? 'o robô está pausado' : !s.running ? 'o robô está parado' : brk ? 'o robô está em modo defensivo' : 'o robô está trabalhando',
+                { ok: 'o risco está dentro do esperado', warn: 'o risco pede atenção', bad: 'o risco está alto' }[level[0]],
+                wk && wk.trades ? `nos últimos 7 dias o resultado foi ${fmt.money(wk.net, { signed: true })}` : ''].filter(Boolean);
+            const txt = said.length > 1 ? said.slice(0, -1).join(', ') + ' e ' + said[said.length - 1] : said[0];
+            verdict.push(txt[0].toUpperCase() + txt.slice(1) + '.');
+        }
+        $('sum-card').dataset.st = verdict[0];   // cor do estado no cartão (--st no CSS)
+        $('sum-verdict').className = 'sum-verdict ' + verdict[0]; $('sum-verdict-t').textContent = verdict[1]; $('sum-verdict-d').textContent = verdict[2];
+        state.sum = { stale, robot: robot[2], level: level[0], lines, others: stale ? [] : items.filter(i => i[0] > 0 && !i[2]).map(i => i[1]), lastClose, verdict: verdict.slice(1) };   // a casca de celular mostra o mesmo semáforo
         if (APP) APP.render(); else if (KEPI) KEPI.web(KEPI.ctx(kepiM), $('sum-robot-t').textContent);
     }
     setInterval(() => { try { renderSummary(); } catch (err) { console.error('render do resumo falhou', err); } }, 15e3);   // "sem atualização" aparece mesmo sem chegar dado
@@ -2153,7 +2285,6 @@
     function setView(v, save) {
         const was = document.body.dataset.view; document.body.dataset.view = v;
         $$('.chip[data-view-set]').forEach(b => { const on = b.dataset.viewSet === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
-        $('sum-more').hidden = v !== 'simple';
         if (save) { viewPref = v; try { localStorage.setItem(VIEW_KEY, v); } catch (e) { /* storage bloqueado */ } }
         if (v === 'full' && was !== 'full') Object.values(charts).forEach(ch => ch.resize());   // canvas escondido nasce com 0px
         if (was && was !== v) renderSummary();   // Kepi aparece na Mesa simples e não na completa
@@ -2247,7 +2378,7 @@
     // escada da conta exibida: `martingale` (runner deste processo) ou `ladder` (conta com worker / só leitura); {} em outra estratégia
     const mgOf = (l) => (l && (l.martingale || l.ladder)) || {};
     // pares da escada; sem nenhum, os pares com posição aberta, pro seletor do gráfico não ficar vazio
-    const activePairs = () => { const l = state.live || {}, mp = Object.keys(mgOf(l).pairs || {}); return mp.length ? mp : [...new Set((l.positions || []).map(p => p.symbol))]; };
+    const activePairs = (l = state.live || {}) => { const mp = Object.keys(mgOf(l).pairs || {}); return mp.length ? mp : [...new Set((l.positions || []).map(p => p.symbol))]; };
     // moedas do gráfico: só as em operação na conta (pares ativos do martingale + pernas abertas + posições, as fontes dos cards de Posições abertas)
     const ovChartSyms = (l) => [...new Set([...Object.keys(mgOf(l).pairs || {}), ...(mgOf(l).legs || []).filter(x => isNum(x.quantity) && x.quantity > 0).map(x => x.symbol), ...(l.positions || []).map(p => p.symbol)])];
     const rankedPairs = () => (((state.live && state.live.sheet) || {}).ranking || []).filter(r => !r.sheet_red).map(r => r.symbol);
@@ -2418,7 +2549,6 @@
         const cycles = !s.paused && !(credits && credits.notice === 'blocked') && !((state.live && state.live.breaker) || {}).active;
         $('ctl-cycles').innerHTML = `<i class="tg${cycles ? ' on' : ''}" aria-hidden="true"></i>${cycles ? 'ligado' : 'desligado'}`; $('ctl-cycles').className = cycles ? 'pos' : 'neg';
         $('ctl-lev').textContent = isNum(prm.leverage) ? `${prm.leverage}×` : '—';
-        $('ctl-pair').textContent = activePairs().map(coinBase).join(', ') || '—';
         $('ctl-first').textContent = isNum(prm.first_order_usdt) ? `${money0(prm.first_order_usdt)}${prm.double_first ? ' ×2' : ''}` : '—';
         const st = state.live && state.live.stop, noStop = !!st && !st.effective; $('ctl-stop').textContent = noStop ? 'Sem efeito' : fmt.money(st && st.floor_usd); $('ctl-stop').className = noStop ? 'neg' : '';
         $('ctl-band').textContent = row ? `${fmt.flat(row[1])} USDT` : 'Abaixo da 1ª';
@@ -2965,6 +3095,7 @@
         const mine = !!sc && !observer;
         const btn = $('ctl-start-coin'); btn.hidden = !mine;
         btn.textContent = mine && sc.needed ? 'Escolher moeda inicial' : 'Trocar moeda inicial';
+        btn.classList.toggle('need', mine && !!sc.needed);   // sem moeda o robô não opera: vira o botão principal do Controle
         btn.title = mine && sc.needed ? 'Escolher a moeda em que o robô vai começar' : 'Escolher outra moeda para o robô começar (com o robô pausado)';
         if (sc && sc.needed) {
             $('ctl-resume').disabled = $('btn-resume').disabled = true;
@@ -2990,6 +3121,7 @@
         if (ok) reqRefresh();
     }
     $('ctl-start-coin').addEventListener('click', () => openStartCoin(!!(state.live && state.live.start_coin || {}).needed));
+    $('bot-st-act').addEventListener('click', buyCredits);   // "Comprar créditos" do Status do robô, quando o crédito acaba
     const PW_FIELD = (label, hint) => ({ name: 'password', label, type: 'password', autocomplete: 'new-password', hint: hint || 'em branco = o painel gera uma senha e mostra uma vez' });
 
     // Menu do perfil (avatar do topo): abre/fecha com clique, Esc e clique fora; no celular recebe câmbio + tema.
@@ -3616,9 +3748,9 @@
     } else { setConn('polling'); startPolling(); }
     setTimeout(() => { if (!state.live) { setConn('polling'); startPolling(); } }, 1500);
 
-    // Início no desktop: duas pilhas independentes (livro → Desempenho|Pulso → … à esquerda; Controle → velas → Risco → …
-    // à direita) numa grade de linhas de 4px; cada cartão ocupa as linhas da própria altura, então o livro curto não
-    // deixa vazio embaixo e o comprido não estica o Controle. A ordem e as colunas vêm do mesa.css (.ov-mason).
+    // Início no desktop: duas pilhas independentes (livro → Desempenho|Pulso → … à esquerda; velas → Risco → … à direita)
+    // numa grade de linhas de 4px; cada cartão ocupa as linhas da própria altura, então o livro curto não deixa vazio
+    // embaixo e o comprido não estica as velas. A ordem e as colunas vêm do mesa.css (.ov-mason).
     const ovPage = document.querySelector('.page[data-page="overview"]'), ovWide = window.matchMedia('(min-width: 1181px)');
     const ovItems = (el) => [...el.children].flatMap(c => getComputedStyle(c).display === 'contents' ? ovItems(c) : [c]);
     let ovRaf = 0;
