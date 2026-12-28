@@ -7,6 +7,7 @@ body:has(.modal:not([hidden]), [data-close="yes"]) :is(.kepi-now, .kepi-empty im
 
 /* Órbita: em pé na abertura do anel, abaixo dos números; Pico e Stop vão para as pontas do arco */
 .orb-ring .kepi-now { left:50%; top:73%; width:176px; height:176px; transform:translateX(-50%); background:radial-gradient(closest-side, rgba(150,95,255,.34), rgba(150,95,255,.12) 55%, transparent); }
+:root[data-theme="light"] .orb-ring .kepi-now { background:radial-gradient(closest-side, rgba(150,95,255,.18), rgba(150,95,255,.06) 55%, transparent); }
 .orb-ring .orb-end.l { left:9%; } .orb-ring .orb-end.r { right:3%; }
 .orb-hero .orb-ring { margin-bottom:80px; }   /* ele passa do anel: a legenda fica abaixo dele mesmo com o cartão ainda sem os dados */
 .orb-hero:not(.lt1240) .kepi-now { width:104px; height:104px; } .orb-hero:not(.lt1240) .orb-ring { margin-bottom:8px; }

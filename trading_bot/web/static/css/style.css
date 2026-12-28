@@ -42,16 +42,17 @@
 }
 :root[data-theme="light"] {
     color-scheme: light;
-    /* Mesa clara: papel frio, painel branco, mesma lógica (tinta escura no lugar da quase branca) */
-    --bg-app:#EEF1F5; --bg-solid:#FFFFFF; --bg-card:#FFFFFF; --bg-elevated:#F5F7FA;
-    --border:#DDE2E9; --border-strong:#C9D0DA; --border-hover:#AEB7C4; --grid:rgba(18,24,32,.07);
-    --text:#121820; --text-dim:#3E4857; --text-muted:#5B6575; --text-faint:#AEB7C4;
-    --accent:#121820; --accent-dark:#2a3442; --accent-soft:rgba(18,24,32,.06); --accent-text:#121820; --on-accent:#FFFFFF;
-    --good:#0b7a4b; --good-soft:rgba(11,122,75,.10);
-    --warn:#8A5A00; --warn-soft:rgba(138,90,0,.10);
-    --bad:#c8283a; --bad-soft:rgba(200,40,58,.09);
-    --line-equity:#1f66d1;
-    --focus:#121820;
+    /* Mesa clara: papel frio, mesma lógica (tinta escura no lugar da quase branca). Os painéis cobrem a tela inteira, então
+       nada é branco puro (#F8F9FB) e o texto é grafite (#151A21), não preto: brilha menos ao vir do escuro. Cinzas >= 5:1. */
+    --bg-app:#E6E9EE; --bg-solid:#F8F9FB; --bg-card:#F8F9FB; --bg-elevated:#EFF2F5;
+    --border:#DCE1E8; --border-strong:#C8CFD9; --border-hover:#AAB3C0; --grid:rgba(21,26,33,.07);
+    --text:#151A21; --text-dim:#3C4553; --text-muted:#566070; --text-faint:#AAB3C0;
+    --accent:#151a21; --accent-dark:#2a3442; --accent-soft:rgba(21,26,33,.06); --accent-text:#151A21; --on-accent:#F8F9FB;
+    --good:#0a7247; --good-soft:rgba(10,114,71,.10);
+    --warn:#7f5300; --warn-soft:rgba(127,83,0,.10);
+    --bad:#bf2537; --bad-soft:rgba(191,37,55,.10);
+    --line-equity:#1d5fc4;
+    --focus:#151A21;
     --glow-a:transparent; --glow-b:transparent;
     --shadow-card:none;
     --shadow-nav:none;
@@ -85,6 +86,8 @@ b { font-weight:600; }
 button { font:inherit; color:inherit; }
 [hidden] { display:none !important; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition:none !important; animation:none !important; } }
+/* troca de tema (main.js, startViewTransition): esmaece um tema no outro em vez de acender a tela de uma vez */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration:.45s; animation-timing-function:ease; }
 
 /* Topo */
 .top {

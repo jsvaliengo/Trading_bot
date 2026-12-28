@@ -3700,11 +3700,15 @@
     window.addEventListener('hashchange', () => showPage(location.hash.slice(1)));
     showPage(location.hash.slice(1));
     // Tema: grava em localStorage (o <head> aplica antes do primeiro paint). Os gráficos leem as cores ao nascer: destrói e redesenha.
+    // A troca esmaece (View Transitions, ~0,45 s no style.css) em vez de virar de uma vez: sair do escuro para o claro não ofusca.
+    // A barra do navegador no celular (meta theme-color, escura no HTML) acompanha o fundo do tema.
     const THEME_KEY = 'tradingbot-theme';
-    $('theme-toggle').addEventListener('click', () => {
-        const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    const syncThemeColor = () => { const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = cssv('--bg-app'); };
+    syncThemeColor();
+    const applyTheme = (next) => {
         document.documentElement.dataset.theme = next;
         try { localStorage.setItem(THEME_KEY, next); } catch (e) { /* storage bloqueado */ }
+        syncThemeColor();
         Object.values(charts).forEach(c => c.destroy()); Object.keys(charts).forEach(k => { delete charts[k]; });
         if (mk.g) { mk.g.api.remove(); mk.g = null; mk.shown = null; if (mk.data) renderMarket(mk.data); }
         if (ov.g) { ov.g.api.remove(); ov.g = null; ov.shown = null; ovFetchChart(); }
@@ -3712,6 +3716,11 @@
         if (state.hist) renderHistory(state.hist);
         if (state.pnl) renderPnl(state.pnl);
         if (state.sim) renderSim(state.sim);
+    };
+    $('theme-toggle').addEventListener('click', () => {
+        const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+        if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(() => applyTheme(next));
+        else applyTheme(next);
     });
 
     // ───────── Boot ─────────
