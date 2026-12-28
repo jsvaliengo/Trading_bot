@@ -26,7 +26,7 @@
 }
 
 /* casca */
-[data-app] :is(.top, .tabbar, .sidebar, .sidebar-backdrop, .headline-acts, .sum-view, #sum-more, .page[data-page="overview"] > :not(#app-home), #pause-banner:not(.bad)) { display:none !important; }
+[data-app] :is(.top, .tabbar, .sidebar, .sidebar-backdrop, .headline-acts, .sum-view, .page[data-page="overview"] > :not(#app-home), #pause-banner:not(.bad)) { display:none !important; }
 [data-app] body { font:400 16px/1.4 var(--font-sans); background:radial-gradient(520px 340px at 30% -40px, #171C2E, transparent 75%), var(--bg-app); background-attachment:scroll; -webkit-tap-highlight-color:transparent; }
 [data-app][data-theme="light"] body { background:var(--bg-app); }
 [data-app] :is(.shell, .main) { padding:0; margin:0; min-width:0; }
@@ -38,6 +38,9 @@
 [data-app] .page > [hidden], [data-app] .page > .page-empty[hidden] { display:none; }
 [data-app] .card { scroll-margin-top:calc(var(--app-top) + 8px); border-radius:20px; border:0; box-shadow:var(--shadow-card); padding:16px; min-width:0; }
 [data-app] details.card > summary { margin:-16px; padding:16px; min-height:56px; border-radius:20px; }
+/* Controle rápido: no computador é a faixa de baixo do cartão do robô (#bot-st); aqui o mobile.js o leva para a tela do robô,
+   sozinho, então volta a ter a superfície de cartão (.page na frente para vencer o tema claro da Órbita) */
+[data-app] .page #ctl-card { background:var(--card-bg); border:0; border-radius:20px; box-shadow:var(--shadow-card); padding:16px; }
 [data-app] :is(.btn, .chip, .seg-b, .pg-btn, .icon-btn, .um-item, .um-lay, .acct-sel, .tsearch, .table th button) { min-height:44px; }
 [data-app] .pg-btn { min-width:44px; }
 [data-app] :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, #ctl-card button:not(.info), .ring-row, .card-head a, .card button:not(.info, .switch, .sw)) { min-height:44px; }
@@ -187,6 +190,8 @@
 
 /* cartões reaproveitados fora do lugar de origem */
 [data-app] #sum-card { display:flex; flex-direction:column; gap:12px; }
+[data-app] .page #sum-card { --sum-pad:16px; border:0; border-radius:20px; padding:16px; }   /* cartão do app como os outros; o Mesa e o Órbita só tingem */
+[data-app][data-layout="mesa"] .page #sum-card { box-shadow:var(--shadow-card); } [data-app] #sum-card .sum-verdict-t { font-size:19px; }
 [data-app] #gauge-card:not([hidden]) { position:relative; display:flex; }
 [data-app] #gauge-card.orb-gauge { padding:52px 16px 16px; }
 [data-app] body .kpis-top { display:grid !important; grid-template:none / repeat(2, minmax(0,1fr)) !important; gap:1px !important; padding:0 !important; border:0 !important; border-radius:20px !important; overflow:hidden; background:var(--border) !important; }

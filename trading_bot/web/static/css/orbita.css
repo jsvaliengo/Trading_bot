@@ -210,6 +210,23 @@ input, select, textarea { border-radius:var(--radius-sm); }
 .pager .pg-btn { border-radius:9px; }
 
 /* ═════════ Início ═════════ */
+/* Status do robô (base no shell.css): cartão com o brilho da cor do estado saindo do ícone, anel fino na mesma cor e o
+   estado em Unbounded; ação primária (Retomar, moeda inicial, créditos) em ouro, Pausar/Desligar defensivo discretos */
+.bot-st { border:0; border-radius:var(--radius-card); background:radial-gradient(520px 200px at 0% 50%, color-mix(in srgb, var(--st) 14%, transparent), transparent 70%), var(--card-bg);
+    box-shadow:var(--shadow-card), inset 0 0 0 1px color-mix(in srgb, var(--st) 20%, transparent); }
+.bot-st-in { padding:18px 24px; gap:14px 26px; }
+.bot-st-ic { width:50px; height:50px; box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--st) 30%, transparent), 0 0 0 6px color-mix(in srgb, var(--st) 6%, transparent); }
+.bot-st-ic svg { width:22px; height:22px; } .bot-st-ic > i { width:12px; height:12px; }
+.bot-st-h { font:500 13px var(--font-sans); }
+.bot-st-t { font:500 22px/1.15 var(--font-display); letter-spacing:-.03em; margin:3px 0 4px; }   /* abaixo do saldo enorme: destaque sem competir com ele */
+.bot-st-d { font-size:14px; }
+.bot-st-kv dd { font-size:15px; }
+.bot-st .bot-st-act { min-height:42px; padding:10px 20px; border-radius:12px; }
+:where(.bot-st.lt560) .bot-st-in { padding:16px; } :where(.bot-st.lt560) .bot-st-t { font-size:20px; }   /* .lt560: ver .ltN no style.css */
+:where(.bot-st.lt560) .bot-st-ic { width:44px; height:44px; box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--st) 30%, transparent); }
+:root[data-theme="light"] .bot-st { background:radial-gradient(520px 200px at 0% 50%, color-mix(in srgb, var(--st) 10%, transparent), transparent 70%), var(--card-bg); }
+/* o estado do robô e a última operação já estão no Status logo acima: o centro do anel fica só com a saúde da banca */
+body:has(#bot-st:not([hidden])) .orb-ring :is(#orb-robot-p, #orb-last) { display:none; }
 /* herói: anel grande (Saúde da banca: folga até o stop) à esquerda, saldo enorme e KPIs à direita */
 .orb-hero { display:grid; grid-template-columns:minmax(0,380px) minmax(0,1fr); border-radius:var(--radius-card); background:var(--card-bg); box-shadow:var(--shadow-card); overflow:hidden; }
 .orb-hero:not(:has(> #gauge-card:not([hidden]))) { grid-template-columns:minmax(0,1fr); }
@@ -309,7 +326,6 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 .ov-grid { display:grid; grid-template-columns:repeat(12, minmax(0,1fr)); gap:var(--gap); }
 .ov-grid > * { min-width:0; }
 .ov-col, .ov-strip { display:contents; }
-#ctl-card { grid-column:1 / -1; order:1; }
 #hold-card, #legs-card { grid-column:1 / -1; order:2; }
 #eq-card { grid-column:span 8; order:3; }
 #ring-card { grid-column:span 4; order:4; }
@@ -326,40 +342,40 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 /* lado a lado com a Atividade recente o card estica até a altura da lista: o gráfico ocupa a sobra (base 0, sem ciclo com o Chart.js) */
 .ov-grid:has(#watch-card[hidden]) #tact-card:not([hidden]) { display:flex; flex-direction:column; }
 .ov-grid:has(#watch-card[hidden]) #tact-card > .cv { flex:1 1 0; min-height:200px; height:auto; }
-.page[data-page="overview"] > #sum-card { order:5; }
 .page[data-page="overview"] > #risk-card { order:6; }
 .page[data-page="overview"] > .ov-grid { order:1; }
 .page[data-page="overview"] > #ring-stats { order:7; }
-.page[data-page="overview"] > :not(#sum-card):not(#risk-card):not(.ov-grid):not(#ring-stats) { order:8; }
+.page[data-page="overview"] > :not(#risk-card):not(.ov-grid):not(#ring-stats) { order:8; }
 
-/* Controle: barra segmentada Funcionando | Pausar | Defensivo + parâmetros + Fechar tudo, numa linha */
-#ctl-card { display:flex; flex-direction:row; align-items:center; gap:10px 0; flex-wrap:wrap; padding:10px; position:relative; }
-#ctl-card:not([hidden]) { display:flex; }
-#ctl-card > .card-head { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); margin:0; }
-#ctl-card .seg { flex:none; background:var(--bg-app); border:0; border-radius:14px; padding:4px; gap:0; box-shadow:inset 0 0 0 1px var(--hl); }
-#ctl-card .seg-b { flex:none; padding:8px 16px; border-radius:10px; font-weight:600; color:var(--text-dim); background:transparent; display:flex; align-items:center; gap:8px; min-height:36px; opacity:1; box-shadow:none; }   /* sem o anel do .seg-b.on do shell.css: aqui o destaque é só o estado atual (.now, do main.js) */
+/* Controle rápido (layout no shell.css): a bandeja de baixo do cartão do robô, um tom mais funda que o cartão; barra
+   segmentada Funcionando | Pausar | Defensivo, parâmetros e Fechar tudo */
+#ctl-card { padding:12px 24px; border-top:1px solid color-mix(in srgb, var(--st) 16%, var(--border)); border-radius:0 0 var(--radius-card) var(--radius-card); background:color-mix(in srgb, var(--bg-app) 45%, transparent); }
+#ctl-card .seg { background:var(--bg-app); border:0; border-radius:14px; padding:4px; gap:0; box-shadow:inset 0 0 0 1px var(--hl); }
+#ctl-card .seg-b { padding:8px 16px; border-radius:10px; font-weight:600; color:var(--text-dim); background:transparent; display:flex; align-items:center; gap:8px; min-height:36px; opacity:1; box-shadow:none; }   /* sem o anel do .seg-b.on do shell.css: aqui o destaque é só o estado atual (.now, do main.js) */
 #ctl-card .seg-b:hover:not(:disabled) { color:var(--text); }
 #ctl-resume { order:-1; }
 #ctl-resume.now, #ctl-pause.now, #ctl-defensive.on { background:var(--bg-s3); color:var(--text); box-shadow:inset 0 1px 0 var(--hl2); }
 #ctl-resume.now::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--good); }
 #ctl-pause.now::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--warn); }
 #ctl-defensive.on { color:var(--warn); }
+/* pausado, com a moeda já escolhida: o Retomar chama a atenção (verde) sem virar outro botão */
+#ctl-resume:not(:disabled):not(.now) { color:var(--good); }
+#ctl-resume:not(:disabled):not(.now)::before { content:""; width:0; height:0; border-style:solid; border-width:5px 0 5px 8px; border-color:transparent transparent transparent currentColor; }
+:root[data-theme="light"] #ctl-card { background:color-mix(in srgb, var(--bg-elevated) 55%, transparent); }
 :root[data-theme="light"] #ctl-card .seg { background:var(--bg-elevated); }
 :root[data-theme="light"] :is(#ctl-resume.now, #ctl-pause.now, #ctl-defensive.on) { background:#fff; box-shadow:0 1px 2px rgba(20,24,38,.12); }
-#ctl-card .ctl-kv { flex:1; display:flex; flex-wrap:wrap; gap:6px 0; margin:0 0 0 10px; }
-#ctl-card .ctl-kv > div { padding:2px 18px; border-left:1px solid var(--border); display:flex; flex-direction:column; gap:1px; border-top:0; }
-#ctl-card .ctl-kv dt { font-size:12px; color:var(--text-muted); }
-#ctl-card .ctl-kv dd { margin:0; font-weight:600; font-size:14.5px; display:flex; align-items:center; gap:8px; text-align:left; }
+#ctl-card .ctl-kv dd { font-size:14.5px; }
 #ctl-cycles.pos, #ctl-cycles.neg { color:var(--text); }
 #ctl-card .tg { width:28px; height:16px; border-radius:8px; background:var(--bg-s3); position:relative; display:inline-block; }
 #ctl-card .tg::after { content:""; position:absolute; left:2px; top:2px; width:12px; height:12px; border-radius:50%; background:var(--text-muted); transition:left .15s ease; }
 #ctl-card .tg.on { background:var(--good); } #ctl-card .tg.on::after { left:14px; background:var(--bg-app); }
-#ctl-card .ctl-close { width:auto; margin:0 0 0 auto; padding:10px 18px; border-radius:12px; font-weight:600; background:transparent; color:var(--bad); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--bad) 40%, transparent); }
+#ctl-card .ctl-acts .btn { min-height:40px; padding:10px 18px; border-radius:12px; font-size:13px; font-weight:600; }
+#ctl-card .ctl-close { background:transparent; color:var(--bad); border:0; box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--bad) 40%, transparent); }
 #ctl-card .ctl-close:hover:not(:disabled) { background:var(--bad-soft); }
 #ctl-card .ctl-close:disabled { opacity:.45; }
-/* "Trocar moeda inicial" ao lado do Fechar tudo: o cartão não tem vão de coluna (gap 10px 0), então a margem dá o respiro; mesma altura do vizinho */
-#ctl-card .ctl-start-coin { margin:0 8px 0 auto; min-height:40px; padding:10px 16px; border-radius:12px; font-size:13px; }
-#ctl-card .ctl-start-coin:not([hidden]) + .ctl-close { margin-left:0; }
+/* sem moeda inicial o robô não opera: "Escolher moeda inicial" vira a ação principal (ouro, como Comprar créditos) */
+#ctl-card .ctl-start-coin.need { background:var(--accent); color:var(--on-accent); box-shadow:none; }
+:where(.bot-st.lt560, [data-app]) #ctl-card { padding:14px 16px; }
 
 /* Posições (martingale): grade de anéis + painel do par escolhido */
 #legs-card { padding:20px 0 0; }
@@ -461,15 +477,15 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 #watch-card .table td:first-child, #watch-card .table th:first-child { color:var(--text-muted); }
 
 /* resumo e painel de risco (ficam depois da grade); seções sem caixa da base viram cartão */
-/* "Resumo de agora" é um cartão como os outros: o shell.css o cola no cartão de cima (margem −17px, topo reto, título
-   miúdo cinza), feito para a faixa de saldos da Mesa; aqui ele invadia o cartão de cima e cortava a última linha dele */
-body[data-page-now="overview"] .page[data-page="overview"] > #sum-card { margin-top:0; border-radius:var(--radius-card); }
-#sum-card { padding:20px 24px 22px; gap:10px; }
-#sum-card > .card-head { margin-bottom:4px; }
+/* Resumo de agora em destaque (base no shell.css), logo abaixo do herói: o cartão de sempre do Órbita, sem brilho nem anel na
+   cor do estado; Unbounded só na manchete e nos números, rótulos no texto corrido */
+#sum-card { --sum-pad:24px; padding:20px var(--sum-pad) 22px; gap:14px; }
+#sum-card > .card-head { margin-bottom:0; }
 #sum-card > .card-head + * { margin-top:0; }
-#sum-card > .card-head h2 { font:500 16px var(--font-display); letter-spacing:-.01em; color:var(--text); }
+#sum-card > .card-head h2 { font:500 13px var(--font-sans); letter-spacing:0; color:var(--text-muted); }
+.sum-verdict-t { font:500 22px/1.25 var(--font-display); letter-spacing:-.02em; }
+.sum-fact-v { font:500 21px/1.25 var(--font-display); letter-spacing:-.02em; }
 .card.sec { background:var(--card-bg); box-shadow:var(--shadow-card); border:0; border-radius:var(--radius-card); padding:20px 24px 22px; }
-.sum-risk { border-radius:var(--radius-in); }
 .risk-grid { gap:var(--gap); }
 /* ladrilhos de risco: o shell.css os trata como colunas sem caixa (1º sem recuo à esquerda, divisória entre eles); aqui cada um é um ladrilho */
 .risk-i, .risk-grid > .risk-i:first-child, .risk-i + .risk-i { border-radius:var(--radius-in); background:var(--bg-elevated); border:0; box-shadow:inset 0 1px 0 var(--hl); padding:16px; }
@@ -623,20 +639,13 @@ details.card > summary .cs { font-family:var(--font-sans); }
     #legs-card > .pills { margin:0 0 0 24px; flex-wrap:wrap; }
     #legs-card > .legs-mode { margin:0 24px 0 auto; }
     #legs-card > .legs-flag, #legs-card > #mg-list { flex:1 1 100%; min-width:0; }
-    #ctl-card { flex-direction:column; align-items:stretch; }
-    #ctl-card .seg { display:flex; } #ctl-card .seg-b { flex:1; justify-content:center; padding:8px 6px; }
-    #ctl-card .ctl-kv { margin:6px 0 0; display:grid; grid-template-columns:1fr 1fr; gap:10px 0; }
-    #ctl-card .ctl-kv > div { border-left:0; padding:2px 4px; align-items:flex-start; text-align:left; }
-    #ctl-card .ctl-kv dd { justify-content:flex-start; }
-    #ctl-card .ctl-close { margin:4px 0 0; width:100%; }
-    #ctl-card .ctl-start-coin { margin:4px 0 0; width:100%; }
-    #ctl-card .ctl-start-coin:not([hidden]) + .ctl-close { margin-top:8px; }
 }
 @media (max-width: 600px) {
     :root { --gap:12px; }
     /* mesmos seletores que dão 20/24px no desktop (.card.sec e os cards das páginas internas), senão o celular ficava com 24px de recuo */
     .card, .card.sec, #sum-card,
     .page:not([data-page="overview"]) > .card, .page:not([data-page="overview"]) > .two > .card, .page:not([data-page="overview"]) > section > .card { padding:16px; }
+    #sum-card { --sum-pad:16px; }
     .tfilt .chips { flex-wrap:nowrap; } .tfilt .chips > * { flex:1 1 auto; justify-content:center; padding-inline:6px; }   /* 5 filtros numa linha: "Vermelho" não desce sozinho */
     .risk-i, .risk-grid > .risk-i:first-child, .risk-i + .risk-i { padding:14px; }
     .risk-v .tv, .ring-card .tile .tv { font-size:20px; }
