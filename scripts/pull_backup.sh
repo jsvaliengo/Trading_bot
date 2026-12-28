@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Roda no Mac do dono: traz da VM os backups que faltam, cifrados com gpg antes de tocar o disco.
 #
-#   scripts/pull_backup.sh <ssh-host> <chave-gpg> [pasta]     # ex.: oci-bot orbe-backup
+#   scripts/pull_backup.sh <ssh-host> <chave-gpg> [pasta]     # ex.: VM_PROD orbe-backup
 #
 # A VM não ganha credencial nenhuma, então quem invadir a VM não alcança estas cópias. Ver docs/BACKUP.md.
 set -euo pipefail
