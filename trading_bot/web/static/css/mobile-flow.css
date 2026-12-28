@@ -1,6 +1,6 @@
 /* Telas cheias do celular: entrada, abertura, perfil, ajustes e créditos (mobile-flow.js; o login usa a mesma folha).
    Como no mobile-app.css, toda regra começa por [data-app]. Os tokens vêm de lá: carregue depois dele. */
-[data-app] { --sat:env(safe-area-inset-top, 0px); --sab:env(safe-area-inset-bottom, 0px); }
+[data-app] { --sat:var(--app-sat); --sab:env(safe-area-inset-bottom, 0px); }
 [data-app] body { padding:0; }   /* o recuo do iPhone (style.css) somava com o do cabeçalho e o das abas */
 [data-app] .fslot:not(:empty) { margin-top:14px; }
 [data-app] .m-on { display:block !important; }
