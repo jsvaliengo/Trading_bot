@@ -417,16 +417,17 @@ class PlatformStore:
 
     # ---- contas ----
     def create_account(self, user_id: int, exchange: str, label: str = "", api_key: str = "",
-                       api_secret: str = "", passphrase: str = "", environment: str = "demo") -> int:
+                       api_secret: str = "", passphrase: str = "", environment: str = "demo",
+                       profile: str = "aggressive") -> int:
         if environment not in ENVIRONMENTS:
             raise ValueError("ambiente precisa ser demo ou prod")
         now = datetime.now(timezone.utc).isoformat()
         with self._lock, self._conn:
             cur = self._conn.execute(
                 "INSERT INTO accounts (user_id, exchange, label, api_key_enc, api_secret_enc, passphrase_enc, created_at,"
-                " environment) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                " environment, strategy_profile) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (user_id, exchange, label or exchange, self.encrypt(api_key), self.encrypt(api_secret),
-                 self.encrypt(passphrase), now, environment),
+                 self.encrypt(passphrase), now, environment, profile),
             )
             return int(cur.lastrowid)
 

@@ -29,9 +29,9 @@ from ..core.martingale import portfolio_stop_floor
 from ..infra.bitget_client import FUTURES_WRITE_AUTHORITIES, KEY_PERMISSION_MSG, KEY_WITHDRAW_MSG, key_can_withdraw
 from ..services.martingale_pair_score import (COINTECH2U_RED, COINTECH2U_SHEET, rank_pairs, rank_score, sheet_row_index,
                                               strategy_universe)
-from ..services.strategy_profiles import PROFILES, default_profile_for, profile_row
+from ..services.strategy_profiles import NEW_ACCOUNT_PROFILE, PROFILES, STOP_PCT, default_profile_for, profile_row
 from . import auth, credits, fx, terms, worker_supervisor
-from .data import _pair_scores, collect_summary
+from .data import _martingale_peak, _pair_scores, collect_summary
 from .auth import admin_required, login_required
 from .platform import ENVIRONMENTS
 
@@ -148,8 +148,9 @@ def portfolio_stop(store, bot, live: Dict[str, Any]) -> Optional[Dict[str, Any]]
     (stop em $ ≥ pico): o saldo acaba antes de o robô cortar, então piso, % e folga saem None. O painel usa isto como "limite de queda" no lugar do
     limite fixo do forward test. Com o runner do martingale neste processo vem dele (`ladder`); numa conta com worker,
     a mesma conta do runner com o pico gravado pelo worker e o perfil da conta (linha da planilha pela
-    max(pico, equity), como no preview da troca de perfil). None quando não dá para afirmar o piso: conta só-leitura,
-    worker sem pico de martingale, banca abaixo da 1ª faixa ou perfil ilegível."""
+    max(pico, equity), como no preview da troca de perfil; abaixo da 1ª faixa, os params que o worker gravou em uso).
+    None quando não dá para afirmar o piso: conta só-leitura, worker sem pico de martingale (ou, abaixo da 1ª faixa,
+    sem os params) ou perfil ilegível."""
     try:
         equity = float((live.get("summary") or {}).get("last_balance") or 0.0)
     except (TypeError, ValueError):
@@ -161,9 +162,10 @@ def portfolio_stop(store, bot, live: Dict[str, Any]) -> Optional[Dict[str, Any]]
             peak = float(bot._state.get("martingale_peak_equity") or 0.0)
             peak = max(peak, equity) if peak > 0 else 0.0   # o runner sobe o pico a cada tick; o state é do último save
             row = profile_row(store.account_profile(bot.account_id), peak) if peak > 0 and equity > 0 else None
+            if row is None:   # abaixo da 1ª faixa a planilha não decide: vale o stop com que o robô está rodando
+                used = bot._state["martingale_view"]["params"]
+                row = {"stop_usdt": float(used["stop_loss_usdt"]), "stop_pct": float(used["portfolio_stop_percent"])}
         except Exception:
-            return None
-        if row is None:
             return None
         stop_usdt = row["stop_usdt"]
         floor = portfolio_stop_floor(peak, row["stop_pct"] or config.MARTINGALE_PORTFOLIO_STOP_PERCENT, stop_usdt)
@@ -177,6 +179,32 @@ def portfolio_stop(store, bot, live: Dict[str, Any]) -> Optional[Dict[str, Any]]
     return {"effective": ok, "rule": "usd" if stop_usdt > 0 else "pct", "peak_usd": round(peak, 2), "limit_usd": round(peak - floor, 2),
             "floor_usd": round(floor, 2) if ok else None, "limit_pct": round((peak - floor) / peak * 100.0, 1) if ok else None,
             "room_usd": round(equity - floor, 2) if ok else None}
+
+
+def _usd(v: float) -> str:
+    return "$" + f"{v:,.2f}".translate(str.maketrans(",.", ".,"))
+
+
+def stop_refusal(handle, profile: str) -> Optional[str]:
+    """Por que o stop desse perfil NUNCA dispararia nesta conta (mensagem para o dono); None = pode usar. Só o stop em $
+    corre esse risco: com ele ≥ pico o piso é ≤ 0 e o saldo acaba antes (o "sem stop efetivo" de portfolio_stop). Os
+    stops em % cabem em qualquer pico (abaixo da 1ª faixa vale o stop do env, e o aviso do painel cobre).
+    Saldo que a corretora não devolveu agora também recusa: não dá para afirmar. Vale só para quem ESCOLHE o perfil; a conta que já está nele não é tocada."""
+    if profile in STOP_PCT:
+        return None
+    summary = collect_summary(handle) if handle is not None else {}
+    equity = summary.get("last_balance") or 0.0
+    name, others = PROFILES[profile]["name"], " ou ".join(f"{PROFILES[k]['name']} ({p:g}%)" for k, p in STOP_PCT.items())
+    # available_balance None = leitura da corretora falhou e last_balance é o último valor guardado
+    if equity <= 0 or summary.get("available_balance") is None:
+        return (f"Não deu para ler o saldo desta conta agora, então não há como garantir que o stop do {name} funcionaria. "
+                f"Tente de novo com saldo na conta, ou use {others}.")
+    peak = max(_martingale_peak(handle), equity)
+    stop = profile_row(profile, max(peak, COINTECH2U_SHEET[0][1]))["stop_usdt"]
+    if stop < peak:
+        return None
+    return (f"O stop do {name} nesta conta seria de {_usd(stop)}, e o saldo mais alto dela é {_usd(peak)}: o saldo acabaria antes de o "
+            f"robô cortar a perda. Para funcionar, o stop precisa ser menor que {_usd(peak)}. Use {others}.")
 
 
 def has_bot(account_id: int) -> bool:
@@ -449,7 +477,7 @@ def register(app: Flask) -> None:
             return _bad(KEY_WITHDRAW_MSG)
         try:
             account_id = store.create_account(owner, exchange, str(body.get("label") or "").strip()[:64],
-                                              environment=environment, **keys)
+                                              environment=environment, profile=NEW_ACCOUNT_PROFILE, **keys)
         except RuntimeError as exc:   # sem segredo da plataforma: não dá pra cifrar
             return _bad(str(exc), 503)
         store.set_account_cpf(account_id, cpf)
@@ -502,6 +530,11 @@ def register(app: Flask) -> None:
             if acc["user_id"] != auth.current_user()["id"]:
                 return _bad("só o dono da conta troca o perfil", 403)
             profile = str((request.get_json(silent=True) or {}).get("profile") or "")
+            # repetir a escolha que já vale não mexe no stop: não é barrada
+            if profile in PROFILES and (acc["strategy_profile"], acc["strategy_profile_auto"]) != (profile, False):
+                refused = stop_refusal(current_app.config["ACCOUNT_HANDLE"](acc), profile)
+                if refused:
+                    return _bad(refused, 409)
             try:
                 store.set_account_profile(account_id, profile)
             except ValueError as exc:
@@ -515,8 +548,8 @@ def register(app: Flask) -> None:
     def account_profile_preview(account_id: int):
         """Piso do stop que o perfil pedido teria com o pico atual, contra a equity de agora (mesma conta do runner:
         linha da planilha pela max(pico, equity)). `would_stop` True = a troca fecha tudo no próximo tick; None sem
-        pico/equity (conta só-leitura, worker sem state, abaixo da 1ª faixa). `no_stop_limit_usd` = stop em $ do perfil
-        quando ele é ≥ pico: o piso seria ≤ 0 e o stop nunca dispararia (piso e folga saem None)."""
+        pico/equity (conta só-leitura, worker sem state, abaixo da 1ª faixa). `refused` = por que o POST vai recusar
+        esse perfil (stop_refusal); piso, folga e would_stop saem None."""
         store = current_app.config["PLATFORM"]
         acc = _owned(store, account_id)
         if acc is None:
@@ -525,17 +558,14 @@ def register(app: Flask) -> None:
         if profile not in PROFILES:
             return _bad(f"perfil desconhecido: {profile!r}")
         handle = current_app.config["ACCOUNT_HANDLE"](acc)
-        peak = float(getattr(handle, "peak_equity", 0.0) or 0.0)
+        peak = _martingale_peak(handle)
         equity = collect_summary(handle).get("last_balance") if handle is not None else None
         out = {"ok": True, "profile": profile, "peak_usd": peak or None, "equity_usd": equity,
-               "stop_floor_usd": None, "room_usd": None, "would_stop": None, "no_stop_limit_usd": None}
-        row = profile_row(profile, max(peak, equity)) if peak > 0 and equity else None
+               "stop_floor_usd": None, "room_usd": None, "would_stop": None, "refused": stop_refusal(handle, profile)}
+        row = profile_row(profile, max(peak, equity)) if peak > 0 and equity and not out["refused"] else None
         if row is not None:
             floor = portfolio_stop_floor(peak, row["stop_pct"] or config.MARTINGALE_PORTFOLIO_STOP_PERCENT, row["stop_usdt"])
-            if floor > 0:
-                out.update(stop_floor_usd=floor, room_usd=equity - floor, would_stop=equity <= floor)
-            else:
-                out.update(would_stop=False, no_stop_limit_usd=row["stop_usdt"])
+            out.update(stop_floor_usd=floor, room_usd=equity - floor, would_stop=equity <= floor)
         return jsonify(out)
 
     @app.route("/api/accounts/<int:account_id>/blocklist", methods=["GET", "POST"])
