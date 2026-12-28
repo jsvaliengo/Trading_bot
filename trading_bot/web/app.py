@@ -4,7 +4,7 @@ Flask app factory + rotas + Socket.IO setup.
 Arquitetura:
 - Endpoints `/` (HTML) e `/api/snapshot` (JSON) servem leitura.
 - Endpoints `/api/control/*` recebem POST para ações sensíveis (pause/resume/
-  close_all). Cada um exige sessão (ou Basic Auth em /api/*) e modifica o bot.
+  close_all). Cada um exige sessão e modifica o bot.
 - Socket.IO emite eventos `snapshot`, `position_opened`, `position_closed`,
   `regime_changed` quando o bot fala com `DashboardServer.emit_*()`.
 
@@ -19,7 +19,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from flask import Flask, Response, abort, jsonify, redirect, render_template, request, session, url_for
-from flask_socketio import SocketIO, emit
+from flask_socketio import SocketIO, disconnect, emit
 
 from ..core.config import config, exchange_label
 from ..core.martingale import set_pair_drain
@@ -105,6 +105,8 @@ def create_app(bot) -> tuple[Flask, SocketIO]:
     platform = PlatformStore(db_path, str(getattr(config, "PLATFORM_SECRET", "") or "") or secret_key)
     seeded = platform.seed_from_env(config)
     app.config["PLATFORM"] = platform
+    app.config["SOCKETS"] = {}   # socket conectado → sid da sessão que o abriu (broadcast confere antes de cada envio)
+    app.session_interface = auth.SessionCookies()
     app.config["BOTS"] = {seeded["account_id"] or 1: bot}
 
     @app.after_request
@@ -203,7 +205,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
     app.config["ACCOUNT_HANDLE"] = account_handle
 
     def user_layout(user):
-        """Layout salvo do usuário; Basic Auth/.env (sem linha na tabela) e valor estranho caem na Órbita (padrão)."""
+        """Layout salvo do usuário; valor estranho cai na Órbita (padrão)."""
         return user.get("layout") if user.get("layout") in LAYOUTS else "orbita"
 
     @app.route("/")
@@ -236,17 +238,16 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             ip = auth.client_ip()
             limiter = app.config["LOGIN_LIMITER"]
             user = request.form.get("username", "")[:128]
+            keys = (ip, f"user:{user}")
             if not auth.csrf_ok():
                 error, status = "Sessão expirada, tente de novo.", 400
-            elif limiter.blocked(ip) or limiter.blocked(f"user:{user}"):
+            elif limiter.blocked(*keys):
                 logger.warning(f"Login do dashboard bloqueado por rate limit: ip={ip} usuário={user!r}")
                 error, status = "Muitas tentativas. Aguarde 15 minutos.", 429
-            elif (found := auth.authenticate(user, request.form.get("password", ""))) is not None:
-                limiter.reset(ip)
-                limiter.reset(f"user:{user}")
+            elif (found := limiter.attempt(keys, lambda: auth.authenticate(user, request.form.get("password", "")))) is not None:
                 if found.get("totp_enabled"):
                     # senha ok, falta o código: estado pendente na sessão (não é login) e a mesma tela mostra o passo 2
-                    session.clear()
+                    auth.reset_session(int(found["id"]))
                     session[auth.PENDING_KEY] = int(found["id"])
                     session["2fa_next"] = auth.safe_next(request.form.get("next"))
                     session["2fa_remember"] = bool(request.form.get("remember"))
@@ -255,8 +256,6 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
                 logger.info(f"Login no dashboard: usuário={user!r} ip={ip}")
                 return redirect(auth.safe_next(request.form.get("next")))
             else:
-                limiter.record_failure(ip)
-                limiter.record_failure(f"user:{user}")
                 logger.warning(f"Login do dashboard falhou: usuário={user!r} ip={ip}")
                 error, status = "Usuário ou senha inválidos.", 200
         return render_template(
@@ -266,7 +265,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             csrf_token=auth.csrf_token(),
             username=request.form.get("username", "")[:128],
             blocked=status == 429,
-            pending=bool(session.get(auth.PENDING_KEY)) and request.method == "GET",
+            pending=bool(session.get(auth.PENDING_KEY)) and auth.session_alive() and request.method == "GET",
             environment="testnet" if getattr(config, "USE_TESTNET", False) else "mainnet",
             # antes do login não há usuário: o cookie (gravado ao trocar o layout) só escolhe a folha de estilo
             layout=request.cookies.get(users.LAYOUT_COOKIE) if request.cookies.get(users.LAYOUT_COOKIE) in LAYOUTS else "orbita",
@@ -275,7 +274,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
     @app.route("/logout", methods=["POST"])
     def logout():
         if auth.csrf_ok():
-            session.clear()
+            auth.end_session()
         return redirect("/login")
 
     @app.route("/termos")
@@ -645,7 +644,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         bot = account_bot(control=True)
         bot.paused = True
         logger.info("⏸️  Bot pausado via dashboard")
-        socketio.emit("control_changed", {"paused": True})
+        broadcast(app, socketio, "control_changed", {"paused": True})
         return jsonify({"ok": True, "paused": True})
 
     @app.route("/api/control/resume", methods=["POST"])
@@ -659,7 +658,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             return jsonify({"ok": False, "error": "escolha a moeda inicial antes de dar play"}), 409
         bot.paused = False
         logger.warning("▶️ Bot retomado via dashboard /api/control/resume")
-        socketio.emit("control_changed", {"paused": False})
+        broadcast(app, socketio, "control_changed", {"paused": False})
         return jsonify({"ok": True, "paused": False})
 
     @app.route("/api/control/defensive", methods=["POST"])
@@ -675,7 +674,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         except LookupError as exc:
             return jsonify({"ok": False, "error": str(exc)}), 409
         clients_cache["at"] = float("-inf")   # a coluna Freio da página Clientes reflete já no próximo load
-        socketio.emit("control_changed", {"defensive": on})
+        broadcast(app, socketio, "control_changed", {"defensive": on})
         return jsonify({"ok": True, "defensive": on})
 
     @app.route("/api/control/close_all", methods=["POST"])
@@ -749,6 +748,15 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
 # Socket.IO event handlers
 # ----------------------------------------------------------------------
 
+def broadcast(app: Flask, socketio: SocketIO, event: str, payload: dict) -> None:
+    """Manda o evento a cada socket cuja sessão ainda vale; os demais são desconectados."""
+    for socket_id, sid in list(app.config["SOCKETS"].items()):
+        if app.config["PLATFORM"].session_alive(sid):
+            socketio.emit(event, payload, to=socket_id)
+        else:
+            socketio.server.disconnect(socket_id)
+
+
 def _register_sockets(socketio: SocketIO) -> None:
 
     @socketio.on("connect")
@@ -762,15 +770,24 @@ def _register_sockets(socketio: SocketIO) -> None:
         mine = {a["id"] for a in current_app.config["PLATFORM"].accounts_for(auth.current_user()["id"])}
         if not mine & set(current_app.config["BOTS"]):
             return False
+        current_app.config["SOCKETS"][request.sid] = session.get(auth.SID_KEY)
         # No connect, envia o estado vivo só pra quem conectou; o histórico o client pede por HTTP. Broadcast
         # (socketio.emit) aqui não chega: desde o python-socketio 5.19.1 o servidor não manda broadcast a um
         # cliente antes de o connect dele terminar.
         bot = current_app.config["BOT"]
         emit("snapshot", current_app.config["LIVE_PAYLOAD"](bot))
 
+    @socketio.on("disconnect")
+    def on_disconnect(*_):
+        from flask import current_app
+        current_app.config["SOCKETS"].pop(request.sid, None)
+
     @socketio.on("request_snapshot")
     def on_request_snapshot():
         # resposta só pra quem pediu (antes ia em broadcast pra todos os painéis abertos)
         from flask import current_app
+        if not auth.has_session():   # a sessão que abriu o socket acabou depois do connect
+            disconnect()
+            return
         bot = current_app.config["BOT"]
         emit("snapshot", current_app.config["LIVE_PAYLOAD"](bot))
