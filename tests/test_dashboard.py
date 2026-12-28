@@ -503,7 +503,9 @@ def _bitget_public(monkeypatch):
         return SimpleNamespace(json=lambda: {"code": "00000", "msg": "success", "data": _MK_ROUTES[path]})
 
     monkeypatch.setattr(market.requests, "get", fake_get)
-    monkeypatch.setattr(market, "_cache", {})
+    monkeypatch.setattr(market, "LS_GAP_S", 0.0)
+    for name, value in (("_cache", {}), ("_ls_cache", {}), ("_ls_jobs", {}), ("_ls_next", {"at": 0.0})):
+        monkeypatch.setattr(market, name, value)
     return calls
 
 
