@@ -331,7 +331,7 @@ MASKUSDT THETAUSDT OPUSDT COMPUSDT CHZUSDT NEARUSDT SANDUSDT CRVUSDT DOTUSDT (ve
 1000PEPEUSDT SNXUSDT SUIUSDT 1000SHIBUSDT DOGEUSDT APEUSDT SOLUSDT).
 
 **Stop que nunca dispara.** Stop em $ ≥ pico dá piso ≤ 0: o saldo acaba antes do corte. No Agressivo isso vale com pico de até
-$360 (faixas de $300 e $360). O painel mostra "Sem stop efetivo" e a rota do perfil recusa (409) a troca para um perfil nessa
+$360 (faixas de $300 e $360). O painel mostra "Stop sem efeito" e a rota do perfil recusa (409) a troca para um perfil nessa
 situação, ou com o saldo ilegível (`stop_refusal` em `web/accounts.py`). A conta que já está assim não é alterada: só recebe o aviso.
 Conta criada pelo painel sem saldo conhecido (zerada ou checagem falhou) nasce no Moderado, ainda no automático; a checagem com
 saldo decide pela banca (< $2.000 = Moderado). Contas já criadas não mudam.

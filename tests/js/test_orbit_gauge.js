@@ -19,11 +19,11 @@ assert.strictEqual(ORB_LABEL[orbLevel(f0)], 'Dentro do esperado');
 // no pico (ou acima): nada consumido
 assert.strictEqual(orbFrac(peak, stop, peak), 0);
 assert.strictEqual(orbFrac(peak, stop, peak + 50), 0);
-// metade do caminho → atenção; 80% → perto do limite; no stop ou abaixo → 1
+// metade do caminho → atenção; 80% → perto do stop; no stop ou abaixo → 1
 assert.ok(near(orbFrac(peak, stop, (peak + stop) / 2), 0.5));
 assert.strictEqual(ORB_LABEL[orbLevel(0.5)], 'Atenção');
 assert.strictEqual(orbLevel(0.49), '');
-assert.strictEqual(ORB_LABEL[orbLevel(orbFrac(peak, stop, peak - 0.85 * (peak - stop)))], 'Perto do limite');
+assert.strictEqual(ORB_LABEL[orbLevel(orbFrac(peak, stop, peak - 0.85 * (peak - stop)))], 'Perto do stop');
 assert.strictEqual(orbFrac(peak, stop, stop - 10), 1);
 // sem stop/pico ou stop acima do pico: anel vazio, sem alerta
 assert.strictEqual(orbFrac(peak, null, peak), 0);

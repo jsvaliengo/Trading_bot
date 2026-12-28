@@ -103,14 +103,14 @@
     // ───────── Início ─────────
     const LEVEL = { ok: 'Banca dentro do esperado', warn: 'Risco: atenção', bad: 'Risco alto', off: 'Sem dados do risco' };
     function hero() {
-        const { fmt, esc, state } = M, l = state.live, s = l.summary || {}, ft = l.forward_test || {}, u = state.sum || {}, stop = M.stopOf(l, ft), no = !!stop && !stop.effective;
+        const { fmt, esc, state } = M, l = state.live, s = l.summary || {}, ft = l.forward_test || {}, u = state.sum || {}, stop = M.stopOf(l, ft), say = M.stopSay(l), no = say.kind === 'off' || say.kind === 'fell';
         const eq = fmt.money(s.last_balance), net = M.netOf(s, ft), room = M.stopRoom(stop, s.last_balance), L = 2 * Math.PI * 35, arc = 0.75 * L;
         const k = stop && !no && M.isNum(stop.peak_usd) ? 1 - M.orbFrac(stop.peak_usd, stop.floor_usd, s.last_balance) : 0;
         const txt = (y, z, t) => `<text x="42" y="${y}" text-anchor="middle" font-size="${z}" font-weight="600" fill="#1A1203" stroke="none">${esc(t)}</text>`;
-        const ring = `<svg class="r" viewBox="0 0 84 84" fill="none" stroke-width="8" stroke-linecap="round" aria-hidden="true"><g transform="rotate(135 42 42)"><circle cx="42" cy="42" r="35" stroke="rgba(26,18,3,.2)" stroke-dasharray="${arc.toFixed(1)} ${L.toFixed(1)}"/>${k > 0 ? `<circle cx="42" cy="42" r="35" stroke="#1A1203" stroke-dasharray="${(arc * k).toFixed(1)} ${L.toFixed(1)}"/>` : ''}</g>${no ? '<path d="M42 28v17M42 56v.01" stroke="#8E1029" stroke-width="7"/>' : txt(45, 19, M.isNum(room) ? fmt.pct(room, 0, false) : '—') + txt(60, 13, 'folga')}</svg>`;
-        const lv = u.stale ? 'off' : u.level, hot = no || lv === 'bad' || lv === 'warn';
-        const title = no ? 'Sem stop efetivo' : u.stale ? 'Sem atualização' : LEVEL[lv] || LEVEL.off;
-        const why = no ? M.noStopWhy(stop).replace(/^o/, 'O') : u.stale || hot ? (u.lines || [])[0] || '' : stop && M.isNum(stop.floor_usd) ? `O stop é em ${fmt.money(stop.floor_usd)}` : 'Stop: —';
+        const ring = `<svg class="r" viewBox="0 0 84 84" fill="none" stroke-width="8" stroke-linecap="round" aria-hidden="true"><g transform="rotate(135 42 42)"><circle cx="42" cy="42" r="35" stroke="rgba(26,18,3,.2)" stroke-dasharray="${arc.toFixed(1)} ${L.toFixed(1)}"/>${k > 0 ? `<circle cx="42" cy="42" r="35" stroke="#1A1203" stroke-dasharray="${(arc * k).toFixed(1)} ${L.toFixed(1)}"/>` : ''}</g>${no ? '<path d="M42 28v17M42 56v.01" stroke="#8E1029" stroke-width="7"/>' : txt(43, 19, M.isNum(room) ? fmt.pct(room, 0, false) : '—') + txt(57, 11, 'até o stop')}</svg>`;
+        const lv = u.stale ? 'off' : u.level, hot = lv === 'bad' || lv === 'warn';
+        const title = say.kind === 'off' || (!u.stale && (say.kind === 'fell' || say.kind === 'hit')) ? say.head : u.stale ? 'Sem atualização' : LEVEL[lv] || LEVEL.off;
+        const why = say.kind === 'off' ? say.how : u.stale ? (u.lines || [])[0] || '' : say.kind === 'fell' || say.kind === 'hit' ? say.act : hot ? (u.lines || [])[0] || '' : say.at || say.head;
         draw($('app-hero'), `<div class="a"><div><p>Saldo total</p><p class="v${eq.length > 13 ? ' xl' : eq.length > 9 ? ' l' : ''}">${esc(eq)}</p><p>${esc(fmt.moneyAlt(s.last_balance))}</p></div>${ring}</div>
             <div class="two"><div><span>Hoje</span>${amount(s.daily_pnl)}</div><div><span>Desde o início</span>${amount(net)}</div></div>
             <button type="button" class="hf${no || lv === 'bad' ? ' x' : ''}" data-app-open="health" aria-haspopup="dialog"><span class="t"><b>${esc(title)}</b><small>${esc(why)}</small></span>${chev}</button>`);
@@ -192,9 +192,9 @@
         return [M.coinBase(p.sym), `${seg}<div>${isOpen(l) ? rule(l) : `<p class="wait">Sem posição neste lado: ${waiting(p)}.</p>`}</div><button type="button" class="btn app-wide" data-app-chart="${esc(p.sym)}">Ver no gráfico</button><div class="app-acts">${drain}${close}</div>${hint ? `<p class="hint">${hint}</p>` : ''}<div>${facts}</div>`];
     }
     function healthSheet() {
-        const { fmt, esc, state } = M, l = state.live, s = l.summary || {}, stop = M.stopOf(l, l.forward_test || {}), no = !!stop && !stop.effective, u = state.sum || {}, peak = stop && M.isNum(stop.peak_usd) ? stop.peak_usd : (l.forward_test || {}).peak_equity;
-        return ['Saúde da banca', `${no ? `<p class="alert">Sem stop efetivo: ${esc(M.noStopWhy(stop))}</p>` : ''}${kv([['Saldo mais alto', fmt.money(peak)], ['Saldo agora', fmt.money(s.last_balance)], ['Stop', no ? 'sem efeito' : stop ? fmt.money(stop.floor_usd) : '—'], ['Folga até o stop', no ? '—' : `${fmt.pct(M.stopRoom(stop, s.last_balance), 1, false)}${stop && M.isNum(stop.room_usd) ? ` <small>(${fmt.money(Math.max(0, stop.room_usd))})</small>` : ''}`]])}
-            ${(u.lines || []).map(t => `<p>${esc(t)}</p>`).join('')}${u.floorTxt ? `<p>${esc(u.floorTxt)}</p>` : ''}<a class="btn app-wide" href="#risk">Ver risco detalhado</a>`];
+        const { fmt, esc, state } = M, l = state.live, s = l.summary || {}, u = state.sum || {}, say = M.stopSay(l), stop = M.stopOf(l, l.forward_test || {}), p = (t) => t ? `<p>${esc(t)}</p>` : '';
+        return ['Saúde da banca', `${u.stale ? p((u.lines || [])[0]) : ''}<p class="${say.kind === 'ok' || say.kind === 'none' ? '' : 'alert '}app-lead">${esc(say.head)}</p>${kv([['Saldo agora', fmt.money(s.last_balance)], (say.kind === 'ok' || say.kind === 'hit') && ['O robô para em', fmt.money(stop.floor_usd)]])}
+            ${p(say.act)}${p(say.how)}${(u.others || []).map(p).join('')}<a class="btn app-wide" href="#risk">Ver risco detalhado</a>`];
     }
     function accountSheet() {
         const { esc, acctSel } = M, me = document.body.dataset.userId, real = (env) => env === 'demo' ? 'Demo, sem dinheiro real' : 'Dinheiro real';
