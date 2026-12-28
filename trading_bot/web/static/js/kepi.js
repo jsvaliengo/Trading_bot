@@ -7,12 +7,15 @@
     const SRC = document.currentScript.src;
     // M: o que o main.js entrega ao celular em APP.start
     const ctx = (M) => { const l = M.state.live; return { live: l, sum: M.state.sum || {}, hist: M.state.hist, stop: M.stopOf(l, l.forward_test || {}), hasBot: M.accountHasBot(), observer: M.observer }; };
+    // o servidor chama de "pausa manual" também a pausa do stop de portfólio: quem conta a verdade é o último fechamento
+    function byStop({ live: l, hist }) {
+        const at = (t) => t.exit_time ? new Date(t.exit_time).getTime() : 0, last = ((hist || {}).recent_trades || []).reduce((a, t) => !a || at(t) > at(a) ? t : a, null);
+        return /drawdown|stop/i.test((l.health || {}).paused_reason || '') || /stop de portf/i.test((last || {}).close_reason || '');
+    }
     // Kepi (nome e imagem) só com a conta em ordem: dado novo, robô ligado ou pausado por escolha, stop com efeito, sem risco alto (inclui
     // margem apertada) e com créditos. Fora disso o texto é direto ("Robô …") e não há imagem. É a única porta: todo Kepi passa por aqui.
     function calm({ live: l, sum: u, hist, stop }) {
-        const at = (t) => t.exit_time ? new Date(t.exit_time).getTime() : 0, last = ((hist || {}).recent_trades || []).reduce((a, t) => !a || at(t) > at(a) ? t : a, null);
-        // o servidor chama de "pausa manual" também a pausa do stop de portfólio: quem conta a verdade é o último fechamento (sem histórico ainda, espera)
-        const fell = u.robot === 'paused' && (!hist || /drawdown|stop/i.test((l.health || {}).paused_reason || '') || /stop de portf/i.test((last || {}).close_reason || ''));
+        const fell = u.robot === 'paused' && (!hist || byStop({ live: l, hist }));   // sem histórico ainda, espera
         return !u.stale && ['on', 'paused', 'defensive'].includes(u.robot) && u.level !== 'bad' && !!stop && !!stop.effective && !(l.credits || {}).exhausted && !fell;
     }
     // desenho do momento; em modo defensivo Kepi não está trabalhando, então não há imagem
@@ -89,5 +92,5 @@
         document.body.classList.add('kepi-ok'); paint(); load(); setInterval(() => { if (!document.hidden) load(); }, 10000);   // o servidor sobe o robô em até 1 min: a lista anda sozinha
         return load;
     }
-    window.orbeKepi = { ctx, calm, pose, helps, rising, idle, steps, art, remember, put, empty, web, start };
+    window.orbeKepi = { ctx, byStop, calm, pose, helps, rising, idle, steps, art, remember, put, empty, web, start };
 })();

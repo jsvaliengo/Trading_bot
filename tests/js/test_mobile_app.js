@@ -119,7 +119,7 @@ assert.deepStrictEqual(imgs, ['acenando-abertura', 'esperando-cartao', 'esperand
 // 5) Cartão de saldo: ganho verde, perda vermelha, zero e sem dado na cor do cartão; tons legíveis no âmbar (4,5:1)
 const cls = new Function('isNum', main.match(/const sgn = [^\n]*/)[0] + main.match(/const cls = [^\n]*/)[0] + '; return cls;')(isNum);
 function hero(daily_pnl, net) {
-    const out = {}, M = { state: { live: { summary: { last_balance: 90, daily_pnl } }, sum: {} }, fmt: new Proxy({}, { get: (_, k) => (v) => isNum(v) ? `${k}:${v}` : '—' }), esc, isNum, cls, stopOf: () => null, stopRoom: () => null, netOf: () => net };
+    const out = {}, M = { state: { live: { summary: { last_balance: 90, daily_pnl } }, sum: {} }, fmt: new Proxy({}, { get: (_, k) => (v) => isNum(v) ? `${k}:${v}` : '—' }), esc, isNum, cls, stopOf: () => null, stopSay: () => ({ kind: 'none', head: 'Ainda sem dados do stop' }), stopRoom: () => null, netOf: () => net };
     const f = new Function('$', 'draw', 'document', 'KEPI', block + '; return { set(m) { M = m; }, hero };')((id) => (out[id] = out[id] || {}), (e, h) => { e.html = h; }, {}, kepiWin.orbeKepi);
     f.set(M); f.hero(); return [...out['app-hero'].html.matchAll(/<\/span><b class="([^"]*)">([^<]*)<\/b><\/div>/g)].map(m => [m[1].trim(), m[2]]);
 }
