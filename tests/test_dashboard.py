@@ -1228,7 +1228,7 @@ def test_overview_tables_have_filters_sort_and_drain_button():
     assert js.count("function tableView(") == 1 and "tableView('hold'" in js and "tableView('watch'" in js
     assert "data-drain=" in js and "'/api/control/drain'" in js and "confirm(on ?" in js and "'Manter' : 'Drenar'" in js
     assert '<span class="badge warn">drenando</span>' in js
-    assert ".slice(0, 8)" in js.split("const watchSyms = ")[1].split("\n")[0] and "watchFilter(s, v.f)" in js   # corte depois do filtro
+    assert ".slice(0, Math.max(8, a.length))" in js.split("const watchSyms = ")[1].split("\n")[0] and "watchFilter(s, v.f)" in js   # corte depois do filtro
     css = client.get("/static/css/shell.css").data.decode()
     assert ".tfilt" in css and ".tsearch" in css
 
@@ -2338,7 +2338,7 @@ def test_navigation_one_name_per_page_title_tabbar_and_compact_balance():
     # sem moeda em operação o card fica com o aviso no lugar do gráfico (não some nem cai numa lista padrão)
     assert "$('ov-chart-card').hidden = !mgOf(state.live).legs;" in js and 'id="ov-chart-empty"' in html
     assert "if (!ov.sym || $('ov-chart-card').hidden) return;" in js
-    assert "ovFetchMini(); mk.miniTimer = setInterval(ovFetchMini, 60000);" in js and "...watchSyms(), ...mk.pairs, 'BTCUSDT']" in js
+    assert "ovFetchMini(); mk.miniTimer = setInterval(ovFetchMini, 60000);" in js and "...watchSyms(), ...mk.pairs, 'BTCUSDT', ...watchSyms({})]" in js
 
 
 def test_components_mobile_cards_empty_columns_legend_calendar_and_wording():
