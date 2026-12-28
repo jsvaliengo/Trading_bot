@@ -113,6 +113,8 @@ def main(argv=None) -> int:
             print(f"{key}={_mask(value) if key in SECRET_KEYS else value}")
         return 0
 
+    from trading_bot.infra.bitget_usage import start_writer
+    start_writer(env["TRADING_BOT_RUNTIME_DIR"])   # o painel soma as consultas de todos os processos (limite da Bitget é por IP)
     from trading_bot.core.bot import main as bot_main   # só agora: config lê o env já populado
     bot_main()
     _disable_if_key_lacks_permission(account_id, runtime_base, env["TRADING_BOT_RUNTIME_DIR"])

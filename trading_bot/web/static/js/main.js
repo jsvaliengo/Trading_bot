@@ -3243,6 +3243,16 @@
 
     // ───────── Plataforma › Clientes (admin): /api/admin/clients; clicar na linha abre a conta no painel ─────────
     const clientsTable = $('clients-table');
+    // Consultas à Bitget de todos os robôs do servidor (o servidor soma, decide o nível e escreve o aviso)
+    function renderApiUsage(u) {
+        $('api-usage').hidden = !u; if (!u) return;
+        const tone = u.level === 'ok' ? '' : u.level, use = u.blocked ? '' : tone, tile = (label, val, c = '') => `<div class="pcard ${c}"><small>${label}</small><b>${val}</b></div>`;
+        $('api-usage-tiles').innerHTML = tile('No último minuto', fmt.num(u.rpm, 0), use) + tile(`Uso do limite de ${fmt.num(u.limit, 0)}`, `${fmt.num(u.pct, 0)}%`, use)
+            + tile('Contas somadas', u.accounts) + tile('Recusadas no último minuto', u.refused, u.blocked ? 'bad' : u.refused ? 'warn' : '');
+        const msg = $('api-usage-msg'); msg.className = tone ? `banner ${tone}` : 'cs';
+        msg.textContent = u.message + (u.missing ? ` Atenção: ${u.missing} ${u.missing === 1 ? 'robô ligado ainda não informou' : 'robôs ligados ainda não informaram'} o consumo; o total real é maior.` : '')
+            + (u.refused_at ? ` Última recusa da Bitget: ${fmt.time(new Date(u.refused_at * 1000).toISOString())}.` : '');
+    }
     async function loadClients() {
         if (!clientsTable) return;
         const tb = clientsTable.querySelector('tbody');
@@ -3251,6 +3261,7 @@
             const d = await r.json(); $('clients-error').hidden = true;
             $('clients-at').textContent = d.updated_at ? `atualizado ${fmt.time(d.updated_at)}` : '—';
             const w = d.workers || {}; $('clients-cap').textContent = isNum(w.max) ? `Bots: ${w.running}/${w.max} neste servidor` : '';
+            renderApiUsage(d.bitget);
             const money = (v) => isNum(v) ? `<span class="${cls(v)}">${fmt.money(v, { signed: true })}</span>` : '—';
             const queue = (c) => c.worker_state === 'queued_full' ? `<br><small class="neg">fila: servidor cheio (${w.running}/${w.max})</small>` : c.worker_state === 'starting' ? '<br><small class="dim">iniciando</small>' : '';
             const st = (c) => `<span class="tag ${c.status === 'rodando' ? 'on' : c.status === 'pausado' ? 'warn' : c.status === 'parado' || c.status === 'indisponível' ? 'off' : ''}">${esc(c.status)}</span>${queue(c)}`;
