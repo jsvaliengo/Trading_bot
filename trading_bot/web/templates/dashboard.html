@@ -993,6 +993,11 @@
     <div class="page" data-page="clients" hidden>
         <section class="card" id="clients-card" aria-labelledby="clients-h">
             <header class="ch card-head"><div><h2 id="clients-h">Clientes{{ info("Uma linha por conta de cliente, com saldo e resultado. Clique numa linha para abrir a conta no painel em modo de visualização.") }}</h2><p class="cs">Todas as contas ativas · Saldo = equity com não realizado · Hoje, 7 dias e Desde o início = extrato da corretora (líquido de taxas e funding, dia UTC; extrato da Bitget cobre 90 dias) · Clique na linha para abrir a conta no painel (<b>Somente visualização</b> quando não é sua) · <span id="clients-at">—</span> · <b id="clients-cap"></b></p></div></header>
+            <div id="api-usage" hidden>
+                <h3>Consultas à Bitget{{ info("Cada robô pergunta preços, saldo e ordens à Bitget o tempo todo. O limite é do servidor inteiro, somando todas as contas. A Bitget publica 8.000 consultas por minuto; medimos contra 6.000 para o aviso chegar com folga.") }}</h3>
+                <div class="ctot" id="api-usage-tiles"></div>
+                <p id="api-usage-msg" role="status"></p>
+            </div>
             <div class="table-scroll">
                 <table class="table" id="clients-table">
                     <thead><tr><th scope="col">Conta</th><th scope="col">Ambiente</th><th scope="col">Status</th><th scope="col" class="r">Saldo</th><th scope="col" class="r">Hoje</th><th scope="col" class="r">7 dias</th><th scope="col" class="r">Desde o início</th><th scope="col" class="r">Drawdown</th><th scope="col" class="r">Pares</th><th scope="col" class="r">Nível máx.</th><th scope="col" class="r">Créditos</th><th scope="col">Freio <span class="pills"><button class="btn" type="button" id="clients-def-all" data-all="1" title="Modo defensivo em todas as contas">Defensivo em todas</button><button class="btn" type="button" id="clients-def-none" data-all="0" title="Desligar o modo defensivo manual em todas as contas">Liberar todas</button></span></th></tr></thead>

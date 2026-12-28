@@ -568,6 +568,7 @@ body.readonly #rdist-row, body.readonly #trades-card, body.readonly #eng-card { 
 #legs-card.no-bot .pills { display:none !important; }   /* conta sem robô: nada a pausar nem fechar daqui */
 body.observer [data-action], body.observer #ctl-card .seg, body.observer .pr-close, body.observer [data-drain], body.observer #buy-credits-btn, body.observer [data-act="credits"] { display:none !important; }
 #clients-table tr.clickable { cursor:pointer; }
+#api-usage { margin:0 0 16px; } #api-usage h3 { margin:0 0 8px; font-size:15px; } #api-usage h3 .info { margin-left:6px; } #api-usage-msg { margin:0; width:100%; box-sizing:border-box; }
 /* Créditos (admin): totais em tiles, linha em atenção com fundo suave (mesmas cores do semáforo do card) */
 .ctot { display:grid; grid-template-columns:repeat(auto-fit, minmax(128px, 1fr)); gap:10px; margin:0 0 12px; }
 .ctot .pcard { gap:2px; padding:12px 14px; } .ctot .pcard small { color:var(--text-dim); font-size:12px; } .ctot .pcard b { font-size:20px; font-weight:600; }
