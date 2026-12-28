@@ -10,8 +10,8 @@ const main = fs.readFileSync(path.join(web, 'static/js/main.js'), 'utf8');
 const html = fs.readFileSync(path.join(web, 'templates/dashboard.html'), 'utf8');
 const fn = (n) => main.match(new RegExp(`    function ${n}\\([\\s\\S]+?\\n    }\\n`))[0];
 const konst = (n) => main.match(new RegExp(`    const ${n} = [^\\n]+\\n`))[0];
-const src = ['renderLive', 'renderMartingale', 'renderRing', 'renderOverview', 'renderOvSyms', 'renderCtl', 'renderGauge', 'orbitGauge', 'renderSummary', 'botStatus', 'renderBotStatus'].map(fn).join('')
-    + ['mgOf', 'activePairs', 'ovChartSyms', 'SUM_LEVELS', 'stopOf', 'stopLimit', 'noStopWhy', 'orbPt', 'orbFrac', 'orbLevel', 'ORB_LABEL'].map(konst).join('')
+const src = ['renderLive', 'renderMartingale', 'renderRing', 'renderOverview', 'renderOvSyms', 'renderCtl', 'renderGauge', 'orbitGauge', 'stopSay', 'renderSummary', 'botStatus', 'renderBotStatus'].map(fn).join('')
+    + ['mgOf', 'activePairs', 'ovChartSyms', 'SUM_LEVELS', 'stopOf', 'stopLimit', 'orbPt', 'orbFrac', 'orbLevel', 'ORB_LABEL'].map(konst).join('')
     + (main.includes('const stopRoom = ') ? konst('stopRoom') : '') + 'const ORB_C = 170, ORB_R = 150;';
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 
@@ -59,12 +59,13 @@ for (const orbita of [true, false]) {
         assert.strictEqual(worker.els['st-stop'].foot, own.els['st-stop'].foot);
     }
 }
-// números da própria conta: folga = (saldo − piso) ÷ saldo
+// números da própria conta: quanto o saldo pode cair até o stop = (saldo − piso) ÷ saldo; na Órbita o stop está na ponta do anel, na Mesa na legenda
 let t = screen(live({ ladder: escada }));
 assert.strictEqual(t.text('gauge-v'), '17.5%');
-assert.ok(t.text('gauge-legend').includes('$82.50') && t.text('gauge-legend').includes('9.09%') && t.text('orb-stop') === 'Stop $82.50');
+assert.ok(t.text('gauge-legend').includes('$110.00') && !t.text('gauge-legend').includes('$82.50') && t.text('orb-stop') === 'Stop $82.50');
+assert.ok(screen(live({ ladder: escada }), { orbita: false }).text('gauge-legend').includes('$82.50'));
 t = screen(live({ stop: none, ladder: escada }));
-assert.deepStrictEqual([t.text('gauge-v'), t.text('gauge-l'), t.text('orb-stop')], ['—', 'Sem stop efetivo', 'Sem stop']);
+assert.deepStrictEqual([t.text('gauge-v'), t.text('gauge-l'), t.text('orb-stop')], ['—', 'Stop sem efeito', 'Stop sem efeito']);
 // só leitura, sem robô nem dado do stop: o cartão fica, com "—" e sem o ponto no pico; Controle rápido não faz sentido sem robô
 t = screen(live({ stop: null, forward_test: {}, ladder: { pairs: {}, legs: [] } }), { hasBot: false });
 assert.ok(t.visible.includes('gauge-card') && !t.visible.includes('ctl-card'));
