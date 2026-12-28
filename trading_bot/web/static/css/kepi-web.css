@@ -7,6 +7,7 @@ body:has(.modal:not([hidden]), [data-close="yes"]) :is(.kepi-now, .kepi-empty im
 
 /* Órbita: em pé na abertura do anel, abaixo dos números; Pico e Stop vão para as pontas do arco */
 .orb-ring .kepi-now { left:50%; top:73%; width:176px; height:176px; transform:translateX(-50%); background:radial-gradient(closest-side, rgba(150,95,255,.34), rgba(150,95,255,.12) 55%, transparent); }
+:root[data-theme="light"] .orb-ring .kepi-now { background:radial-gradient(closest-side, rgba(150,95,255,.18), rgba(150,95,255,.06) 55%, transparent); }
 :where(body:not([data-account-id=""])) .orb-ring .orb-end.l { left:9%; } :where(body:not([data-account-id=""])) .orb-ring .orb-end.r { right:3%; }
 :where(body:not([data-account-id=""])) .orb-hero .orb-ring { margin-bottom:80px; }   /* ele passa do anel: a legenda fica abaixo dele mesmo com o cartão ainda sem os dados */
 .orb-hero:not(.lt1240) .kepi-now { width:104px; height:104px; } :where(body:not([data-account-id=""])) .orb-hero:not(.lt1240) .orb-ring { margin-bottom:8px; }
@@ -16,7 +17,7 @@ body:has(.modal:not([hidden]), [data-close="yes"]) :is(.kepi-now, .kepi-empty im
 /* Mesa simples: à direita do Resumo; a Mesa completa não tem Kepi (kepi.js) */
 #sum-card .kepi-now { right:22px; bottom:14px; width:124px; height:124px; }
 [data-layout="mesa"]:not([data-app]) #sum-card { position:relative; }
-[data-layout="mesa"]:not([data-app]) body[data-view="simple"]:not([data-account-id=""]) #sum-card > :is(.sum-risk, .sum-robot, .sum-act) { margin-right:150px; }
+[data-layout="mesa"]:not([data-app]) body[data-view="simple"]:not([data-account-id=""]) #sum-card > :is(.sum-verdict, .sum-facts, .sum-robot, .sum-act) { margin-right:150px; }
 
 /* nenhuma posição aberta */
 [data-layout="mesa"] .kepi-empty { padding:10px var(--panel-pad); } .kepi-empty { font-size:14px; color:var(--text-dim); } .kepi-empty b { display:block; margin-bottom:4px; font-size:16px; font-weight:600; color:var(--text); }

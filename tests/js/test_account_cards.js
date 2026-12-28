@@ -10,7 +10,7 @@ const main = fs.readFileSync(path.join(web, 'static/js/main.js'), 'utf8');
 const html = fs.readFileSync(path.join(web, 'templates/dashboard.html'), 'utf8');
 const fn = (n) => main.match(new RegExp(`    function ${n}\\([\\s\\S]+?\\n    }\\n`))[0];
 const konst = (n) => main.match(new RegExp(`    const ${n} = [^\\n]+\\n`))[0];
-const src = ['renderLive', 'renderMartingale', 'renderRing', 'renderOverview', 'renderOvSyms', 'renderCtl', 'renderGauge', 'orbitGauge', 'stopSay', 'renderSummary'].map(fn).join('')
+const src = ['renderLive', 'renderMartingale', 'renderRing', 'renderOverview', 'renderOvSyms', 'renderCtl', 'renderGauge', 'orbitGauge', 'stopSay', 'renderSummary', 'botStatus', 'renderBotStatus'].map(fn).join('')
     + ['mgOf', 'activePairs', 'ovChartSyms', 'SUM_LEVELS', 'stopOf', 'stopLimit', 'orbPt', 'orbFrac', 'orbLevel', 'ORB_LABEL'].map(konst).join('')
     + (main.includes('const stopRoom = ') ? konst('stopRoom') : '') + 'const ORB_C = 170, ORB_R = 150;';
 const isNum = (v) => typeof v === 'number' && isFinite(v);
@@ -18,11 +18,11 @@ const isNum = (v) => typeof v === 'number' && isFinite(v);
 // Cartões antigos (Donchian) que a conta do processo troca pela página P&L: os únicos que podem diferir, e só sobrando
 const LEGACY = ['ft-card', 'rdist-row', 'trades-card'];
 
-function screen(live, { orbita = true, hasBot = true } = {}) {
+function screen(live, { orbita = true, hasBot = true, over = {} } = {}) {
     const els = {};
     for (const [tag, id] of html.matchAll(/<[a-z][^>]*\sid="([\w-]+)"[^>]*>/g)) {
         els[id] = { id, hidden: /\shidden[\s>]/.test(tag), mg: /class="[^"]*\bmg-only\b/.test(tag), textContent: '', innerHTML: '', className: { baseVal: '' }, style: { setProperty() {} },
-            options: [], classList: { toggle() {} }, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, appendChild() {}, querySelectorAll: () => [] };
+            options: [], classList: { toggle() {} }, dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, appendChild() {}, querySelectorAll: () => [] };
     }
     const money = (v) => isNum(v) ? '$' + v.toFixed(2) : '—';
     const known = {
@@ -32,7 +32,7 @@ function screen(live, { orbita = true, hasBot = true } = {}) {
         money0: (v) => '$' + Math.round(v), esc: String, coinBase: (s) => String(s).replace(/USDT$/, ''), coinColor: () => '', sum: (a) => a.reduce((x, y) => x + y, 0),
         blockedCoins: () => new Set(), closing: new Set(), watchSyms: () => [], miniSyms: () => [], steady: (_, rows) => rows, APP: null, KEPI: null, legsLast: null, ringSel: null, ringHover: null, ringData: null,
         RING_GAP: 4, RING_CR: 4, RING_RO: 147, RING_RI: 121, RING_COLORS: 5,
-        setTile: (id, v, foot) => { els[id].textContent = v; els[id].foot = foot; }, pl: (n, one) => `${n} ${one}`,
+        setTile: (id, v, foot) => { els[id].textContent = v; els[id].foot = foot; }, pl: (n, one) => `${n} ${one}`, ...over,
     };
     // o resto do main.js (gráficos, tabelas, KPIs) vira função vazia: aqui só interessam os cartões
     const scope = new Proxy(known, { has: (t, k) => k in t || (typeof k === 'string' && !(k in globalThis) && k !== 'live'), get: (t, k) => k in t ? t[k] : k === Symbol.unscopables ? undefined : () => '' });
@@ -47,7 +47,7 @@ const ok25 = { effective: true, rule: 'pct', peak_usd: 110, limit_usd: 27.5, flo
 const none = { effective: false, rule: 'usd', peak_usd: 110, limit_usd: 300, floor_usd: null, limit_pct: null, room_usd: null };
 const live = (extra) => ({ summary: { last_balance: 100, running: true, paused: false }, positions: [{ symbol: 'ADAUSDT', side: 'LONG' }],
     forward_test: { drawdown_pct: 9.09 }, sheet: { rows: [['1', 90]], current: 0 }, stop: ok25, breaker: {}, martingale: null, ladder: null, ...extra });
-const cards = ['gauge-v', 'gauge-l', 'gauge-legend', 'st-stop', 'ctl-lev', 'ctl-first', 'ctl-stop', 'ctl-band', 'ctl-pair', 'ring-list'];
+const cards = ['gauge-v', 'gauge-l', 'gauge-legend', 'st-stop', 'ctl-lev', 'ctl-first', 'ctl-stop', 'ctl-band', 'bot-st-coins', 'ring-list'];   // moedas: nos fatos do cartão do robô
 
 for (const orbita of [true, false]) {
     for (const stop of [ok25, none, null]) {
@@ -78,6 +78,12 @@ for (const [summary, hasBot, tone, label, color] of [[{ running: true, paused: t
     assert.deepStrictEqual([t.els['orb-robot-p'].className, t.text('orb-robot')], ['orb-robot ' + tone, label]);
     if (color) assert.ok(css.includes(`.orb-robot.${tone} span { color:var(${color}); }`), tone);
 }
+// Resumo de agora: o quadro de risco diz o stop com os textos do stopSay (sem efeito, disparado); quando outro item está pior, o disparo não some
+const fell = { KEPI: { byStop: () => true, ctx: () => ({}), web() {} }, riskLv: { 'rk-margin-m': 'hot' } }, paused = { last_balance: 100, running: true, paused: true };
+t = screen(live({ stop: none, ladder: escada }));
+assert.ok(/O stop não protege esta conta\. O stop só dispararia com uma perda de \$300, maior que o saldo/.test(t.text('sum-lines').replace(/\u00a0/g, ' ')) && t.text('sum-verdict-t') === 'Risco alto');
+t = screen(live({ ladder: escada, summary: paused }), { over: fell });
+assert.ok(/O stop disparou\. O robô está pausado, mas ainda há posição aberta: confira em Posições\. O stop foi recalculado com o saldo que sobrou: agora é \$82\.50\./.test(t.text('sum-lines')), t.text('sum-lines'));
 // fora do martingale nada disso aparece
 t = screen(live({}));
 assert.ok(!t.visible.includes('gauge-card') && !t.visible.includes('legs-card') && t.visible.includes('hold-card'));

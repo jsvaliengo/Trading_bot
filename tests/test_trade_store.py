@@ -113,8 +113,8 @@ def test_pnl_by_symbol_aggregates_and_sorts(tmp_path):
     _mk_close(store, "ETHUSDT", "SHORT", 0.51)
     rows = store.pnl_by_symbol()
     by = {r["symbol"]: r for r in rows}
-    assert by["BNBUSDT"]["net"] == -2.18 and by["BNBUSDT"]["trades"] == 2
-    assert by["ETHUSDT"]["net"] == 0.51
+    assert by["BNBUSDT"]["net"] == -2.18 and by["BNBUSDT"]["trades"] == 2 and by["BNBUSDT"]["wins"] == 0
+    assert by["ETHUSDT"]["net"] == 0.51 and by["ETHUSDT"]["wins"] == 1   # quantas fecharam no lucro ("Sua moeda" do Resumo)
     # ordena por |net| desc → BNB primeiro
     assert rows[0]["symbol"] == "BNBUSDT"
 

@@ -16,17 +16,17 @@
     --app-top:calc(56px + env(safe-area-inset-top, 0px)); --app-tabs-pad:max(4px, calc(env(safe-area-inset-bottom, 0px) - 14px));
     --app-l:max(16px, env(safe-area-inset-left, 0px)); --app-r:max(16px, env(safe-area-inset-right, 0px));
 }
-:root[data-app][data-theme="light"] {
-    --bg-app:#EEF0F6; --bg-solid:#FFFFFF; --bg-card:#FFFFFF; --bg-elevated:#F4F5FA; --bg-s3:#E7E9F1;
-    --border:#E2E5EE; --border-strong:#D3D7E3; --border-hover:#B9BFD0; --grid:rgba(20,24,38,.07); --hl:rgba(255,255,255,.9);
-    --text:#141826; --text-dim:#454C5F; --text-muted:#5C6377; --text-faint:#B4BACB;
-    --accent:#b8790c; --accent-dark:#9c6608; --accent-soft:rgba(184,121,12,.12); --accent-text:#8a5800; --on-accent:#1A1203; --focus:#8a5800;
-    --good:#0a7a4e; --good-soft:rgba(11,133,86,.10); --warn:#a4470b; --warn-soft:rgba(164,71,11,.10); --bad:#c22844; --bad-soft:rgba(204,46,76,.09);
-    --shadow-card:0 0 0 1px var(--border); --app-track:#D3D7E3; --app-up:#FFFFFF; --app-info:#4a5bd0; --app-on-bad:#FFFFFF;
+:root[data-app][data-theme="light"] {   /* "papel quente", igual à Órbita clara (orbita.css) */
+    --bg-app:#EDEAE3; --bg-solid:#FAF9F5; --bg-card:#FAF9F5; --bg-elevated:#F3F1EB; --bg-s3:#E8E5DD;
+    --border:#E2DED4; --border-strong:#D3CEC2; --border-hover:#B9B3A5; --grid:rgba(41,33,20,.07); --hl:rgba(255,255,255,.75);
+    --text:#1C1A17; --text-dim:#4A453D; --text-muted:#655E54; --text-faint:#B8B1A4;
+    --accent:#e8a93d; --accent-dark:#d6952a; --accent-soft:rgba(232,169,61,.16); --accent-text:#845505; --on-accent:#2b1d04; --focus:#845505;
+    --good:#0a714a; --good-soft:rgba(10,113,74,.10); --warn:#a9420a; --warn-soft:rgba(169,66,10,.10); --bad:#bc2b3f; --bad-soft:rgba(188,43,63,.10);
+    --shadow-card:0 0 0 1px var(--border), 0 1px 2px rgba(41,33,20,.04); --app-track:#D3CEC2; --app-up:#FAF9F5; --app-info:#3f51c4; --app-on-bad:#FFFFFF;
 }
 
 /* casca */
-[data-app] :is(.top, .tabbar, .sidebar, .sidebar-backdrop, .headline-acts, .sum-view, #sum-more, .page[data-page="overview"] > :not(#app-home), #pause-banner:not(.bad)) { display:none !important; }
+[data-app] :is(.top, .tabbar, .sidebar, .sidebar-backdrop, .headline-acts, .sum-view, .page[data-page="overview"] > :not(#app-home), #pause-banner:not(.bad)) { display:none !important; }
 [data-app] body { font:400 16px/1.4 var(--font-sans); background:radial-gradient(520px 340px at 30% -40px, #171C2E, transparent 75%), var(--bg-app); background-attachment:scroll; -webkit-tap-highlight-color:transparent; }
 [data-app][data-theme="light"] body { background:var(--bg-app); }
 [data-app] :is(.shell, .main) { padding:0; margin:0; min-width:0; }
@@ -38,6 +38,9 @@
 [data-app] .page > [hidden], [data-app] .page > .page-empty[hidden] { display:none; }
 [data-app] .card { scroll-margin-top:calc(var(--app-top) + 8px); border-radius:20px; border:0; box-shadow:var(--shadow-card); padding:16px; min-width:0; }
 [data-app] details.card > summary { margin:-16px; padding:16px; min-height:56px; border-radius:20px; }
+/* Controle rápido: no computador é a faixa de baixo do cartão do robô (#bot-st); aqui o mobile.js o leva para a tela do robô,
+   sozinho, então volta a ter a superfície de cartão (.page na frente para vencer o tema claro da Órbita) */
+[data-app] .page #ctl-card { background:var(--card-bg); border:0; border-radius:20px; box-shadow:var(--shadow-card); padding:16px; }
 [data-app] :is(.btn, .chip, .seg-b, .pg-btn, .icon-btn, .um-item, .um-lay, .acct-sel, .tsearch, .table th button) { min-height:44px; }
 [data-app] .pg-btn { min-width:44px; }
 [data-app] :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, #ctl-card button:not(.info), .ring-row, .card-head a, .card button:not(.info, .switch, .sw)) { min-height:44px; }
@@ -45,7 +48,6 @@
 [data-app] :is(.btn, .chip, .seg-b, .acct-sel, .tsearch) { border-radius:14px; font-size:15px; }
 [data-app] .btn { font-weight:600; }
 [data-app] .btn-primary { background:var(--accent); color:var(--on-accent); border-color:transparent; }
-[data-app][data-theme="light"] .btn-primary { background:#f4b440; }
 [data-app] :is(h2, h3) { font-family:var(--font-display); }
 [data-app] :focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
 [data-app] .app-ic { fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; width:22px; height:22px; flex:none; display:block; }
@@ -188,6 +190,8 @@
 
 /* cartões reaproveitados fora do lugar de origem */
 [data-app] #sum-card { display:flex; flex-direction:column; gap:12px; }
+[data-app] .page #sum-card { --sum-pad:16px; border:0; border-radius:20px; padding:16px; }   /* cartão do app como os outros; o Mesa e o Órbita só tingem */
+[data-app][data-layout="mesa"] .page #sum-card { box-shadow:var(--shadow-card); } [data-app] #sum-card .sum-verdict-t { font-size:19px; }
 [data-app] #gauge-card:not([hidden]) { position:relative; display:flex; }
 [data-app] #gauge-card.orb-gauge { padding:52px 16px 16px; }
 [data-app] body .kpis-top { display:grid !important; grid-template:none / repeat(2, minmax(0,1fr)) !important; gap:1px !important; padding:0 !important; border:0 !important; border-radius:20px !important; overflow:hidden; background:var(--border) !important; }
