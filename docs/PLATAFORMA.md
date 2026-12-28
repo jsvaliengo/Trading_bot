@@ -77,7 +77,9 @@ Entregue:
    gravação; nunca devolvidas — só `key_last4`), editar rótulo, **substituir chaves** (as 3 juntas),
    **Testar conexão** (`/api/v2/mix/account/accounts` + posições + permissões da chave em `/api/v2/spot/account/info`
    — sem `coow`/`cpow`, futuros leitura+escrita, a checagem falha; resultado gravado em `last_check_*`; a 40014 no
-   setup do worker também grava falha e apaga `worker.enabled`), ativar/desativar (a conta do bot deste processo não desativa). Admin vê todas as contas com
+   setup do worker também grava falha e apaga `worker.enabled`; com `wwow`, saque, a chave é recusada ao cadastrar ou
+   trocar, e conta que já conectou só ganha o aviso do topo, relido a cada 6 h em `accounts.key_withdraw`; permissões
+   ilegíveis = "não conferida", nunca "segura"), ativar/desativar (a conta do bot deste processo não desativa). Admin vê todas as contas com
    o dono e pode criar conta para outro usuário; `user` só as próprias.
 3. **Seletor de conta no topo** (só com >1 conta ativa; lembrado em `localStorage`): o `main.js` anexa
    `?account=N` a toda rota de dados (`/api/me|users|accounts|market|klines|healthz` ficam fora).

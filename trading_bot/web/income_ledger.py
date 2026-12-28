@@ -33,6 +33,7 @@ from typing import Any, Callable, Dict, List, Optional
 import requests
 
 from ..core.config import config
+from . import accounts
 
 logger = logging.getLogger(__name__)
 
@@ -162,6 +163,7 @@ def tick(app, get: Callable = requests.get) -> Dict[str, int]:
         if not acc.get("active"):
             continue
         try:
+            accounts.recheck_key_withdraw(app, acc)   # carona na passagem por conta: aviso de chave com saque
             saved = sync_account(app, acc)
         except Exception as exc:
             out["errors"] += 1

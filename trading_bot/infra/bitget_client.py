@@ -58,8 +58,23 @@ FUTURES_WRITE_AUTHORITIES = ("coow", "cpow")
 PERMISSION_ERROR_CODE = "40014"   # "Incorrect permissions, need future pos write permissions"
 KEY_PERMISSION_MSG = ("Sua chave da Bitget não tem permissão para operar Futuros. Crie uma nova chave com Futuros: "
                       "leitura e escrita (ordens e posições), sem saque, liberada para o IP do servidor, e cadastre de novo.")
+# wwow = saque; os demais são os outros códigos da mesma doc. Código fora dela = a Bitget mudou algo que não sabemos ler
+WITHDRAW_AUTHORITY = "wwow"
+OTHER_AUTHORITIES = frozenset("coor cpor stor smor ttor wtor taxr chor p2pr coow cpow stow smow ttow wtow chow p2p pllw pllr taxw".split())
+KEY_WITHDRAW_MSG = ("Esta chave da Bitget permite saque e foi recusada. Crie uma nova chave só com Futuros: "
+                    "leitura e escrita (ordens e posições), sem saque, e cadastre de novo.")
 # set_hedge_mode guarda aqui a 40014 do setup: o worker lê depois que o bot desiste (core/worker.py)
 setup_permission_error: Optional[str] = None
+
+
+def key_can_withdraw(authorities: List[str]) -> Optional[bool]:
+    """A chave permite saque? None = não dá para afirmar (lista vazia ou código fora da doc)."""
+    if WITHDRAW_AUTHORITY in authorities:
+        return True
+    unknown = [a for a in authorities if a not in OTHER_AUTHORITIES]
+    if unknown:
+        logger.warning(f"⚠️ Permissões de chave fora da doc da Bitget: {unknown}; saque fica como não conferido")
+    return False if authorities and not unknown else None
 
 
 class BitgetApiError(Exception):

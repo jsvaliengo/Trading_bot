@@ -235,7 +235,8 @@ class PlatformStore:
                              ("strategy_profile", "TEXT NOT NULL DEFAULT 'aggressive'"),
                              ("strategy_profile_auto", "INTEGER NOT NULL DEFAULT 1"),
                              ("blocked_coins", "TEXT NOT NULL DEFAULT ''"), ("blocked_all", "INTEGER NOT NULL DEFAULT 0"),
-                             ("start_coins", "TEXT")):   # NULL = o dono ainda não escolheu a moeda inicial
+                             ("start_coins", "TEXT"),   # NULL = o dono ainda não escolheu a moeda inicial
+                             ("key_withdraw", "INTEGER")):   # a chave permite saque? NULL = não deu para conferir
                 if col not in acols:
                     self._conn.execute(f"ALTER TABLE accounts ADD COLUMN {col} {ddl}")
             if "strategy_profile_auto" not in acols:   # contas de antes já escolheram: a banca não mexe mais nelas
@@ -413,7 +414,7 @@ class PlatformStore:
             return int(cur.lastrowid)
 
     _ACCOUNT_COLS = ("a.id, a.user_id, a.exchange, a.label, a.created_at, a.active, a.last_check_at, a.last_check_ok,"
-                     " a.last_check_msg, a.environment, a.credit_pct, a.cpf, a.asaas_customer_id, a.strategy_profile, a.strategy_profile_auto, a.api_key_enc,"
+                     " a.last_check_msg, a.environment, a.credit_pct, a.cpf, a.asaas_customer_id, a.strategy_profile, a.strategy_profile_auto, a.key_withdraw, a.api_key_enc,"
                      " u.username AS owner")
 
     def _account_row(self, row) -> Dict[str, Any]:
@@ -423,7 +424,8 @@ class PlatformStore:
         cpf = row["cpf"] or ""
         out.update(active=bool(row["active"]), strategy_profile_auto=bool(row["strategy_profile_auto"]), has_keys=bool(key), key_last4=key[-4:] if key else "",
                    cpf=f"***.{cpf[3:6]}.{cpf[6:9]}-**" if cpf else "", has_cpf=bool(cpf),
-                   last_check_ok=None if row["last_check_ok"] is None else bool(row["last_check_ok"]))
+                   last_check_ok=None if row["last_check_ok"] is None else bool(row["last_check_ok"]),
+                   key_withdraw=None if row["key_withdraw"] is None else bool(row["key_withdraw"]))
         return out
 
     def account(self, account_id: int) -> Optional[Dict[str, Any]]:
@@ -449,7 +451,7 @@ class PlatformStore:
         with self._lock, self._conn:
             self._conn.execute(
                 "UPDATE accounts SET api_key_enc = ?, api_secret_enc = ?, passphrase_enc = ?, last_check_at = NULL,"
-                " last_check_ok = NULL, last_check_msg = '' WHERE id = ?",
+                " last_check_ok = NULL, last_check_msg = '', key_withdraw = NULL WHERE id = ?",
                 (self.encrypt(api_key), self.encrypt(api_secret), self.encrypt(passphrase), account_id))
 
     def set_account_environment(self, account_id: int, environment: str) -> None:
@@ -538,6 +540,12 @@ class PlatformStore:
         with self._lock, self._conn:
             self._conn.execute("UPDATE accounts SET last_check_at = ?, last_check_ok = ?, last_check_msg = ? WHERE id = ?",
                                (datetime.now(timezone.utc).isoformat(), 1 if ok else 0, msg[:200], account_id))
+
+    def record_key_withdraw(self, account_id: int, withdraw: Optional[bool]) -> None:
+        """Guarda se a chave permite saque. None (não deu para ler) mantém o que já se sabia: falha não apaga o aviso."""
+        if withdraw is not None:
+            with self._lock, self._conn:
+                self._conn.execute("UPDATE accounts SET key_withdraw = ? WHERE id = ?", (int(withdraw), account_id))
 
     def account_credentials(self, account_id: int) -> Dict[str, str]:
         rows = self._select("SELECT api_key_enc, api_secret_enc, passphrase_enc FROM accounts WHERE id = ?", (account_id,))
