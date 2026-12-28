@@ -412,7 +412,8 @@ class TradingConfig:
     MARTINGALE_AUTO_PAIRS: bool = _env_bool("TRADING_BOT_MARTINGALE_AUTO_PAIRS", True)
     MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES: int = _env_int("TRADING_BOT_MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES", 360)
     # Drenagem: par listado não abre base; perna aberta continua a escada (até MAX_LEVELS) e sai no TP (ou zero-a-zero)
-    # sem reabrir. Segura a vaga da planilha até zerar: o substituto só entra depois. Runtime: /drain.
+    # sem reabrir. Segura a vaga da planilha até zerar: o substituto só entra depois. Permanente (a do painel ou
+    # /drain sai sozinha depois que a moeda fecha e passa PAIR_SWAP_COOLDOWN_MINUTES).
     MARTINGALE_DRAIN_PAIRS: List[str] = None  # env TRADING_BOT_MARTINGALE_DRAIN_PAIRS, default vazio
     # Saída no zero-a-zero: par vermelho (cooldown vencido, candidato verde/amarelo disponível) com a soma do
     # P&L não realizado das pernas abertas ≥ RED_EXIT_MIN_PNL_USDT fecha as duas a mercado e cede a vaga no

@@ -44,7 +44,7 @@ STALE_READ_GRACE_SECONDS = 30.0   # até aqui após um fill, leitura da exchange
 ZERO_EQUITY_LOG_SECONDS = 600.0   # equity 0 repetida (tick a cada ~2 s): 1 aviso por motivo, re-aviso a cada 10 min
 BASE_REJECT_LIMIT = 3             # bases rejeitadas seguidas (qualquer código) até tratar o par como indisponível
 ADD_RETRY_BACKOFF_S = 300.0       # adição de nível recusada pela exchange: espera antes de tentar de novo
-DRAIN_TEXT = "o que está aberto continua até o último degrau e fecha no alvo (moeda bloqueada só espera o alvo), sem reabrir; outra moeda só entra quando ela fechar"
+DRAIN_TEXT = "o que está aberto continua até o último degrau e fecha no alvo (moeda bloqueada só espera o alvo); outra moeda só entra quando ela fechar, e a drenada fica de fora por algumas horas antes de voltar a ser opção"
 BASE_RETRY_BACKOFF_S = 300.0      # base recusada por falta de margem, ou com a outra perna aberta: idem
 # Saque/depósito × stop de portfólio (docs/MARTINGALE_HEDGE.md, "Saque e depósito")
 TRANSFER_QUERY_TIMEOUT_S = 3.0      # extrato consultado antes de disparar o stop: não espera mais que isto por tick
@@ -347,7 +347,8 @@ class MartingaleRunner:
         self._choice_warned = False
         # env ∪ state (/drain) ∪ PAIR_BLACKLIST; não abre base. A perna aberta segue até o alvo em vez de fechar à
         # força: a drenada pelo operador continua adicionando, a da blacklist não (_can_add). Zerado, o par sai.
-        self.drain: set = set(config.MARTINGALE_DRAIN_PAIRS or []) | set(config.PAIR_BLACKLIST or [])
+        self.drain: set = self._fixed_drain()
+        self.drain_closed: Dict[str, float] = {}   # drenada já fechada → epoch; a marca sai no fim da espera (_release_drained)
         self.score_cache: Optional[PairScoreCache] = None             # dono do score (dashboard lê daqui)
         # freio de mercado (services/market_breaker.py): cada processo mede o BTC sozinho; ativo = sem base/par novo
         self.breaker = MarketBreaker(
@@ -364,6 +365,23 @@ class MartingaleRunner:
         self._base_rejects: Dict[str, int] = {}   # rejeições seguidas da ordem base por par (zera ao abrir)
         self._base_retry_at: Dict[str, float] = {}   # par → monotonic até o qual a base não é retentada
         self._held: set = set()   # símbolos com posição na última leitura da exchange (start e cada tick)
+
+    @staticmethod
+    def _fixed_drain() -> set:
+        """Drenagem que só sai pela config (env e blacklist da plataforma)."""
+        return set(config.MARTINGALE_DRAIN_PAIRS or []) | set(config.PAIR_BLACKLIST or [])
+
+    def _release_drained(self, busy: set) -> None:
+        """A marca do Drenar sai sozinha depois que a moeda passa PAIR_SWAP_COOLDOWN seguidos fora da vaga e sem posição
+        na exchange; até lá não é candidata. Posição que reaparece (leitura vazia passageira) zera a contagem. Roda
+        depois do _rebalance: a vaga é oferecida às outras antes, mesmo com espera 0."""
+        now, wait = time.time(), config.MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES * 60
+        self.drain_closed = {s: self.drain_closed.get(s, now) for s in self.drain - self._fixed_drain()
+                             if s not in self.pairs and s not in busy}
+        for sym in [s for s, closed in self.drain_closed.items() if now - closed >= wait]:
+            self.drain.discard(sym)
+            del self.drain_closed[sym]
+            self._announce(f"{sym} fechou a drenagem e terminou a espera: volta a ser opção para o robô")
 
     @property
     def excluded(self) -> set:
@@ -537,6 +555,7 @@ class MartingaleRunner:
         if not self.pairs:
             return   # nada coube/existe: tenta de novo no próximo tick (o log do _add_initial explica)
         self.applied_start, self.awaiting_start = list(choice), False
+        self.drain -= set(choice) - self._fixed_drain()   # escolher a moeda vale como Manter: não espera a drenagem
         self._announce(f"moeda inicial escolhida no painel: {', '.join(s[:-4] for s in self.pairs)} (opera quando o dono der play)")
         try:
             self.bot.save_state()
@@ -654,6 +673,7 @@ class MartingaleRunner:
             bot.paused = True   # sem moeda escolhida: nem /resume do Telegram faz o ranking escolher por ele
         elif c.MARTINGALE_AUTO_PAIRS and not bot.paused and not self.breaker.active:   # defensivo: sem par novo
             self._rebalance(by_key, equity)   # antes do loop: a base do par novo abre neste tick
+        self._release_drained(busy)
         for sym, plan in list(self.pairs.items()):
             try:
                 price = float(ex.get_symbol_ticker(sym).get("price") or 0)

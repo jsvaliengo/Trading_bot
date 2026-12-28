@@ -66,10 +66,10 @@ assert.ok(own.long.includes('data-drain="SOLUSDT" data-on="1"') && own.long.incl
 assert.ok(own.long.includes('money:-42'), 'perda no stop sai do empate (legPnlAt), como na régua do computador');
 assert.ok(/Degrau 4/.test(own.long) && !/robô reforça/.test(own.short) && /<b>Teto<\/b>/.test(own.pos), 'último degrau não promete outro');
 assert.ok(screen('ladder', { draining: ['SOLUSDT'] }).long.includes('data-on="0"'), 'drenando: o botão vira Manter');
-// o texto segue o motor: drenada continua os degraus até o limite, fecha no alvo e não reabre; bloqueada e pausado não fazem degrau
+// o texto segue o motor: drenada continua os degraus até o limite, fecha no alvo e descansa algumas horas; bloqueada e pausado não fazem degrau
 const hint = (h) => h.match(/<p class="hint">([^<]*)/)[1], drained = screen('ladder', { draining: ['SOLUSDT'] }), blk = screen('ladder', { blocked: true }), paused = screen('ladder', { paused: true });
-assert.strictEqual(hint(own.short), 'Drenar: continua os degraus até o limite da conta, fecha no alvo e não reabre. Fechar: sai agora do Short, a mercado.');
-assert.strictEqual(hint(drained.long), 'Drenando: continua os degraus até o limite da conta, fecha no alvo e não reabre. Manter: volta a operar normalmente. Fechar: sai agora do Long, a mercado.');
+assert.strictEqual(hint(own.short), 'Drenar: continua os degraus até o limite da conta, fecha no alvo e fica de fora por algumas horas. Fechar: sai agora do Short, a mercado.');
+assert.strictEqual(hint(drained.long), 'Drenando: continua os degraus até o limite da conta, fecha no alvo e fica de fora por algumas horas. Manter: volta a operar normalmente. Fechar: sai agora do Long, a mercado.');
 assert.ok(/Degrau 4/.test(drained.long) && /robô reforça aqui/.test(drained.long), 'drenada mostra o próximo degrau');
 assert.strictEqual(hint(blk.long), 'Moeda bloqueada: não faz novos degraus, fecha no alvo e não reabre. Fechar: sai agora do Long, a mercado.');
 for (const [s, why] of [[blk, 'moeda bloqueada'], [paused, 'robô pausado']]) assert.ok(!/Degrau 4|robô reforça/.test(s.long) && s.pos.includes(`<b>—</b><small>${why}</small>`), why);

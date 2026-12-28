@@ -2,6 +2,7 @@
 stop de portfólio, recusa sem hedge mode, pular par abaixo do minNotional e integração."""
 from __future__ import annotations
 
+import math
 import threading
 import time
 from types import SimpleNamespace
@@ -1600,6 +1601,179 @@ def test_blacklisted_pair_with_open_leg_drains_to_tp_and_never_returns(_one_slot
     _scored(r, BCH="green", ADA="red")                         # BCH 1º no ranking: mesmo assim não volta
     r.tick()
     assert "BCHUSDT" not in r.pairs and all(o["symbol"] != "BCHUSDT" for o in ex.orders)
+
+
+# ───────────── a marca de Drenar sai sozinha depois que a moeda fecha (28/12/26) ─────────────
+_WAIT_S = 360 * 60
+
+
+@pytest.fixture
+def _clock(monkeypatch, _one_slot_auto):
+    """1 vaga, auto-pares ligado, espera padrão de 6 h e relógio de parede controlado (o monotonic segue real)."""
+    monkeypatch.setattr(config, "MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES", 360)
+    monkeypatch.setattr(config, "MARTINGALE_DRAIN_PAIRS", [])
+    now = [1_800_000_000.0]
+    monkeypatch.setattr(mg.time, "time", lambda: now[0])
+    return now
+
+
+def _drained_and_closed(ex, coins=("BNB",)):
+    """ADA (1ª do ranking) drenada pelo dono com SHORT aberta, que fecha no alvo."""
+    bot, r = _runner(ex)
+    _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0)
+    mg.set_pair_drain(bot, "ADAUSDT", True, "dashboard")
+    _scored(r, ADA="green", **{c: "green" for c in coins})
+    _tick_at(ex, r, 98.9, n=3)
+    assert bot.closed == [("ADAUSDT", "SHORT", "Martingale TP nível 1")] and "ADAUSDT" not in r.pairs
+    return bot, r
+
+
+def _restart(bot, ex, path):
+    """Reinício de verdade: grava o bot_state, lê num bot novo e dá start."""
+    bot.kill_switch, bot._state_file_path = None, str(path)
+    assert bot.save_state() is not False
+    bot2 = _bot(ex)
+    bot2.kill_switch, bot2._state_file_path = None, str(path)
+    r2 = bot2.martingale = mg.MartingaleRunner(bot2)
+    assert bot2.load_state() is True and r2.start()
+    bot2.paused = False
+    return bot2, r2
+
+
+def test_drain_mark_goes_away_and_the_other_coin_gets_the_slot_first(_clock):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _drained_and_closed(ex)
+    assert list(r.pairs) == ["BNBUSDT"]                        # a vaga foi pra outra, embora ADA seja a 1ª do ranking
+    _clock[0] += _WAIT_S - 60
+    r.tick()
+    assert "ADAUSDT" in r.excluded
+    _clock[0] += 120
+    r.tick()
+    assert r.drain == set() and list(r.pairs) == ["BNBUSDT"]   # solta, sem tirar ninguém da vaga
+    _tp_closed_all(ex, r)
+    _scored(r, ADA="green", BNB="red")
+    r.tick()
+    assert list(r.pairs) == ["ADAUSDT"]                        # e volta a ser opção como as outras
+
+
+def test_drained_coin_alone_waits_with_the_slot_empty_then_returns(_clock):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _drained_and_closed(ex, coins=())
+    _clock[0] += _WAIT_S - 60
+    _tick_at(ex, r, 100.0, n=3)
+    assert r.pairs == {} and ex.orders == [] and not bot.paused
+    _clock[0] += 120
+    _tick_at(ex, r, 100.0, n=2)
+    assert list(r.pairs) == ["ADAUSDT"] and [o["symbol"] for o in ex.orders] == ["ADAUSDT"] * 2
+
+
+@pytest.mark.parametrize("account_id", ["1", "3"])
+def test_drain_wait_survives_restart_on_main_and_worker(_clock, monkeypatch, tmp_path, account_id):
+    """Sem par ativo o start() volta pra moeda inicial (ADA, a drenada): o reinício não pode reabri-la antes da hora."""
+    monkeypatch.setenv("TRADING_BOT_ACCOUNT_ID", account_id)
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _drained_and_closed(ex, coins=())
+    r.applied_start = ["ADAUSDT"]
+    _clock[0] += _WAIT_S - 600
+    bot, r = _restart(bot, ex, tmp_path / "bot_state.json")
+    assert r.account_id == int(account_id)
+    _scored(r, ADA="green")
+    _tick_at(ex, r, 100.0, n=3)
+    assert r.pairs == {} and ex.orders == [] and not bot.paused
+    _clock[0] += 660                                           # a espera conta de quando fechou, não do reinício
+    _tick_at(ex, r, 100.0, n=2)
+    assert list(r.pairs) == ["ADAUSDT"] and r.drain == set()
+
+
+def test_old_saved_mark_of_a_coin_without_position_clears_itself(_clock, tmp_path):
+    """bot_state de antes desta regra: só `martingale_drain_pairs`, sem a hora do fechamento."""
+    import json
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _runner(ex, pairs=("BNBUSDT",))
+    r.drain |= {"ADAUSDT", "LINKUSDT"}
+    path = tmp_path / "bot_state.json"
+    bot.kill_switch, bot._state_file_path = None, str(path)
+    bot.save_state()
+    state = json.loads(path.read_text())
+    state.pop("martingale_drain_closed", None)
+    path.write_text(json.dumps(state))
+    bot2 = _bot(ex, pairs=("BNBUSDT",))
+    bot2.kill_switch, bot2._state_file_path = None, str(path)
+    r2 = bot2.martingale = mg.MartingaleRunner(bot2)
+    assert bot2.load_state() is True and r2.start() and r2.drain == {"ADAUSDT", "LINKUSDT"}
+    r2.tick()
+    assert r2.drain == {"ADAUSDT", "LINKUSDT"}                 # não se sabe quando fechou: conta do 1º tick
+    _clock[0] += _WAIT_S + 60
+    r2.tick()
+    assert r2.drain == set()
+
+
+def test_empty_or_failed_read_does_not_release_an_open_drained_coin(_clock):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _runner(ex)
+    _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0)
+    r.drain.add("ADAUSDT")
+    real, pos = ex.get_open_positions, list(ex.positions)
+    ex.get_open_positions = MagicMock(side_effect=RuntimeError("API fora"))
+    _tick_at(ex, r, 100.0, n=3)
+    _clock[0] += _WAIT_S + 60
+    r.tick()
+    assert r.drain == {"ADAUSDT"} and r.drain_closed == {}     # falha: tick adiado, nada conta
+    ex.get_open_positions, ex.positions = real, []
+    _tick_at(ex, r, 100.0, n=2)                                # duas leituras vazias: sai da vaga e o relógio começa
+    assert "ADAUSDT" in r.drain_closed
+    ex.positions = pos                                         # a posição reaparece: a marca fica e o relógio zera
+    _clock[0] += _WAIT_S + 60
+    _tick_at(ex, r, 100.0, n=2)
+    assert r.drain == {"ADAUSDT"} and r.drain_closed == {}
+
+
+def test_env_drain_and_blacklist_are_permanent(_clock, monkeypatch):
+    monkeypatch.setattr(config, "MARTINGALE_DRAIN_PAIRS", ["ADAUSDT"])
+    monkeypatch.setattr(config, "PAIR_BLACKLIST", ["BCHUSDT"])
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _runner(ex, pairs=("BNBUSDT",))
+    r.tick()
+    _clock[0] += _WAIT_S * 10
+    _tick_at(ex, r, 100.0, n=2)
+    assert r.drain == {"ADAUSDT", "BCHUSDT"} and r.drain_closed == {}
+
+
+def test_owner_block_outlives_the_drain_mark(_clock):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _drained_and_closed(ex, coins=())
+    BLOCKED["coins"], r.blocklist._read_at = ["ADA"], -math.inf
+    _clock[0] += _WAIT_S + 60
+    _tick_at(ex, r, 100.0, n=3)
+    assert r.drain == set() and "ADAUSDT" in r.excluded and r.pairs == {}
+
+
+def test_choosing_the_drained_coin_as_start_coin_ends_the_wait(_clock):
+    """Trocar moeda (robô pausado) pra uma que ainda espera: vale a escolha do dono, não o ranking."""
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _drained_and_closed(ex)
+    _tp_closed_all(ex, r)
+    bot.paused, r.applied_start, r._choice_at = True, ["BNBUSDT"], -math.inf
+    START["coins"] = ["ADA"]
+    r.tick()
+    bot.paused = False
+    _tick_at(ex, r, 100.0, n=2)
+    assert list(r.pairs) == ["ADAUSDT"] and r.drain == set()
+
+
+def test_drained_again_waits_from_the_new_close(_clock):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _drained_and_closed(ex, coins=())
+    r.drain.discard("ADAUSDT")                                 # /undrain no Telegram encerra a espera
+    _tick_at(ex, r, 100.0, n=2)
+    assert list(r.pairs) == ["ADAUSDT"]
+    _clock[0] += _WAIT_S - 60
+    mg.set_pair_drain(bot, "ADAUSDT", True, "dashboard")
+    _tp_closed_all(ex, r)
+    r.tick()
+    _clock[0] += 120
+    _tick_at(ex, r, 100.0, n=2)
+    assert r.drain == {"ADAUSDT"} and r.pairs == {}
 
 
 # ───────────── moedas bloqueadas pelo dono da conta (página Moedas → platform.db) ─────────────

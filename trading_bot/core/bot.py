@@ -909,6 +909,7 @@ class TradingBot:
                 self.martingale.applied_start = list(state['martingale_start_coins'])
             if getattr(self, 'martingale', None) is not None and state.get('martingale_drain_pairs'):
                 self.martingale.drain |= set(state['martingale_drain_pairs'])
+                self.martingale.drain_closed = {str(s): float(t) for s, t in (state.get('martingale_drain_closed') or {}).items()}
             if getattr(self, 'martingale', None) is not None and (state.get('martingale_blocked_pairs') or state.get('martingale_blocked_all')):
                 self.martingale.blocklist.seed(state.get('martingale_blocked_pairs'), bool(state.get('martingale_blocked_all')))
             saved_max_drawdown = state.get('max_drawdown_from_peak_percent')
