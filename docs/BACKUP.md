@@ -16,10 +16,12 @@ cada `accounts/N/`, `control.json`, `worker.enabled`, `missing_symbols.json` e `
 - Cada pacote é restaurado em pasta temporária e conferido (`integrity_check`, JSON) antes de valer.
 - Falha: `FALHOU` em `backup.log` e código de saída 1; os pacotes antigos ficam.
 
+Nos comandos, troque `VM_PROD` pelo apelido SSH da VM no seu Mac.
+
 ## Instalar na VM (uma vez, depois do deploy)
 
 ```bash
-ssh -o ClearAllForwardings=yes oci-bot
+ssh -o ClearAllForwardings=yes VM_PROD
 mkdir -p -m 700 ~/orbe_backups
 cd ~/trading_bot && python3 scripts/backup.py      # tem que terminar em "backup: OK"
 JOB='40 3 * * * cd /home/ubuntu/trading_bot && nice -n 19 /usr/bin/python3 scripts/backup.py >> /home/ubuntu/orbe_backups/backup.log 2>&1'
@@ -32,7 +34,7 @@ crontab -l                                         # o heartbeat continua lá e 
 Sem ele o banco volta, mas as chaves da Bitget e o 2FA guardados não abrem mais. No Mac:
 
 1. Copie sem mostrar na tela:
-   `ssh -o ClearAllForwardings=yes oci-bot "grep -E '^TRADING_BOT_(PLATFORM_SECRET|DASHBOARD_SECRET_KEY)=' trading_bot/.env" | pbcopy`
+   `ssh -o ClearAllForwardings=yes VM_PROD "grep -E '^TRADING_BOT_(PLATFORM_SECRET|DASHBOARD_SECRET_KEY)=' trading_bot/.env" | pbcopy`
 2. Cole numa nota segura do gerenciador de senhas, com o nome "Orbe: segredo do servidor" e a data.
 3. Limpe a área de transferência: `pbcopy < /dev/null`.
 
@@ -47,7 +49,7 @@ Não guarde na pasta dos backups, em e-mail ou em conversa.
 
 ```bash
 mkdir -p -m 700 ~/orbe_backups && cp scripts/pull_backup.sh ~/orbe_backups/
-~/orbe_backups/pull_backup.sh oci-bot orbe-backup
+~/orbe_backups/pull_backup.sh VM_PROD orbe-backup
 ```
 
 4. Agende para as 10h (se o Mac estiver dormindo, roda ao acordar):
@@ -60,7 +62,7 @@ cat > ~/Library/LaunchAgents/trade.orbe.backup.plist <<PLIST
   <key>Label</key><string>trade.orbe.backup</string>
   <key>ProgramArguments</key><array>
     <string>/bin/bash</string><string>$HOME/orbe_backups/pull_backup.sh</string>
-    <string>oci-bot</string><string>orbe-backup</string>
+    <string>VM_PROD</string><string>orbe-backup</string>
   </array>
   <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
   <key>StartCalendarInterval</key><dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>0</integer></dict>
@@ -88,7 +90,7 @@ O comando só escreve em pasta nova ou vazia; não existe opção de sobrescreve
 
 ```bash
 cd ~/orbe_backups && gpg --output /tmp/PACOTE.tar.gz --decrypt PACOTE.tar.gz.gpg
-scp /tmp/PACOTE.tar.gz oci-bot:orbe_backups/ && rm /tmp/PACOTE.tar.gz
+scp /tmp/PACOTE.tar.gz VM_PROD:orbe_backups/ && rm /tmp/PACOTE.tar.gz
 ```
 
 2. Na VM, restaure em pasta nova. Isso não mexe em nada do que está rodando:
