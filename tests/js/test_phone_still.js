@@ -40,4 +40,12 @@ assert.deepStrictEqual(widths(1240), {});
 assert.deepStrictEqual(widths(1179.5), { '.top': ['lt1180'], '.orb-hero': ['lt1240'] });
 assert.deepStrictEqual(widths(390), { '.top': ['lt1180', 'lt1100', 'lt1000'], '.orb-hero': ['lt1240'] });
 assert.deepStrictEqual([...new Set(css.match(/\.(?:top|orb-hero):where\(\.lt\d+\)|\.top\.lt\d+/g).map(s => s.match(/lt\d+/)[0]))].sort(), ['lt1000', 'lt1100', 'lt1180', 'lt1240']);
+// cartão do robô (#bot-st, refeito a cada poll): as .ltN que o CSS usa nele e no Controle de dentro são as que o main.js liga
+const botNs = cut(/\[[\d, ]+\]\.forEach\(n => e\.target\.classList\.toggle\('lt' \+ n, [^\n]+\.observe\(\$\('bot-st'\)\)/).match(/\[([\d, ]+)\]/)[1].split(', ').map(n => 'lt' + n);
+const botCss = [...new Set([...css.matchAll(/\.bot-st(?:\[[^\]]+\])?(?::where\()?\.(lt\d+)/g)].map(m => m[1]))];
+assert.deepStrictEqual(botCss.sort(), botNs.sort());
+// blocos do Resumo de agora (#sum-facts): idem
+const sumNs = cut(/\[[\d, ]+\]\.forEach\(n => e\.target\.classList\.toggle\('lt' \+ n, [^\n]+\.observe\(\$\('sum-facts'\)\)/).match(/\[([\d, ]+)\]/)[1].split(', ').map(n => 'lt' + n);
+const sumCss = [...new Set([...css.matchAll(/\.sum-facts\.(lt\d+)/g)].map(m => m[1]))];
+assert.deepStrictEqual(sumCss.sort(), sumNs.sort());
 console.log('phone-still: ok');

@@ -2518,32 +2518,42 @@ def test_summary_block_uses_the_real_stop_and_the_risk_panel_levels(tmp_path):
     html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
-    page = html.split('<div class="page" data-page="overview">')[1]
-    assert page.index('id="sum-card"') < page.index('id="risk-card"')   # o resumo abre o Dashboard, logo abaixo dos cards de saldo
-    card = page.split('id="sum-card"')[1].split("</section>")[0]
+    # o resumo fica em destaque logo abaixo do saldo, antes do cartão do robô e fora da página (só no Início; no celular vai
+    # para a tela Risco)
+    assert html.index('class="kpis kpis-top"') < html.index('id="sum-card"') < html.index('id="bot-st"') < html.index('<div class="page" data-page="overview">')
+    assert "html:not([data-app]) body[data-page-now]:not([data-page-now=\"overview\"]) #sum-card { display:none; }" in css
+    card = html.split('id="sum-card"')[1].split("</section>")[0]
     assert 'data-view-set="simple" aria-pressed="false"' in card and 'data-view-set="full" aria-pressed="false"' in card
-    for el in ("sum-robot-t", "sum-level-t", "sum-lines", "sum-worst", "sum-act", "sum-more"):
-        assert f'id="{el}"' in card
+    for el in ("sum-robot-t", "sum-verdict-t", "sum-verdict-d", "sum-level-t", "sum-lines", "sum-coin", "sum-best", "sum-week", "sum-act"):
+        assert f'id="{el}"' in card, el
+    assert 'id="sum-more"' not in html and "sum-more" not in js   # sem "Ver painel completo": o seletor Simples | Completo já faz isso
+    facts = card.split('id="sum-facts"')[1]
+    assert facts.index('id="sum-risk"') < facts.index('id="sum-coin"') < facts.index('id="sum-best"') < facts.index('id="sum-week"')   # risco primeiro
     # painel de risco e resumo usam o mesmo limite (o stop real quando o servidor informa) e os mesmos níveis
     assert "const st = stopOf(state.live, ft)" in js and "stop = stopOf(l, ft)" in js
-    assert "riskLv[id] = level || '';" in js and "const lv = (id) => ({ hot: 2, warn: 1 }[riskLv[id]] || 0), items = [];" in js
+    assert "riskLv[id] = level || '';" in js and "const lv = (id) => ({ hot: 2, warn: 1 }[riskLv[id]] || 0), items = [], rows = [];" in js
     assert "items.sort((a, b) => b[0] - a[0]);" in js                    # vale o pior
     assert "const level = stale ? ['off', 'Sem atualização', '?'] : !stop && !worst ? ['off', '—', '?'] : SUM_LEVELS[worst];" in js   # dado velho ou sem stop: cinza, nunca verde
     assert "['ok', 'Dentro do esperado', '✓']" in js and "seguro" not in js.split("function renderSummary()")[1].split("setInterval(")[0]
-    assert "o saldo fica em cerca de ${fmt.money(stop.floor_usd)}" in js and "w.hidden = stale || !floorTxt;" in js
-    assert "<p>Nada a fazer agora.</p>" in js and "acts.push(`${note.head}: veja o aviso no topo da página.`)" in js
+    # no quadro, cada item do risco vira rótulo e número (na cor do nível) e o que sobra no limite também; a frase segue no celular
+    assert "o saldo fica em cerca de ${fmt.money(stop.floor_usd)}" in js and "rows.push(['Falta para o limite', esc(fmt.money(stop.room_usd))]" in js
+    assert "rows.push(['Queda desde o pico', tone(lv('rk-dd-m')" in js and "(stale ? '' : sumRows(rows))" in js
+    # o que fazer só aparece quando há: "tudo em ordem" já diz que não há nada
+    assert "$('sum-act').hidden = !acts.length;" in js and "Nada a fazer agora" not in js and "acts.push(`${note.head}: veja o aviso no topo da página.`)" in js
     # seletor: preferência por usuário; cliente começa no Simples, admin no Completo; card pedido pelo menu abre no Completo
     assert "const VIEW_KEY = 'tradingbot-view:' + (document.body.dataset.userId || '0');" in js
     assert "let viewPref = document.body.dataset.role === 'admin' ? 'full' : 'simple';" in js
     assert "if (name === 'overview') setView(target ? 'full' : viewPref, false);" in js
-    assert 'body[data-view="simple"] .page[data-page="overview"] > :not(#sum-card):not(#report-card):not(.ov-grid),' in css
-    # Simples mantém os botões essenciais do Controle rápido (o mesmo card, sem duplicar): some o resto da grade, os parâmetros
-    # e o modo defensivo (vira selo quando ativo); observador e conta sem robô seguem sem controles
-    hide = css.split('.ov-grid > :not(.ov-strip)')[1].split("{ display:none !important; }")[0]
-    for sel in ('.ov-strip > :not(#ctl-card)', '.ov-grid:has(#ctl-card[hidden])', ':is(.observer, .readonly) .ov-grid', '.ctl-kv', '#ctl-defensive'):
+    # Simples mantém os botões essenciais do Controle rápido (o mesmo card, sem duplicar): ele mora no cartão do robô, fora da
+    # página, então a grade inteira some; dos controles somem os parâmetros e o modo defensivo (vira selo quando ativo).
+    # Observador e conta sem robô seguem sem controles (o #ctl-card fica oculto pelo main.js)
+    hide = css.split('body[data-view="simple"] .page[data-page="overview"] > :not(#report-card),')[1].split("{ display:none !important; }")[0]
+    for sel in ('#ctl-card .ctl-kv', '#ctl-defensive'):
         assert sel in hide, sel
-    assert not any(b in hide for b in ("#ctl-pause", "#ctl-resume", "#ctl-start-coin", ".ctl-close"))
+    assert not any(b in hide for b in ("#ctl-pause", "#ctl-resume", "#ctl-start-coin", ".ctl-close", "#bot-st"))
     assert html.count('id="ctl-card"') == 1 and "$('ctl-def-tag').hidden = !brk.active;" in js
+    bot = html.split('id="bot-st"')[1].split('<div class="page" data-page="overview"')[0]
+    assert 'id="ctl-card"' in bot and 'data-action="pause"' in bot and 'data-action="close_all"' in bot
     mesa = open("trading_bot/web/static/css/mesa.css", encoding="utf-8").read()
     assert 'body[data-view="simple"] .page[data-page="overview"] .ov-grid { display:none; }' not in mesa
 
@@ -4151,18 +4161,23 @@ def test_overview_grid_cards_and_ids():
     ov = html.split('<div class="page" data-page="overview"')[1].split('<div class="page"')[0]
     assert ov.index('id="ring-stats"') < ov.index('<div class="ov-grid">')   # linha de KPIs (drawdown/posições/desde o início/stop) acima da grade
     grid = ov.split('<div class="ov-grid">')[1].split('id="status"')[0]
-    # hierarquia: o que se age primeiro (faixa controle rápido + folga até o stop, depois as posições), depois carteira, mercado e
-    # atividade; moedas da estratégia por último, como referência; teste ao vivo e performance seguem fora da grade
-    order = ["ctl-card", "gauge-card", "hold-card", "legs-card", "eq-card", "ring-card", "ov-chart-card", "pulse-card", "act-card", "tact-card", "watch-card"]
+    # hierarquia: o que se age primeiro (folga até o stop, depois as posições), depois carteira, mercado e atividade; moedas da
+    # estratégia por último, como referência; teste ao vivo e performance seguem fora da grade. O Controle rápido fica no
+    # cartão do robô, logo abaixo do saldo (o saldo segue sendo a primeira coisa da página) e antes das posições
+    assert html.index('class="kpis kpis-top"') < html.index('id="bot-st"') < html.index('id="ctl-card"') < html.index('<div class="page" data-page="overview"') < html.index('<div class="ov-grid">')
+    assert 'id="ctl-card"' not in grid
+    order = ["gauge-card", "hold-card", "legs-card", "eq-card", "ring-card", "ov-chart-card", "pulse-card", "act-card", "tact-card", "watch-card"]
     assert ov.index('id="ring-stats"') < ov.index('<div class="ov-grid">') < ov.index('id="status"') < ov.index('id="ft-card"') < ov.index('id="eqperf-row"')
     idx = [grid.index(f'id="{i}"') for i in order]
     assert idx == sorted(idx)
-    for i in order + ["kpi-avail", "ov-sym", "ov-tf", "ov-expand", "ov-price", "ov-chart", "ctl-pause", "ctl-resume", "ctl-close", "ctl-pair", "ctl-first", "ctl-stop", "ctl-band", "ctl-cycles", "ctl-lev",
+    for i in order + ["ctl-card", "kpi-avail", "ov-sym", "ov-tf", "ov-expand", "ov-price", "ov-chart", "ctl-pause", "ctl-resume", "ctl-close", "bot-st-coins", "ctl-first", "ctl-stop", "ctl-band", "ctl-cycles", "ctl-lev",
                       "watch-table", "gauge-arc", "gauge-v", "gauge-legend", "pulse", "hold-table", "hold-total", "act-list", "tact-chart", "tact-days", "ring-list"]:
         assert html.count(f'id="{i}"') == 1, i
     assert 'data-action="pause"' in grid and 'data-action="close_all"' in grid   # mesmos handlers dos botões das pernas
     assert [m for m in re.findall(r'data-tf="([^"]+)"', grid)] == ["1m", "15m", "1h", "4h", "1d"] and "seg-ro" not in grid   # 1m nas pills; Novos ciclos é campo, não segmento
-    assert "Buy" not in grid and "Comprar " not in grid and "Vender" not in grid   # controle rápido nunca manda ordem manual
+    ctl = html.split('id="ctl-card"')[1].split("</section>")[0]
+    assert 'data-action="pause"' in ctl and 'data-action="close_all"' in ctl and 'id="ctl-pair"' not in ctl   # moedas: só nos fatos do status
+    assert not any(w in t for t in (grid, ctl) for w in ("Buy", "Comprar ", "Vender"))   # controle rápido nunca manda ordem manual
     assert html.index('id="ring-stats"') < html.index('id="legs-card"') < html.index('id="eqperf-row"')
     kpis = html.split('class="kpis kpis-top"')[1].split("</section>")[0]
     # 4 visíveis (saldo, hoje, desde o início, disponível); margem (agora no painel de risco), não realizado e funding ficam ocultos

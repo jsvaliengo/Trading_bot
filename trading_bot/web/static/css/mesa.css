@@ -183,6 +183,24 @@ body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi-h { flex-dire
 body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi-v { font-size:14px; }
 body[data-page-now]:not([data-page-now="overview"]) .kpis-top .kpi-risk { display:none; }
 
+/* ───────── Status do robô (base no shell.css): faixa colada entre os KPIs e o resto do Início ─────────
+   sem raio nem sombra; traço de 3px e um degradê curto na cor do estado à esquerda (cor só no dado: o estado). Ponto/ícone
+   sem caixa, estado em sans 19px, rótulo e fatos em mono como o resto da Mesa; o botão segue a altura dos controles. */
+.bot-st { border:0; border-bottom:1px solid var(--border); border-radius:0; box-shadow:inset 3px 0 0 var(--st);
+    background:linear-gradient(90deg, color-mix(in srgb, var(--st) 11%, transparent), transparent 42%), var(--bg-solid); }
+.bot-st-in { padding:12px var(--panel-pad) 12px calc(var(--panel-pad) + 5px); gap:8px 20px; }
+.bot-st-ic { width:30px; height:30px; background:transparent; box-shadow:none; }
+.bot-st-ic svg { width:20px; height:20px; } .bot-st-ic > i { width:10px; height:10px; }
+.bot-st-h { font-family:var(--font-mono); font-size:11px; font-weight:400; text-transform:uppercase; letter-spacing:.06em; }
+.bot-st-t { font-family:var(--font-sans); font-size:18px; font-weight:600; letter-spacing:0; margin:1px 0 2px; }
+.bot-st-d { font-size:13px; }
+.bot-st-kv > div { padding:0 16px; }
+.bot-st-kv dt { font-size:11.5px; }
+.bot-st-kv dd { font-family:var(--font-mono); font-size:14px; font-weight:500; }
+.bot-st[data-coins="many"] #bot-st-coins { max-width:38ch; }   /* mono é mais largo: 11 moedas em 2 linhas, não 3 */
+.bot-st .bot-st-act { min-height:32px; padding:0 16px; }
+:where(.bot-st.lt560) .bot-st-in { padding:12px 12px 12px 15px; } :where(.bot-st.lt560) .bot-st-ic { width:26px; height:26px; } :where(.bot-st.lt560) .bot-st-t { font-size:17px; } .bot-st:where(.lt560) .bot-st-act { min-height:44px; }   /* .lt560: ver .ltN no style.css */
+
 /* ───────── controles ───────── */
 .btn { min-height:30px; padding:0 12px; gap:6px; border-radius:0; border:1px solid var(--border-strong); background:transparent; color:var(--text); font-size:13px; font-weight:500; box-shadow:none; }
 .btn:hover:not(:disabled) { background:var(--bg-elevated); border-color:var(--border-hover); }
@@ -277,41 +295,40 @@ input[type=checkbox], input[type=radio] { accent-color:var(--accent); }
 
 /* ═════════════ Início: grade da referência ═════════════
    A ordem do DOM não muda (testes e leitor de tela seguem a hierarquia do que se age primeiro); a grade posiciona
-   por área: livro de posições | Controle + velas; Desempenho | Pulso | Risco + Saúde + Alocação; Moedas | Atividade;
-   Atividade de trading | tiles; Resumo. .ov-grid e as colunas internas viram display:contents. */
+   por área: livro de posições | velas; Desempenho | Pulso | Risco + Saúde + Alocação; Moedas | Atividade;
+   Atividade de trading | tiles. O Resumo de agora fica fora da página, abaixo do saldo. .ov-grid e as colunas internas viram
+   display:contents. */
 .page[data-page="overview"] { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) 360px; gap:1px; align-items:stretch;
     grid-template-areas:
-        "book  book  ctl"
+        "book  book  chart"
         "book  book  chart"
         "eq    pulse risk"
         "eq    pulse gauge"
         "eq    pulse ring"
         "watch watch act"
-        "tact  tact  stats"
-        "sum   sum   sum"; }
+        "tact  tact  stats"; }
 .page[data-page="overview"] > *, .page[data-page="overview"] .ov-grid > *, .page[data-page="overview"] .ov-col > * { box-shadow:1px 0 0 var(--border), 0 1px 0 var(--border); border-bottom:0; }
 .page[data-page="overview"] .ov-grid, .page[data-page="overview"] .ov-col, .page[data-page="overview"] .ov-strip { display:contents; }
 .page[data-page="overview"] > .page-empty { grid-column:1 / -1; padding:14px; box-shadow:none; }
-#legs-card, #hold-card { grid-area:book; } #ctl-card { grid-area:ctl; } #ov-chart-card { grid-area:chart; }
+#legs-card, #hold-card { grid-area:book; } #ov-chart-card { grid-area:chart; }
 #eq-card { grid-area:eq; } #pulse-card { grid-area:pulse; } #risk-card { grid-area:risk; } #gauge-card { grid-area:gauge; } #ring-card { grid-area:ring; }
-#watch-card { grid-area:watch; } #act-card { grid-area:act; } #tact-card { grid-area:tact; } #ring-stats { grid-area:stats; } #sum-card { grid-area:sum; }
+#watch-card { grid-area:watch; } #act-card { grid-area:act; } #tact-card { grid-area:tact; } #ring-stats { grid-area:stats; }
 .page[data-page="overview"] > :is(#report-card, #ro-pnl-card, #ft-card, #eqperf-row, #status) { grid-column:1 / -1; }
-/* cartões escondidos (outra estratégia: sem Controle/velas/Pulso; observador: sem Controle): as posições e o desempenho ocupam a largura */
-.page[data-page="overview"]:has(#ctl-card[hidden]):has(#ov-chart-card[hidden]) :is(#legs-card, #hold-card) { grid-column:1 / -1; }
+/* cartões escondidos (outra estratégia: sem velas/Pulso): as posições e o desempenho ocupam a largura. O Controle rápido mora no
+   cartão do robô, fora da página, então não entra na conta */
+.page[data-page="overview"]:has(#ov-chart-card[hidden]) :is(#legs-card, #hold-card) { grid-column:1 / -1; }
 .page[data-page="overview"]:has(#pulse-card[hidden]) #eq-card { grid-column:1 / 3; }
 .page[data-page="overview"]:has(#watch-card[hidden]) #act-card { grid-column:1 / -1; }
 #ring-stats:not(:has(.tile:not([hidden]))) { display:none; }
-/* visão Simples: os botões do Controle, o resumo (e o resumo de ontem), na largura toda */
-body[data-view="simple"] .page[data-page="overview"]:not(.ov-mason) { grid-template-areas:"ctl ctl ctl" "sum sum sum"; }
-body[data-view="simple"] .page[data-page="overview"] #ctl-card { grid-column:1 / -1; }
-body[data-view="simple"] #ctl-card > .card-head { flex:1 1 100%; } body[data-view="simple"] #ctl-card .seg { min-width:240px; }
+/* visão Simples: na página só sobra o resumo de ontem, na largura toda (o Resumo de agora e o cartão do robô ficam acima dela) */
+body[data-view="simple"] .page[data-page="overview"]:not(.ov-mason) { grid-template-areas:none; }
 
 /* ───────── livro espelhado de posições ───────── */
 #legs-card { padding:0; display:flex; flex-direction:column; }
 #legs-card > .card-head { margin:0; }
 #legs-sum { font-family:var(--font-mono); font-size:12.5px; color:var(--text-dim); }
 #legs-card .pills, #legs-card .legs-mode, #legs-card .legs-flag { margin:8px var(--panel-pad) 0; }
-.page[data-page="overview"]:has(#ctl-card:not([hidden])) #legs-card .pills { display:none; }   /* Pausar/Retomar/Fechar tudo já estão no Controle ao lado */
+body:has(#ctl-card:not([hidden])) #legs-card .pills { display:none; }   /* Pausar/Retomar/Fechar tudo já estão no Controle, no cartão do robô */
 #legs-card .legs-mode { align-self:flex-start; }
 .legs-flag { font-size:12.5px; border:0; padding:0; background:none; }
 #mg-list { margin-top:8px; overflow-x:auto; }
@@ -365,25 +382,29 @@ body[data-view="simple"] #ctl-card > .card-head { flex:1 1 100%; } body[data-vie
 .book tr.bk-det .leg { border:0; border-radius:0; background:var(--bg-solid); margin:0; box-shadow:none; font-family:var(--font-sans); }
 .leg-grid div, .leg-grid dd { border-radius:0; }
 
-/* ───────── Controle ───────── */
-#ctl-card { padding-bottom:var(--panel-pad); }
-#ctl-card .seg { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:6px; margin:0 0 6px; }
-#ctl-card .seg-b { height:34px; padding:0 6px; border:1px solid var(--border-strong); background:transparent; color:var(--text); font-size:13px; font-weight:600; box-shadow:none; }   /* o anel do .seg-b.on do shell.css dobrava a borda do Pausar */
+/* ───────── Controle rápido (layout no shell.css): linha de baixo do cartão do robô ─────────
+   botões quadrados com contorno (o que já está valendo fica apagado), parâmetros em mono como os fatos de
+   cima, Fechar tudo em contorno vermelho; alinhado ao texto do status (mesmo recuo do traço da cor do estado) */
+#ctl-card { gap:10px 14px; padding:10px var(--panel-pad) 12px calc(var(--panel-pad) + 5px); }
+#ctl-card .seg { display:flex; gap:6px; padding:0; border:0; background:none; }
+#ctl-card .seg-b { height:32px; padding:0 14px; border:1px solid var(--border-strong); border-radius:0; background:transparent; color:var(--text); font-size:13px; font-weight:600; box-shadow:none; }   /* o anel do .seg-b.on do shell.css dobrava a borda do Pausar */
 #ctl-card .seg-b:hover:not(:disabled) { background:var(--bg-elevated); }
 #ctl-card .seg-b:disabled { color:var(--text-muted); opacity:1; cursor:default; }
-#ctl-card .seg-b.on { background:transparent; color:var(--text-muted); }
+#ctl-card .seg-b.on { background:transparent; }   /* sem o lavanda do shell: aceso = dá para clicar; apagado (disabled) = o que já está valendo */
 #ctl-card .seg-b.defensive.on { background:var(--warn-soft); border-color:var(--warn); color:var(--warn); }
-.ctl-kv { grid-template-columns:1fr; gap:0; margin:4px 0 12px; }
-.ctl-kv div { padding:0; min-height:34px; border:0; border-bottom:1px solid var(--border); border-radius:0; background:transparent; }
-.ctl-kv dt { font-size:13px; color:var(--text-dim); }
-.ctl-kv dd { display:inline-flex; align-items:center; gap:7px; justify-content:flex-end; font-size:13px; font-weight:500; color:var(--text); }
-.ctl-kv dd.pos, .ctl-kv dd.neg { color:var(--text); }
+#ctl-resume:not(:disabled) { border-color:var(--good); color:var(--good); }   /* pausado, com a moeda já escolhida: Retomar em verde */
+#ctl-card .ctl-kv > div { padding:0 16px; }
+#ctl-card .ctl-kv dt { font-size:11.5px; }
+#ctl-card .ctl-kv dd { font-family:var(--font-mono); font-size:13.5px; font-weight:500; gap:7px; }
+#ctl-card .ctl-kv dd.pos, #ctl-card .ctl-kv dd.neg { color:var(--text); }
 .tg { position:relative; width:26px; height:14px; background:var(--border-strong); flex:none; }
 .tg::after { content:""; position:absolute; top:2px; left:2px; width:10px; height:10px; background:var(--text-muted); }
 .tg.on { background:var(--good); } .tg.on::after { left:14px; background:var(--bg-solid); }
-#ctl-card .ctl-close { min-height:36px; margin-top:0; background:transparent; border:1px solid var(--bad); color:var(--bad); font-weight:600; }
+#ctl-card .ctl-acts .btn { min-height:32px; padding:0 14px; font-size:13px; font-weight:600; }
+#ctl-card .ctl-close { background:transparent; border:1px solid var(--bad); color:var(--bad); }
 #ctl-card .ctl-close:hover:not(:disabled) { background:var(--bad-soft); color:var(--bad); border-color:var(--bad); }
-#ctl-card .ctl-start-coin { width:100%; min-height:30px; margin:0 0 6px; justify-content:center; font-size:12.5px; }   /* "Trocar moeda inicial" tinha 24px e colava no Fechar tudo */
+#ctl-card .ctl-start-coin.need { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }   /* sem moeda inicial o robô não opera: vira a ação principal */
+:where(.bot-st.lt560, [data-app]) #ctl-card { padding:12px 12px 14px 15px; }
 
 /* ───────── velas (BTC e pares) ───────── */
 #ov-chart-card { display:flex; flex-direction:column; padding:0 0 4px; }
@@ -469,20 +490,22 @@ body[data-view="simple"] #ctl-card > .card-head { flex:1 1 100%; } body[data-vie
 #ring-stats .status { gap:1px; background:var(--border); margin:0; }
 #ring-stats .tile { padding:10px 12px; }
 .ring-card .status .tile, .ring-card .status .tile-main { border:0; border-radius:0; background:var(--bg-solid); }
-#sum-card { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr); gap:10px 20px; align-items:start; padding:0 var(--panel-pad) var(--panel-pad); }   /* o shell.css dá 16px 20px: o cabeçalho não colava no topo e ficava 6px recuado dos outros */
-#sum-card > .card-head { grid-column:1 / -1; }
-#sum-card > .card-head h2 { font-size:13.5px; font-weight:600; color:var(--text); }   /* título igual aos outros painéis (o shell.css o deixa 12px cinza) */
+/* Resumo de agora (abaixo do saldo, antes do cartão do robô): painel reto como os outros, rótulos em mono maiúsculo e números
+   em mono; as colunas e o fio de borda a borda vêm do shell.css, com o recuo do painel */
+#sum-card { --sum-pad:var(--panel-pad); display:flex; flex-direction:column; gap:12px; padding:0 var(--panel-pad) var(--panel-pad); border:0; border-bottom:1px solid var(--border); border-radius:0; box-shadow:none; }
+#sum-card > .card-head { margin:0 calc(-1 * var(--sum-pad)); padding-inline:var(--sum-pad); }   /* cabeçalho de borda a borda, como nos outros painéis */
+#sum-card > .card-head h2 { font-family:var(--font-mono); font-size:11px; font-weight:400; text-transform:uppercase; letter-spacing:.06em; color:var(--text-muted); }   /* como o "Status do robô" */
 #sum-card > * { margin-top:0; }
-@media (min-width: 761px) { #sum-card > :is(.sum-robot, .sum-act) { padding-top:8px; } }   /* lado a lado: texto na altura da 1ª linha da caixa de risco (8px de recuo) */
+.sum-verdict-t { font-family:var(--font-sans); font-size:18px; font-weight:600; letter-spacing:0; }
+.sum-verdict-d { font-size:13.5px; }
 .sum-robot, .sum-robot.ok, .sum-robot.warn, .sum-robot.bad { font-size:13px; font-weight:500; }
 .sum-dot { width:7px; height:7px; } .sum-robot .sum-dot { box-shadow:none !important; }
-.sum-risk, .sum-risk.ok, .sum-risk.warn, .sum-risk.bad { padding:8px 12px; border:0; border-left:2px solid var(--text-muted); background:var(--bg-app); }
-.sum-risk.ok { border-left-color:var(--good); } .sum-risk.warn { border-left-color:var(--warn); } .sum-risk.bad { border-left-color:var(--bad); background:var(--bad-soft); }
-.sum-level { padding:0; border:0; background:none; font-size:12.5px; }
-.sum-ic { width:14px; height:14px; font-size:10px; }
-.sum-lines p { margin-top:6px; font-size:13px; } .sum-worst { font-size:12.5px; } .sum-act { font-size:13px; }
-.sum-more { grid-column:1 / -1; color:var(--text-dim); font-size:12.5px; }
-body[data-view="simple"] #sum-card { grid-template-columns:1fr; }
+.sum-facts > * { padding-top:10px; }
+.sum-fact-h { font-family:var(--font-mono); font-size:11px; font-weight:400; text-transform:uppercase; letter-spacing:.06em; }
+.sum-fact-v { font-size:18px; } .sum-fact-v > span, .sum-kv dd { font-family:var(--font-mono); } .sum-fact-v > span { font-weight:500; }
+.sum-kv { font-size:12.5px; } .sum-sub { font-size:12.5px; }
+.sum-tag { font-family:var(--font-sans); font-size:12px; }
+.sum-act { font-size:13px; }
 
 /* ───────── tabela de posições da conta sem martingale (cliente) ───────── */
 #hold-card .hold-note { margin:8px 0; background:var(--bg-app); border-left:2px solid var(--border-strong); }
@@ -501,18 +524,17 @@ body[data-view="simple"] #sum-card { grid-template-columns:1fr; }
    somava 1px à divisória. Aqui tudo ocupa a largura toda e os pares só ficam lado a lado quando os dois aparecem. */
 @media (max-width: 1180px) and (min-width: 761px) {
     .page[data-page="overview"] { grid-template-areas:none; }
-    .page[data-page="overview"] :is(#legs-card, #hold-card, #ctl-card, #ov-chart-card, #eq-card, #pulse-card, #risk-card, #gauge-card, #ring-card, #ring-stats, #watch-card, #act-card, #tact-card, #sum-card) { grid-row:auto; }
+    .page[data-page="overview"] :is(#legs-card, #hold-card, #ov-chart-card, #eq-card, #pulse-card, #risk-card, #gauge-card, #ring-card, #ring-stats, #watch-card, #act-card, #tact-card) { grid-row:auto; }
     .page[data-page="overview"] > *, .page[data-page="overview"] .ov-grid > *, .page[data-page="overview"] .ov-col > * { grid-column:1 / -1 !important; order:50; }
     .page[data-page="overview"] > .page-empty { order:0; }
     .page[data-page="overview"] :is(#legs-card, #hold-card) { order:1; }
-    .page[data-page="overview"] #ctl-card { order:2; } .page[data-page="overview"] #ov-chart-card { order:3; }
+    .page[data-page="overview"] #ov-chart-card { order:3; }
     .page[data-page="overview"] #eq-card { order:4; } .page[data-page="overview"] #pulse-card { order:5; }
     .page[data-page="overview"] #risk-card { order:6; } .page[data-page="overview"] #gauge-card { order:7; }
     .page[data-page="overview"] #ring-card { order:8; } .page[data-page="overview"] #ring-stats { order:9; }
     .page[data-page="overview"] #watch-card { order:11; } .page[data-page="overview"] #act-card { order:12; }
-    .page[data-page="overview"] #tact-card { order:13; } .page[data-page="overview"] #sum-card { order:14; }
+    .page[data-page="overview"] #tact-card { order:13; }
     /* pares */
-    .page[data-page="overview"]:has(#ctl-card:not([hidden])):has(#ov-chart-card:not([hidden])) :is(#ctl-card, #ov-chart-card),
     .page[data-page="overview"]:has(#risk-card:not([hidden])):has(#gauge-card:not([hidden])) :is(#risk-card, #gauge-card),
     .page[data-page="overview"]:has(#ring-card:not([hidden])):has(#ring-stats .tile:not([hidden])) :is(#ring-card, #ring-stats) { grid-column:auto !important; }
     /* sem os ladrilhos, a Atividade recente (lista curta) fica ao lado da Alocação em vez de deixar a vaga vazia */
@@ -524,8 +546,6 @@ body[data-view="simple"] #sum-card { grid-template-columns:1fr; }
 .card.sec { background:var(--bg-solid); border:0; border-bottom:1px solid var(--border); padding:0 var(--panel-pad) var(--panel-pad); }
 .page[data-page="overview"] > .card.sec, .page[data-page="overview"] .ov-grid > .card.sec, .page[data-page="overview"] .ov-col > .card.sec { border-bottom:0; }   /* no Início a linha vem do box-shadow da grade: com as duas, Risco e Resumo de ontem tinham borda dupla */
 .card.sec > .card-head h2, .card.sec > .ch h2 { font-size:13.5px; letter-spacing:.005em; }
-#ctl-card .ctl-kv { grid-template-columns:1fr; gap:0; }
-#ctl-card .ctl-kv div { display:flex; justify-content:space-between; align-items:center; }
 .ring-card .ring-wrap, #ring-card .ring-wrap { width:min(100%, 168px); margin:10px auto 0; }
 #ring-card .ring-center b { font-size:20px; font-weight:500; }
 #gauge-card .g-legend li { gap:6px; }
@@ -616,7 +636,7 @@ details.card > summary.card-head { justify-content:flex-start; }   /* o space-be
     .wrap { padding-bottom:calc(64px + env(safe-area-inset-bottom, 0px)); }
 }
 
-/* ═════════════ celular (≤ 760px): mesma linguagem, uma coluna, Controle antes das posições ═════════════ */
+/* ═════════════ celular (≤ 760px): mesma linguagem, uma coluna (o Controle fica no cartão do robô, abaixo do saldo) ═════════════ */
 @media (max-width: 760px) {
     .top { height:auto; flex-wrap:wrap; }
     .top > .burger { width:44px; min-height:44px; }
@@ -646,18 +666,18 @@ details.card > summary.card-head { justify-content:flex-start; }   /* o space-be
     .kpis-top .kpi-s { -webkit-line-clamp:1; }
     body[data-page-now]:not([data-page-now="overview"]) .kpis-top { grid-template-columns:repeat(2, minmax(0,1fr)); }
     body[data-page-now]:not([data-page-now="overview"]) .kpis-top > :has(#kpi-equity) { grid-column:auto; }
-    /* Início: Controle, posições, velas, desempenho, pulso, risco, saúde, alocação, moedas, atividade, Resumo e o resto.
+    /* Início: posições, velas, desempenho, pulso, risco, saúde, alocação, moedas, atividade, Resumo e o resto.
        Em uma coluna a ordem vem de order, não de áreas: com áreas, o cartão sem área (Resumo de ontem) caía na linha
-       vazia de um cartão escondido (tiles, Pulso, Controle) e aparecia no meio da página, antes do Resumo de agora. */
+       vazia de um cartão escondido (tiles, Pulso) e aparecia no meio da página, antes do Resumo de agora. */
     .page[data-page="overview"] { grid-template-columns:minmax(0,1fr); grid-template-areas:none; }
     .page[data-page="overview"] > *, .page[data-page="overview"] .ov-grid > *, .page[data-page="overview"] .ov-col > * { grid-column:1 / -1 !important; order:50; }
-    .page[data-page="overview"] :is(#legs-card, #hold-card, #ctl-card, #ov-chart-card, #eq-card, #pulse-card, #risk-card, #gauge-card, #ring-card, #watch-card, #act-card, #tact-card, #ring-stats, #sum-card) { grid-row:auto; }
+    .page[data-page="overview"] :is(#legs-card, #hold-card, #ov-chart-card, #eq-card, #pulse-card, #risk-card, #gauge-card, #ring-card, #watch-card, #act-card, #tact-card, #ring-stats) { grid-row:auto; }
     .page[data-page="overview"] > .page-empty { order:0; }
-    .page[data-page="overview"] #ctl-card { order:1; } .page[data-page="overview"] :is(#legs-card, #hold-card) { order:2; } .page[data-page="overview"] #ov-chart-card { order:3; }
+    .page[data-page="overview"] :is(#legs-card, #hold-card) { order:2; } .page[data-page="overview"] #ov-chart-card { order:3; }
     .page[data-page="overview"] #eq-card { order:4; } .page[data-page="overview"] #pulse-card { order:5; } .page[data-page="overview"] #risk-card { order:6; }
     .page[data-page="overview"] #gauge-card { order:7; } .page[data-page="overview"] #ring-card { order:8; } .page[data-page="overview"] #ring-stats { order:9; }
-    .page[data-page="overview"] #watch-card { order:10; } .page[data-page="overview"] #act-card { order:11; } .page[data-page="overview"] #tact-card { order:12; } .page[data-page="overview"] #sum-card { order:13; }
-    #ctl-card .seg-b, #ctl-card .ctl-close, #ctl-card .ctl-start-coin { min-height:44px; }
+    .page[data-page="overview"] #watch-card { order:10; } .page[data-page="overview"] #act-card { order:11; } .page[data-page="overview"] #tact-card { order:12; }
+    #ctl-card .seg-b, #ctl-card .ctl-acts .btn { min-height:44px; }
     /* velas: par + Auto e o expandir na 1ª linha, timeframes na 2ª (o expandir descia sozinho para uma linha própria) */
     #ov-chart-card .ov-sym { flex:1 1 auto; }
     #ov-chart-card #ov-expand { order:1; }
@@ -705,7 +725,6 @@ details.card > summary.card-head { justify-content:flex-start; }   /* o space-be
     .book tr.bk-det { display:block; } .book tr.bk-det > td { display:block; }
     .book tr.bk-det .leg-pair { grid-template-columns:1fr; }
     #risk-card .risk-i { grid-template-columns:minmax(0,1fr) auto; }
-    #sum-card { grid-template-columns:1fr; }
     .act-list li { grid-template-columns:58px minmax(0,1fr) auto; }
     .page > .two { grid-template-columns:1fr; }
     .page > .two > .card + .card { border-left:0; border-top:1px solid var(--border); }
@@ -728,23 +747,23 @@ details.card > summary.card-head { justify-content:flex-start; }   /* o space-be
 @media (max-width: 600px) { .hold-table td { border:0; padding:0; height:auto; } #hold-table td { height:auto; } #hold-table tr { border-radius:0; } }   /* o cartão aberto trazia 14px fixos do shell nos cantos */
 
 /* ───────── Início no desktop (> 1180px): duas pilhas independentes (o main.js põe .ov-mason e o span de linhas) ─────────
-   esquerda (2 colunas): livro, Desempenho | Pulso, Moedas, Atividade de trading; direita: Controle, velas, Risco, Saúde,
-   Alocação, Atividade, tiles; depois, na largura toda, o Resumo e o resto. */
+   esquerda (2 colunas): livro, Desempenho | Pulso, Moedas, Atividade de trading; direita: velas, Risco, Saúde, Alocação,
+   Atividade, tiles; depois, na largura toda, o resto. (O Resumo de agora e o Controle ficam acima da página, abaixo do saldo.) */
 .page[data-page="overview"].ov-mason { grid-template-areas:none; grid-auto-rows:4px; grid-auto-flow:row dense; row-gap:0; align-items:start; }
-.ov-mason > *, .ov-mason .ov-grid > *, .ov-mason .ov-col > *, .ov-mason :is(#legs-card, #hold-card, #ctl-card, #ov-chart-card, #eq-card, #pulse-card, #risk-card, #gauge-card, #ring-card, #watch-card, #act-card, #tact-card, #ring-stats, #sum-card) { grid-area:auto; grid-column:1 / -1; order:98; margin-top:0; margin-bottom:0; }
+.ov-mason > *, .ov-mason .ov-grid > *, .ov-mason .ov-col > *, .ov-mason :is(#legs-card, #hold-card, #ov-chart-card, #eq-card, #pulse-card, #risk-card, #gauge-card, #ring-card, #watch-card, #act-card, #tact-card, #ring-stats) { grid-area:auto; grid-column:1 / -1; order:98; margin-top:0; margin-bottom:0; }
 .ov-mason :is(#legs-card, #hold-card, #watch-card, #tact-card) { grid-column:1 / 3; }
 .ov-mason #eq-card { grid-column:1; } .ov-mason #pulse-card { grid-column:2; }
-.ov-mason :is(#ctl-card, #ov-chart-card, #risk-card, #gauge-card, #ring-card, #act-card, #ring-stats) { grid-column:3; }
-.ov-mason :is(#legs-card, #hold-card, #ctl-card) { order:1; }
+.ov-mason :is(#ov-chart-card, #risk-card, #gauge-card, #ring-card, #act-card, #ring-stats) { grid-column:3; }
+.ov-mason :is(#legs-card, #hold-card) { order:1; }
 .ov-mason :is(#eq-card, #ov-chart-card) { order:2; } .ov-mason :is(#pulse-card, #risk-card) { order:3; }
 .ov-mason :is(#watch-card, #gauge-card) { order:4; } .ov-mason :is(#tact-card, #ring-card) { order:5; }
-.ov-mason #act-card { order:6; } .ov-mason #ring-stats { order:7; } .ov-mason #sum-card { order:97; }
-/* conta sem Controle/velas (cliente): posições na largura toda; sem Pulso, Desempenho ocupa as duas colunas */
-.ov-mason:has(#ctl-card[hidden]):has(#ov-chart-card[hidden]) :is(#legs-card, #hold-card) { grid-column:1 / -1; }
+.ov-mason #act-card { order:6; } .ov-mason #ring-stats { order:7; }
+/* conta sem velas (cliente): posições na largura toda; sem Pulso, Desempenho ocupa as duas colunas */
+.ov-mason:has(#ov-chart-card[hidden]) :is(#legs-card, #hold-card) { grid-column:1 / -1; }
 .ov-mason:has(#pulse-card[hidden]) #eq-card { grid-column:1 / 3; }
 .ov-mason:has(#pulse-card:not([hidden])) #eq-card { grid-column:1; }   /* sem posição a Alocação some e o shell.css poria o Desempenho na largura toda, deixando um vão à esquerda do Pulso */
 .page[data-page="overview"].ov-mason:has(#watch-card[hidden]) #act-card { grid-column:3; }   /* .page[data-page] para vencer a regra geral (largura toda) lá em cima */
-/* livro na altura do conteúdo (antes esticava até Controle + velas) */
+/* livro na altura do conteúdo (antes esticava até a altura da coluna da direita) */
 .ov-mason #legs-card { align-self:start; }
 /* Saúde da banca na coluna de 360px: medidor em cima e legenda embaixo (lado a lado a legenda ficava com 128px e cada rótulo quebrava em duas linhas) */
 .ov-mason #gauge-card { display:flex; flex-direction:column; align-items:stretch; } .ov-mason #gauge-card > .card-head { align-self:stretch; }   /* o shell (.ov-strip) centraliza e prende o título no início: a linha do título parava no meio do cartão */
@@ -753,7 +772,6 @@ details.card > summary.card-head { justify-content:flex-start; }   /* o space-be
 .ov-mason #tact-card { display:flex; flex-direction:column; } .ov-mason #tact-card .cv-pnl { flex:1; height:auto; min-height:200px; }
 /* o gráfico esticado não entra na altura natural (senão a cada medida o cartão cresce de novo) */
 .ov-mason #tact-card .cv-pnl, .ov-mason .ov-chart { position:relative; } .ov-mason #tact-card .cv-pnl > canvas, .ov-mason .ov-chart > .tv-lightweight-charts { position:absolute; top:0; left:0; }
-body[data-page-now] .page[data-page="overview"] > #sum-card { margin-top:0; }   /* em toda largura: o −13px/−17px do shell.css (que cola o Resumo no cartão de cima na Órbita) punha o Resumo por cima da Atividade de trading */
 /* letreiro: fade de 48px nas duas pontas, recuado 12px dos divisores, para o número cortado não encostar no selo ao lado */
 .ticker { margin:0 12px; border-left:0; -webkit-mask-image:linear-gradient(90deg, transparent, #000 48px, #000 calc(100% - 48px), transparent); mask-image:linear-gradient(90deg, transparent, #000 48px, #000 calc(100% - 48px), transparent); }
 .ticker:not([hidden]) + .ctx { border-left:1px solid var(--border); }
