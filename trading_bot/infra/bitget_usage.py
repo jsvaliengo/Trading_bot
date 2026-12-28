@@ -16,6 +16,7 @@ import threading
 import time
 from collections import deque
 from typing import Any, Callable, Deque, Dict
+from urllib.parse import urlsplit
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +28,8 @@ _clock = time.monotonic
 _lock = threading.Lock()
 _calls: Deque[float] = deque()
 _refused: Deque[float] = deque()   # respostas HTTP 429
-_state: Dict[str, Any] = {"refused_at": None, "logged_at": float("-inf"), "failed": False}
+_logged: Dict[str, float] = {}     # último aviso de 429 por rota
+_state: Dict[str, Any] = {"refused_at": None, "failed": False}
 
 
 def _add(times: Deque[float]) -> None:
@@ -44,12 +46,14 @@ def _fail(exc: Exception) -> None:
         logger.warning(f"⚠️ Medição de consultas à Bitget falhou (os pedidos seguem normais): {exc}")
 
 
-def _refusal() -> None:
+def _refusal(args: tuple) -> None:
     _add(_refused)
     _state["refused_at"] = time.time()
-    if _clock() - _state["logged_at"] >= WINDOW_S:
-        _state["logged_at"] = _clock()
-        logger.warning(f"🚦 Bitget recusou consulta por excesso (429); {len(_calls)} consultas deste processo no último minuto")
+    # só o caminho: a query pode levar dado da conta
+    path = next((urlsplit(a).path for a in args if isinstance(a, str) and a.startswith("http")), "?")
+    if _clock() - _logged.get(path, float("-inf")) >= WINDOW_S:
+        _logged[path] = _clock()
+        logger.warning(f"🚦 Bitget recusou consulta por excesso (429) em {path}; {len(_calls)} consultas deste processo no último minuto")
 
 
 def send(request: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
@@ -61,7 +65,7 @@ def send(request: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
     resp = request(*args, **kwargs)
     try:
         if getattr(resp, "status_code", None) == 429:
-            _refusal()
+            _refusal(args)
     except Exception as exc:
         _fail(exc)
     return resp
