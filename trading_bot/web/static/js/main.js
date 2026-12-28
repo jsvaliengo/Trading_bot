@@ -2109,7 +2109,8 @@
         return st;
     }
     function renderBotStatus(st, lastClose, pairs, npos) {
-        const box = $('bot-st'); box.hidden = !st; if (!st) return;
+        // no celular (APP) o cartão do robô do mobile.js já diz isso; hidden, e não CSS, para o aviso vermelho do topo (shell.css) voltar
+        const box = $('bot-st'); box.hidden = !st || !!APP; if (box.hidden) return;
         box.className = ['bot-st', st.k, ...String(box.className).split(' ').filter(c => /^lt\d+$/.test(c))].join(' '); box.dataset.i = st.i;   // as .ltN da largura (ResizeObserver) ficam
         const set = (id, v) => { const el = $(id); if (el.textContent !== v) el.textContent = v; };   // aria-live: só fala quando o estado muda
         set('bot-st-t', st.t); set('bot-st-d', st.d);
