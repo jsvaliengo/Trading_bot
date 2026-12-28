@@ -74,6 +74,7 @@
 [data-app] #user-menu :is(.um-item, .um-note, .um-head) { font-size:15px; }
 [data-app] .um-tools { display:flex; }
 [data-app] :is(.banner, .demo-strip:not([hidden])) { box-sizing:border-box; width:calc(100% - var(--app-l) - var(--app-r)); max-width:688px; margin:8px auto 0; }
+[data-app] .app-hero ~ :is(.banner, .demo-strip:not([hidden])) { margin-top:12px; }
 [data-app] .banner { border-radius:16px; font-size:15px; }
 [data-app] #pause-banner { position:sticky; top:var(--app-top); z-index:31; background:color-mix(in srgb, var(--bad) 16%, var(--bg-app)); color:var(--bad); }
 [data-app] body:not([data-page-now="overview"]) :is(.credit-banner, .pix-banner, .plan-banner, .demo-strip) { display:none; }
@@ -105,15 +106,27 @@
 
 /* Início */
 [data-app] #app-home { display:block; }
-[data-app] .app-hero { border-radius:26px; overflow:hidden; background:#f4b440; color:#1A1203; box-shadow:0 18px 40px -22px rgba(244,180,64,.55); }
+/* topo inteiro: cabeçalho e saldo são um bloco âmbar só, de borda a borda e por trás da barra de status. O cabeçalho segue fixo e
+   âmbar na rolagem (nada muda de cor nem de altura). O iPhone usa a cor do <body> no esmaecido da barra de status e no que aparece ao
+   puxar a tela: por isso ela é âmbar e o fundo da página passa para o .main */
+[data-app] body[data-page-now="overview"]:not(:has(#app-splash, .assistant:not([hidden]))) { background:#f4b440; }   /* abertura e assistente cobrem a tela com o próprio fundo */
+[data-app] body[data-page-now="overview"] .main { background:radial-gradient(520px 340px at 30% -40px, #171C2E, transparent 75%), var(--bg-app); } [data-app][data-theme="light"] body[data-page-now="overview"] .main { background:var(--bg-app); }
+@supports (-webkit-touch-callout:none) { @media (display-mode:standalone) { :root[data-app]:has(body[data-page-now="overview"]) { overscroll-behavior-y:none; } } }   /* app do iPhone: sem o elástico, que no fim da lista mostraria uma tira âmbar embaixo das abas */
+[data-app] body[data-page-now="overview"] .app-head { background:#f4b440; }
+[data-app] body[data-page-now="overview"] .app-acct, [data-app] body[data-page-now="overview"] .app-acct :is(small, .chev) { color:#1A1203; }
+[data-app] body[data-page-now="overview"] .app-pill { --good:#00592b; --accent-text:#5E3B00; --bad:#9c0018; --text-dim:#4A3B1C; background:#FFE2A6; }
+[data-app] body[data-page-now="overview"] .profile-btn .avatar { background:#1A1203 !important; color:#f4b440 !important; }   /* o orbita.css usa !important */
+[data-app] body[data-page-now="overview"] .app-head > :focus-visible, [data-app] body[data-page-now="overview"] .profile-btn:focus-visible { outline-color:#1A1203; }
+[data-app] body:not([data-page-now="overview"]) .app-hero { display:none; }
+[data-app] .app-hero { margin-top:-1px; padding-top:1px; border-radius:0 0 30px 30px; overflow:hidden; background:#f4b440; color:#1A1203; }
 [data-app] .app-hero p { margin:0; font-weight:500; min-height:1.4em; }
-[data-app] .app-hero .a { display:flex; align-items:center; gap:12px; padding:18px 18px 0 20px; min-height:102px; } [data-app] .app-hero .a > div { flex:1; min-width:0; }
+[data-app] .app-hero .a { display:flex; align-items:center; gap:12px; padding:10px calc(var(--app-r) + 2px) 0 calc(var(--app-l) + 4px); min-height:94px; } [data-app] .app-hero .a > div { flex:1; min-width:0; }
 [data-app] .app-hero .v { margin:2px 0; font:500 38px/1.15 var(--font-display); letter-spacing:-.05em; white-space:nowrap; } [data-app] .app-hero .v.l { font-size:28px; line-height:44px; } [data-app] .app-hero .v.xl { font-size:21px; line-height:44px; }
 [data-app] .app-hero .r { width:84px; height:84px; flex:none; font-family:var(--font-sans); }
-[data-app] .app-hero .two { display:flex; gap:20px; padding:12px 20px 14px; } [data-app] .app-hero .two > div { flex:1; min-width:0; line-height:1.3; }
+[data-app] .app-hero .two { display:flex; gap:20px; padding:12px calc(var(--app-r) + 4px) 16px calc(var(--app-l) + 4px); } [data-app] .app-hero .two > div { flex:1; min-width:0; line-height:1.3; }
 [data-app] .app-hero .two span { display:block; font-size:14px; font-weight:500; } [data-app] .app-hero .two b { font-size:19px; font-weight:600; white-space:nowrap; }
 [data-app] .app-hero .two .pos { color:#00592b; } [data-app] .app-hero .two .neg { color:#9c0018; }   /* o verde e o vermelho do painel somem no âmbar; estes têm 4,6:1 */
-[data-app] .app-hero .hf { display:flex; align-items:center; gap:12px; width:100%; min-height:56px; padding:9px 16px 9px 18px; border:0; background:#E3A22F; color:inherit; font:inherit; line-height:1.3; text-align:left; cursor:pointer; }
+[data-app] .app-hero .hf { display:flex; align-items:center; gap:12px; width:100%; min-height:64px; padding:11px var(--app-r) 13px calc(var(--app-l) + 4px); border:0; background:#E3A22F; color:inherit; font:inherit; line-height:1.3; text-align:left; cursor:pointer; }
 [data-app] .app-hero .hf:focus-visible { outline:3px solid #1A1203; outline-offset:-4px; }
 [data-app] .app-hero .hf .t { flex:1; min-width:0; } [data-app] .app-hero .hf b { display:block; font-weight:600; } [data-app] .app-hero .hf small { display:block; font-size:14px; font-weight:500; } [data-app] .app-hero .hf .chev { color:inherit; }
 [data-app] .app-hero .hf.x { background:#41101C; color:#FFE3E8; } [data-app] .app-hero .hf.x b { color:#FF9FB0; } [data-app] .app-hero .hf.x:focus-visible { outline-color:#FFE3E8; }
