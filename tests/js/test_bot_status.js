@@ -8,7 +8,7 @@ const main = fs.readFileSync(path.join(__dirname, '../../trading_bot/web/static/
 const src = ['botStatus', 'renderBotStatus'].map(f => main.match(new RegExp(`function ${f}\\([\\s\\S]+?\\n {4}}\\n`))[0]).join('');
 const fmt = { ago: (sec) => `${Math.round(sec / 60)} min`, time: () => '19:39' };
 
-function make() {
+function make(APP = null) {
     const els = {}, writes = {};
     const $ = (id) => {
         if (els[id]) return els[id];
@@ -17,7 +17,7 @@ function make() {
         return (els[id] = { title: '', className: '', dataset: {}, hidden: undefined,
             get textContent() { return text; }, set textContent(v) { writes[id]++; text = v; } });
     };
-    const f = new Function('$', 'fmt', `${src}return { botStatus, renderBotStatus };`)($, fmt);
+    const f = new Function('$', 'fmt', 'APP', `${src}return { botStatus, renderBotStatus };`)($, fmt, APP);
     return { $, writes, ...f };
 }
 const { botStatus } = make();
@@ -98,4 +98,8 @@ d.renderBotStatus(d.botStatus(RUN, Object.assign({}, base, { credits: { level: '
 assert.strictEqual(d.$('bot-st').className, 'bot-st bad lt1180 lt1000'); assert.strictEqual(d.$('bot-st-act').hidden, false);
 d.renderBotStatus(d.botStatus(DOWN, base), 0, [], 0);
 assert.strictEqual(d.$('bot-st-act').hidden, true); assert.strictEqual(d.$('bot-st-coins').textContent, '—');
+// celular: o cartão some (o mobile.js já tem o do robô), senão repetiria o status e esconderia o aviso vermelho do topo
+d = make({});
+d.renderBotStatus(d.botStatus(DOWN, base), 0, [], 0);
+assert.strictEqual(d.$('bot-st').hidden, true);
 console.log('ok test_bot_status');

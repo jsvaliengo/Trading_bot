@@ -2109,7 +2109,8 @@
         return st;
     }
     function renderBotStatus(st, lastClose, pairs, npos) {
-        const box = $('bot-st'); box.hidden = !st; if (!st) return;
+        // no celular (APP) o cartão do robô do mobile.js já diz isso; hidden, e não CSS, para o aviso vermelho do topo (shell.css) voltar
+        const box = $('bot-st'); box.hidden = !st || !!APP; if (box.hidden) return;
         box.className = ['bot-st', st.k, ...String(box.className).split(' ').filter(c => /^lt\d+$/.test(c))].join(' '); box.dataset.i = st.i;   // as .ltN da largura (ResizeObserver) ficam
         const set = (id, v) => { const el = $(id); if (el.textContent !== v) el.textContent = v; };   // aria-live: só fala quando o estado muda
         set('bot-st-t', st.t); set('bot-st-d', st.d);
@@ -2238,7 +2239,8 @@
             : (worst ? items.filter(i => i[0] > 0) : items.slice(0, 1)).map(i => i[1]);
         // 3. em que saldo o robô para e o que acontece lá (em qualquer cor; os textos são os do stopSay)
         if (!stale && say.kind === 'ok') rows.push(['Falta para o stop', esc(fmt.money(stop.room_usd))], ['Stop (saldo em que o robô para)', esc('≈ ' + fmt.money(stop.floor_usd))]);
-        const riskSub = stale || say.kind === 'off' || say.kind === 'fell' || !items.length ? lines[0]
+        const riskSub = stale || !items.length ? lines[0]
+            : say.kind === 'off' || say.kind === 'fell' ? [say.head + '.', say.act, say.how].filter(Boolean).join(' ')   // vale mesmo com outro item pior
             : say.kind === 'hit' ? `${say.head}. ${say.act}`
             : say.kind === 'ok' ? (l.stop ? 'No stop, o robô fecha todas as posições.' : 'No stop, o robô pausa e não abre operações novas.') : '';
         $('sum-lines').innerHTML = (riskSub ? `<p class="sum-sub">${esc(riskSub)}</p>` : '') + (stale ? '' : sumRows(rows));
