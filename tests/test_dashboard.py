@@ -3286,11 +3286,47 @@ def test_new_account_profile_follows_equity_until_user_picks(monkeypatch):
     assert _post(maria, f"/api/accounts/{aid}/test", {}).get_json()["account"]["strategy_profile"] == "conservative"
     monkeypatch.setattr(acc_mod, "probe", lambda *a, **k: {"ok": False, "error": "apikey inválida"})
     aid2 = _post(maria, "/api/accounts", {"label": "sem banca", **_FAKE_NEW}).get_json()["account"]
-    assert aid2["strategy_profile"] == "aggressive" and aid2["strategy_profile_auto"] is True   # probe falhou: não decide
+    # regra nova (dono, 27/12/26): conta criada sem saldo conhecido nasce no Moderado (antes ficava no Agressivo, cujo stop de
+    # $300 não dispara se ela receber pouco depois); segue automática e a checagem com saldo decide pela banca
+    assert aid2["strategy_profile"] == "moderate" and aid2["strategy_profile_auto"] is True
+    monkeypatch.setattr(acc_mod, "probe", lambda *a, **k: {"ok": True, "equity": 0.0, "available": 0.0, "positions": 0})
+    empty = _post(maria, "/api/accounts", {"label": "zerada", **_FAKE_NEW}).get_json()["account"]
+    assert empty["strategy_profile"] == "moderate" and empty["strategy_profile_auto"] is True
+    monkeypatch.setattr(acc_mod, "probe", lambda *a, **k: {"ok": True, "equity": 2000.0, "available": 1.0, "positions": 0})
+    assert _post(maria, f"/api/accounts/{empty['id']}/test", {}).get_json()["account"]["strategy_profile"] == "aggressive"
     html = maria.get("/").data.decode()
     assert 'data-profile-auto="0"' in html and 'id="profile-auto"' in html
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "Perfil definido automaticamente pela banca" in js and "Perfil escolhido por você." in js and "O perfil inicial sai da banca" in js
+
+
+def test_new_account_default_does_not_touch_existing_accounts(monkeypatch, tmp_path):
+    """Banco já populado: reabrir (deploy/reinício), criar conta nova e testar conexão sem saldo não mudam perfil nem modo
+    das contas de antes; a conta 1 semeada pelo .env segue no agressivo."""
+    from trading_bot.web import accounts as acc_mod
+    from trading_bot.web.platform import PlatformStore
+    app, _ = _app_with_secret(monkeypatch)
+    store = app.config["PLATFORM"]
+    uid = store.create_user("maria", "senha-forte")
+    auto = store.create_account(uid, "bitget", "automática", **_FAKE_KEYS)       # nasceu na regra antiga: aggressive, auto=1
+    for i, key in enumerate(("aggressive", "moderate", "conservative")):
+        store.set_account_profile(store.create_account(uid, "bitget", f"manual {i}", **_FAKE_KEYS), key)
+
+    def snap(s):
+        return {a["id"]: (a["strategy_profile"], a["strategy_profile_auto"]) for a in s.all_accounts()}
+    before = snap(store)
+    assert before[1][0] == "aggressive" and before[auto] == ("aggressive", True)
+    path = store._conn.execute("PRAGMA database_list").fetchone()["file"]
+    assert snap(PlatformStore(path, secret="s")) == before                 # reabrir roda as migrações de novo
+    admin = app.test_client()
+    _login(admin)
+    for result in ({"ok": False, "error": "fora do ar"}, {"ok": True, "equity": 0.0, "available": 0.0, "positions": 0}):
+        monkeypatch.setattr(acc_mod, "probe", lambda *a, _r=result, **k: _r)
+        for aid in [i for i in before if i != 1]:
+            assert _post(admin, f"/api/accounts/{aid}/test", {}).status_code == 200
+        new = _post(admin, "/api/accounts", {"label": "nova", "user_id": uid, **_FAKE_NEW}).get_json()["account"]
+        assert new["strategy_profile"] == "moderate"
+        assert {i: v for i, v in snap(store).items() if i in before} == before
 
 
 def test_profile_route_owner_ok_observer_403_invalid_400(monkeypatch, tmp_path):
@@ -3498,7 +3534,7 @@ def test_profile_preview_flags_switch_whose_stop_floor_is_above_equity(monkeypat
     assert r.status_code == 200 and pv["would_stop"] is True and pv["profile"] == "conservative"
     assert (pv["peak_usd"], pv["equity_usd"], pv["stop_floor_usd"], pv["room_usd"]) == (160.0, pytest.approx(96.5), pytest.approx(136.0), pytest.approx(-39.5))
     pv = maria.get(f"/api/accounts/{aid}/profile/preview?profile=aggressive").get_json()   # 160 − 300 < 0: o stop nunca dispara
-    assert pv["would_stop"] is False and pv["stop_floor_usd"] is pv["room_usd"] is None and pv["no_stop_limit_usd"] == 300.0
+    assert pv["would_stop"] is pv["stop_floor_usd"] is pv["room_usd"] is None and "$300,00" in pv["refused"]
     assert maria.get(f"/api/accounts/{aid}/profile/preview?profile=yolo").status_code == 400
     assert maria.get(f"/api/accounts/{aid}/profile/preview").status_code == 400
     monkeypatch.setattr(acc_mod, "STATE_TTL_S", 0.0)
@@ -3515,7 +3551,26 @@ def test_profile_preview_flags_switch_whose_stop_floor_is_above_equity(monkeypat
     assert joao.get(f"/api/accounts/{aid}/profile/preview?profile=moderate").status_code == 404
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "/profile/preview?profile=" in js and "Trocar agora FECHA TODAS as posições no próximo ciclo. Trocar mesmo assim?" in js
-    assert "Stop passa a ${fmt.money(pv.stop_floor_usd)} (folga ${fmt.money(pv.room_usd)})" in js and "pv.would_stop === true || isNum(pv.no_stop_limit_usd));" in js
+    assert "Stop passa a ${fmt.money(pv.stop_floor_usd)} (folga ${fmt.money(pv.room_usd)})" in js and "if (pv.refused) { formModal(" in js
+
+
+def test_profile_change_that_would_leave_the_account_without_stop_is_refused(monkeypatch, tmp_path):
+    """Pico 160 × stop $300 do agressivo: 409 e nada gravado. Conta que JÁ está nele segue com tudo o mais editável."""
+    monkeypatch.setattr(global_config, "SIMULATED_BALANCE_USD", 0.0, raising=False)
+    app, maria, aid, _, _, made = _worker_account(monkeypatch, tmp_path)
+    store = app.config["PLATFORM"]
+    store.set_account_profile(aid, "aggressive")   # conta já irregular, escolha antiga do dono
+    before = store.account(aid)
+    assert _post(maria, f"/api/accounts/{aid}/profile", {"profile": "aggressive"}).status_code == 200   # repetir não muda nada
+    assert _post(maria, f"/api/accounts/{aid}/blocklist", {"blocked": ["ADA"]}).status_code == 200
+    assert _post(maria, f"/api/accounts/{aid}/label", {"label": before["label"]}).status_code == 200
+    assert _post(maria, f"/api/accounts/{aid}/test", {}).get_json()["account"]["strategy_profile"] == "aggressive"
+    assert maria.get(f"/api/live?account={aid}").get_json()["stop"]["effective"] is False   # e o aviso continua
+    assert _post(maria, f"/api/accounts/{aid}/profile", {"profile": "moderate"}).status_code == 200      # sair dele pode
+    r = _post(maria, f"/api/accounts/{aid}/profile", {"profile": "aggressive"})                          # voltar não
+    assert r.status_code == 409 and "$300,00" in r.get_json()["error"] and "$160,00" in r.get_json()["error"]
+    assert store.account_profile(aid) == "moderate"
+    assert _post(maria, f"/api/accounts/{aid}/profile", {"profile": "conservative"}).status_code == 200
 
 
 def test_plan_state_withdrawable_only_above_reserve_floor():

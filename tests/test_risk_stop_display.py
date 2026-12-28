@@ -86,3 +86,46 @@ def test_assistant_reads_the_real_stop(monkeypatch):
     tools = AccountTools(SimpleNamespace(martingale=_runner(116.27, 20.0, 300.0)), SimpleNamespace(), 1)
     stop = tools.tool_estado()["stop_de_portfolio"]
     assert stop["effective"] is False and stop["limit_usd"] == 300.0 and stop["floor_usd"] is None
+
+
+@pytest.mark.parametrize("usd, pct, effective", [(300.0, 20.0, False), (0.0, 20.0, True)])
+def test_worker_below_the_first_band_shows_the_same_stop_as_the_runner(tmp_path, usd, pct, effective):
+    """Saldo < $90: o runner fica com o stop do env; o worker grava os params em uso e o painel mostra o mesmo aviso."""
+    runner = _runner(60.0, pct, usd)
+    runner.drain, runner.blocklist = set(), SimpleNamespace(get=lambda: set(), all=False)
+    summary, store = {"last_balance": 55.0}, SimpleNamespace(account_profile=lambda _id: "moderate")
+    own = accounts.portfolio_stop(store, SimpleNamespace(), {"summary": summary, "martingale": runner.ladder([], 55.0)})
+    (tmp_path / "bot_state.demo.json").write_text(json.dumps({"martingale_peak_equity": 60.0, "martingale_view": runner.snapshot()}), encoding="utf-8")
+    worker = accounts.portfolio_stop(store, accounts.WorkerAccount(MagicMock(), str(tmp_path), account_id=7), {"summary": summary})
+    assert own == worker and own["effective"] is effective
+    # worker antigo, sem os params gravados: não afirma nada
+    assert accounts.portfolio_stop(store, _worker(tmp_path, 60.0), {"summary": summary}) is None
+
+
+def _refusal(monkeypatch, profile, *, peak=0.0, equity=0.0, read=True):
+    monkeypatch.setattr(accounts, "collect_summary", lambda _h: {"last_balance": equity, "available_balance": equity if read else None})
+    return accounts.stop_refusal(SimpleNamespace(_state={"martingale_peak_equity": peak}), profile)
+
+
+def test_profile_whose_dollar_stop_can_never_fire_is_refused(monkeypatch):
+    why = _refusal(monkeypatch, "aggressive", peak=116.27, equity=115.03)
+    assert "$300,00" in why and "$116,27" in why and "Moderado" in why and "Conservador" in why
+    assert _refusal(monkeypatch, "aggressive", peak=360.0, equity=350.0)            # stop = pico: piso 0, não dispara
+    assert _refusal(monkeypatch, "aggressive", peak=360.01, equity=350.0) is None
+    assert _refusal(monkeypatch, "aggressive", peak=500.0, equity=100.0) is None    # piso $80 existe, mesmo com saldo menor que o stop
+    assert _refusal(monkeypatch, "aggressive", equity=50.0)                          # abaixo da 1ª faixa vale o menor stop da planilha
+    for pct in ("moderate", "conservative"):                                         # % do pico é sempre menor que o saldo
+        assert _refusal(monkeypatch, pct, peak=50.0, equity=50.0) is None
+        assert _refusal(monkeypatch, pct, read=False) is None
+    # saldo que não veio da corretora agora (caiu no último valor guardado) ou zerado: não dá pra afirmar que dispara
+    for unknown in ({"equity": 5000.0, "peak": 5000.0, "read": False}, {"equity": 0.0, "peak": 5000.0}):
+        assert "saldo" in _refusal(monkeypatch, "aggressive", **unknown)
+    assert accounts.stop_refusal(None, "aggressive")                                 # conta sem chaves
+
+
+def test_profile_picked_by_balance_always_has_a_stop_that_fires():
+    """Automático (conta nova): abaixo de 2.000 é % e, a partir daí, o stop em $ cabe em qualquer saldo."""
+    from trading_bot.services.strategy_profiles import default_profile_for, profile_row
+    for eq in range(1, 20000):
+        row = profile_row(default_profile_for(eq), eq)
+        assert row is None or row["stop_pct"] or row["stop_usdt"] < eq
