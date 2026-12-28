@@ -275,6 +275,14 @@
         const txt = n.head + n.body; if (t.textContent !== txt) t.textContent = txt;   // só na mudança: o leitor de tela não repete a cada poll
         $('credit-banner-buy').hidden = observer || !!pixNote(c);   // com PIX em andamento, não convida a pagar de novo
     }
+    // Chave da Bitget com permissão de saque: só o /api/live traz o campo; sem ele (snapshot do socket) o aviso fica como está
+    function renderKeyNotice(l) {
+        if (!('key_withdraw' in l)) return;
+        const el = $('key-banner'), t = $('key-banner-t'); el.hidden = l.key_withdraw !== true; if (el.hidden) return;
+        const txt = (observer ? 'A chave da Bitget desta conta permite saque' : 'Sua chave da Bitget permite saque') + ': se ela vazar, alguém pode tirar o dinheiro da conta. Crie uma nova chave só com Futuros: leitura e escrita (ordens e posições), sem saque, e troque em Contas. Este aviso não para o robô nem mexe nas posições.';
+        if (t.textContent !== txt) t.textContent = txt;
+        $('key-banner-go').hidden = observer;
+    }
     // Card "Créditos" na linha de KPIs: saldo, rodadas restantes (saldo ÷ média das últimas rodadas cobradas) e semáforo
     // pela fração da última recarga (level do backend: ok | warn ≤15% | bad ≤10% ou saldo ≤ 0; exempt = pct 0 / demo → oculto)
     function renderCreditsTile(c) {
@@ -1760,6 +1768,7 @@
         if (!hadFx && isNum(state.fx && state.fx.usd_brl) && state.pnl) try { renderPnl(state.pnl); } catch (err) { console.error('render do P&L falhou', err); }
         if (!hadFx) histOnFx();
         try { renderLive(l); } catch (err) { console.error('render falhou', err); }
+        try { renderKeyNotice(l); } catch (err) { console.error('render do aviso da chave falhou', err); }
         try { renderCredits(l.credits); } catch (err) { console.error('render dos créditos falhou', err); }
         try { coinsLive(); } catch (err) { console.error('render das moedas falhou', err); }
         try { renderStartCoin(l.start_coin); } catch (err) { console.error('render da moeda inicial falhou', err); }
@@ -3119,6 +3128,7 @@
                         { name: 'passphrase', label: 'Passphrase', type: 'password', required: true, autocomplete: 'off', hint: 'a chave precisa de Futuros: leitura e escrita (ordens e posições), sem saque, liberada para o IP do servidor; só leitura não deixa o robô operar' }];
     const ENV_FIELD = { name: 'environment', label: 'Ambiente', type: 'select', value: 'demo', options: [['demo', 'Demo (paper trading da Bitget)'], ['prod', 'Produção (dinheiro real)']], hint: 'As chaves de demo e de produção são diferentes na Bitget' };
     const CPF_FIELD = { name: 'cpf', label: 'CPF', required: true, placeholder: '000.000.000-00', hint: 'obrigatório: 11 dígitos do titular, com ou sem pontos e traço, para o PIX automático (Asaas); fica guardado só com dígitos e aparece mascarado' };
+    const KEY_UNCHECKED = 'Não deu para conferir na Bitget se a chave permite saque; confira lá que ela está sem saque.';
     let usersForOwner = null;
     async function loadAccounts() {
         try {
@@ -3131,13 +3141,14 @@
         if (!list.length) { tb.innerHTML = `<tr><td colspan="${cols}" class="empty">Nenhuma conta. Cadastre a primeira em "+ Nova conta".</td></tr>`; return; }
         tb.innerHTML = list.map(a => {
             const chk = a.last_check_at ? `<span class="tag ${a.last_check_ok ? 'on' : 'off'}">${a.last_check_ok ? 'ok' : 'erro'}</span> <small class="dim">${esc(fmt.dateTime(a.last_check_at))}</small>${a.last_check_ok ? '' : `<br><small class="neg">${esc(a.last_check_msg)}</small>`}` : '<span class="dim">nunca</span>';
+            const wd = a.key_withdraw ? '<br><small class="neg">a chave permite saque: troque por uma sem saque</small>' : a.has_keys && a.key_withdraw === null ? '<br><small class="dim">permissão de saque não conferida</small>' : '';
             return `<tr class="${a.active ? '' : 'off'}" data-id="${a.id}" data-label="${esc(a.label)}" data-env="${a.environment}" data-bot="${a.has_bot ? 1 : 0}" data-cpf="${esc(a.cpf || '')}">
                 <td class="who"><b>${esc(a.label)}</b><small class="dim">${esc(a.exchange)} · #${a.id}</small></td>
                 ${IS_ADMIN ? `<td class="sans">${esc(a.owner)}</td>` : ''}
                 <td class="key">${a.has_keys ? '····' + esc(a.key_last4) : '<span class="tag warn">sem chaves</span>'}</td>
                 <td class="sans">${envTag(a.environment)}</td>
                 <td class="sans"><span class="tag ${a.active ? 'on' : 'off'}">${a.active ? 'ativa' : 'desativada'}</span> <span class="tag ${a.has_bot ? 'admin' : ''}">${a.has_bot ? 'bot' : 'só leitura'}</span></td>
-                <td class="sans">${chk}</td>
+                <td class="sans">${chk}${wd}</td>
                 <td class="sans">${esc(fmt.date(a.created_at))}</td>
                 <td class="sans"><div class="row-acts">
                     <button class="btn good" data-act="test" type="button" ${a.has_keys ? '' : 'disabled'}>Testar conexão</button>
@@ -3158,14 +3169,14 @@
             if (IS_ADMIN && usersForOwner.length) fields.push({ name: 'user_id', label: 'Dono', type: 'select', value: String(ME_ID), options: usersForOwner.map(u => [String(u.id), `${u.display_name || u.username} (${u.username})`]) });
             fields.push(CPF_FIELD);
             const out = await formModal({ title: 'Nova conta', hint: 'As chaves são cifradas ao salvar e não são exibidas depois. O perfil inicial sai da banca: menos de 2.000 USDT = Moderado; 2.000 ou mais = Agressivo (você troca depois na Estratégia).', submit: 'Cadastrar', fields: fields.concat(KEY_FIELDS), onSubmit: (v) => apiPost('/api/accounts', v) });
-            if (out) { loadAccounts(); formModal({ title: 'Conta cadastrada', hint: 'Use "Testar conexão" para validar as chaves. O seletor de conta no topo aparece depois de recarregar a página.' }); }
+            if (out) { loadAccounts(); formModal({ title: 'Conta cadastrada', hint: (out.account.key_withdraw === null ? KEY_UNCHECKED + ' ' : '') + 'Use "Testar conexão" para validar as chaves. O seletor de conta no topo aparece depois de recarregar a página.' }); }
         });
         acctTable.addEventListener('click', async (e) => {
             const b = e.target.closest('button[data-act]'); if (!b || b.disabled) return;
             const tr = b.closest('tr'), id = tr.dataset.id, name = tr.dataset.label, act = b.dataset.act;
             if (act === 'test') {
                 b.disabled = true; b.textContent = 'Testando…';
-                try { const r = await apiPost(`/api/accounts/${id}/test`); formModal({ title: `Conexão ok — ${name}`, hint: `Saldo total <b>${esc(fmt.money(r.equity))}</b> · Disponível <b>${esc(fmt.money(r.available))}</b> · <b>${r.positions}</b> ${r.positions === 1 ? 'Posição aberta' : 'Posições abertas'}.` }); }
+                try { const r = await apiPost(`/api/accounts/${id}/test`); formModal({ title: `Conexão ok — ${name}`, hint: `Saldo total <b>${esc(fmt.money(r.equity))}</b> · Disponível <b>${esc(fmt.money(r.available))}</b> · <b>${r.positions}</b> ${r.positions === 1 ? 'Posição aberta' : 'Posições abertas'}.${r.withdraw ? ' <b class="neg">A chave permite saque: troque por uma sem saque.</b>' : r.withdraw === null ? ' ' + KEY_UNCHECKED : ''}` }); }
                 catch (err) { formModal({ title: `Falhou — ${name}`, hint: `A corretora respondeu: <b>${esc(err.message)}</b>` }); }
                 loadAccounts();
             } else if (act === 'edit') {
@@ -3180,7 +3191,7 @@
                     return r; } });
                 if (ok) loadAccounts();
             } else if (act === 'keys') {
-                if (await formModal({ title: `Substituir chaves de ${name}`, hint: 'As três chaves são trocadas juntas; as antigas deixam de valer no painel.', submit: 'Substituir', fields: [...KEY_FIELDS, ...CODE_FIELDS], onSubmit: (v) => apiPost(`/api/accounts/${id}/keys`, v, 'POST', v.code) })) loadAccounts();
+                if (await formModal({ title: `Substituir chaves de ${name}`, hint: 'As três chaves são trocadas juntas; as antigas deixam de valer no painel. O robô ligado só usa a chave nova depois de reiniciar: não apague a antiga na Bitget antes disso.', submit: 'Substituir', fields: [...KEY_FIELDS, ...CODE_FIELDS], onSubmit: (v) => apiPost(`/api/accounts/${id}/keys`, v, 'POST', v.code) })) loadAccounts();
             } else if (act === 'credits') {
                 if (await creditsTopup(id, name, b.dataset.pct)) loadAccounts();
             } else if (act === 'active') {

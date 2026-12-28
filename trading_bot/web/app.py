@@ -383,7 +383,9 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
     @app.route("/api/live")
     @login_required
     def live():
-        return jsonify(live_payload(account_bot()))
+        bot = account_bot()
+        # fora do live_payload de propósito: ele também vai no evento do socket, e o aviso é só do dono e do admin
+        return jsonify({**live_payload(bot), "key_withdraw": requested_account(auth.current_user())["key_withdraw"]})
 
     def live_payload(bot):
         """collect_live + créditos: worker consome ciclos (≤1×/min); bot deste processo só o resumo (isenta/demo).

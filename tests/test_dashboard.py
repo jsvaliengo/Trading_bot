@@ -2842,7 +2842,7 @@ def test_account_without_bot_serves_readonly_snapshot_and_blocks_controls(monkey
     # trocar as chaves descarta o handle: o próximo poll cria outro cliente com as chaves novas
     _post(client, f"/api/accounts/{aid}/keys", {"api_key": "outra_key_CD34", "api_secret": "s2", "passphrase": "p2"})
     client.get(f"/api/live?account={aid}")
-    assert len(made) == 2 and made[1].creds["api_key"] == "outra_key_CD34"
+    assert len(made) == 3 and made[-1].creds["api_key"] == "outra_key_CD34"   # a do meio é a checagem de saque
     assert acc_mod.probe("bitget", {"api_key": "", "api_secret": "", "passphrase": ""})["ok"] is False
 
 
