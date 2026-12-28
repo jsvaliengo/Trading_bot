@@ -125,4 +125,11 @@ assert.deepStrictEqual(hero(0, null), [['', 'money:0'], ['', '—']]);
 const lum = (h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4).reduce((a, c, i) => a + c * [.2126, .7152, .0722][i], 0);
 const amber = css.match(/\.app-hero \{[^}]*background:(#\w{6})/)[1];
 for (const k of ['pos', 'neg']) assert.ok((lum(amber) + .05) / (lum(css.match(new RegExp(`\\.app-hero \\.two \\.${k} \\{ color:(#\\w{6})`))[1]) + .05) >= 4.5, 'contraste de ' + k);
+// 6) Topo inteiro do Início: saldo colado no cabeçalho e fora do .wrap (avisos vêm depois), âmbar também no <body> (é a cor que o iPhone
+//    usa atrás da barra de status e ao puxar a tela) e os estados do robô legíveis na pílula clara (4,5:1)
+assert.ok(/main\.prepend\(el\('app-head'\), el\('app-hero'\)\)/.test(js) && /\$\('app-hero'\)\.addEventListener\('click'/.test(js), 'a faixa do stop segue abrindo a Saúde da banca');
+const home = '\\[data-app\\] body\\[data-page-now="overview"\\]';
+for (const s of [':not\\(.*\\)', ' \\.app-head']) assert.strictEqual(css.match(new RegExp(home + s + ' \\{ background:(#\\w{6})'))[1], amber, 'mesmo âmbar em' + s);
+const pill = css.match(new RegExp(home + ' \\.app-pill \\{([^}]*)'))[1], bg = pill.match(/background:(#\w{6})/)[1];
+for (const [k, c] of [...pill.matchAll(/--([\w-]+):(#\w{6})/g)].map(m => [m[1], m[2]])) assert.ok((lum(bg) + .05) / (lum(c) + .05) >= 4.5, 'contraste da pílula: ' + k);
 console.log('mobile-app: ok');

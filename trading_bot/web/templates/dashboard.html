@@ -1092,8 +1092,8 @@
     <button type="button" class="app-acct" id="app-acct" aria-haspopup="dialog"><small id="app-hello">Olá, {{ user.display_name or user.username }}</small><span><b id="app-acct-n">{{ accounts[0].label if accounts else exchange_label }}</b>{{ aic('<path d="M6 9l6 6 6-6"/>', 'chev') }}</span><span class="sr-only">trocar de conta</span></button>
     <a class="app-pill" id="app-pill" href="#robot"><i aria-hidden="true"></i><span>Carregando</span></a>
 </header>
+<div class="app-hero" id="app-hero"><div class="a"><div><p>Saldo total</p><p class="v">—</p></div></div></div>
 <section id="app-home">
-    <div class="app-hero" id="app-hero"><div class="a"><div><p>Saldo total</p><p class="v">—</p></div></div></div>
     <div class="app-robot" id="app-robot">
         <img id="app-kepi" alt="" width="56" height="56" hidden><!-- Kepi: o mobile.js escolhe a imagem ou nenhuma (calm) -->
         <div class="t" id="app-robot-t"></div>
