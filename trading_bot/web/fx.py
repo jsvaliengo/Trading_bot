@@ -17,6 +17,8 @@ from typing import Any, Dict
 
 import requests
 
+from ..infra import bitget_usage
+
 logger = logging.getLogger(__name__)
 
 TTL_INTRADAY = 60.0
@@ -62,7 +64,10 @@ def usd_brl() -> Dict[str, Any]:
         return _cache["data"]
     for name, url, parse, pair, ttl in SOURCES:
         try:
-            resp = requests.get(url, timeout=TIMEOUT)
+            if name == "bitget":   # conta no limite por IP da corretora
+                resp = bitget_usage.send(requests.get, url, timeout=TIMEOUT)
+            else:
+                resp = requests.get(url, timeout=TIMEOUT)
             resp.raise_for_status()
             rate, at = parse(resp.json())
             rate = float(rate)
