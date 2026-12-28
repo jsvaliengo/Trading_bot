@@ -72,8 +72,8 @@ Tudo rodando normalmente, com lucro acumulado.
 TOOL_SCHEMAS: List[Dict[str, Any]] = [
     {"name": "estado", "description": "Estado atual da conta: pausado/rodando, equity, capital inicial, P&L total e do dia, pico de equity, "
                                       "posições abertas (lado, quantidade, entrada, mark, não realizado) e pernas/nível do martingale. "
-                                      "stop_de_portfolio: floor_usd = saldo em que o robô fecha tudo; effective false = sem stop efetivo, o "
-                                      "limite limit_usd é maior que o saldo e o robô não corta a perda antes de o saldo acabar; null = sem dado.",
+                                      "stop_de_portfolio: floor_usd = saldo em que o robô fecha tudo; effective false = o stop não protege a "
+                                      "conta: só dispararia com uma perda de limit_usd, maior que o saldo, e o saldo acabaria antes de o robô parar; null = sem dado.",
      "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
     {"name": "trades", "description": "Últimos trades (ciclos) fechados da conta, do mais recente ao mais antigo.",
      "input_schema": {"type": "object", "properties": {

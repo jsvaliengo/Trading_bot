@@ -203,7 +203,7 @@ def stop_refusal(handle, profile: str) -> Optional[str]:
     stop = profile_row(profile, max(peak, COINTECH2U_SHEET[0][1]))["stop_usdt"]
     if stop < peak:
         return None
-    return (f"O stop do {name} nesta conta seria de {_usd(stop)}, e o saldo mais alto dela é {_usd(peak)}: o saldo acabaria antes de o "
+    return (f"O stop do {name} nesta conta seria de {_usd(stop)}, e o maior saldo dela é {_usd(peak)}: o saldo acabaria antes de o "
             f"robô cortar a perda. Para funcionar, o stop precisa ser menor que {_usd(peak)}. Use {others}.")
 
 

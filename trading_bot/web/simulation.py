@@ -30,7 +30,7 @@ ASSUMPTIONS = (
     "Cenários: conservador = percentil 25 dos dias, observado = média, otimista = percentil 75.",
     "Mensal = diário × dias/mês escolhidos (30 corridos ou 22 úteis); extrapolação linear de uma amostra curta.",
     "Tempo até o alvo reinveste 100% do lucro ao retorno diário observado (juros compostos), sem saques nem depósitos.",
-    "Martingale tem cauda: uma sequência sem TP leva ao stop de portfólio e apaga vários dias de lucro.",
+    "Martingale tem cauda: uma sequência sem TP leva ao stop da conta e apaga vários dias de lucro.",
 )
 
 
@@ -240,9 +240,9 @@ def _recommendations(sim: Dict[str, Any], stats: Dict[str, Any]) -> List[str]:
             rec.append(f"Faixa da estratégia para ~{_money(req['capital'])}: banca {sh['label']} → 1ª ordem ${_num(sh['first_order'])}, "
                        f"stop ${_num(sh['stop'])}, {_pl(sh['coins'], 'moeda', 'moedas')}.")
     if (risks["stop_pct_of_capital"] or 0) >= 100:
-        rec.append(f"Risco: sem stop efetivo. O limite de ${_num(risks['stop_usd'])} é maior que o capital: o robô não corta a perda antes de o saldo acabar.")
+        rec.append(f"Risco: o stop não protege este capital. Ele só dispararia com uma perda de ${_num(risks['stop_usd'])}, maior que o capital: o saldo acabaria antes de o robô parar.")
     elif risks["stop_pct_of_capital"] is not None:
-        rec.append(f"Risco: o stop de portfólio (${_num(risks['stop_usd'])}) vale {risks['stop_pct_of_capital']:.0f}% do capital atual"
+        rec.append(f"Risco: o stop da conta (perda de ${_num(risks['stop_usd'])}) vale {risks['stop_pct_of_capital']:.0f}% do capital atual"
                    + (f" e {risks['stop_pct_of_required']:.0f}% do capital necessário" if risks["stop_pct_of_required"] is not None else "")
                    + "; um stop apaga " + (f"~{_pl(round(risks['stop_usd'] / obs['daily_usd']), 'dia', 'dias')} de lucro observado." if obs["daily_usd"] > 0 else "o lucro."))
     rec.append("Valores líquidos das taxas da corretora; impostos não incluídos. Simulação, não recomendação de investimento.")
