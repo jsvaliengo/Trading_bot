@@ -26,6 +26,7 @@ from ..core import control_file
 from ..core.bot_state_serde import BotStatePersistence
 from ..core.config import config
 from ..core.martingale import portfolio_stop_floor
+from ..infra.bitget_client import FUTURES_WRITE_AUTHORITIES, KEY_PERMISSION_MSG, KEY_WITHDRAW_MSG, key_can_withdraw
 from ..services.martingale_pair_score import (COINTECH2U_RED, COINTECH2U_SHEET, rank_pairs, rank_score, sheet_row_index,
                                               strategy_universe)
 from ..services.strategy_profiles import PROFILES, default_profile_for, profile_row
@@ -56,27 +57,43 @@ def exchange_client(exchange: str, creds: Dict[str, str], environment: str = "de
     return BitgetConnection(credentials=creds, demo=environment != "prod", runtime_dir=runtime_dir)
 
 
+def _key_authorities(client) -> List[str]:
+    """Permissões da chave; [] = não deu pra saber (rota fora do ar não barra: a 40014 do worker segura o resto)."""
+    try:
+        return client.api_key_authorities()
+    except Exception as exc:
+        logger.warning(f"⚠️ Permissões da chave não lidas ({str(exc)[:120]}); seguindo sem elas")
+        return []
+
+
 def probe(exchange: str, creds: Dict[str, str], environment: str = "demo") -> Dict[str, Any]:
     """Chamadas read-only (saldo USDT-M + nº de posições + permissões da chave). {ok, equity, available, positions} ou
-    {ok: False, error}; chave sem escrita em futuros = ok False com KEY_PERMISSION_MSG (o robô não conseguiria operar)."""
+    {ok: False, error}; chave sem escrita em futuros = ok False com KEY_PERMISSION_MSG (o robô não conseguiria operar).
+    `withdraw` = a chave permite saque (None = não conferido); quem chama decide entre recusar e avisar."""
     if not all(creds.get(k) for k in ("api_key", "api_secret", "passphrase")):
-        return {"ok": False, "error": "conta sem chaves cadastradas"}
+        return {"ok": False, "error": "conta sem chaves cadastradas", "withdraw": None}
+    withdraw = None
     try:
         client = exchange_client(exchange, creds, environment)
+        authorities = _key_authorities(client)   # antes do saldo: chave com saque é recusada mesmo sem acesso a futuros
+        withdraw = key_can_withdraw(authorities)
         acct = client._fetch_account()
         positions = client.get_open_positions()
     except Exception as exc:   # BitgetApiError/ConnectionError/requests: a mensagem da corretora vai pro usuário
-        return {"ok": False, "error": str(exc)[:200] or exc.__class__.__name__}
-    from ..infra.bitget_client import FUTURES_WRITE_AUTHORITIES, KEY_PERMISSION_MSG
-    try:
-        authorities = client.api_key_authorities()
-    except Exception as exc:   # rota de permissões fora do ar: não barra (a 40014 do worker segura o resto)
-        logger.warning(f"⚠️ Permissões da chave não lidas ({str(exc)[:120]}); seguindo só com o saldo")
-        authorities = []
+        return {"ok": False, "error": str(exc)[:200] or exc.__class__.__name__, "withdraw": withdraw}
     # lista vazia = não deu pra saber; só barra quando a Bitget diz quais são e falta escrita em futuros
     if authorities and not set(FUTURES_WRITE_AUTHORITIES) <= set(authorities):
-        return {"ok": False, "error": KEY_PERMISSION_MSG}
-    return {"ok": True, "equity": acct["margin_balance"], "available": acct["available"], "positions": len(positions)}
+        return {"ok": False, "error": KEY_PERMISSION_MSG, "withdraw": withdraw}
+    return {"ok": True, "equity": acct["margin_balance"], "available": acct["available"], "positions": len(positions),
+            "withdraw": withdraw}
+
+
+def recheck_key_withdraw(app: Flask, acc: Dict[str, Any]) -> None:
+    """Relê se a chave em uso permite saque (contas de antes da recusa, permissão mudada na Bitget). Só grava o aviso:
+    não mexe na checagem, no worker nem em posições."""
+    client = getattr(app.config["ACCOUNT_HANDLE"](acc), "exchange", None)
+    if client is not None:
+        app.config["PLATFORM"].record_key_withdraw(acc["id"], key_can_withdraw(_key_authorities(client)))
 
 
 class ReadOnlyAccount:
@@ -305,6 +322,7 @@ def _check_and_auto_profile(store, account_id: int, result: Dict[str, Any]) -> N
     """Grava a checagem e, enquanto o usuário não escolheu perfil (auto=1), define o perfil pela banca.
     Checagem ok numa conta fora do processo liga o marcador do worker (nasce pausado; o supervisor sobe o screen)."""
     store.record_account_check(account_id, result["ok"], "" if result["ok"] else result["error"])
+    store.record_key_withdraw(account_id, result.get("withdraw"))
     profile = default_profile_for(result.get("equity")) if result["ok"] else None
     if profile and store.account(account_id)["strategy_profile_auto"]:
         store.set_account_profile(account_id, profile, auto=True)
@@ -426,13 +444,16 @@ def register(app: Flask) -> None:
         cpf = cpf_digits(body.get("cpf"))   # obrigatório: sem CPF a compra de créditos por PIX trava
         if cpf is None:
             return _bad("CPF obrigatório (11 dígitos, com dígito verificador válido)")
+        result = probe(exchange, keys, environment)
+        if result.get("withdraw"):
+            return _bad(KEY_WITHDRAW_MSG)
         try:
             account_id = store.create_account(owner, exchange, str(body.get("label") or "").strip()[:64],
                                               environment=environment, **keys)
         except RuntimeError as exc:   # sem segredo da plataforma: não dá pra cifrar
             return _bad(str(exc), 503)
         store.set_account_cpf(account_id, cpf)
-        _check_and_auto_profile(store, account_id, probe(exchange, keys, environment))
+        _check_and_auto_profile(store, account_id, result)
         logger.info(f"🧩 Conta {account_id} ({exchange}) criada para o usuário {owner} por {user['username']!r}")
         return jsonify({"ok": True, "account": store.account(account_id)}), 201
 
@@ -584,13 +605,18 @@ def register(app: Flask) -> None:
     @auth.require_2fa_code
     def account_keys(account_id: int):
         store = current_app.config["PLATFORM"]
-        if _owned(store, account_id) is None:
+        acc = _owned(store, account_id)
+        if acc is None:
             return _bad("conta não existe", 404)
         keys = _keys(request.get_json(silent=True) or {})
         if keys is None:
             return _bad("API key, secret e passphrase são obrigatórios")
+        withdraw = probe(acc["exchange"], keys, acc["environment"]).get("withdraw")
+        if withdraw:
+            return _bad(KEY_WITHDRAW_MSG)
         try:
             store.set_account_keys(account_id, **keys)
+            store.record_key_withdraw(account_id, withdraw)
         except RuntimeError as exc:
             return _bad(str(exc), 503)
         current_app.config["HANDLES"].pop(account_id, None)
@@ -702,5 +728,9 @@ def register(app: Flask) -> None:
         if acc is None:
             return _bad("conta não existe", 404)
         result = probe(acc["exchange"], store.account_credentials(account_id), acc["environment"])
+        # conta que já conectou só recebe o aviso; a que nunca conectou é recusada aqui, como no cadastro
+        connected = acc["last_check_ok"] or account_id in current_app.config["BOTS"] or os.path.exists(worker_supervisor.marker_path(account_id))
+        if result.get("withdraw") and not connected:
+            result = {"ok": False, "error": KEY_WITHDRAW_MSG, "withdraw": True}
         _check_and_auto_profile(store, account_id, result)
         return jsonify({**result, "account": store.account(account_id)})

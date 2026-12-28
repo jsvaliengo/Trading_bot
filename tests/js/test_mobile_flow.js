@@ -79,6 +79,10 @@ const C = (o) => ({ balance: 14.6, pct_of_topup: 80, cycles_left: 60, last_topup
     [n, o] = await step({}, { live: { summary: { running: true, paused: true }, start_coin: { needed: true, chosen: null } } }); assert.ok(n === 3 && /data-f="coin"/.test(o));
     [n, o, a] = await step({}, { live: { summary: { running: true, paused: true }, start_coin: { needed: false, chosen: ['ADA'] } } }); assert.ok(n === 4 && /data-f="ask-on"/.test(o)); await a.click('ask-on'); assert.ok(/ADA/.test(a.html.sheet) && !a.calls.includes('POST /api/control/resume'), 'ligar pede confirmação');
     [n, o] = await step({ last_check_ok: false }, {}); assert.ok(/data-f="rekey"/.test(o) && !/kepi/.test(o), 'chave recusada: sem Kepi');
+    // troca de chave: o mesmo alerta da janela do computador; no primeiro cadastro não há chave antiga
+    const KEEP = 'O robô ligado só usa a chave nova depois de reiniciar: não apague a antiga na Bitget antes disso.';
+    assert.ok(read('static/js/main.js').includes(KEEP));
+    { const x = app({ me: { accounts: [{ id: 1, active: true, last_check_ok: false }] } }); assert.ok(!(await x.go('conecta2') || '').includes(KEEP)); await x.click('rekey'); assert.ok((await x.go('conecta2')).includes(KEEP)); }
     [n, o] = await step({}, { c: C({ balance: 0, level: 'bad' }), calm: false, live: { summary: { running: true, paused: false }, start_coin: { needed: false } } }); assert.ok(n === 4 && /Faltam os créditos/.test(o) && !/ask-on/.test(o) && !/kepi/.test(o));
     for (const [x, kepi] of [[{}, true], [{ calm: false }, false]]) assert.strictEqual(/kepi-trabalhando/.test(await app({ ...x }).go('pronto')), kepi);
 

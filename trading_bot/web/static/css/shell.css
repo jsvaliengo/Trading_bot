@@ -516,6 +516,9 @@
 .credit-banner { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; line-height:1.45; }
 .credit-banner > span { flex:1 1 320px; min-width:0; color:var(--text); } .credit-banner .btn { color:var(--text); border-color:currentColor; }
 @media (max-width: 600px) { .credit-banner > span { flex-basis:100%; } .credit-banner .btn { width:100%; min-height:44px; } }
+/* chave com saque: texto longo, então no celular o botão desce; o formulário da chave rola, senão a recusa fica fora da tela */
+#key-banner-go { text-decoration:none; } @media (max-width: 600px) { #key-banner { flex-wrap:wrap; } #key-banner > span { flex-basis:100%; } }
+.form-card { max-height:100%; overflow-y:auto; } .form-card .login-error { color:var(--bad); }
 /* PIX a caminho (main.js renderPixPending): faixa no topo da página (#pix-banner, herda o encaixe do .banner), no topo
    do card Créditos (.cr-pend) e no modal de compra (.buy-pend). Ponto que pulsa enquanto espera; verde quando o
    pagamento entrou ou o crédito caiu. A cor do estado fica em --pix-c; a pele de cada layout no orbita.css e no mesa.css. */
