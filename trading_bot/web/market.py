@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 
 import requests
 
+from ..infra import bitget_usage
 from ..infra.bitget_client import BAR_MAP, BASE_URL
 
 # Letra/dígito de qualquer alfabeto (perpétuo "龙虾USDT" da Bitget); vai em params= do requests, encodado.
@@ -48,7 +49,7 @@ def _iso(ms: Any) -> Optional[str]:
 
 def _get(path: str, params: Dict[str, Any]) -> Any:
     """GET público; devolve `data` ou levanta (chamador decide o que é opcional)."""
-    r = requests.get(BASE_URL + path, params=params, timeout=TIMEOUT_S)
+    r = bitget_usage.send(requests.get, BASE_URL + path, params=params, timeout=TIMEOUT_S)
     payload = r.json()
     if str(payload.get("code")) != "00000":
         raise RuntimeError(f"Bitget {path}: {payload.get('code')} {payload.get('msg')}")
