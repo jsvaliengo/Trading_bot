@@ -13,7 +13,7 @@
     --good:#58dfa4; --good-soft:rgba(88,223,164,.13); --warn:#ff9e57; --warn-soft:rgba(255,158,87,.13); --bad:#ff6f86; --bad-soft:rgba(255,111,134,.13);
     --shadow-card:inset 0 1px 0 rgba(255,255,255,.05); --radius-sm:12px; --radius-card:20px; --radius-panel:20px; --radius-in:16px; --gutter:0px; --gap:12px;
     --app-track:#2A3046; --app-up:#161A27; --app-info:#a9b8ff; --app-on-bad:#26040B;
-    --app-top:calc(56px + env(safe-area-inset-top, 0px)); --app-tabs-pad:max(4px, calc(env(safe-area-inset-bottom, 0px) - 14px));
+    --app-sat:env(safe-area-inset-top, 0px); --app-top:calc(56px + var(--app-sat)); --app-tabs-pad:max(4px, calc(env(safe-area-inset-bottom, 0px) - 14px));
     --app-l:max(16px, env(safe-area-inset-left, 0px)); --app-r:max(16px, env(safe-area-inset-right, 0px));
 }
 :root[data-app][data-theme="light"] {
@@ -24,6 +24,11 @@
     --good:#0a7a4e; --good-soft:rgba(11,133,86,.10); --warn:#a4470b; --warn-soft:rgba(164,71,11,.10); --bad:#c22844; --bad-soft:rgba(204,46,76,.09);
     --shadow-card:0 0 0 1px var(--border); --app-track:#D3D7E3; --app-up:#FFFFFF; --app-info:#4a5bd0; --app-on-bad:#FFFFFF;
 }
+
+/* iOS 26+: aberto pela tela inicial, o sistema desfoca e esmaece a página da barra de status até ~32px abaixo dela, por cima de tudo
+   (z-index e fundo opaco não escapam, e não há como desligar pela página). O conteúdo começa 24px mais baixo, fora do alcance do efeito.
+   animation-timeline chegou no Safari 26; touch-callout só existe no iOS; sem área segura (navegador, deitado) o recuo é zero. */
+@supports (-webkit-touch-callout:none) and (animation-timeline:scroll()) { :root[data-app] { --app-sat:calc(env(safe-area-inset-top, 0px) + min(24px, 2 * env(safe-area-inset-top, 0px))); } }
 
 /* casca */
 [data-app] :is(.top, .tabbar, .sidebar, .sidebar-backdrop, .headline-acts, .sum-view, #sum-more, .page[data-page="overview"] > :not(#app-home), #pause-banner:not(.bad)) { display:none !important; }
@@ -51,7 +56,7 @@
 [data-app] .app-ic { fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; width:22px; height:22px; flex:none; display:block; }
 [data-app] .app-ic.chev { width:18px; height:18px; color:var(--text-muted); }
 
-[data-app] .app-head { position:sticky; top:0; z-index:32; display:flex; align-items:center; gap:8px; height:var(--app-top); padding:env(safe-area-inset-top, 0px) var(--app-r) 0 var(--app-l); background:var(--bg-app); }
+[data-app] .app-head { position:sticky; top:0; z-index:32; display:flex; align-items:center; gap:8px; height:var(--app-top); padding:var(--app-sat) var(--app-r) 0 var(--app-l); background:var(--bg-app); }
 [data-app] .app-acct { flex:1; min-width:0; min-height:48px; padding:0; border:0; background:none; color:var(--text); text-align:left; font:inherit; line-height:1.25; cursor:pointer; }
 [data-app] .app-acct small { display:block; font-size:14px; color:var(--text-dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 [data-app] .app-acct > span:not(.sr-only) { display:flex; align-items:center; gap:4px; font-size:17px; }
@@ -146,7 +151,7 @@
 
 /* folha de baixo para cima; as confirmações (.modal, z-index 100) abrem por cima */
 [data-app] .app-sheet { position:fixed; inset:0; z-index:95; display:flex; align-items:flex-end; justify-content:center; background:rgba(3,4,8,.66); touch-action:none; } [data-app] .app-sheet[hidden] { display:none; }
-[data-app] .app-sheet-card { display:flex; flex-direction:column; width:100%; max-width:520px; max-height:calc(100% - env(safe-area-inset-top, 0px) - 20px); border-radius:26px 26px 0 0; background:var(--app-up); color:var(--text); overflow:hidden; animation:app-up .26s cubic-bezier(.2,.8,.2,1); }
+[data-app] .app-sheet-card { display:flex; flex-direction:column; width:100%; max-width:520px; max-height:calc(100% - var(--app-sat) - 20px); border-radius:26px 26px 0 0; background:var(--app-up); color:var(--text); overflow:hidden; animation:app-up .26s cubic-bezier(.2,.8,.2,1); }
 @keyframes app-up { from { transform:translateY(100%); } }
 [data-app] .app-grab { position:relative; flex:none; display:flex; align-items:center; gap:8px; min-height:62px; padding:18px 8px 0 20px; touch-action:none; -webkit-user-select:none; user-select:none; } [data-app] .app-grab::before { content:""; position:absolute; top:8px; left:50%; width:38px; height:5px; margin-left:-19px; border-radius:3px; background:var(--text-muted); }
 [data-app] .app-grab h2 { flex:1; min-width:0; margin:0; font-size:19px; font-weight:500; outline:none; } [data-app] .app-grab .x { width:44px; height:44px; display:grid; place-items:center; border:0; background:none; color:var(--text-dim); }
@@ -170,7 +175,7 @@
 [data-app] :is(input, select, textarea):not(#ff-amount_brl) { font-size:16px; }
 
 /* Assistente: tela cheia, só a conversa rola; .kb = teclado aberto (assistant.js ajusta topo e altura ao que está visível) */
-[data-app] .assistant { inset:0; width:auto; border:0; border-radius:0; background:var(--bg-elevated); padding:env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); touch-action:pinch-zoom; outline:none; }
+[data-app] .assistant { inset:0; width:auto; border:0; border-radius:0; background:var(--bg-elevated); padding:var(--app-sat) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); touch-action:pinch-zoom; outline:none; }
 [data-app] :is(.assistant-close, .assistant-send) { width:44px; height:44px; }
 [data-app] .assistant-messages { min-height:0; overscroll-behavior:contain; touch-action:manipulation; }
 [data-app] .assistant-form textarea { min-width:0; min-height:44px; overscroll-behavior:contain; touch-action:manipulation; }

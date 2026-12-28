@@ -14,9 +14,11 @@ for (const [w, h] of [[744, 1133], [820, 1180], [1180, 820]]) assert.strictEqual
 for (const [w, h] of [[1280, 800], [1440, 900], [400, 800]]) assert.strictEqual(mode(w, h, false), '', `sem toque ${w}x${h}`);
 assert.strictEqual(mode(440, 956, true, 'full'), 'appOff', 'quem escolheu a versão completa fica nela');
 // fora do celular nada pode mudar: toda regra do CSS é presa ao [data-app] e nada vira container (salto do WebKit)
-const flat = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@font-face[^}]*\}/g, '').replace(/@keyframes app-up[^\n]*/, '').replace(/@media[^{]*\{/g, '');
+const flat = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@font-face[^}]*\}/g, '').replace(/@keyframes app-up[^\n]*/, '').replace(/@(media|supports)[^{]*\{/g, '');
 for (const m of flat.matchAll(/(?:^|[{}])\s*([^{}]+?)\s*\{/g)) assert.ok(/^(:root)?\[data-app\]/.test(m[1]), 'regra sem [data-app]: ' + m[1]);
 assert.ok(!/container(-type)?\s*:/.test(css));
+// iOS 26+ desfoca o topo da página: todo recuo do topo passa por --app-sat, que desvia do efeito
+assert.strictEqual((css + read('static/css/mobile-flow.css')).split('\n').filter(l => l.includes('safe-area-inset-top') && !l.includes('--app-sat:')).length, 0, 'recuo do topo fora do --app-sat');
 
 // 2) Nada do painel fica inalcançável: toda página tem caminho nas abas ou em Mais, e todo cartão do Início antigo tem destino
 const [full, tpl] = html.split('<template id="app-tpl">');
