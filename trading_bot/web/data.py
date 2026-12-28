@@ -817,13 +817,16 @@ def _trailing_live_state(
     return out
 
 
-def collect_positions(bot) -> List[Dict[str, Any]]:
-    """Posições conhecidas + mark_price e P&L unrealized do cache da exchange.
+def _panel_positions(exchange) -> List[Dict[str, Any]]:
+    """Posições na corretora para exibir: a leitura recente compartilhada (Bitget) ou a consulta normal do cliente."""
+    return getattr(exchange, "get_recent_positions", exchange.get_open_positions)() or []
 
-    Lê known_positions (metadata estratégica) e cruza com o snapshot live
-    do bot.exchange (mark_price, unrealized_pnl). O get_open_positions tem
-    cache de 5s — se for hit, é gratuito; se for miss, faz uma chamada e
-    aquece o cache pro monitor_positions usar logo a seguir. Em caso de
+
+def collect_positions(bot) -> List[Dict[str, Any]]:
+    """Posições conhecidas + mark_price e P&L unrealized da exchange.
+
+    Lê known_positions (metadata estratégica) e cruza com a leitura recente
+    da exchange (mark_price, unrealized_pnl; ver _panel_positions). Em caso de
     falha de API, mark_price/unrealized_pnl voltam None.
     """
     positions: List[Dict[str, Any]] = []
@@ -844,7 +847,7 @@ def collect_positions(bot) -> List[Dict[str, Any]]:
     exchange = getattr(bot, "exchange", None)
     if exchange is not None:
         try:
-            for live in exchange.get_open_positions() or []:
+            for live in _panel_positions(exchange):
                 key = f"{live.get('symbol', '')}_{live.get('side', '')}"
                 live_by_key[key] = live
         except Exception:
