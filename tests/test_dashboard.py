@@ -1355,7 +1355,7 @@ def test_risk_panel_sits_right_below_the_balance_cards():
     css = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
     assert html.index('class="kpis kpis-top"') < html.index('id="risk-card"') < html.index('id="ring-stats"') < html.index('<div class="ov-grid">') < html.index('id="report-card"')   # resumo de ontem é leitura: abaixo da grade
     risk = html.split('id="risk-card"')[1].split("</section>")[0]
-    assert [m for m in re.findall(r'<span class="tl">([^<{]+)\{\{ info\(', risk)] == ["Queda atual desde o pico", "Margem em uso", "Distância até a liquidação", "Stop de portfólio"]
+    assert [m for m in re.findall(r'<span class="tl">([^<{]+)\{\{ info\(', risk)] == ["Queda desde o maior saldo", "Margem em uso", "Distância até a liquidação", "Stop da conta"]
     for i in ("st-dd", "st-dd-of", "st-dd-f", "st-dd-w", "rk-dd-m", "rk-margin", "rk-margin-f", "rk-margin-m", "st-liq", "st-liq-f", "rk-liq-m", "st-stop", "st-stop-f", "rk-stop-m"):
         assert f'id="{i}"' in risk and html.count(f'id="{i}"') == 1, i
     assert 'id="tile-liq" hidden' in risk and 'id="tile-stop" hidden' in risk and risk.count('role="progressbar"') == 4
@@ -1363,7 +1363,7 @@ def test_risk_panel_sits_right_below_the_balance_cards():
     assert "Queda desde o pico" not in status and "Desde o início" not in status and 'id="st-net"' not in html
     assert 'id="kpi-net"' in html and "const netEl = $('kpi-net');" in js and "setTile('st-net'" not in js
     assert "function riskMeter(id, pct, level) {" in js
-    assert "`/ ${stopLimit(st)} de limite`" in js and "riskMeter('rk-dd-m', k, lv);" in js
+    assert "`/ stop aos ${stopLimit(st)}`" in js and "riskMeter('rk-dd-m', k, lv);" in js
     assert "riskMeter('rk-liq-m', 100 - lq.cushion_pct," in js and "riskMeter('rk-margin-m', pct, mLevel);" in js and "riskMeter('rk-stop-m'," in js
     assert ".status-row:not(:has(.tile:not([hidden]))) { display:none; }" in css and ".risk .meter.hot i { background:var(--bad); }" in css
 
@@ -2540,11 +2540,14 @@ def test_summary_block_uses_the_real_stop_and_the_risk_panel_levels(tmp_path):
     assert "items.sort((a, b) => b[0] - a[0]);" in js                    # vale o pior
     assert "const level = stale ? ['off', 'Sem atualização', '?'] : !stop && !worst ? ['off', '—', '?'] : SUM_LEVELS[worst];" in js   # dado velho ou sem stop: cinza, nunca verde
     assert "['ok', 'Dentro do esperado', '✓']" in js and "seguro" not in js.split("function renderSummary()")[1].split("setInterval(")[0]
-    # no quadro, cada item do risco vira rótulo e número (na cor do nível) e o que sobra no limite também; a frase segue no celular
-    assert "o saldo fica em cerca de ${fmt.money(stop.floor_usd)}" in js and "rows.push(['Falta para o limite', esc(fmt.money(stop.room_usd))]" in js
-    assert "rows.push(['Queda desde o pico', tone(lv('rk-dd-m')" in js and "(stale ? '' : sumRows(rows))" in js
+    # no quadro, cada item do risco vira rótulo e número (na cor do nível); quanto falta e em que saldo o robô para usam os
+    # termos do stopSay (o mesmo texto do celular, da Órbita e da Mesa); a frase segue no celular
+    assert "`O robô para se o saldo cair a ${fmt.money(st.floor_usd)}`" in js and "rows.push(['Falta para o stop', esc(fmt.money(stop.room_usd))]" in js
+    assert "rows.push(['Queda desde o maior saldo', tone(lv('rk-dd-m')" in js and "(stale ? '' : sumRows(rows))" in js
     # o que fazer só aparece quando há: "tudo em ordem" já diz que não há nada
     assert "$('sum-act').hidden = !acts.length;" in js and "Nada a fazer agora" not in js and "acts.push(`${note.head}: veja o aviso no topo da página.`)" in js
+    # o cartão do robô (status + Controle rápido) é preenchido a cada resumo: sem essa chamada ele fica oculto
+    assert "renderBotStatus(hasBot ? botStatus(s, {" in js.split("function renderSummary()")[1].split("setInterval(")[0]
     # seletor: preferência por usuário; cliente começa no Simples, admin no Completo; card pedido pelo menu abre no Completo
     assert "const VIEW_KEY = 'tradingbot-view:' + (document.body.dataset.userId || '0');" in js
     assert "let viewPref = document.body.dataset.role === 'admin' ? 'full' : 'simple';" in js
@@ -3569,7 +3572,7 @@ def test_profile_preview_flags_switch_whose_stop_floor_is_above_equity(monkeypat
     assert joao.get(f"/api/accounts/{aid}/profile/preview?profile=moderate").status_code == 404
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "/profile/preview?profile=" in js and "Trocar agora FECHA TODAS as posições no próximo ciclo. Trocar mesmo assim?" in js
-    assert "Stop passa a ${fmt.money(pv.stop_floor_usd)} (folga ${fmt.money(pv.room_usd)})" in js and "if (pv.refused) { formModal(" in js
+    assert "O robô passa a parar se o saldo cair a ${fmt.money(pv.stop_floor_usd)} (faltam ${fmt.money(pv.room_usd)})" in js and "if (pv.refused) { formModal(" in js
 
 
 def test_profile_change_that_would_leave_the_account_without_stop_is_refused(monkeypatch, tmp_path):

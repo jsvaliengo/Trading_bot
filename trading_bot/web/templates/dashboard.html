@@ -37,20 +37,20 @@
 {% macro info(text) %}<button type="button" class="info" aria-label="Mais informações" aria-expanded="false" data-info="{{ text }}">i</button>{% endmacro %}
 {% macro gauge_card() %}{% if layout == 'orbita' %}
 <section class="card mg-only orb-gauge" id="gauge-card" aria-labelledby="gauge-h" hidden>
-    <h2 class="orb-gauge-h" id="gauge-h">Saúde da banca{{ info("O anel é o caminho do pico do saldo até o stop de portfólio, o ponto em que o robô fecha todas as posições. O ponto verde marca onde o saldo está; o arco preenchido é a queda desde o pico. Fica em atenção quando a queda passa da metade do caminho até o stop e perto do limite a partir de 80%.") }}</h2>
+    <h2 class="orb-gauge-h" id="gauge-h">Saúde da banca{{ info("O stop é o saldo em que o robô fecha todas as posições e pausa. O anel é o caminho do maior saldo até ele, o ponto verde é o saldo de agora e o arco preenchido é o que já caiu. O número é quanto o saldo ainda pode cair. Fica em atenção na metade do caminho e perto do stop a partir de 80%.") }}</h2>
     <div class="gauge orb-ring">
         <svg viewBox="0 0 340 340" aria-hidden="true"><path class="g-track" d="M63.9 276.1A150 150 0 1 1 276.1 276.1"/><path class="g-ticks" d="M75.2 264.8L82.3 257.7M60.2 246.9L65.1 243.4M48.6 226.6L54.0 224.1M40.6 204.7L50.2 202.1M36.5 181.7L42.5 181.2M36.5 158.3L42.5 158.8M40.6 135.3L50.2 137.9M48.6 113.4L54.0 115.9M60.2 93.1L65.1 96.6M75.2 75.2L82.3 82.3M93.1 60.2L96.6 65.1M113.4 48.6L115.9 54.0M135.3 40.6L137.9 50.2M158.3 36.5L158.8 42.5M181.7 36.5L181.2 42.5M204.7 40.6L202.1 50.2M226.6 48.6L224.1 54.0M246.9 60.2L243.4 65.1M264.8 75.2L257.7 82.3M279.8 93.1L274.9 96.6M291.4 113.4L286.0 115.9M299.4 135.3L289.8 137.9M303.5 158.3L297.5 158.8M303.5 181.7L297.5 181.2M299.4 204.7L289.8 202.1M291.4 226.6L286.0 224.1M279.8 246.9L274.9 243.4M264.8 264.8L257.7 257.7"/><path class="g-val" id="gauge-arc" d=""/><circle class="orb-sat-h" id="orb-sat-h" cx="63.9" cy="276.1" r="15"/><circle class="orb-sat" id="orb-sat" cx="63.9" cy="276.1" r="7"/></svg>
-        <div class="g-center"><p class="orb-robot" id="orb-robot-p"><i aria-hidden="true"></i><span id="orb-robot">—</span></p><b id="gauge-v">—</b><small>de folga até o stop</small><span id="gauge-l">—</span><small id="orb-last"></small></div>
+        <div class="g-center"><p class="orb-robot" id="orb-robot-p"><i aria-hidden="true"></i><span id="orb-robot">—</span></p><b id="gauge-v">—</b><small>até o stop</small><span id="gauge-l">—</span><small id="orb-last"></small></div>
         <img class="kepi-now" id="kepi-now" alt="" width="176" height="176" hidden><!-- Kepi: o kepi.js escolhe a imagem ou nenhuma -->
-        <span class="orb-end l">Pico</span><span class="orb-end r" id="orb-stop">Stop —</span>
+        <span class="orb-end l">Maior saldo</span><span class="orb-end r" id="orb-stop">Stop —</span>
     </div>
     <ul class="g-legend" id="gauge-legend"></ul>
 </section>{% else %}
 <section class="card mg-only" id="gauge-card" aria-labelledby="gauge-h" hidden>
-    <header class="card-head"><h2 id="gauge-h">Saúde da banca{{ info("Quanto o saldo ainda pode cair antes do stop de portfólio, o ponto em que o robô fecha todas as posições. Quanto mais cheio o medidor, maior a folga; abaixo de 20% fica em atenção e abaixo de 5%, em perigo.") }}</h2></header>
+    <header class="card-head"><h2 id="gauge-h">Saúde da banca{{ info("O stop é o saldo em que o robô fecha todas as posições e pausa. O número é quanto o saldo de agora ainda pode cair até ele. Abaixo de 20% fica em atenção e abaixo de 5%, perto do stop.") }}</h2></header>
     <div class="gauge">
         <svg viewBox="0 0 200 110" aria-hidden="true"><path class="g-track" d="M20 100 A80 80 0 0 1 180 100"/><path class="g-val" id="gauge-arc" d="M20 100 A80 80 0 0 1 180 100"/></svg>
-        <div class="g-center"><b id="gauge-v">—</b><span id="gauge-l">—</span></div>
+        <div class="g-center"><b id="gauge-v">—</b><small>até o stop</small><span id="gauge-l">—</span></div>
     </div>
     <ul class="g-legend" id="gauge-legend"></ul>
 </section>{% endif %}{% endmacro %}
@@ -180,8 +180,8 @@
         <article class="kpi" hidden><div class="kpi-h"><div class="kpi-row"><b class="kpi-v" id="kpi-unreal">—</b><span class="kpi-d" id="kpi-unreal-d" hidden></span></div><span class="kpi-l">Resultado em aberto{{ info("Ganho ou perda das posições que ainda estão abertas, calculado pelo preço de agora. Só vira resultado de verdade quando a posição fecha.") }}</span><small class="kpi-s" id="kpi-unreal-s">—</small></div><div class="kpi-legs" id="kpi-unreal-legs"></div></article>
         <article class="kpi" hidden><div class="kpi-h"><div class="kpi-row"><b class="kpi-v" id="kpi-funding">—</b><span class="kpi-d" id="kpi-funding-d" hidden></span></div><span class="kpi-l">Financiamento acumulado{{ info("Soma das taxas de financiamento pagas e recebidas desde o início. Financiamento é a taxa que comprados e vendidos trocam em intervalos fixos nos contratos perpétuos.") }}</span><small class="kpi-s" id="kpi-funding-s">—</small></div><div class="kpi-cv"><canvas id="kpi-funding-spark" role="img" aria-label="Resultado acumulado, últimos 30 dias"></canvas></div></article>
         <!-- risco em uma célula: nível, queda contra o limite (barra com o limite marcado), stop e quanto falta (renderStatus) -->
-        <div class="kpi kpi-risk" id="kpi-risk"><span class="kpi-l">Risco{{ info("A queda do saldo desde o pico comparada ao limite da conta. O traço vermelho na barra é o limite; ao lado, o stop de portfólio e quanto falta até ele.") }}<b id="kpi-risk-l">—</b></span><div class="rk-bar" id="kpi-risk-bar" role="progressbar" aria-label="Queda desde o pico sobre o limite" aria-valuemin="0" aria-valuemax="100"><i></i><em></em></div>
-            <dl class="rk-rows"><div><dt>queda</dt><dd id="kpi-risk-dd">—</dd></div><div><dt>stop</dt><dd id="kpi-risk-stop">—</dd></div><div><dt>limite</dt><dd id="kpi-risk-lim">—</dd></div><div><dt>faltam</dt><dd id="kpi-risk-room">—</dd></div></dl><small class="rk-note" id="kpi-risk-note" hidden></small></div>
+        <div class="kpi kpi-risk" id="kpi-risk"><span class="kpi-l">Risco{{ info("O stop é o saldo em que o robô fecha todas as posições e pausa. A barra mostra o quanto do caminho entre o maior saldo e o stop já foi percorrido; o traço vermelho é o stop.") }}<b id="kpi-risk-l">—</b></span><div class="rk-bar" id="kpi-risk-bar" role="progressbar" aria-label="Caminho do maior saldo até o stop" aria-valuemin="0" aria-valuemax="100"><i></i><em></em></div>
+            <dl class="rk-rows"><div><dt>faltam</dt><dd id="kpi-risk-room">—</dd></div><div><dt>stop</dt><dd id="kpi-risk-stop">—</dd></div></dl><small class="rk-note" id="kpi-risk-note" hidden></small></div>
     </section>
     {% if layout == 'orbita' %}</div>{% endif %}
     <!-- largura do topo e do herói em classes .ltN (regras no style.css e orbita.css); aqui, e não no main.js, para valer já na 1ª pintura -->
@@ -269,12 +269,12 @@
          stop de portfólio entra como 4º item quando há martingale neste processo. As barras enchem conforme o risco
          sobe (cor: normal, atenção, crítico). Cada um desses números mora só aqui. -->
     <section class="card sec risk" id="risk-card" aria-labelledby="risk-h">
-        <header class="card-head"><h2 id="risk-h">Risco da conta{{ info("O quanto a conta está exposta agora: a queda do saldo desde o pico comparada ao limite, a garantia presa nas posições e a distância até a liquidação. Cada barra enche e muda de cor (normal, atenção, crítico) conforme o risco sobe.") }}</h2><span class="cs">As barras enchem conforme o risco sobe</span></header>
+        <header class="card-head"><h2 id="risk-h">Risco da conta{{ info("O quanto a conta está exposta agora: quanto o saldo já caiu e quanto falta para o stop, a garantia presa nas posições e a distância até a liquidação. Cada barra enche e muda de cor (normal, atenção, crítico) conforme o risco sobe.") }}</h2><span class="cs">As barras enchem conforme o risco sobe</span></header>
         <div class="risk-grid">
             <div class="risk-i">
-                <span class="tl">Queda atual desde o pico{{ info("Quanto o saldo total está, agora, abaixo do maior valor que já atingiu (drawdown), comparado ao limite de queda da estratégia.") }}</span>
+                <span class="tl">Queda desde o maior saldo{{ info("Quanto o saldo total está, agora, abaixo do maior valor que já atingiu, comparado à queda que aciona o stop.") }}</span>
                 <div class="risk-v"><b class="tv" id="st-dd">—</b><span class="risk-of" id="st-dd-of"></span></div>
-                <div class="meter" id="rk-dd-m" role="progressbar" aria-label="Queda atual sobre o limite de queda" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+                <div class="meter" id="rk-dd-m" role="progressbar" aria-label="Queda atual sobre a queda que aciona o stop" aria-valuemin="0" aria-valuemax="100"><i></i></div>
                 <span class="tf" id="st-dd-f">—</span>
                 <span class="tf" id="st-dd-w">Pior: —</span>
             </div>
@@ -292,9 +292,9 @@
                 <span class="tf" id="st-liq-f">—</span>
             </div>
             <div class="risk-i" id="tile-stop" hidden>
-                <span class="tl">Stop de portfólio{{ info("Saldo total em que o robô fecha tudo e para. A barra mostra quanto do caminho entre o pico e o stop já foi percorrido.") }}</span>
+                <span class="tl">Stop da conta{{ info("O saldo em que o robô fecha todas as posições a preço de mercado e pausa. O saldo final é aproximado. A barra mostra quanto do caminho entre o maior saldo e o stop já foi percorrido.") }}</span>
                 <div class="risk-v"><b class="tv" id="st-stop">—</b></div>
-                <div class="meter" id="rk-stop-m" role="progressbar" aria-label="Caminho do pico até o stop de portfólio" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+                <div class="meter" id="rk-stop-m" role="progressbar" aria-label="Caminho do maior saldo até o stop" aria-valuemin="0" aria-valuemax="100"><i></i></div>
                 <span class="tf" id="st-stop-f">—</span>
             </div>
         </div>
@@ -772,7 +772,7 @@
         <p class="sheet-tabs-row"><span>Ver tabela do perfil:</span> <span class="chips" id="sheet-tabs" role="tablist" aria-label="Tabela por perfil"></span></p>
         <div class="table-scroll">
             <table class="table sheet" id="sheet-table">
-                <thead><tr><th scope="col" class="idx">#</th><th scope="col">Banca (USDT)</th><th scope="col">Estratégia</th><th scope="col" class="r">1ª ordem Long</th><th scope="col" class="r">1ª ordem Short</th><th scope="col" class="r">Alavancagem</th><th scope="col" class="r">Stop Loss</th><th scope="col">Double First</th><th scope="col" class="r">Moedas</th></tr></thead>
+                <thead><tr><th scope="col" class="idx">#</th><th scope="col">Banca (USDT)</th><th scope="col">Estratégia</th><th scope="col" class="r">1ª ordem Long</th><th scope="col" class="r">1ª ordem Short</th><th scope="col" class="r">Alavancagem</th><th scope="col" class="r">Queda até o stop</th><th scope="col">Double First</th><th scope="col" class="r">Moedas</th></tr></thead>
                 <tbody></tbody>
             </table>
         </div>
