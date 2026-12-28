@@ -13,6 +13,7 @@ import base64
 import hashlib
 import json
 import logging
+import secrets
 import sqlite3
 import threading
 from datetime import datetime, timezone
@@ -149,6 +150,13 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
     created_at TEXT NOT NULL,
     last_ok_at TEXT,
     fail_count INTEGER NOT NULL DEFAULT 0
+);
+-- Uma linha por sessão aberta no painel (o cookie leva o sid); sem a linha o cookie não vale.
+-- shortcut: cookie abandonado vence sozinho mas a linha fica; limpar por data se a tabela crescer.
+CREATE TABLE IF NOT EXISTS sessions (
+    sid TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    created_at TEXT NOT NULL
 );
 -- Extrato da corretora guardado pela thread income-ledger (web/income_ledger.py): a corretora só devolve 90 dias.
 -- Uma linha por lançamento (realizado, comissão, funding, transferência, outros); a chave deduplica as releituras.
@@ -311,12 +319,34 @@ class PlatformStore:
         return bool(rows) and check_password_hash(rows[0]["password_hash"], password)
 
     def set_password(self, user_id: int, password: str) -> None:
+        """Grava a senha e encerra todas as sessões do usuário."""
         with self._lock, self._conn:
             self._conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (generate_password_hash(password), user_id))
+            self._conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
 
     def set_active(self, user_id: int, active: bool) -> None:
+        """Ativa ou desativa; nos dois casos as sessões que existiam deixam de valer."""
         with self._lock, self._conn:
             self._conn.execute("UPDATE users SET active = ? WHERE id = ?", (1 if active else 0, user_id))
+            self._conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+
+    # ---- sessões do painel ----
+    def open_session(self, user_id: int) -> str:
+        sid = secrets.token_urlsafe(32)
+        with self._lock, self._conn:
+            self._conn.execute("INSERT INTO sessions (sid, user_id, created_at) VALUES (?, ?, ?)",
+                               (sid, user_id, datetime.now(timezone.utc).isoformat()))
+        return sid
+
+    def session_alive(self, sid: Optional[str]) -> bool:
+        """A sessão está aberta e o usuário dela, ativo."""
+        return bool(sid) and bool(self._select(
+            "SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.sid = ? AND u.active = 1", (sid,)))
+
+    def close_session(self, sid: Optional[str]) -> None:
+        if sid:
+            with self._lock, self._conn:
+                self._conn.execute("DELETE FROM sessions WHERE sid = ?", (sid,))
 
     def set_role(self, user_id: int, role: str) -> None:
         if role not in ("admin", "user"):
