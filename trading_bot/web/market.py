@@ -28,6 +28,17 @@ TIMEOUT_S = 8.0
 
 _lock = threading.Lock()
 _cache: Dict[tuple, Dict[str, Any]] = {}   # (symbol, interval) -> {"at": monotonic, "data": payload}
+# Long/short: a Bitget aceita 1 consulta/s por IP em cada rota (as outras daqui, 20/s) e o dado é de 1 h
+LS_ACCOUNT, LS_POSITION = "/api/v2/mix/market/account-long-short", "/api/v2/mix/market/position-long-short"
+LS_TTL_S = 300.0        # vale também para "sem dado": a Bitget não publica o indicador de várias moedas
+LS_RETRY_S = 30.0       # depois de falha
+LS_MAX_AGE_S = 3600.0   # com a Bitget falhando, idade máxima do último valor bom
+LS_GAP_S = 1.1
+LS_WAIT_S = 1.0         # o máximo que o gráfico espera pelo indicador; depois disso ele entra no próximo poll
+_ls_cache: Dict[tuple, Dict[str, Any]] = {}   # (rota, símbolo) -> {"until", "good_at", "rows"}
+_ls_jobs: Dict[str, threading.Thread] = {}    # última consulta de cada símbolo
+_ls_turn = threading.Lock()                   # uma moeda por vez
+_ls_next = {"at": 0.0}                        # quando a próxima moeda pode consultar
 MINI_TTL_S = 60.0
 MINI_MAX = 12
 MINI_POINTS = 42   # 7 dias de velas 4h: sparkline 7d; os últimos 6 pontos = 24h
@@ -63,9 +74,51 @@ def _optional(path: str, params: Dict[str, Any]) -> Any:
         return None
 
 
+def _ls_refresh(symbol: str) -> None:
+    """Thread de uma moeda: espera a vez e consulta as rotas vencidas. 429/erro mantém as linhas que havia."""
+    with _ls_turn:
+        time.sleep(max(0.0, _ls_next["at"] - time.monotonic()))
+        try:
+            for path in (LS_ACCOUNT, LS_POSITION):
+                old = _ls_cache.get((path, symbol)) or {"until": float("-inf"), "good_at": float("-inf"), "rows": []}
+                if time.monotonic() < old["until"]:
+                    continue
+                try:
+                    rows = _get(path, {"symbol": symbol, "productType": PRODUCT, "period": "1h"}) or []
+                except Exception as exc:
+                    if f"{path}: 40054 " not in str(exc):   # 40054 = "data is empty": resposta, não falha
+                        _ls_cache[(path, symbol)] = {**old, "until": time.monotonic() + LS_RETRY_S}
+                        continue
+                    rows = []
+                now = time.monotonic()
+                _ls_cache[(path, symbol)] = {"until": now + LS_TTL_S, "good_at": now, "rows": rows}
+        finally:
+            _ls_next["at"] = time.monotonic() + LS_GAP_S
+
+
+def _ls_start(symbol: str) -> Optional[threading.Thread]:
+    """Consulta em andamento do símbolo (pedidos simultâneos dividem a mesma), nova se o cache venceu, ou None."""
+    with _lock:
+        job = _ls_jobs.get(symbol)
+        if job is not None and job.is_alive():
+            return job
+        now = time.monotonic()
+        if all(now < _ls_cache.get((path, symbol), {"until": float("-inf")})["until"] for path in (LS_ACCOUNT, LS_POSITION)):
+            return None
+        job = _ls_jobs[symbol] = threading.Thread(target=_ls_refresh, args=(symbol,), name="long-short", daemon=True)
+        job.start()
+        return job
+
+
+def _ls_rows(path: str, symbol: str) -> List[Dict[str, Any]]:
+    c = _ls_cache.get((path, symbol))
+    return c["rows"] if c and time.monotonic() - c["good_at"] < LS_MAX_AGE_S else []
+
+
 def fetch_market(symbol: str, interval: str = "1h") -> Dict[str, Any]:
     """Payload da aba (velas + ticker + funding + long/short) de um perpétuo USDT-M. Cache de 10s
-    por (símbolo, timeframe); velas são obrigatórias, o resto é opcional (None se a API falhar).
+    por (símbolo, timeframe); velas são obrigatórias, o resto é opcional (None se a API falhar). O long/short tem cache
+    próprio por símbolo e atrasa a resposta em no máximo LS_WAIT_S.
     ValueError se o símbolo não tem o formato XXXUSDT (o chamador devolve 400)."""
     symbol = str(symbol or "").upper()
     if not SYMBOL_RE.match(symbol):
@@ -81,12 +134,14 @@ def fetch_market(symbol: str, interval: str = "1h") -> Dict[str, Any]:
     candles: List[Dict[str, Any]] = sorted(
         ({"t": int(k[0]) // 1000, "o": _f(k[1]), "h": _f(k[2]), "l": _f(k[3]), "c": _f(k[4]), "v": _f(k[5], 0.0)} for k in rows),
         key=lambda c: c["t"])
+    ls_job = _ls_start(symbol)   # corre junto com as consultas abaixo
     tk = (_optional("/api/v2/mix/market/ticker", mkt) or [{}])[0]
     fr = (_optional("/api/v2/mix/market/current-fund-rate", mkt) or [{}])[0]
     hist = _optional("/api/v2/mix/market/history-fund-rate", {**mkt, "pageSize": 90}) or []
     oi = (_optional("/api/v2/mix/market/open-interest", mkt) or {}).get("openInterestList") or [{}]
-    ls_acc = _optional("/api/v2/mix/market/account-long-short", {**mkt, "period": "1h"}) or []
-    ls_pos = _optional("/api/v2/mix/market/position-long-short", {**mkt, "period": "1h"}) or []
+    if ls_job is not None:
+        ls_job.join(LS_WAIT_S)
+    ls_acc, ls_pos = _ls_rows(LS_ACCOUNT, symbol), _ls_rows(LS_POSITION, symbol)
     last, mark, index = _f(tk.get("lastPr")), _f(tk.get("markPrice")), _f(tk.get("indexPrice"))
     oi_btc = _f(oi[0].get("size")) if oi else _f(tk.get("holdingAmount"))
     data = {
