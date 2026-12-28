@@ -28,6 +28,7 @@ import requests
 
 from ..core.config import config
 from ..core.control_file import _load, _write_atomic
+from . import bitget_usage
 
 logger = logging.getLogger(__name__)
 
@@ -189,8 +190,8 @@ class BitgetConnection:
         attempts = 2 if method == "GET" else 1  # POST não repete: ordem pode ter entrado
         for attempt in range(1, attempts + 1):
             try:
-                resp = self.session.request(method, BASE_URL + path + query, data=raw_body or None,
-                                            headers=headers, timeout=TIMEOUT_S)
+                resp = bitget_usage.send(self.session.request, method, BASE_URL + path + query, data=raw_body or None,
+                                         headers=headers, timeout=TIMEOUT_S)
                 payload = resp.json()
                 break
             except (requests.RequestException, ValueError) as exc:

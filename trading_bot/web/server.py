@@ -98,6 +98,8 @@ class DashboardServer:
                     with app.app_context():   # report_provider lê current_app (provider injetado nos testes)
                         return report_provider()
                 start_report_daemon(app, _factory)   # resumo de ontem pronto antes do 1º acesso ao painel
+            from . import api_usage
+            api_usage.start_daemon(self._app.config["PLATFORM"])   # avisa o admin antes do limite de consultas da Bitget
             from . import webpush
             if webpush.enabled():
                 webpush.start_daemon(self._app)   # notificação do navegador a cada trade fechado
