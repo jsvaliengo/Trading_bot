@@ -7,7 +7,7 @@ from trading_bot.infra import bitget_client as bg
 from trading_bot.web import accounts as acc_mod
 from trading_bot.web import income_ledger, worker_supervisor
 
-from tests.test_dashboard import (_FAKE_KEYS, _FAKE_NEW, _app_with_secret, _dashboard_config, _login,  # noqa: F401  (autouse: platform.db no tmp)
+from tests.test_dashboard import (_FAKE_KEYS, _FAKE_NEW, _accept_terms, _app_with_secret, _dashboard_config, _login,  # noqa: F401  (autouse: platform.db no tmp)
                                   _post)
 
 TRADE = ["coow", "cpow"]
@@ -45,6 +45,7 @@ def web(monkeypatch):
     uid = store.create_user("maria", "senha-forte")
     maria = app.test_client()
     _login(maria, user="maria", pw="senha-forte")
+    _accept_terms(maria)
     return app, store, uid, maria, perms
 
 

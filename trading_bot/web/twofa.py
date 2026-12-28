@@ -57,6 +57,8 @@ def register(app: Flask) -> None:
     def enable():
         """Confirma o código do app contra o segredo provisório; só então grava segredo + códigos de recuperação."""
         user = auth.current_user()
+        if user.get("totp_enabled"):   # outra sessão já ativou: não troca o app cadastrado
+            return _bad("2FA já está ativo. Desative antes de cadastrar um novo app.", 409)
         secret = session.get("totp_setup")
         if not secret:
             return _bad("Comece pelo QR code (sessão de ativação não encontrada).")
@@ -78,8 +80,8 @@ def register(app: Flask) -> None:
         store = current_app.config["PLATFORM"]
         if not user.get("totp_enabled"):
             return _bad("2FA já está desligado.", 409)
-        if not store.verify_password(int(user["id"]), str((request.get_json(silent=True) or {}).get("password") or "")):
-            return _bad("senha atual não confere", 403)
+        if error := auth.current_password_error(user, str((request.get_json(silent=True) or {}).get("password") or "")):
+            return _bad(*error)
         store.disable_totp(int(user["id"]))
         logger.warning(f"🔓 2FA desativado para {user['username']!r}")
         return jsonify({"ok": True})
@@ -88,31 +90,29 @@ def register(app: Flask) -> None:
     def login_2fa():
         """2º passo do login: sessão pendente (senha ok) + código do app ou de recuperação → sessão de verdade."""
         user_id = session.get(auth.PENDING_KEY)
-        if not user_id:
+        if not user_id or not auth.session_alive():   # sem passo 1, ou a senha mudou depois dele
+            session.clear()
             return redirect("/login")
         ip = auth.client_ip()
         limiter = current_app.config["TWOFA_LIMITER"]
+        keys = (ip, f"2fa:user:{user_id}")
         store = current_app.config["PLATFORM"]
         error, status = "Código inválido. Tente o próximo código do app ou um código de recuperação.", 401
         if not auth.csrf_ok():
             error, status = "Sessão expirada, tente de novo.", 400
-        elif limiter.blocked(ip) or limiter.blocked(f"2fa:user:{user_id}"):
+        elif limiter.blocked(*keys):
             logger.warning(f"2FA bloqueado por rate limit: ip={ip} user_id={user_id}")
             error, status = "Muitas tentativas. Aguarde 5 minutos.", 429
-        elif auth.twofa_ok(int(user_id), request.form.get("code", "")[:64]):
+        elif limiter.attempt(keys, lambda: auth.twofa_ok(int(user_id), request.form.get("code", "")[:64])):
             found = store.user(int(user_id))
             if found is None or not found.get("active", True):
                 session.clear()
                 return redirect("/login")
-            limiter.reset(ip)
-            limiter.reset(f"2fa:user:{user_id}")
             next_, remember = session.get("2fa_next") or "/", bool(session.get("2fa_remember"))
             auth.start_session(found, remember)
             logger.info(f"Login no dashboard (2FA): usuário={found['username']!r} ip={ip}")
             return redirect(auth.safe_next(next_))
         else:
-            limiter.record_failure(ip)
-            limiter.record_failure(f"2fa:user:{user_id}")
             logger.warning(f"2FA falhou: user_id={user_id} ip={ip}")
         return render_template("login.html", error=error, next="/", csrf_token=auth.csrf_token(), username="", pending=True, blocked=status == 429,
                                environment="testnet" if getattr(config, "USE_TESTNET", False) else "mainnet"), status

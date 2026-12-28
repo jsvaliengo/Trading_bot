@@ -63,6 +63,7 @@ def register(app: Flask) -> None:
 
     @app.route("/api/users", methods=["POST"])
     @admin_required
+    @auth.require_2fa_code
     def create_user():
         store = current_app.config["PLATFORM"]
         body = request.get_json(silent=True) or {}
@@ -82,6 +83,7 @@ def register(app: Flask) -> None:
 
     @app.route("/api/users/<int:user_id>/password", methods=["POST"])
     @admin_required
+    @auth.require_2fa_code
     def reset_password(user_id: int):
         store = current_app.config["PLATFORM"]
         if store.user(user_id) is None:
@@ -90,7 +92,7 @@ def register(app: Flask) -> None:
             password, generated = _password_or_generated((request.get_json(silent=True) or {}).get("password"))
         except ValueError as exc:
             return _bad(str(exc))
-        store.set_password(user_id, password)
+        auth.set_password(user_id, password)
         logger.info(f"👤 Senha do usuário {user_id} redefinida por {auth.current_user()['username']!r}")
         return jsonify({"ok": True, "password": password if generated else None})
 
@@ -108,6 +110,7 @@ def register(app: Flask) -> None:
 
     @app.route("/api/users/<int:user_id>/role", methods=["POST"])
     @admin_required
+    @auth.require_2fa_code
     def set_role(user_id: int):
         store = current_app.config["PLATFORM"]
         target, err = _target_user(store, user_id)
@@ -139,16 +142,15 @@ def register(app: Flask) -> None:
     @login_required
     @auth.require_2fa_code
     def change_my_password():
-        store = current_app.config["PLATFORM"]
         user = auth.current_user()
         body = request.get_json(silent=True) or {}
         new, again = str(body.get("new") or ""), str(body.get("again") or "")
-        if not store.verify_password(int(user["id"]), str(body.get("current") or "")):
-            return _bad("senha atual não confere", 403)
+        if error := auth.current_password_error(user, str(body.get("current") or "")):
+            return _bad(*error)
         if len(new) < PASSWORD_MIN:
             return _bad(f"a nova senha precisa ter pelo menos {PASSWORD_MIN} caracteres")
         if new != again:
             return _bad("as duas senhas novas não são iguais")
-        store.set_password(int(user["id"]), new)
+        auth.set_password(int(user["id"]), new)
         logger.info(f"👤 Usuário {user['username']!r} trocou a própria senha")
         return jsonify({"ok": True})

@@ -13,7 +13,7 @@ BOT_MODULE="${BOT_MODULE:-trading_bot.core.bot}"
 # Worker por conta (fase 3): BOT_MODULE=trading_bot.core.worker BOT_ARGS=N RESTART_LOG=runtime/accounts/N/restart.log
 BOT_ARGS="${BOT_ARGS:-}"
 RESTART_LOG="${RESTART_LOG:-$PROJECT_DIR/runtime/restart.log}"
-BACKOFF_BASE=5
+BACKOFF_BASE="${BACKOFF_BASE:-5}"
 BACKOFF_MAX=60
 backoff=$BACKOFF_BASE
 
@@ -37,6 +37,8 @@ while true; do
     # shellcheck disable=SC2086  # BOT_ARGS é lista separada por espaço, de propósito
     "$PYTHON_BIN" -m "$BOT_MODULE" $BOT_ARGS
     exit_code=$?
+    # Standby (deploy sem buraco) vale só para a 1ª subida: um restart depois de uma queda sobe normal.
+    unset TRADING_BOT_STANDBY WORKER_STANDBY
     run_secs=$(( $(date +%s) - start_ts ))
     # Se o bot rodou > 60s era uma instância estável (não crash-loop): reseta o
     # backoff pra base, pra próxima recuperação ser rápida. Senão dobra até o

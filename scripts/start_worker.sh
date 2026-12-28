@@ -17,12 +17,22 @@ BOT_WRAPPER="${BOT_WRAPPER:-$PROJECT_DIR/scripts/run_bot_loop.sh}"
 RUNTIME_DIR="${RUNTIME_DIR:-$PROJECT_DIR/runtime}"
 acc_dir="$RUNTIME_DIR/accounts/$acc"
 worker_screen="bot-acc${acc}"
+standby_env=""
+# WORKER_STANDBY=1 (update_server.sh, troca sem buraco): sobe em 'bot-accN-next' e o worker espera o lock de
+# motor da conta enquanto o antigo opera. Sem ele, um 'bot-accN-next' vivo também conta como "já existe".
+if [[ "${WORKER_STANDBY:-0}" == "1" ]]; then
+  worker_screen="bot-acc${acc}-next"
+  standby_env="TRADING_BOT_STANDBY=1 "
+  screen_re="\.${worker_screen}[[:space:]]"
+else
+  screen_re="\.${worker_screen}(-next)?[[:space:]]"
+fi
 
-if screen -ls 2>/dev/null | grep -Eq "\.${worker_screen}[[:space:]]"; then
+if screen -ls 2>/dev/null | grep -Eq "$screen_re"; then
   echo "Sessão screen '$worker_screen' já existe — nada a fazer."
   exit 0
 fi
 
 mkdir -p "$acc_dir"
 echo "Subindo sessão screen '$worker_screen' (worker da conta $acc) via wrapper de auto-restart..."
-screen -dmS "$worker_screen" bash -lc "PROJECT_DIR='$PROJECT_DIR' PYTHON_BIN='$PYTHON_BIN' BOT_MODULE='trading_bot.core.worker' BOT_ARGS='$acc' RESTART_LOG='$acc_dir/restart.log' '$BOT_WRAPPER' >> '$acc_dir/worker.out.log' 2>&1"
+screen -dmS "$worker_screen" bash -lc "${standby_env}PROJECT_DIR='$PROJECT_DIR' PYTHON_BIN='$PYTHON_BIN' BOT_MODULE='trading_bot.core.worker' BOT_ARGS='$acc' RESTART_LOG='$acc_dir/restart.log' '$BOT_WRAPPER' >> '$acc_dir/worker.out.log' 2>&1"
