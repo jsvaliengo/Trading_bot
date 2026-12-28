@@ -30,7 +30,7 @@
          Mesa nasce recolhida (trilho de ícones), Órbita nasce aberta -->
     <script>try{var t=localStorage.getItem('tradingbot-theme');if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;var sd=localStorage.getItem('{{ 'orbe-side-orbita' if layout == 'orbita' else 'orbe-side' }}');if({{ 'sd==="folded"'|safe if layout == 'orbita' else 'sd!=="open"'|safe }})document.documentElement.dataset.side="folded";}catch(e){}</script>
 </head>
-<body data-app-version="{{ config.STATIC_VERSION }}" data-environment="{{ environment }}" data-acct-env="{{ accounts[0].environment if accounts else '' }}" data-account-id="{{ accounts[0].id if accounts else '' }}" data-profile="{{ accounts[0].strategy_profile if accounts else 'aggressive' }}" data-profile-auto="{{ '1' if accounts and accounts[0].strategy_profile_auto else '0' }}" data-poll-interval="{{ poll_interval }}" data-strategy="{{ strategy }}" data-csrf="{{ csrf_token }}" data-push-key="{{ push_key }}" data-user-id="{{ user.id }}" data-role="{{ user.role }}" data-2fa="{{ '1' if user.totp_enabled else '0' }}" data-has-bot="{{ '1' if accounts and accounts[0].id in bots else '0' }}" data-proc="{{ '1' if accounts and accounts[0].id in proc else '0' }}">
+<body{% if not accounts and user.role != 'admin' %} class="no-acct"{% endif %} data-app-version="{{ config.STATIC_VERSION }}" data-environment="{{ environment }}" data-acct-env="{{ accounts[0].environment if accounts else '' }}" data-account-id="{{ accounts[0].id if accounts else '' }}" data-profile="{{ accounts[0].strategy_profile if accounts else 'aggressive' }}" data-profile-auto="{{ '1' if accounts and accounts[0].strategy_profile_auto else '0' }}" data-poll-interval="{{ poll_interval }}" data-strategy="{{ strategy }}" data-csrf="{{ csrf_token }}" data-push-key="{{ push_key }}" data-user-id="{{ user.id }}" data-role="{{ user.role }}" data-2fa="{{ '1' if user.totp_enabled else '0' }}" data-has-bot="{{ '1' if accounts and accounts[0].id in bots else '0' }}" data-proc="{{ '1' if accounts and accounts[0].id in proc else '0' }}">
 <!-- abertura do celular (mobile-flow.css, mobile.js): cobre o esqueleto enquanto o painel carrega. No computador fica escondida e a imagem nem é baixada -->
 <div id="app-splash" aria-hidden="true" hidden><img class="kepi" src="{{ static_url('img/kepi-acenando-abertura.webp') }}" alt="" width="320" height="320" loading="lazy"><div class="wm"><svg viewBox="0 0 72 72" fill="none" stroke-width="9"><circle cx="36" cy="36" r="24" stroke="var(--app-track)"/><circle cx="36" cy="36" r="24" stroke="#f4b440" stroke-linecap="round" stroke-dasharray="113 151" transform="rotate(-90 36 36)"/><circle cx="36" cy="36" r="6.500" fill="#f4b440"/></svg>Orbe</div><p>Sua banca, em foco.</p><div class="load"><i></i></div></div>
 {# Botão "i" de informação: abre um balão com a explicação no mouse, no foco do teclado e no toque/clique (main.js: infoPop). O texto vai em data-info; nada de title nativo. #}
@@ -186,6 +186,8 @@
     <script>[['.top', 1180, 1100, 1000], ['.orb-hero', 1240]].forEach(([s, ...ns]) => { const el = document.querySelector(s); if (el && window.ResizeObserver) new ResizeObserver(([e]) => ns.forEach(n => el.classList.toggle('lt' + n, e.contentRect.width < n))).observe(el); });</script>
 
     <div class="page" data-page="overview">
+    {% if not accounts and user.role != 'admin' %}<!-- Cliente sem conta conectada: os primeiros passos no lugar do painel, que não tem o que mostrar (kepi.js). No celular a tela é a do mobile-flow.js -->
+    <section class="card start" id="start-card" aria-labelledby="start-h"><img id="start-kepi" alt="" width="260" height="260" hidden><div id="start-body"></div></section>{% endif %}
         <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>
     <!-- Resumo em linguagem simples, logo abaixo dos cards de saldo: o robô está funcionando, qual o risco agora (semáforo
          = o pior item do painel de risco, sempre com o número e o limite ao lado), quanto sobra se o limite for atingido e
@@ -1094,6 +1096,7 @@
         <button type="button" class="btn btn-primary" id="app-resume" data-action="resume" hidden>Retomar</button>
         <button type="button" class="btn btn-primary" id="app-start-coin" hidden>Escolher moeda</button>
     </div>
+    <a class="app-row" id="app-steps" href="#passos" hidden><span class="t"><b>Continue os primeiros passos</b><small>Falta pouco para o robô operar.</small></span><svg class="app-ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
     <div class="app-sec"><h2>Posições</h2><a href="#positions">Ver todas</a></div>
     <div id="app-home-pos"></div>
 </section>
@@ -1133,7 +1136,7 @@
         {{ arow('<circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/>', 'Usuários', 'users') }}
     </ul>{% endif %}
 </div></div>
-<div class="page" data-page="robot" data-title="Controle do robô" hidden><div id="app-kepi-b" hidden></div><p class="empty page-empty" hidden>Conta só para acompanhamento: não há robô operando nela.</p></div>
+<div class="page" data-page="robot" data-title="Controle do robô" hidden><div id="app-kepi-b" hidden></div><p class="empty page-empty" hidden>Não há robô operando nesta conta.</p></div>
 <div class="page" data-page="risk" data-title="Saldo e risco" hidden></div>
 <div class="page" data-page="alloc" data-title="Alocação" hidden><p class="empty page-empty" hidden>Nenhuma posição aberta agora: não há o que dividir.</p></div>
 <div class="page" data-page="watch" data-title="BTC e moedas" hidden><section class="card" id="app-btc" aria-labelledby="app-btc-h"><header class="card-head"><h2 id="app-btc-h">Tendência do BTC</h2></header></section></div>
@@ -1158,6 +1161,7 @@
 <script src="{{ static_url('js/mobile.js') }}"></script>
 <script src="{{ static_url('js/mobile-flow.js') }}"></script>
 <script src="{{ static_url('js/main.js') }}"></script>
-{% if assistant_enabled %}<script src="{{ static_url('js/assistant-md.js') }}"></script><script src="{{ static_url('js/assistant.js') }}"></script>{% endif %}
+<script src="{{ static_url('js/assistant-md.js') }}"></script>
+{% if assistant_enabled %}<script src="{{ static_url('js/assistant.js') }}"></script>{% endif %}
 </body>
 </html>

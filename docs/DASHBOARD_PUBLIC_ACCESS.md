@@ -13,7 +13,7 @@ O acesso público só deve ser ligado depois que a tela de login (PR #256) estiv
 | iptables (VM) | `ACCEPT tcp dport 80` e `443` (`-m state --state NEW`) inseridas antes do `REJECT`; persistidas em `/etc/iptables/rules.v4` via `netfilter-persistent save` |
 | Caddy | v2.11.9 pelo repo oficial (apt, cloudsmith); `systemctl enable --now caddy`; `/etc/caddy/Caddyfile` em modo fechado (`respond "em breve" 503`, `reverse_proxy` comentado) |
 | Certificado | Let's Encrypt (http-01), emitido e renovado automaticamente pelo Caddy; `/var/lib/caddy/.local/share/caddy/` |
-| Dashboard | continua em `127.0.0.1:8080` (Basic Auth); porta 8080 não está exposta |
+| Dashboard | continua em `127.0.0.1:8080` (tela de login); porta 8080 não está exposta |
 
 Regras iptables resultantes:
 

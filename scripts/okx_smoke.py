@@ -6,6 +6,7 @@ lê saldo, instrumento, preço, posições e o modo de posição. NÃO envia ord
 
   .venv/bin/python scripts/okx_smoke.py            # só leitura
   .venv/bin/python scripts/okx_smoke.py --order    # abre LONG no mínimo do 1º par e fecha em seguida
+Exige o lock de motor da conta (runtime/engine.lock): NÃO roda com o bot vivo nesta conta.
 """
 
 import sys
@@ -14,11 +15,17 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from trading_bot.core import engine_lock  # noqa: E402
 from trading_bot.core.config import config  # noqa: E402
 from trading_bot.infra.okx_client import OkxConnection  # noqa: E402
 
 
 def main(send_order: bool) -> int:
+    # Escrita na exchange exige o lock de motor da conta (engine_lock): com o bot vivo o smoke não roda.
+    if engine_lock.acquire(config.LOCK_FILE_PATH) is None:
+        print(f"❌ O bot está rodando nesta conta (lock {config.LOCK_FILE_PATH}: "
+              f"{engine_lock.holder_info(config.LOCK_FILE_PATH) or '?'}). Pare o bot antes do smoke.")
+        return 2
     pairs = list(config.MARTINGALE_PAIRS or ["ADAUSDT"])
     print(f"OKX {'DEMO' if config.OKX_DEMO else 'PRODUÇÃO'} | pares: {pairs}")
     ex = OkxConnection()
