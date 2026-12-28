@@ -22,7 +22,8 @@ def clock(monkeypatch, tmp_path):
     monkeypatch.setattr(bitget_usage, "_clock", lambda: t["now"])
     monkeypatch.setattr(bitget_usage, "_calls", deque())
     monkeypatch.setattr(bitget_usage, "_refused", deque())
-    monkeypatch.setattr(bitget_usage, "_state", {"refused_at": None, "logged_at": float("-inf"), "failed": False})
+    monkeypatch.setattr(bitget_usage, "_state", {"refused_at": None, "failed": False})
+    monkeypatch.setattr(bitget_usage, "_logged", {})
     monkeypatch.setattr(api_usage, "_announced", {"rank": 0})
     monkeypatch.setattr(config, "RUNTIME_DIR", str(tmp_path), raising=False)
     return t
@@ -83,6 +84,17 @@ def test_429_is_counted_and_logged_once_per_minute(clock, caplog):
     assert caplog.text.count("429") == 1
     clock["now"] += 61
     assert bitget_usage.snapshot()["refused"] == 0 and bitget_usage.snapshot()["refused_at"]
+
+
+def test_429_names_each_refused_route_without_query(caplog):
+    base = "https://api.bitget.com/api/v2/mix"
+    with caplog.at_level(logging.WARNING):
+        for _ in range(2):
+            bitget_usage.send(lambda *a, **k: _resp(429), "GET", f"{base}/position/all-position?marginCoin=SEGREDO", headers={"ACCESS-SIGN": "SEGREDO"})
+            bitget_usage.send(lambda *a, **k: _resp(429), f"{base}/market/account-long-short", params={"symbol": "SEGREDO"})
+    assert [r.getMessage().split(" em ")[1].split(";")[0] for r in caplog.records] == [
+        "/api/v2/mix/position/all-position", "/api/v2/mix/market/account-long-short"]
+    assert "SEGREDO" not in caplog.text
 
 
 def test_broken_meter_never_breaks_the_request(monkeypatch, caplog):

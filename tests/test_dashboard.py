@@ -2681,6 +2681,9 @@ class _FakeExchange:
         return [{"symbol": "ADAUSDT", "side": "LONG", "quantity": 100.0, "entry_price": 0.5, "mark_price": 0.51,
                  "unrealized_pnl": 1.0, "leverage": 10, "liquidation_price": 0.45, "margin": 5.0}]
 
+    def invalidate_positions_cache(self):
+        pass
+
     def get_daily_pnl_from_binance(self):
         return {"total": 0.4, "realized_pnl": 0.5, "funding_fee": -0.05, "commission": -0.05}
 

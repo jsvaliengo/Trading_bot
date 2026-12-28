@@ -35,6 +35,8 @@ logger = logging.getLogger(__name__)
 BASE_URL = "https://api.bitget.com"
 TIMEOUT_S = 10.0
 POOL_MAXSIZE = 32
+RECENT_POSITIONS_S = 3.0   # idade máxima da leitura de posições que o painel reaproveita
+RECENT_ERROR_S = 1.0       # falha compartilhada pela rajada do painel
 OK = "00000"
 # Binance → Bitget. `1D` abre em UTC+8; `1Dutc` é o dia UTC como na Binance.
 BAR_MAP = {"1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "4h": "4H",
@@ -138,6 +140,11 @@ class BitgetConnection:
         self._missing_path = os.path.join(runtime_dir or config.RUNTIME_DIR, MISSING_FILE) if runtime_dir or not credentials else None
         self.missing_symbols: set = set(self._missing_raw().get(self._env_key, []))
         self._realized_close_buffer: Dict[str, List[Dict[str, float]]] = {}
+        # última leitura boa de posições, só para o painel (get_recent_positions): (época, início da leitura, posições)
+        self._positions_epoch = object()   # trocada a cada ordem: leitura começada antes dela não vale mais
+        self._recent_positions: Optional[tuple] = None
+        self._recent_error: tuple = (float("-inf"), None)
+        self._recent_flight = threading.Lock()   # só threads do painel esperam aqui
         self._daily_pnl_cache: Optional[Dict[str, Any]] = None
         self._cumulative_cache: Optional[Dict[str, Any]] = None
         if credentials:
@@ -434,7 +441,7 @@ class BitgetConnection:
         pass
 
     def invalidate_positions_cache(self) -> None:
-        pass
+        self._positions_epoch = object()
 
     def set_hedge_mode(self) -> bool:
         """Idempotente na Bitget (já em hedge → sucesso); falha com posição aberta, como na Binance."""
@@ -471,7 +478,9 @@ class BitgetConnection:
 
     # ---- posições / ordens ----
     def get_open_positions(self, force_refresh: bool = False) -> List[Dict]:
-        """Propaga erro de API (como a Binance): [] significa 'sem posição', nunca 'API caiu'."""
+        """Propaga erro de API (como a Binance): [] significa 'sem posição', nunca 'API caiu'.
+        SEMPRE consulta a corretora: é o que o robô usa para decidir."""
+        epoch, started = self._positions_epoch, time.monotonic()
         out = []
         data = self._request("GET", "/api/v2/mix/position/all-position",
                              {"productType": self.product_type, "marginCoin": self.margin_coin}) or []
@@ -485,7 +494,25 @@ class BitgetConnection:
                         "leverage": int(_f(p.get("leverage"), self.config.LEVERAGE)),
                         "liquidation_price": _f(p.get("liquidationPrice")) or None,
                         "margin": _f(p.get("marginSize")) or None})
+        self._recent_positions = (epoch, started, [dict(p) for p in out])
         return out
+
+    def get_recent_positions(self) -> List[Dict]:
+        """Só para EXIBIR no painel: a leitura mais nova desta conta (do robô ou do painel) se tem até RECENT_POSITIONS_S e
+        nenhuma ordem saiu depois; senão uma thread consulta e as simultâneas aproveitam, inclusive o erro (que propaga).
+        all-position aceita 5 consultas/s por conta e o robô já faz 3 por ciclo: uma consulta por tela aberta derrubava o monitor."""
+        with self._recent_flight:
+            hit = self._recent_positions
+            if hit and hit[0] is self._positions_epoch and time.monotonic() - hit[1] < RECENT_POSITIONS_S:
+                return hit[2]
+            failed_at, failure = self._recent_error
+            if time.monotonic() - failed_at < RECENT_ERROR_S:
+                raise failure
+            try:
+                return self.get_open_positions()
+            except Exception as exc:
+                self._recent_error = (time.monotonic(), exc)
+                raise
 
     def place_market_order(self, symbol: str, side: str, position_side: str, quantity: float) -> Optional[Dict]:
         """side BUY/SELL + position_side LONG/SHORT (hedge). Devolve dict Binance-like
@@ -509,7 +536,10 @@ class BitgetConnection:
             body = {"symbol": c["symbol"], "productType": self.product_type, "marginMode": "crossed",
                     "marginCoin": self.margin_coin, "size": str(qty), "side": "buy" if position_side == "LONG" else "sell",
                     "tradeSide": "close" if closing else "open", "orderType": "market"}
-            data = self._request("POST", "/api/v2/mix/order/place-order", body=body) or {}
+            try:
+                data = self._request("POST", "/api/v2/mix/order/place-order", body=body) or {}
+            finally:   # também sem resposta: a ordem pode ter entrado
+                self.invalidate_positions_cache()
             if not data.get("orderId"):
                 raise BitgetApiError("?", "sem orderId na resposta", "/api/v2/mix/order/place-order")
             order = self._fetch_fill(c["symbol"], data["orderId"])
