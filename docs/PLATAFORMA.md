@@ -523,13 +523,17 @@ TOTP (RFC 6238, `pyotp`) compatível com Google Authenticator/Authy. `web/twofa.
   mostrados uma vez). O segredo nunca sai em `/api/*` nem no log.
 - **Login em 2 passos**: senha certa + 2FA ativo → `session['2fa_pending']` (não é login: `login_required` recusa) e a mesma
   tela pede o código; `POST /login/2fa` aceita código do app **ou** de recuperação (consumido). Rate limit próprio:
-  5 erros / 5 min por IP e por usuário. Basic Auth em `/api/*` (scripts) não passa pelo 2FA.
+  5 erros / 5 min por IP e por usuário, o mesmo contador do código das ações sensíveis. `/api/*` só aceita a sessão do login.
 - **Admin obrigatório** (`TRADING_BOT_DASHBOARD_2FA_REQUIRE_ADMIN`, default `true`): admin sem 2FA vê o aviso "Ative o 2FA para
   continuar" e toda rota com login responde **403**, exceto `/`, `/termos`, `/api/me`, `/api/2fa/setup|enable` e `/logout`.
   Usuário comum: opcional.
-- **Ações sensíveis** (`auth.require_2fa_code`): Pausar/Retomar, Fechar tudo, Fechar posição, Substituir chaves, Trocar senha e
-  Desativar 2FA exigem o header `X-2FA-Code` válido quando o usuário tem 2FA ativo (o painel pede num modal); sem 2FA passam.
-  **Desativar** (`POST /api/2fa/disable`) pede senha atual + código.
+- **Ações sensíveis** (`auth.require_2fa_code`): Pausar/Retomar, Fechar tudo, Fechar posição, Substituir chaves, Trocar senha,
+  Desativar 2FA e, na página Usuários, criar, trocar papel e redefinir senha exigem o header `X-2FA-Code` válido quando o usuário tem 2FA ativo (o painel pede num modal); sem 2FA passam.
+  **Desativar** (`POST /api/2fa/disable`) pede senha atual + código. A senha atual pedida de novo (aqui e em Trocar senha) segue
+  o limite do login: 5 erros / 15 min.
+- **Sessões** (tabela `sessions`, uma linha por login; o cookie leva o `sid`): **Sair** encerra a deste navegador; trocar ou
+  redefinir a senha encerra todas as do usuário (quem trocou a própria continua, com `sid` novo); desativar o usuário também.
+  O socket confere a sessão antes de cada envio e é desconectado quando ela acaba. Restart do bot não encerra sessões.
 - **Perdeu o celular e os códigos**: na VM, `.venv/bin/python scripts/reset_2fa.py <usuário>` desliga o 2FA direto no
   `platform.db` (sem restart); o admin volta a ver o aviso e cadastra o app de novo.
 
