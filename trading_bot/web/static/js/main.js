@@ -113,7 +113,7 @@
         const y = Math.floor(m / 12), r = m % 12; return `cerca de ${pl(y, 'ano', 'anos')}` + (r ? ` e ${pl(r, 'mês', 'meses')}` : '');
     };
     // motivo de saída gravado pelo robô em inglês: só a exibição é traduzida (o dado gravado não muda)
-    const reasonText = (r) => String(r || '—').replace(/^Donchian:\s*/i, '').replace(/Take Profit/gi, 'Alvo de lucro').replace(/Stop Loss/gi, 'Stop de perda');
+    const reasonText = (r) => String(r || '—').replace(/^Donchian:\s*/i, '').replace(/Take Profit/gi, 'Alvo de lucro').replace(/Stop Loss/gi, 'Stop de perda').replace(/Stop de portfólio/gi, 'Stop da conta');
 
     // sinal após arredondar a d casas: o que vira "0,00" na tela é zero (sem sinal, sem cor)
     const sgn = (v, d = 2) => Math.abs(v) < 0.5 * 10 ** -d ? 0 : Math.sign(v);
@@ -576,20 +576,35 @@
     const stopRoom = (st, eq) => st && st.effective && isNum(st.room_usd) && eq > 0 ? Math.max(0, st.room_usd / eq * 100) : null;   // folga em % do saldo
     const stopLevel = (st, dd) => !st ? '' : !st.effective ? 'hot' : dd >= st.limit_pct * 0.8 ? 'hot' : dd >= st.limit_pct * 0.5 ? 'warn' : '';
     const netOf = (s, ft) => s.since_start ? s.since_start.net : ft.net_usd;   // resultado desde o início (fonte: ver renderStatus)
-    const noStopWhy = (st) => `o limite de ${money0(st.limit_usd)} é maior que o saldo. O robô não corta a perda antes de o saldo acabar.`;
+    // Textos do stop para o celular e a web, um lugar só: "stop" é sempre o SALDO em que o robô para, medido a partir do "maior saldo".
+    // tag = rótulo curto (vazio = vale o nível de risco), head = quanto falta, at = em que saldo, act = o que acontece lá, how = de onde sai o valor
+    function stopSay(l) {
+        const s = l.summary || {}, ft = l.forward_test || {}, st = stopOf(l, ft), drop = st && (st.rule === 'usd' ? money0(st.limit_usd).replace(' ', '\u00a0') : fmt.flat(st.limit_pct) + '%');
+        const off = st && !st.effective ? `O stop só dispararia com uma perda de ${drop}, maior que o saldo: o saldo acabaria antes de o robô parar.` : '';
+        const say = (kind, tag, head, at, act, how) => ({ kind, tag, head, at, act, how });
+        if (s.paused && KEPI && KEPI.byStop({ live: l, hist: state.hist })) return say('fell', 'Stop disparou', 'O stop disparou', '', (l.positions || []).length
+            ? 'O robô está pausado, mas ainda há posição aberta: confira em Posições.' : 'O robô fechou as posições a preço de mercado e está pausado até ser retomado.',
+            off || (st ? `O stop foi recalculado com o saldo que sobrou: agora é ${fmt.money(st.floor_usd)}.` : ''));
+        if (!st) return say('none', '—', accountHasBot() ? 'Ainda sem dados do stop' : 'Sem stop: nenhum robô opera nesta conta', '', '', '');
+        if (off) return say('off', 'Stop sem efeito', 'O stop não protege esta conta', '', '', off);
+        const peak = isNum(st.peak_usd) ? st.peak_usd : ft.peak_equity;   // stop em $ muda com a faixa da banca e pode até baixar num recorde: não prometer que sobe
+        const how = `O stop fica ${drop} abaixo do maior saldo (${fmt.money(peak)}) e ${st.rule === 'usd' ? 'é recalculado' : 'sobe junto'} quando o saldo bate recorde.`;
+        if (st.room_usd <= 0) return say('hit', 'No stop', 'O saldo chegou ao stop', '', l.stop ? 'O robô fecha todas as posições a preço de mercado e fica pausado.' : 'O robô pausa e não abre operações novas.', how);
+        return say('ok', '', `Faltam ${fmt.money(st.room_usd)} para o stop`, `O robô para se o saldo cair a ${fmt.money(st.floor_usd)}`,
+            l.stop ? 'Nesse ponto, ele fecha todas as posições a preço de mercado e fica pausado. O saldo final é aproximado.' : 'Nesse ponto, ele pausa e não abre operações novas.', how);
+    }
     function renderStatus(s, ft, e, positions) {
         const eq = s.last_balance;
-        setTile('st-equity', fmt.money(eq), `pico ${fmt.money(ft.peak_equity)} · Capital ${fmt.money(s.initial_capital)}`, '', eq);
-        const st = stopOf(state.live, ft), noStop = !!st && !st.effective, room = st && isNum(st.room_usd) ? Math.max(0, st.room_usd) : null;
+        setTile('st-equity', fmt.money(eq), `maior saldo ${fmt.money(ft.peak_equity)} · Capital ${fmt.money(s.initial_capital)}`, '', eq);
+        const st = stopOf(state.live, ft), noStop = !!st && !st.effective, room = st && isNum(st.room_usd) ? Math.max(0, st.room_usd) : null, say = stopSay(state.live || {});
         const dd = ft.drawdown_pct, lv = stopLevel(st, dd), k = noStop ? 100 : st && isNum(dd) ? dd / st.limit_pct * 100 : null, tone = lv === 'hot' ? 'neg' : lv;
-        setTile('st-dd', fmt.pct(dd, 2, false), noStop ? `Sem stop efetivo: ${noStopWhy(st)}` : ft.peak_equity > 0 ? `Pico de ${fmt.money(ft.peak_equity)}` + (isNum(room) ? ` · Faltam ${fmt.money(room)} até o limite` : '') : 'Sem pico registrado', tone);
-        $('st-dd-of').textContent = st && !noStop ? `/ ${stopLimit(st)} de limite` : '';
+        setTile('st-dd', fmt.pct(dd, 2, false), ft.peak_equity > 0 ? `Maior saldo: ${fmt.money(ft.peak_equity)}` : 'Sem maior saldo registrado', tone);
+        $('st-dd-of').textContent = st && !noStop ? `/ stop aos ${stopLimit(st)}` : '';
         { const l = $('kpi-risk-l'), bar = $('kpi-risk-bar'), known = st && (noStop || isNum(dd)), w = Math.min(100, k || 0);   // célula de risco da faixa de KPIs
-          l.textContent = !known ? '—' : noStop ? 'Sem stop efetivo' : lv === 'hot' ? 'Perto do limite' : lv === 'warn' ? 'Atenção' : 'Dentro do esperado'; l.className = !known ? '' : tone || 'pos';
+          l.textContent = say.kind === 'fell' ? say.tag : !known ? '—' : say.tag || ORB_LABEL[lv === 'hot' ? 'bad' : lv]; l.className = say.kind === 'fell' ? 'warn' : !known ? '' : tone || 'pos';
           bar.className = 'rk-bar ' + lv; bar.firstElementChild.style.width = (w > 0 ? Math.max(1, w) : 0) + '%'; bar.setAttribute('aria-valuenow', String(Math.round(w)));
-          $('kpi-risk-dd').textContent = isNum(dd) ? fmt.pct(dd, 2, false) + (dd < 0.05 ? ' (no pico)' : '') : '—'; $('kpi-risk-lim').textContent = stopLimit(st);
           $('kpi-risk-stop').textContent = st ? fmt.money(st.floor_usd) : '—'; $('kpi-risk-room').textContent = fmt.money(room);
-          const n = $('kpi-risk-note'); n.hidden = !noStop; n.textContent = noStop ? noStopWhy(st).replace(/^o/, 'O') : ''; }
+          const n = $('kpi-risk-note'); n.hidden = !noStop; n.textContent = noStop ? say.how : ''; }
         riskMeter('rk-dd-m', k, lv);
         const w = state.hist && state.hist.max_drawdown;   // pior drawdown flutuante desde o reset (histórico, 1×/min)
         $('st-dd-w').textContent = w ? `Pior queda: ${fmt.money(-w.usd, { signed: true })} (${fmt.pct(w.pct, 1, false)}) · ${fmt.dateTime(w.at)}` : 'Pior queda: —';
@@ -657,7 +672,7 @@
         setMeter('m-dd', of(ft.drawdown_pct || 0), isNum(lim) ? lim : 100, ft.drawdown_pct || 0);
         const m = $('m-dd'); m.classList.toggle('hot', of(mdd) >= 80);
         const mx = $('m-dd-max'); mx.style.left = Math.min(100, of(mdd)) + '%'; mx.title = `máximo até agora: ${fmt.pct(mdd, 2, false)}`;
-        $('tr-dd-f').textContent = isNum(lim) ? 'barra: queda de agora · Marca: a maior até aqui' : 'sem stop efetivo ou sem dado do stop: não há limite para comparar';
+        $('tr-dd-f').textContent = isNum(lim) ? 'barra: queda de agora · Marca: a maior até aqui' : 'stop sem efeito ou sem dado do stop: não há limite para comparar';
     }
     function setMeter(id, pct, max, val) {
         const m = $(id); m.querySelector('i').style.width = Math.max(0, Math.min(100, pct || 0)) + '%';
@@ -1197,13 +1212,13 @@
         $('ring-state').textContent = s.paused ? 'Pausado' : (s.running ? 'Rodando' : 'Parado');
         $('ring-state').className = 'ring-state ' + (s.paused ? 'warn' : (s.running ? 'ok' : 'bad'));
         // o stop de portfólio já tem tile e medidor próprios: aqui só vira alerta quando falta pouco (< 5%)
-        const st = state.live && state.live.stop, noStop = !!st && !st.effective, roomPct = stopRoom(st, s.last_balance), near = noStop || (isNum(roomPct) && roomPct < 5);
+        const st = state.live && state.live.stop, noStop = !!st && !st.effective, roomPct = stopRoom(st, s.last_balance), near = noStop || (isNum(roomPct) && roomPct < 5), say = stopSay(state.live || {});
         $('ring-stop').hidden = !m || !near;
         if (m) {
-            $('ring-stop').textContent = noStop ? 'Sem stop efetivo' : st ? `stop em ${fmt.money(st.floor_usd)}` + (isNum(roomPct) ? ` · Faltam ${fmt.pct(roomPct, 1, false)}` : '') : '';
+            $('ring-stop').textContent = say.head;
             $('ring-stop').className = 'cs ' + (near ? 'warn' : '');
             $('tile-stop').hidden = false;
-            setTile('st-stop', noStop ? 'Sem stop efetivo' : st ? fmt.money(st.floor_usd) : '—', (noStop ? noStopWhy(st).replace(/^o/, 'O') : isNum(roomPct) ? `Faltam ${fmt.pct(roomPct, 1, false)} do saldo total` : 'Sem dado do stop') + (m.peak_equity > 0 ? ` · Pico ${fmt.money(m.peak_equity)}` : '') + (m.portfolio_stops ? ` · ${pl(m.portfolio_stops, 'stop', 'stops')} de portfólio` : ''),
+            setTile('st-stop', noStop ? 'Sem efeito' : st ? fmt.money(st.floor_usd) : '—', (noStop ? say.how : say.head) + (m.portfolio_stops ? ` · ${pl(m.portfolio_stops, 'stop disparado', 'stops disparados')}` : ''),
                 near ? 'neg' : '', st ? st.floor_usd : null);
             riskMeter('rk-stop-m', noStop ? 100 : st && isNum(s.last_balance) ? (st.peak_usd - s.last_balance) / st.limit_usd * 100 : null,
                 near ? 'hot' : isNum(roomPct) && roomPct < 10 ? 'warn' : '');
@@ -1260,18 +1275,18 @@
         $('sheet-tabs').innerHTML = profiles.map(p => `<button type="button" role="tab" aria-selected="${p.key === tab.key}" class="chip${p.key === tab.key ? ' on' : ''}" data-ptab="${p.key}">${esc(p.name)}</button>`).join('');
         // cartões: 1ª ordem/stop da faixa atual (ou da 1ª faixa, abaixo dela); alavancagem da planilha, 9 níveis
         const row = rows[cur == null ? 0 : cur] || [], ri = cur == null ? 0 : cur;
-        const stopTxt = (p) => { const r = p.rows[ri] || {}; return r.stop_pct ? `${r.stop_pct}% do pico` : `$${Number(r.stop_usdt || 0).toLocaleString('pt-BR')} (60× a 1ª ordem)`; };
+        const stopTxt = (p) => { const r = p.rows[ri] || {}; return `${r.stop_pct ? `${r.stop_pct}%` : `$${Number(r.stop_usdt || 0).toLocaleString('pt-BR')}`} abaixo do maior saldo`; };
         $('profile-cards').innerHTML = profiles.map(p => `<article class="pcard${p.key === mine ? ' on' : ''}${p.key === tab.key ? ' view' : ''}" data-pcard="${p.key}" role="button" tabindex="0" aria-pressed="${p.key === tab.key}" aria-label="Ver a tabela do perfil ${esc(p.name)}">
             <h3>${esc(p.name)}${p.key === mine ? ' <span class="tag admin">Em uso nesta conta</span>' : ''}</h3>
             <p class="pcard-sub">${esc(p.description || '')}</p>
-            <ul><li>1ª ordem na sua faixa: <b>${fmt.money((p.rows[ri] || {}).first_order)}</b></li><li>Stop de portfólio: <b>${stopTxt(p)}</b></li><li>Níveis: <b>9</b> · Alavancagem: <b>${esc(String(row[5] ?? 20))}x</b></li></ul>
+            <ul><li>1ª ordem na sua faixa: <b>${fmt.money((p.rows[ri] || {}).first_order)}</b></li><li>Stop: <b>${stopTxt(p)}</b></li><li>Níveis: <b>9</b> · Alavancagem: <b>${esc(String(row[5] ?? 20))}x</b></li></ul>
             ${p.key === mine ? '' : `<button type="button" class="btn btn-primary" data-use-profile="${p.key}"${observer ? ' disabled title="somente visualização"' : ''}>Usar este perfil</button>`}
         </article>`).join('');
         $('profile-auto').textContent = profileEl().dataset.profileAuto === '1'
             ? 'Perfil definido automaticamente pela banca (menos de 2.000 USDT = Moderado; 2.000 ou mais = Agressivo). Você pode trocar quando quiser.'
             : 'Perfil escolhido por você.';
         const dbl = (i) => (tab.rows[i] || {}).double_first ?? rows[i][7];   // double first do perfil (agressivo: ON em tudo)
-        const pcell = (i) => { const r = tab.rows[i] || {}; return [r.first_order, r.stop_pct ? `${r.stop_pct}% do pico` : Number(r.stop_usdt).toLocaleString('pt-BR')]; };
+        const pcell = (i) => { const r = tab.rows[i] || {}; return [r.first_order, r.stop_pct ? `${r.stop_pct}%` : Number(r.stop_usdt).toLocaleString('pt-BR')]; };
         // linha: [rótulo, banca mín., estratégia, 1ª long, 1ª short, alavancagem, stop, double first, moedas]
         $('sheet-sub').textContent = `Banca ${fmt.money(eq)} → ` + (cur == null ? 'abaixo da 1ª faixa (90 USDT)' : `faixa ${fmt.flat(rows[cur][1])} USDT · ${pl(rows[cur][8], 'moeda', 'moedas')}`)
             + (nxt ? ` · Próxima faixa $${fmt.flat(nxt[1])} (${nxt[8]} moedas)` : '');
@@ -1792,7 +1807,8 @@
             const r = await fetch('/api/history', { credentials: 'include' }); if (!r.ok) throw new Error('HTTP ' + r.status);
             state.hist = await r.json();
             try { renderHistory(state.hist); } catch (err) { console.error('render do histórico falhou', err); }
-            try { renderSummary(); } catch (err) { console.error('render do resumo falhou', err); }
+            // pausado: só o histórico conta se foi o stop, então os cartões de risco também são refeitos (stopSay)
+            try { if (state.live && state.live.summary.paused) renderLive(state.live); renderSummary(); } catch (err) { console.error('render do resumo falhou', err); }
         } catch (err) { console.warn('histórico falhou:', err); }
         fetchPnl();   // trade fechou (ou passaram 2 min): a aba de P&L acompanha
         fetchPlan();
@@ -1941,7 +1957,7 @@
         const a = btn.dataset.action;
         if (a === 'pause') ask('Pausar o bot', 'O bot para de abrir posições novas. As abertas seguem com stop na exchange e saída pelo canal. Todo restart (deploy) também liga o robô pausado.', () => postControl('/api/control/pause'));
         else if (a === 'resume') ask('Retomar o bot', 'O bot volta a abrir posições no próximo fechamento de barra 4h com sinal.', () => postControl('/api/control/resume'));
-        else if (a === 'defensive') { const on = !((state.live && state.live.breaker) || {}).manual; ask(on ? 'Ligar modo defensivo' : 'Desligar modo defensivo', on ? 'Sem rodadas novas (base e par novo) até você desligar. Escadas abertas seguem com adições, TP e stop de portfólio.' : 'Volta a abrir rodadas novas. Um freio automático em curso (queda do BTC) continua até o fim do hold.', () => postControl('/api/control/defensive', { on })); }
+        else if (a === 'defensive') { const on = !((state.live && state.live.breaker) || {}).manual; ask(on ? 'Ligar modo defensivo' : 'Desligar modo defensivo', on ? 'Sem rodadas novas (base e par novo) até você desligar. Escadas abertas seguem com adições, alvo e stop da conta.' : 'Volta a abrir rodadas novas. Um freio automático em curso (queda do BTC) continua até o fim do hold.', () => postControl('/api/control/defensive', { on })); }
         else if (a === 'close_all') ask('Fechar todas as posições', 'Envia ordens a mercado fechando todas as posições agora. Isso encerra trades fora da regra do teste e entra na amostra. Confirma?', () => postControl('/api/control/close_all', { reason: 'Dashboard: fechar tudo' }));
     }));
 
@@ -1963,7 +1979,7 @@
         if (pv.refused) { formModal({ title: `${p.name}: stop sem efeito`, hint: esc(pv.refused) }); return; }   // o servidor recusa a troca pelo mesmo motivo
         const msg = pv.would_stop === true
             ? `ATENÇÃO: com o perfil ${p.name} o stop ficaria em ${fmt.money(pv.stop_floor_usd)} e sua banca está em ${fmt.money(pv.equity_usd)}. Trocar agora FECHA TODAS as posições no próximo ciclo. Trocar mesmo assim?`
-            : `${p.description} Vale para as próximas entradas; o stop muda agora.` + (pv.would_stop === false ? ` Stop passa a ${fmt.money(pv.stop_floor_usd)} (folga ${fmt.money(pv.room_usd)}).` : '');
+            : `${p.description} Vale para as próximas entradas; o stop muda agora.` + (pv.would_stop === false ? ` O robô passa a parar se o saldo cair a ${fmt.money(pv.stop_floor_usd)} (faltam ${fmt.money(pv.room_usd)}).` : '');
         ask(`Trocar para ${p.name}?`, msg, async () => {
             try {
                 const r = await fetch(`/api/accounts/${encodeURIComponent(id)}/profile`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': document.body.dataset.csrf || '' }, body: JSON.stringify({ profile: key }), credentials: 'include' });
@@ -2063,15 +2079,15 @@
     // Regras do semáforo de risco:
     //  1. mesma fonte: o nível vem das barras do painel de risco (riskLv), sem conta nova;
     //  2. vale o pior: um item crítico deixa o resumo crítico, mesmo com os outros normais;
-    //  3. cor nunca sozinha: sempre a frase com o valor e o limite;
-    //  4. verde não é "seguro": o texto é "dentro do esperado" e a frase do que sobra se o limite for atingido aparece em qualquer cor;
+    //  3. cor nunca sozinha: sempre a frase com o valor;
+    //  4. verde não é "seguro": o texto é "dentro do esperado" e a frase do que acontece no stop aparece em qualquer cor;
     //  5. sem dado novo há mais de STALE_MS: cinza ("sem atualização"), nunca verde.
     let liveAt = 0;
     const STALE_MS = Math.max(60e3, 6 * pollInterval);
     const SUM_LEVELS = [['ok', 'Dentro do esperado', '✓'], ['warn', 'atenção', '!'], ['bad', 'alto', '!']];
     function renderSummary() {
         const l = state.live; if (!l || !$('sum-card')) return;
-        const s = l.summary || {}, ft = l.forward_test || {}, pos = l.positions || [], stop = stopOf(l, ft), noStop = !!stop && !stop.effective, c = l.credits, h = l.health || {};
+        const s = l.summary || {}, ft = l.forward_test || {}, pos = l.positions || [], stop = stopOf(l, ft), say = stopSay(l), c = l.credits, h = l.health || {};
         const stale = Date.now() - liveAt > STALE_MS, hasBot = accountHasBot();   // da conta exibida: o <body> traz a 1ª conta do usuário
         // 1. o robô está funcionando?
         const trades = (state.hist && state.hist.recent_trades) || [];
@@ -2090,10 +2106,9 @@
         }
         // 2. risco: uma frase por item visível do painel de risco, com o nível da barra dele
         const lv = (id) => ({ hot: 2, warn: 1 }[riskLv[id]] || 0), items = [];
-        const dd = ft.drawdown_pct;
-        if (noStop) items.push([2, `Sem stop efetivo: ${noStopWhy(stop)}`]);
-        else if (isNum(dd)) items.push([lv('rk-dd-m'), (dd < 0.05 ? 'O saldo está no pico' : `O saldo está ${fmt.pct(dd, 1, false)} abaixo do pico`)
-            + (stop ? `; o limite${dd < 0.05 ? ' de queda' : ''} é ${stopLimit(stop)}.` : '.')]);
+        if (say.kind === 'off') items.push([2, `${say.head}. ${say.how}`, 'stop']);
+        else if (say.kind === 'fell') items.push([stop && !stop.effective ? 2 : 1, `${say.head}. ${say.act}`, 'stop']);
+        else if (stop || isNum(ft.drawdown_pct)) items.push([lv('rk-dd-m'), `${say.head}.`, 'stop']);
         if (!$('tile-liq').hidden && s.liquidation) items.push([lv('rk-liq-m'),
             `O saldo pode cair ${fmt.pct(s.liquidation.cushion_pct, 1, false)} antes de a corretora fechar tudo à força (liquidação); abaixo de 15% é crítico.`]);
         if (pos.length) items.push([lv('rk-margin-m'), `${$('rk-margin').textContent} do saldo está preso como garantia das posições; acima de 70% é crítico.`]);
@@ -2105,13 +2120,9 @@
             : !items.length ? ['Nenhuma posição aberta agora.']
             : (worst ? items.filter(i => i[0] > 0) : items.slice(0, 1)).map(i => i[1]);
         $('sum-lines').innerHTML = lines.map(t => `<p>${esc(t)}</p>`).join('');
-        // 3. o que sobra se o limite for atingido (em qualquer cor)
+        // 3. em que saldo o robô para e o que acontece lá (em qualquer cor)
         const w = $('sum-worst');
-        const floorTxt = noStop ? '' : l.stop ? (stop.room_usd > 0
-                ? `Se a queda chegar ao limite, o robô fecha todas as posições e o saldo fica em cerca de ${fmt.money(stop.floor_usd)}: ${fmt.money(stop.room_usd)} a menos que agora.`
-                : 'O saldo chegou ao limite de queda: o robô fecha todas as posições.')
-            : l.engine && isNum(ft.dd_room_usd) && isNum(s.last_balance) ? `Se a queda chegar ao limite (saldo em cerca de ${fmt.money(s.last_balance - ft.dd_room_usd)}), o robô pausa e não abre operações novas.`
-            : '';
+        const floorTxt = say.kind === 'off' ? '' : say.kind === 'fell' ? say.how : [say.at && say.at + '.', say.act].filter(Boolean).join(' ');
         w.hidden = stale || !floorTxt; w.textContent = floorTxt;
         // 4. preciso fazer alguma coisa?
         const acts = [];
@@ -2127,7 +2138,7 @@
         if (!stale && worst === 2) acts.push('Risco alto: acompanhe de perto e veja os detalhes no painel completo.');
         $('sum-act').className = 'sum-act' + (acts.length ? ' todo' : '');
         $('sum-act').innerHTML = acts.length ? acts.map(a => `<p>${a}</p>`).join('') : '<p>Nada a fazer agora.</p>';
-        state.sum = { stale, robot: robot[2], level: level[0], lines, floorTxt, lastClose };   // a casca de celular mostra o mesmo semáforo
+        state.sum = { stale, robot: robot[2], level: level[0], lines, others: stale ? [] : items.filter(i => i[0] > 0 && !i[2]).map(i => i[1]), lastClose };   // a casca de celular mostra o mesmo semáforo
         if (APP) APP.render(); else if (KEPI) KEPI.web(KEPI.ctx(kepiM), $('sum-robot-t').textContent);
     }
     setInterval(() => { try { renderSummary(); } catch (err) { console.error('render do resumo falhou', err); } }, 15e3);   // "sem atualização" aparece mesmo sem chegar dado
@@ -2409,19 +2420,20 @@
         $('ctl-lev').textContent = isNum(prm.leverage) ? `${prm.leverage}×` : '—';
         $('ctl-pair').textContent = activePairs().map(coinBase).join(', ') || '—';
         $('ctl-first').textContent = isNum(prm.first_order_usdt) ? `${money0(prm.first_order_usdt)}${prm.double_first ? ' ×2' : ''}` : '—';
-        const st = state.live && state.live.stop, noStop = !!st && !st.effective; $('ctl-stop').textContent = stopLimit(st) + (noStop ? ' · sem efeito' : ''); $('ctl-stop').className = noStop ? 'neg' : '';
+        const st = state.live && state.live.stop, noStop = !!st && !st.effective; $('ctl-stop').textContent = noStop ? 'Sem efeito' : fmt.money(st && st.floor_usd); $('ctl-stop').className = noStop ? 'neg' : '';
         $('ctl-band').textContent = row ? `${fmt.flat(row[1])} USDT` : 'Abaixo da 1ª';
         $('ctl-close').disabled = !(state.live && (state.live.positions || []).length);
     }
-    // Saúde: folga até o stop de portfólio (0–100% do arco = 0–50% de folga), rótulo por faixa
+    // Saúde: quanto o saldo pode cair até o stop (0–100% do arco = 0–50% do saldo), rótulo por faixa
     function renderGauge(s, ft) {
-        const stop = state.live && state.live.stop, noStop = !!stop && !stop.effective, room = stopRoom(stop, s.last_balance), k = noStop ? 1 : isNum(room) ? Math.max(0, Math.min(1, room / 50)) : 0;
+        const stop = state.live && state.live.stop, noStop = !!stop && !stop.effective, room = stopRoom(stop, s.last_balance), k = noStop ? 1 : isNum(room) ? Math.max(0, Math.min(1, room / 50)) : 0, say = stopSay(state.live || {});
         const st = ORBITA ? orbitGauge(stop) : noStop ? 'bad' : !isNum(room) ? '' : room < 5 ? 'bad' : room < 20 ? 'warn' : '';
         if (!ORBITA) $('gauge-arc').style.strokeDashoffset = String(251.3 * (1 - k));
         $('gauge-arc').className.baseVal = 'g-val ' + st;
         $('gauge-v').textContent = isNum(room) ? fmt.pct(room, 1, false) : '—';
-        $('gauge-l').textContent = noStop ? 'Sem stop efetivo' : !isNum(room) ? '—' : ORBITA ? ORB_LABEL[st] : st === 'bad' ? 'Perigo' : st === 'warn' ? 'Atenção' : 'Segura'; $('gauge-l').className = st;
-        $('gauge-legend').innerHTML = [['var(--good)', 'Folga até o stop', isNum(room) ? fmt.pct(room, 1, false) : '—'], ['var(--accent)', 'Queda desde o pico', isNum(ft.drawdown_pct) ? fmt.pct(ft.drawdown_pct, 2, false) : '—'], ['var(--bad)', noStop ? 'Limite do stop' : 'Stop de portfólio', noStop ? `${stopLimit(stop)} · maior que o saldo` : fmt.money(stop && stop.floor_usd)]]
+        $('gauge-l').textContent = say.kind === 'fell' || noStop ? say.tag : !isNum(room) ? '—' : say.tag || ORB_LABEL[st]; $('gauge-l').className = say.kind === 'fell' && !noStop ? 'warn' : st;
+        const peak = stop && isNum(stop.peak_usd) ? stop.peak_usd : ft.peak_equity;   // na Órbita o stop está na ponta do anel e o que falta, na linha de risco ao lado
+        $('gauge-legend').innerHTML = [!ORBITA && ['var(--good)', 'Faltam para o stop', fmt.money(stop && isNum(stop.room_usd) ? Math.max(0, stop.room_usd) : null)], ['var(--accent)', 'Maior saldo', fmt.money(peak)], !ORBITA && ['var(--bad)', 'Stop', noStop ? 'Sem efeito' : fmt.money(stop && stop.floor_usd)]].filter(Boolean)
             .map(([c, l, v]) => `<li><i style="--c:${c}"></i>${l}<b>${esc(v)}</b></li>`).join('');
     }
     // Órbita: o anel do herói vai de -135° (pico) a +135° (stop de portfólio); o satélite marca o saldo de agora no caminho
@@ -2430,13 +2442,13 @@
     const orbPt = (a) => [ORB_C + ORB_R * Math.sin(a * Math.PI / 180), ORB_C - ORB_R * Math.cos(a * Math.PI / 180)];
     const orbFrac = (peak, stop, eq) => [peak, stop, eq].every(isNum) && peak > stop ? Math.max(0, Math.min(1, (peak - eq) / (peak - stop))) : 0;
     const orbLevel = (f) => f >= 0.8 ? 'bad' : f >= 0.5 ? 'warn' : '';   // mesmos limiares da régua de risco da Mesa (queda ÷ limite)
-    const ORB_LABEL = { '': 'Dentro do esperado', warn: 'Atenção', bad: 'Perto do limite' };
+    const ORB_LABEL = { '': 'Dentro do esperado', warn: 'Atenção', bad: 'Perto do stop' };
     function orbitGauge(stop) {
         const noStop = !!stop && !stop.effective, eq = ((state.live && state.live.summary) || {}).last_balance;   // sem stop efetivo: anel inteiro vermelho e sem satélite, não há caminho até um stop
         const f = noStop ? 1 : stop ? orbFrac(stop.peak_usd, stop.floor_usd, eq) : 0, a = -135 + 270 * f, [x0, y0] = orbPt(a), [xp, yp] = orbPt(-135);
         $('gauge-arc').setAttribute('d', f > 0 ? `M${xp.toFixed(1)} ${yp.toFixed(1)}A${ORB_R} ${ORB_R} 0 ${a + 135 > 180 ? 1 : 0} 1 ${x0.toFixed(1)} ${y0.toFixed(1)}` : '');
         ['orb-sat', 'orb-sat-h'].forEach(id => { $(id).setAttribute('cx', x0.toFixed(1)); $(id).setAttribute('cy', y0.toFixed(1)); $(id).style.display = noStop || !stop ? 'none' : ''; });   // sem dado do stop: sem satélite, para não afirmar que está no pico
-        $('orb-stop').textContent = noStop ? 'Sem stop' : `Stop ${fmt.money(stop && stop.floor_usd)}`;
+        $('orb-stop').textContent = noStop ? 'Stop sem efeito' : `Stop ${fmt.money(stop && stop.floor_usd)}`;
         return orbLevel(f);
     }
     const dayKey = (iso) => { const d = fmt._tz(iso); return d ? d.toISOString().slice(0, 10) : null; };
@@ -2721,7 +2733,7 @@
         const sh = d.sheet;
         if (sh && (sh.today_row || sh.target_row)) {
             const faixa = (r) => `faixa ${esc(r.label)} USDT${r.max_bank ? ` (${fmt.flat(r.min_bank)}–${fmt.flat(r.max_bank)})` : ` (≥ ${fmt.flat(r.min_bank)})`}`;
-            const resumo = (r) => `${faixa(r)} · 1ª ordem $${fmt.flat(r.first_order)} / $${fmt.flat(r.first_order_short)} · ${r.leverage}× · Stop $${fmt.flat(r.stop)}${r.stop_pct ? ` (${r.stop_pct}% do pico)` : ''} · ${pl(r.coins, 'moeda', 'moedas')}`;
+            const resumo = (r) => `${faixa(r)} · 1ª ordem $${fmt.flat(r.first_order)} / $${fmt.flat(r.first_order_short)} · ${r.leverage}× · Stop: queda de $${fmt.flat(r.stop)}${r.stop_pct ? ` (${r.stop_pct}%)` : ''} · ${pl(r.coins, 'moeda', 'moedas')}`;
             const hoje = `Hoje (${esc(fmt._usd(d.capital))}): ` + (sh.today_row ? resumo(sh.today_row) : 'abaixo da 1ª faixa da estratégia (90 USDT)');
             const meta = !isNum(req.capital) ? 'Meta: sem capital necessário (retorno não positivo)'
                 : sh.above_last ? `Meta (${esc(fmt._usd(req.capital))}): acima da última faixa da estratégia (${fmt.flat(sh.last_bank)} USDT); fora do plano da estratégia`
@@ -2730,7 +2742,7 @@
             const ti = sh.today_row && sh.today_row.index, gi = sh.target_row && sh.target_row.index;
             const rows = sh.rows_between.map(r => `<tr class="${r.index === ti || r.index === gi ? 'cur' : ''}"><td class="sans">${esc(r.label)}${r.index === ti ? '<small>hoje</small>' : ''}${r.index === gi ? '<small>meta</small>' : ''}</td><td class="r">$${fmt.flat(r.first_order)} / $${fmt.flat(r.first_order_short)}</td><td class="r">${r.leverage}×</td><td class="r">$${fmt.flat(r.stop)}</td><td class="r">${r.coins}</td></tr>`).join('');
             steps.splice(3, 0, `<article class="kpi sim-lead sim-sheet" id="sim-sheet"><div class="kpi-h"><span class="kpi-l">Faixa da estratégia para a meta</span><small class="kpi-s">${hoje}</small><small class="kpi-s">${meta}</small></div>`
-                + (rows ? `<div class="table-scroll"><table class="table"><thead><tr><th scope="col">Banca (USDT)</th><th scope="col" class="r">1ª ordem L / S</th><th scope="col" class="r">Alavancagem</th><th scope="col" class="r">Stop</th><th scope="col" class="r">Moedas</th></tr></thead><tbody>${rows}</tbody></table></div>` : '') + '</article>');
+                + (rows ? `<div class="table-scroll"><table class="table"><thead><tr><th scope="col">Banca (USDT)</th><th scope="col" class="r">1ª ordem L / S</th><th scope="col" class="r">Alavancagem</th><th scope="col" class="r">Queda até o stop</th><th scope="col" class="r">Moedas</th></tr></thead><tbody>${rows}</tbody></table></div>` : '') + '</article>');
         }
         // Rumo ao capital necessário: progresso capital atual / necessário; dias = o mesmo cálculo do passo 4, refeito a cada carga
         if (isNum(req.capital)) {
@@ -2745,7 +2757,7 @@
         $('sim-recs').innerHTML = d.recommendations.map(r => `<li>${esc(r)}</li>`).join('');
         $('sim-fx-sens').textContent = d.fx_sensitivity.length ? 'câmbio: ' + d.fx_sensitivity.map(f => `R$ ${fmt.num(f.fx)} → ${fmt._usd(f.daily_usd)}/dia`).join(' · ') : '';
         $('sim-assumptions').innerHTML = d.assumptions.map(a => `<li>${esc(a)}</li>`).join('');
-        const rk = d.risks; $('sim-chart-sub').textContent = `projeção de ${span(obs.curve.length - 1)} reinvestindo tudo${rk.stop_pct_of_capital >= 100 ? ` · Sem stop efetivo: o limite de $${fmt.flat(rk.stop_usd)} é maior que o capital` : isNum(rk.stop_pct_of_capital) ? ` · Stop $${fmt.flat(rk.stop_usd)} = ${fmt.pct(rk.stop_pct_of_capital, 0, false)} do capital` : ''}${rk.small_sample ? ` · Amostra curta (${rk.sample_days}d)` : ''}`;
+        const rk = d.risks; $('sim-chart-sub').textContent = `projeção de ${span(obs.curve.length - 1)} reinvestindo tudo${rk.stop_pct_of_capital >= 100 ? ` · Stop sem efeito: só dispararia com uma perda de $${fmt.flat(rk.stop_usd)}, maior que o capital` : isNum(rk.stop_pct_of_capital) ? ` · Stop: perda de $${fmt.flat(rk.stop_usd)} (${fmt.pct(rk.stop_pct_of_capital, 0, false)} do capital)` : ''}${rk.small_sample ? ` · Amostra curta (${rk.sample_days}d)` : ''}`;
         const el = $('sim-chart'); if (!el || typeof Chart === 'undefined') return;
         // cenários = séries, não estados: cores da paleta de séries (as do anel), nunca verde/amarelo/vermelho de status;
         // o capital necessário é uma referência neutra, tracejada. A legenda abaixo do gráfico usa as mesmas cores.
@@ -3553,7 +3565,7 @@
         if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
         e.preventDefault(); setFolded(!isFolded());
     });
-    if (APP) APP.start({ state, fmt, esc, isNum, cls, sum, coinBase, mgOf, accountHasBot, observer, acctSel, stopOf, stopRoom, orbFrac, netOf, noStopWhy, legFlag, legOut, legPnlAt, liqCell,
+    if (APP) APP.start({ state, fmt, esc, isNum, cls, sum, coinBase, mgOf, accountHasBot, observer, acctSel, stopOf, stopRoom, orbFrac, netOf, stopSay, legFlag, legOut, legPnlAt, liqCell,
         drainButton, onDrain, closeCell, onClose, legOrder: () => steadyIds.legs || [],
         apiPost, formModal, twofaCodes, twofa: TWOFA, buyConfirm, creditPct, creditNote, pixNote, brlIn, fmtBrl, fxRate, inBrl, reqRefresh, MIN_TOPUP_BRL, MAX_TOPUP_BRL, QUICK_BRL });
     window.addEventListener('hashchange', () => showPage(location.hash.slice(1)));
