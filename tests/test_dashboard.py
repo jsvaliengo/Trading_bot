@@ -3286,11 +3286,47 @@ def test_new_account_profile_follows_equity_until_user_picks(monkeypatch):
     assert _post(maria, f"/api/accounts/{aid}/test", {}).get_json()["account"]["strategy_profile"] == "conservative"
     monkeypatch.setattr(acc_mod, "probe", lambda *a, **k: {"ok": False, "error": "apikey inválida"})
     aid2 = _post(maria, "/api/accounts", {"label": "sem banca", **_FAKE_NEW}).get_json()["account"]
-    assert aid2["strategy_profile"] == "aggressive" and aid2["strategy_profile_auto"] is True   # probe falhou: não decide
+    # regra nova (dono, 27/12/26): conta criada sem saldo conhecido nasce no Moderado (antes ficava no Agressivo, cujo stop de
+    # $300 não dispara se ela receber pouco depois); segue automática e a checagem com saldo decide pela banca
+    assert aid2["strategy_profile"] == "moderate" and aid2["strategy_profile_auto"] is True
+    monkeypatch.setattr(acc_mod, "probe", lambda *a, **k: {"ok": True, "equity": 0.0, "available": 0.0, "positions": 0})
+    empty = _post(maria, "/api/accounts", {"label": "zerada", **_FAKE_NEW}).get_json()["account"]
+    assert empty["strategy_profile"] == "moderate" and empty["strategy_profile_auto"] is True
+    monkeypatch.setattr(acc_mod, "probe", lambda *a, **k: {"ok": True, "equity": 2000.0, "available": 1.0, "positions": 0})
+    assert _post(maria, f"/api/accounts/{empty['id']}/test", {}).get_json()["account"]["strategy_profile"] == "aggressive"
     html = maria.get("/").data.decode()
     assert 'data-profile-auto="0"' in html and 'id="profile-auto"' in html
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "Perfil definido automaticamente pela banca" in js and "Perfil escolhido por você." in js and "O perfil inicial sai da banca" in js
+
+
+def test_new_account_default_does_not_touch_existing_accounts(monkeypatch, tmp_path):
+    """Banco já populado: reabrir (deploy/reinício), criar conta nova e testar conexão sem saldo não mudam perfil nem modo
+    das contas de antes; a conta 1 semeada pelo .env segue no agressivo."""
+    from trading_bot.web import accounts as acc_mod
+    from trading_bot.web.platform import PlatformStore
+    app, _ = _app_with_secret(monkeypatch)
+    store = app.config["PLATFORM"]
+    uid = store.create_user("maria", "senha-forte")
+    auto = store.create_account(uid, "bitget", "automática", **_FAKE_KEYS)       # nasceu na regra antiga: aggressive, auto=1
+    for i, key in enumerate(("aggressive", "moderate", "conservative")):
+        store.set_account_profile(store.create_account(uid, "bitget", f"manual {i}", **_FAKE_KEYS), key)
+
+    def snap(s):
+        return {a["id"]: (a["strategy_profile"], a["strategy_profile_auto"]) for a in s.all_accounts()}
+    before = snap(store)
+    assert before[1][0] == "aggressive" and before[auto] == ("aggressive", True)
+    path = store._conn.execute("PRAGMA database_list").fetchone()["file"]
+    assert snap(PlatformStore(path, secret="s")) == before                 # reabrir roda as migrações de novo
+    admin = app.test_client()
+    _login(admin)
+    for result in ({"ok": False, "error": "fora do ar"}, {"ok": True, "equity": 0.0, "available": 0.0, "positions": 0}):
+        monkeypatch.setattr(acc_mod, "probe", lambda *a, _r=result, **k: _r)
+        for aid in [i for i in before if i != 1]:
+            assert _post(admin, f"/api/accounts/{aid}/test", {}).status_code == 200
+        new = _post(admin, "/api/accounts", {"label": "nova", "user_id": uid, **_FAKE_NEW}).get_json()["account"]
+        assert new["strategy_profile"] == "moderate"
+        assert {i: v for i, v in snap(store).items() if i in before} == before
 
 
 def test_profile_route_owner_ok_observer_403_invalid_400(monkeypatch, tmp_path):
