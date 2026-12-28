@@ -35,7 +35,7 @@ assert.ok(/<img id="app-kepi" alt="" width="56" height="56" hidden>/.test(tpl), 
 
 // 3) Posições e folha: mesma tela para martingale (conta do processo) e ladder (worker); observador sem botão nenhum
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), isNum = (v) => v !== null && v !== undefined && !isNaN(v);
-const legs = [{ symbol: 'SOLUSDT', side: 'LONG', level: 3, max_levels: 9, quantity: 2, avg_price: 100, breakeven_price: 101, tp_price: 102, mark_price: 98, next_add_price: 97, next_add_pnl_usd: -8, stop_price: 80, unrealized_pnl_usd: -5, notional: 196 },
+const legs = [{ symbol: 'SOLUSDT', side: 'LONG', level: 3, max_levels: 9, quantity: 2, avg_price: 100, breakeven_price: 101, tp_price: 102, mark_price: 98, next_add_price: 97, next_add_pnl_usd: -8, tp_pct: 4.08, tp_pnl_usd: 1.8, stop_price: 80, unrealized_pnl_usd: -5, notional: 196 },
     { symbol: 'SOLUSDT', side: 'SHORT', level: 9, max_levels: 9, quantity: 1, avg_price: 95, breakeven_price: 94, tp_price: 93, mark_price: 98, next_add_price: null, unrealized_pnl_usd: -4 },
     { symbol: '<X>USDT', side: 'LONG', level: 0, max_levels: 9, quantity: 0, next_add_price: 1 }];
 const drainSrc = main.match(/function drainButton\(m, sym\) \{[\s\S]*?\n {4}\}/)[0], pnlSrc = main.match(/const legPnlAt = ([^\n]*?);   \/\//)[1];
@@ -60,6 +60,8 @@ const own = screen('martingale');
 assert.deepStrictEqual(screen('ladder'), own, 'conta de worker e conta principal: mesma tela');
 assert.ok(/Degrau <b>3<\/b> de 9/.test(own.pos) && /aguardando entrada/.test(own.pos) && !own.pos.includes('<X>'), 'degrau, lado sem posição e texto escapado');
 assert.ok(/Short no degrau 9 de 9/.test(own.home) && !own.home.includes('&#60;X'), 'Início resume só o que está aberto, pelo degrau mais fundo');
+// resultado no alvo: o mesmo tp_pnl_usd do computador; sem ele (Short) a coluna fica só com o preço
+assert.deepStrictEqual([...own.pos.matchAll(/<em>Alvo<\/em>(.*?)<\/span>/g)].map(m => m[1]), ['<b>price:102</b><small>falta pct:4.08</small><small class=" pos">money:1.8</small>', '<b>price:93</b>']);
 assert.ok(own.long.includes('data-drain="SOLUSDT" data-on="1"') && own.long.includes('data-close="ask"'), 'dono: Drenar e Fechar');
 assert.ok(own.long.includes('money:-42'), 'perda no stop sai do empate (legPnlAt), como na régua do computador');
 assert.ok(/Degrau 4/.test(own.long) && !/robô reforça/.test(own.short) && /<b>Teto<\/b>/.test(own.pos), 'último degrau não promete outro');
