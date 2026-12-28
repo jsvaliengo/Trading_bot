@@ -1,9 +1,9 @@
 """
-Autenticação do dashboard: sessão Flask (login próprio) + Basic Auth só em /api/*.
+Autenticação do dashboard: sessão do login próprio, em todas as rotas.
 
 O dashboard escuta por default só em 127.0.0.1 e o acesso real acontece via
-túnel SSH ou proxy TLS. A tela de login substitui o popup de Basic Auth do
-navegador; Basic Auth continua aceito em /api/* para scripts/curl.
+túnel SSH ou proxy TLS. O cookie assinado leva o id de uma linha da tabela
+`sessions`: sem a linha (saiu, trocou a senha, usuário desativado) ele não vale.
 
 A senha é comparada com hmac.compare_digest pra evitar timing attacks.
 """
@@ -15,13 +15,15 @@ import secrets
 import time
 from collections import defaultdict, deque
 from functools import wraps
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 from urllib.parse import quote
 
 import pyotp
 from flask import Response, abort, current_app, jsonify, redirect, request, session
+from flask.sessions import SecureCookieSessionInterface
 
 SESSION_KEY = "auth"
+SID_KEY = "sid"   # id da linha em `sessions` (platform.db)
 PENDING_KEY = "2fa_pending"   # senha conferida, falta o código: ainda NÃO é sessão
 LOGIN_MAX_FAILURES = 5
 LOGIN_WINDOW_SECONDS = 15 * 60
@@ -59,21 +61,30 @@ def authenticate(username: str, password: str) -> Optional[dict]:
     return None
 
 
+def session_alive() -> bool:
+    """O cookie (login completo ou à espera do código) ainda tem registro no servidor."""
+    return current_app.config["PLATFORM"].session_alive(session.get(SID_KEY))
+
+
 def has_session() -> bool:
-    return bool(session.get(SESSION_KEY))
+    return bool(session.get(SESSION_KEY)) and session_alive()
+
+
+class SessionCookies(SecureCookieSessionInterface):
+    """Cookie do Flask, sem renovar sessão encerrada: a resposta atrasada de um pedido antigo regravaria o cookie morto
+    por cima do novo (troca de senha)."""
+
+    def should_set_cookie(self, app, session) -> bool:
+        return super().should_set_cookie(app, session) and (session.modified or app.config["PLATFORM"].session_alive(session.get(SID_KEY)))
 
 
 ANON = {"id": 0, "username": "", "display_name": "", "role": "", "active": False}
 
 
 def current_user() -> dict:
-    """{id, username, display_name, role, active} da sessão ou do Basic Auth já validado. Relê a linha da
+    """{id, username, display_name, role, active} da sessão. Relê a linha da
     tabela a cada request: papel trocado ou usuário desativado valem na hora, sem esperar o logout."""
-    if session.get(SESSION_KEY):
-        user = current_app.config["PLATFORM"].user(int(session.get("user_id") or 1))
-    else:
-        auth = request.authorization
-        user = authenticate(auth.username, auth.password) if auth and auth.username and auth.password else None
+    user = current_app.config["PLATFORM"].user(int(session.get("user_id") or 1)) if has_session() else None
     if user is None:
         return dict(ANON)
     return {**user, "role": user.get("role") or "user", "active": bool(user.get("active", True))}
@@ -83,9 +94,28 @@ def is_admin() -> bool:
     return current_user().get("role") == "admin"
 
 
+def reset_session(user_id: int) -> None:
+    """Encerra a sessão deste navegador e abre outra, vazia, com registro novo no servidor."""
+    end_session()
+    session[SID_KEY] = current_app.config["PLATFORM"].open_session(user_id)
+
+
+def end_session() -> None:
+    current_app.config["PLATFORM"].close_session(session.get(SID_KEY))
+    session.clear()
+
+
+def set_password(user_id: int, password: str) -> None:
+    """Troca a senha, o que encerra as sessões do usuário; se é a do próprio logado, este navegador segue com um registro novo."""
+    store, own = current_app.config["PLATFORM"], int(current_user()["id"]) == user_id
+    store.set_password(user_id, password)
+    if own:
+        session[SID_KEY] = store.open_session(user_id)
+
+
 def start_session(found: dict, remember: bool) -> None:
     """Sessão nova (limpa o que havia, inclusive o estado pendente do 2FA) para o usuário autenticado."""
-    session.clear()
+    reset_session(int(found["id"]))
     session[SESSION_KEY] = True
     session["user_id"] = int(found["id"])
     session["username"] = found["username"]
@@ -112,28 +142,18 @@ def _admin_without_2fa() -> bool:
     return user["role"] == "admin" and not user.get("totp_enabled")
 
 
-def _basic_ok() -> bool:
-    auth = request.authorization
-    return bool(auth and auth.username and auth.password and authenticate(auth.username, auth.password))
-
-
 def _unauthorized_api() -> Response:
     response = jsonify({"ok": False, "error": "Autenticação requerida."})
     response.status_code = 401
-    response.headers["WWW-Authenticate"] = 'Basic realm="Trading Bot Dashboard"'
     return response
 
 
 def login_required(view: Callable) -> Callable:
-    """Sessão válida em qualquer rota; Basic Auth só vale em /api/* (scripts/curl)."""
+    """Sessão válida; sem ela, 401 em /api/* e tela de login nas páginas."""
 
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if has_session():
-            if not current_user()["active"]:   # desativado pelo admin com sessão aberta
-                session.clear()
-                return _unauthorized_api() if request.path.startswith("/api/") else redirect("/login")
-        elif not (request.path.startswith("/api/") and _basic_ok()):
+        if not has_session():
             if request.path.startswith("/api/"):
                 return _unauthorized_api()
             return redirect("/login?next=" + quote(request.full_path.rstrip("?"), safe="/"))
@@ -166,11 +186,27 @@ def require_2fa_code(view: Callable) -> Callable:
     @wraps(view)
     def wrapped(*args, **kwargs):
         user = current_user()
-        if user.get("totp_enabled") and not twofa_ok(int(user["id"]), request.headers.get("X-2FA-Code", "")):
-            return jsonify({"ok": False, "error": "Código do autenticador inválido.", "need_2fa": True}), 403
+        if user.get("totp_enabled"):
+            code = request.headers.get("X-2FA-Code", "")
+            limiter, keys = current_app.config["TWOFA_LIMITER"], (client_ip(), f"2fa:user:{user['id']}")
+            if code and limiter.blocked(*keys):
+                return jsonify({"ok": False, "error": "Muitas tentativas. Aguarde 5 minutos.", "need_2fa": True}), 429
+            if not code or not limiter.attempt(keys, lambda: twofa_ok(int(user["id"]), code)):
+                return jsonify({"ok": False, "error": "Código do autenticador inválido.", "need_2fa": True}), 403
         return view(*args, **kwargs)
 
     return wrapped
+
+
+def current_password_error(user: dict, password: str) -> Optional[tuple[str, int]]:
+    """Senha atual pedida de novo a quem já está logado: None se confere, senão (mensagem, status). O contador por usuário
+    é separado do login: errar no login de fora não impede o dono de trocar a senha."""
+    limiter, keys = current_app.config["LOGIN_LIMITER"], (client_ip(), f"confirm:user:{user['id']}")
+    if limiter.blocked(*keys):
+        return "Muitas tentativas. Aguarde 15 minutos.", 429
+    if not limiter.attempt(keys, lambda: current_app.config["PLATFORM"].verify_password(int(user["id"]), password)):
+        return "senha atual não confere", 403
+    return None
 
 
 def safe_next(raw: str | None) -> str:
@@ -216,12 +252,18 @@ class LoginRateLimiter:
             q.popleft()
         return q
 
-    def blocked(self, ip: str) -> bool:
-        return len(self._prune(ip, time.monotonic())) >= LOGIN_MAX_FAILURES
-
-    def record_failure(self, ip: str) -> None:
+    def blocked(self, *keys: str) -> bool:
         now = time.monotonic()
-        self._prune(ip, now).append(now)
+        return any(len(self._prune(k, now)) >= LOGIN_MAX_FAILURES for k in keys)
 
-    def reset(self, ip: str) -> None:
-        self._failures.pop(ip, None)
+    def attempt(self, keys: tuple[str, ...], check: Callable[[], Any]) -> Any:
+        """Resultado de `check()`. A falha é contada ANTES da conferência (pedidos em paralelo também contam) e o
+        acerto zera as chaves."""
+        now = time.monotonic()
+        for k in keys:
+            self._prune(k, now).append(now)
+        result = check()
+        if result:
+            for k in keys:
+                self._failures.pop(k, None)
+        return result

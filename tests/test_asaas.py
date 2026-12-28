@@ -8,7 +8,7 @@ from trading_bot.core import control_file as cf
 from trading_bot.core.config import config as cfg
 from trading_bot.web import asaas, credits, fx
 from tests.test_credits import RATE, _setup
-from tests.test_dashboard import _dashboard_config, _login, _post  # noqa: F401  (autouse: platform.db no tmp)
+from tests.test_dashboard import _accept_terms, _dashboard_config, _login, _post  # noqa: F401  (autouse: platform.db no tmp)
 
 TOKEN = "t" * 32
 CPF = "529.982.247-25"   # CPF de exemplo com dígitos verificadores válidos (não é de pessoa real)
@@ -235,6 +235,7 @@ def test_cpf_route_and_account_create(monkeypatch, tmp_path):
     assert _post(admin, "/api/accounts", {"label": "ruim", "cpf": "000", **keys}).status_code == 400
     r = _post(admin, "/api/accounts", {"label": "sem", **keys})   # CPF obrigatório
     assert r.status_code == 400 and "CPF obrigatório" in r.get_json()["error"]
+    _accept_terms(client)
     assert _post(client, "/api/accounts", {"label": "maria", "cpf": CPF, **keys}).status_code == 201   # cliente informa o próprio CPF
 
 

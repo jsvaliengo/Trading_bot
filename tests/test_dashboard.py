@@ -4,7 +4,7 @@ Testes do dashboard Flask (Phase 3).
 Cobre:
 - create_app recusa subir sem credenciais
 - /api/healthz é público
-- Rotas autenticadas exigem Basic Auth válido
+- Rotas autenticadas exigem sessão do login
 - /api/snapshot retorna estrutura esperada
 - /api/control/pause e /resume mutam bot.paused
 - /api/control/close_all chama _close_all_positions_daily_target com reason
@@ -12,7 +12,6 @@ Cobre:
 """
 from __future__ import annotations
 
-import base64
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -80,11 +79,6 @@ def _make_bot(*, username: str = "admin", password: str = "secret", **overrides)
     return bot
 
 
-def _basic_auth(user: str, pw: str) -> dict:
-    token = base64.b64encode(f"{user}:{pw}".encode()).decode()
-    return {"Authorization": f"Basic {token}"}
-
-
 def _csrf(client) -> str:
     with client.session_transaction() as s:
         return s.get("csrf", "")
@@ -95,6 +89,13 @@ def _login(client, user="admin", pw="secret", next_="/", **extra):
     client.get("/login")
     data = {"username": user, "password": pw, "csrf": _csrf(client), "next": next_, "remember": "1"}
     return client.post("/login", data=data, **extra)
+
+
+def _logged(app):
+    """Cliente já logado como admin."""
+    client = app.test_client()
+    assert _login(client).status_code == 302
+    return client
 
 
 # ---------- create_app ----------
@@ -175,9 +176,6 @@ def test_login_uses_users_table_and_env_only_as_fallback():
     with store._lock, store._conn:
         from werkzeug.security import generate_password_hash
         store._conn.execute("UPDATE users SET password_hash = ? WHERE id = 1", (generate_password_hash("nova"),))
-    assert client.get("/", headers=_basic_auth("admin", "secret")).status_code == 302   # fora de /api/* nunca
-    assert client.get("/api/summary", headers=_basic_auth("admin", "secret")).status_code == 401
-    assert client.get("/api/summary", headers=_basic_auth("admin", "nova")).status_code == 200
     r = _login(client, pw="secret")
     assert r.status_code == 200 and "inválidos" in r.data.decode()
     assert _login(client, pw="nova").status_code == 302
@@ -230,6 +228,11 @@ def _post(client, path, body):
     if not _csrf(client):
         client.get("/")
     return client.post(path, json=body, headers={"X-CSRF-Token": _csrf(client)})
+
+
+def _accept_terms(client):
+    """Cliente aceita os termos vigentes: exigido antes de conectar a própria conta (test_terms.py)."""
+    assert _post(client, "/api/me/terms", {"version": client.get("/api/me").get_json()["terms"]["version"]}).status_code == 200
 
 
 def test_platform_migration_adds_role_and_active_and_user_1_is_admin(tmp_path):
@@ -316,7 +319,6 @@ def test_deactivated_user_loses_open_session_and_cannot_login():
     assert maria.get("/").status_code == 302
     r = _login(maria, user="maria", pw="senha-forte")
     assert r.status_code == 200 and b"inv" in r.data           # não loga mais
-    assert maria.get("/api/me", headers=_basic_auth("maria", "senha-forte")).status_code == 401
 
 
 def test_login_rate_limit_per_username_too():
@@ -612,22 +614,13 @@ def test_snapshot_requires_auth():
     client = app.test_client()
     r = client.get("/api/snapshot")
     assert r.status_code == 401
-    assert "WWW-Authenticate" in r.headers
-
-
-def test_snapshot_rejects_wrong_password():
-    from trading_bot.web.app import create_app
-    app, _ = create_app(_make_bot())
-    client = app.test_client()
-    r = client.get("/api/snapshot", headers=_basic_auth("admin", "wrong"))
-    assert r.status_code == 401
 
 
 def test_snapshot_accepts_valid_auth():
     from trading_bot.web.app import create_app
     app, _ = create_app(_make_bot())
-    client = app.test_client()
-    r = client.get("/api/snapshot", headers=_basic_auth("admin", "secret"))
+    client = _logged(app)
+    r = client.get("/api/snapshot")
     assert r.status_code == 200
     payload = r.get_json()
     assert "summary" in payload
@@ -644,8 +637,6 @@ def test_index_requires_auth_returns_html():
     client = app.test_client()
     r = client.get("/")
     assert r.status_code == 302 and r.headers["Location"] == "/login?next=/"
-    # Basic Auth não vale fora de /api/*: a página continua mandando pro login.
-    assert client.get("/", headers=_basic_auth("admin", "secret")).status_code == 302
     assert _login(client).status_code == 302
     r = client.get("/")
     assert r.status_code == 200
@@ -1041,14 +1032,13 @@ def test_login_requires_csrf_token():
     assert client.get("/").status_code == 302
 
 
-def test_api_without_auth_is_401_json_and_basic_still_works():
+def test_api_without_auth_is_401_json():
     from trading_bot.web.app import create_app
     app, _ = create_app(_make_bot())
     client = app.test_client()
     r = client.get("/api/live")
     assert r.status_code == 401 and r.get_json()["ok"] is False
     assert client.post("/api/control/pause").status_code == 401
-    assert client.get("/api/live", headers=_basic_auth("admin", "secret")).status_code == 200
 
 
 def test_login_cookie_is_session_only_unless_remember():
@@ -1131,8 +1121,8 @@ def test_pause_sets_paused_true():
     from trading_bot.web.app import create_app
     bot = _make_bot(paused=False)
     app, _ = create_app(bot)
-    client = app.test_client()
-    r = client.post("/api/control/pause", headers=_basic_auth("admin", "secret"))
+    client = _logged(app)
+    r = client.post("/api/control/pause")
     assert r.status_code == 200
     assert r.get_json() == {"ok": True, "paused": True}
     assert bot.paused is True
@@ -1142,9 +1132,9 @@ def test_resume_sets_paused_false(caplog):
     from trading_bot.web.app import create_app
     bot = _make_bot(paused=True)
     app, _ = create_app(bot)
-    client = app.test_client()
+    client = _logged(app)
     with caplog.at_level("WARNING"):
-        r = client.post("/api/control/resume", headers=_basic_auth("admin", "secret"))
+        r = client.post("/api/control/resume")
     assert r.status_code == 200
     assert bot.paused is False
     # filtra pela mensagem: threads de fundo (ex.: restart do user stream) podem logar WARNING antes
@@ -1155,10 +1145,9 @@ def test_close_all_invokes_bot_method_with_reason():
     from trading_bot.web.app import create_app
     bot = _make_bot()
     app, _ = create_app(bot)
-    client = app.test_client()
+    client = _logged(app)
     r = client.post(
         "/api/control/close_all",
-        headers={**_basic_auth("admin", "secret"), "Content-Type": "application/json"},
         json={"reason": "test reason"},
     )
     assert r.status_code == 200
@@ -1168,7 +1157,6 @@ def test_close_all_invokes_bot_method_with_reason():
 def _close_position(client, symbol, body):
     return client.post(
         f"/api/positions/{symbol}/close",
-        headers={**_basic_auth("admin", "secret"), "Content-Type": "application/json"},
         json=body,
     )
 
@@ -1254,7 +1242,7 @@ def test_close_position_requires_matching_confirm():
     from trading_bot.web.app import create_app
     bot = _make_bot()
     app, _ = create_app(bot)
-    client = app.test_client()
+    client = _logged(app)
     for body in ({}, {"confirm": "ETHUSDT"}):
         r = _close_position(client, "BTCUSDT", body)
         assert r.status_code == 400 and r.get_json()["ok"] is False
@@ -1266,7 +1254,7 @@ def test_close_position_rejects_symbol_not_open():
     bot = _make_bot()
     bot.close_position_manual = MagicMock(side_effect=LookupError("BTCUSDT não tem posição aberta"))
     app, _ = create_app(bot)
-    r = _close_position(app.test_client(), "BTCUSDT", {"confirm": "BTCUSDT"})
+    r = _close_position(_logged(app), "BTCUSDT", {"confirm": "BTCUSDT"})
     assert r.status_code == 404 and "BTCUSDT" in r.get_json()["error"]
 
 
@@ -1274,7 +1262,7 @@ def test_close_position_calls_bot_with_symbol_and_manual_reason():
     from trading_bot.web.app import create_app
     bot = _make_bot()
     app, _ = create_app(bot)
-    r = _close_position(app.test_client(), "BTCUSDT", {"confirm": "BTCUSDT"})
+    r = _close_position(_logged(app), "BTCUSDT", {"confirm": "BTCUSDT"})
     assert r.status_code == 200 and r.get_json() == {"ok": True, "symbol": "BTCUSDT"}
     bot.close_position_manual.assert_called_once_with("BTCUSDT", "Manual (dashboard)", side=None)
 
@@ -1284,10 +1272,10 @@ def test_close_position_passes_side_and_rejects_bad_side():
     from trading_bot.web.app import create_app
     bot = _make_bot()
     app, _ = create_app(bot)
-    r = _close_position(app.test_client(), "ADAUSDT", {"confirm": "ADAUSDT", "side": "SHORT"})
+    r = _close_position(_logged(app), "ADAUSDT", {"confirm": "ADAUSDT", "side": "SHORT"})
     assert r.status_code == 200
     bot.close_position_manual.assert_called_once_with("ADAUSDT", "Manual (dashboard)", side="SHORT")
-    r = _close_position(app.test_client(), "ADAUSDT", {"confirm": "ADAUSDT", "side": "both"})
+    r = _close_position(_logged(app), "ADAUSDT", {"confirm": "ADAUSDT", "side": "both"})
     assert r.status_code == 400 and bot.close_position_manual.call_count == 1
 
 
@@ -1296,7 +1284,7 @@ def test_close_position_reports_unconfirmed_close():
     bot = _make_bot()
     bot.close_position_manual = MagicMock(return_value=False)
     app, _ = create_app(bot)
-    r = _close_position(app.test_client(), "BTCUSDT", {"confirm": "BTCUSDT"})
+    r = _close_position(_logged(app), "BTCUSDT", {"confirm": "BTCUSDT"})
     assert r.status_code == 502 and r.get_json()["ok"] is False
 
 
@@ -1305,10 +1293,9 @@ def test_close_all_returns_500_when_bot_method_fails():
     bot = _make_bot()
     bot._close_all_positions_daily_target = MagicMock(side_effect=RuntimeError("boom"))
     app, _ = create_app(bot)
-    client = app.test_client()
+    client = _logged(app)
     r = client.post(
         "/api/control/close_all",
-        headers={**_basic_auth("admin", "secret"), "Content-Type": "application/json"},
         json={},
     )
     assert r.status_code == 500
@@ -2003,9 +1990,9 @@ def test_pnl_report_route_requires_auth_and_ignores_bad_dates(_brt):
     bot = _make_bot()
     bot.trade_store = _pnl_bot().trade_store
     app, _ = create_app(bot)
-    client = app.test_client()
-    assert client.get("/api/pnl_report").status_code == 401
-    r = client.get("/api/pnl_report?from=lixo&to=2026-11-07", headers=_basic_auth("admin", "secret"))
+    client = _logged(app)
+    assert app.test_client().get("/api/pnl_report").status_code == 401
+    r = client.get("/api/pnl_report?from=lixo&to=2026-11-07")
     assert r.status_code == 200
     body = r.get_json()
     assert body["to"] == "2026-11-07" and body["from"] == "2026-10-09"  # default 30d
@@ -2144,7 +2131,7 @@ def test_api_live_exposes_sheet_scores_from_cache(monkeypatch):
     bot = _make_bot()
     bot.martingale = SimpleNamespace(ladder=lambda positions, eq: {"legs": [], "pairs": {"ADAUSDT": {}}})
     app, _ = create_app(bot)
-    sheet = app.test_client().get("/api/live", headers=_basic_auth("admin", "secret")).get_json()["martingale"]["sheet"]
+    sheet = _logged(app).get("/api/live").get_json()["martingale"]["sheet"]
     assert sheet["scores"] == {"ADAUSDT": score} and sheet["scores_updated_at"] == "2026-11-09T12:00:00+00:00"
     assert "ADA" in sheet["green"]
 
@@ -2211,7 +2198,7 @@ def test_api_live_exposes_sheet_ranking(monkeypatch):
     bot = _make_bot()
     bot.martingale = SimpleNamespace(ladder=lambda positions, eq: {"legs": [], "pairs": {"ADAUSDT": {}, "TRXUSDT": {}}})
     app, _ = create_app(bot)
-    ranking = app.test_client().get("/api/live", headers=_basic_auth("admin", "secret")).get_json()["martingale"]["sheet"]["ranking"]
+    ranking = _logged(app).get("/api/live").get_json()["martingale"]["sheet"]["ranking"]
     assert len(ranking) == 36 and [r["rank"] for r in ranking] == list(range(1, 37))   # 36 da planilha (sem tickers: fallback)
     assert [r["symbol"] for r in ranking[:3]] == ["BNBUSDT", "TRXUSDT", "ADAUSDT"]
     assert ranking[0] == {"symbol": "BNBUSDT", "rank": 1, "color": "green", "score": pytest.approx(2 / 5 + 15 / 25 + 5 / 10.5),
@@ -2253,9 +2240,9 @@ def test_live_and_pnl_report_expose_fx(_brt, monkeypatch):
     bot = _make_bot()
     bot.trade_store = _pnl_bot().trade_store
     app, _ = create_app(bot)
-    client = app.test_client()
+    client = _logged(app)
     for path in ("/api/live", "/api/pnl_report"):
-        body = client.get(path, headers=_basic_auth("admin", "secret")).get_json()
+        body = client.get(path).get_json()
         assert body["fx"]["usd_brl"] == 5.5 and body["fx"]["fetched_at"], path
 
 
@@ -2554,7 +2541,7 @@ def test_summary_block_uses_the_real_stop_and_the_risk_panel_levels(tmp_path):
     assert "const VIEW_KEY = 'tradingbot-view:' + (document.body.dataset.userId || '0');" in js
     assert "let viewPref = document.body.dataset.role === 'admin' ? 'full' : 'simple';" in js
     assert "if (name === 'overview') setView(target ? 'full' : viewPref, false);" in js
-    assert 'body[data-view="simple"] .page[data-page="overview"] > :not(#sum-card):not(#report-card):not(.ov-grid),' in css
+    assert 'body[data-view="simple"] .page[data-page="overview"] > :not(#sum-card):not(#report-card):not(#start-card):not(.ov-grid),' in css
     # Simples mantém os botões essenciais do Controle rápido (o mesmo card, sem duplicar): some o resto da grade, os parâmetros
     # e o modo defensivo (vira selo quando ativo); observador e conta sem robô seguem sem controles
     hide = css.split('.ov-grid > :not(.ov-strip)')[1].split("{ display:none !important; }")[0]
@@ -2647,15 +2634,15 @@ def test_klines_endpoint_serves_exchange_candles_for_chart():
     bot = _make_bot()
     bot.exchange = SimpleNamespace(get_klines_raw=MagicMock(return_value=raw))
     app, _ = create_app(bot)
-    client = app.test_client()
-    assert client.get("/api/klines?symbol=ADAUSDT").status_code == 401
-    r = client.get("/api/klines?symbol=adausdt&limit=5000", headers=_basic_auth("admin", "secret"))
+    client = _logged(app)
+    assert app.test_client().get("/api/klines?symbol=ADAUSDT").status_code == 401
+    r = client.get("/api/klines?symbol=adausdt&limit=5000")
     assert r.status_code == 200
     assert r.get_json() == {"symbol": "ADAUSDT", "interval": "1m",
                             "candles": [{"t": 1_700_000_000, "o": 0.5, "h": 0.52, "l": 0.49, "c": 0.51, "v": 1234.5}]}
     bot.exchange.get_klines_raw.assert_called_once_with("ADAUSDT", "1m", 1000)
-    assert client.get("/api/klines?symbol=ADA/USDT", headers=_basic_auth("admin", "secret")).status_code == 400
-    assert client.get("/api/klines?symbol=ADAUSDT&interval=2m", headers=_basic_auth("admin", "secret")).status_code == 400
+    assert client.get("/api/klines?symbol=ADA/USDT").status_code == 400
+    assert client.get("/api/klines?symbol=ADAUSDT&interval=2m").status_code == 400
     html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
     assert 'src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"' in html
     assert 'id="chart-box"' in html and "chart-frame" not in html
@@ -2934,6 +2921,7 @@ def test_account_environment_api_probe_and_handle_use_account_environment(monkey
     store.create_user("maria", "senha-forte")
     maria = app.test_client()
     _login(maria, user="maria", pw="senha-forte")
+    _accept_terms(maria)
     assert _post(maria, "/api/accounts", {"label": "x", "environment": "staging", **_FAKE_NEW}).status_code == 400
     r = _post(maria, "/api/accounts", {"label": "Bitget real", "environment": "prod", **_FAKE_NEW})
     aid = r.get_json()["account"]["id"]
@@ -3291,6 +3279,7 @@ def test_new_account_profile_follows_equity_until_user_picks(monkeypatch):
     uid = app.config["PLATFORM"].create_user("maria", "senha-forte")
     maria = app.test_client()
     _login(maria, user="maria", pw="senha-forte")
+    _accept_terms(maria)
     acc = _post(maria, "/api/accounts", {"label": "nova", "user_id": uid, **_FAKE_NEW}).get_json()["account"]
     aid = acc["id"]
     assert acc["strategy_profile"] == "moderate" and acc["strategy_profile_auto"] is True and acc["last_check_ok"] is True
@@ -3611,9 +3600,9 @@ def test_fees_route_requires_auth_and_lists_account_rates_per_active_pair(monkey
     bot.trade_store = _pnl_bot().trade_store
     bot.exchange = _fees_exchange()
     app, _ = create_app(bot)
-    client = app.test_client()
-    assert client.get("/api/fees").status_code == 401
-    body = client.get("/api/fees", headers=_basic_auth("admin", "secret")).get_json()
+    client = _logged(app)
+    assert app.test_client().get("/api/fees").status_code == 401
+    body = client.get("/api/fees").get_json()
     assert body["ok"] is True and body["warning"] is None and body["updated_at"]
     assert [(r["symbol"], r["maker_pct"], r["taker_pct"], r["fee_source"], r["funding_pct"], r["next_funding"]) for r in body["rows"]] == [
         ("ADAUSDT", pytest.approx(0.014), pytest.approx(0.042), "conta", 0.0125, "2026-11-27T16:00:00+00:00"),
@@ -3904,6 +3893,7 @@ def test_worker_marker_lifecycle_admin_route_and_worker_state(monkeypatch, tmp_p
     _login(admin)
     _login(maria, user="maria", pw="senha-forte")
     monkeypatch.setattr(acc_mod, "probe", lambda *a, **k: {"ok": False, "error": "apikey inválida"})
+    _accept_terms(maria)
     aid = _post(maria, "/api/accounts", {"label": "nova", **_FAKE_NEW}).get_json()["account"]["id"]
     marker = tmp_path / "rt" / "accounts" / str(aid) / "worker.enabled"
     assert not marker.exists()

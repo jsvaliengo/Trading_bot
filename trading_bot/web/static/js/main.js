@@ -2949,9 +2949,11 @@
             $('ctl-resume').disabled = $('btn-resume').disabled = true;
             $('ctl-resume').title = 'Escolha a moeda inicial antes de dar play';
         }
-        if (mine && sc.needed && startCoinShown !== String(accountId())) { startCoinShown = String(accountId()); openStartCoin(true); }
+        const steps = !APP && $('start-card');   // nos primeiros passos a moeda tem a vez dela na lista: nada de abrir sozinho
+        if (mine && sc.needed && !steps && startCoinShown !== String(accountId())) { startCoinShown = String(accountId()); openStartCoin(true, true); }
     }
-    async function openStartCoin(first) {
+    async function openStartCoin(first, auto) {
+        if (APP && APP.flow) return APP.flow.startCoin(auto);
         const id = accountId() || document.body.dataset.accountId;
         let d;
         try { d = await fetch(`/api/accounts/${encodeURIComponent(id)}/start_coins`, { credentials: 'include' }).then(r => r.json()); }
@@ -3092,19 +3094,19 @@
                 fields: [{ name: 'username', label: 'Login', required: true, placeholder: 'ex.: maria', hint: '3 a 32 caracteres: letras, números, ponto, hífen ou _' },
                          { name: 'display_name', label: 'Nome de exibição', placeholder: 'opcional' },
                          { name: 'role', label: 'Papel', type: 'select', value: 'user', options: [['user', 'User — vê só as próprias contas'], ['admin', 'Admin — gerencia usuários e contas']] },
-                         PW_FIELD('Senha inicial')],
-                onSubmit: (v) => apiPost('/api/users', v) });
+                         PW_FIELD('Senha inicial'), ...CODE_FIELDS],
+                onSubmit: (v) => apiPost('/api/users', v, 'POST', v.code) });
             if (out) { loadUsers(); if (out.password) showSecret('Usuário criado', out.user.username, out.password); }
         });
         usersTable.addEventListener('click', async (e) => {
             const b = e.target.closest('button[data-act]'); if (!b || b.disabled) return;
             const tr = b.closest('tr'), id = tr.dataset.id, name = tr.querySelector('.who small').textContent, act = b.dataset.act;
             if (act === 'password') {
-                const out = await formModal({ title: `Redefinir senha de ${name}`, submit: 'Redefinir', fields: [PW_FIELD('Nova senha')], onSubmit: (v) => apiPost(`/api/users/${id}/password`, v) });
+                const out = await formModal({ title: `Redefinir senha de ${name}`, submit: 'Redefinir', fields: [PW_FIELD('Nova senha'), ...CODE_FIELDS], onSubmit: (v) => apiPost(`/api/users/${id}/password`, v, 'POST', v.code) });
                 if (out && out.password) showSecret('Senha redefinida', name, out.password); else if (out) formModal({ title: 'Senha redefinida', hint: `A nova senha de <b>${esc(name)}</b> já vale.` });
             } else if (act === 'role') {
                 const toAdmin = b.textContent.startsWith('Promover');
-                ask(toAdmin ? `Promover ${name} a admin` : `Rebaixar ${name} a user`, toAdmin ? 'Admin gerencia usuários e todas as contas da plataforma.' : 'Passa a ver só as próprias contas.', async () => { try { await apiPost(`/api/users/${id}/role`, { role: toAdmin ? 'admin' : 'user' }); loadUsers(); } catch (err) { formModal({ title: 'Não deu', hint: esc(err.message) }); } });
+                ask(toAdmin ? `Promover ${name} a admin` : `Rebaixar ${name} a user`, toAdmin ? 'Admin gerencia usuários e todas as contas da plataforma.' : 'Passa a ver só as próprias contas.', async () => { const code = await askCode(); if (code === null) return; try { await apiPost(`/api/users/${id}/role`, { role: toAdmin ? 'admin' : 'user' }, 'POST', code); loadUsers(); } catch (err) { formModal({ title: 'Não deu', hint: esc(err.message) }); } });
             } else if (act === 'active') {
                 const off = b.textContent === 'Desativar';
                 ask(off ? `Desativar ${name}` : `Ativar ${name}`, off ? 'Deixa de conseguir entrar (sessões abertas caem). Nada é apagado; dá pra reativar depois.' : 'Volta a conseguir entrar no painel.', async () => { try { await apiPost(`/api/users/${id}/active`, { active: !off }); loadUsers(); } catch (err) { formModal({ title: 'Não deu', hint: esc(err.message) }); } });
@@ -3153,12 +3155,18 @@
     if (acctTable) {
         $('accounts-new').addEventListener('click', async () => {
             if (IS_ADMIN && !usersForOwner) { try { const r = await fetch('/api/users', { credentials: 'include' }); usersForOwner = ((await r.json()).users || []).filter(u => u.active); } catch (e) { usersForOwner = []; } }
+            if (!IS_ADMIN) {   // o servidor exige o aceite da versão vigente antes de o cliente conectar uma conta
+                const t = await fetch('/api/me', { credentials: 'include' }).then(r => r.json()).then(d => d.terms).catch(() => null);
+                if (t && !t.accepted_at && !await formModal({ title: 'Termos de uso', hint: `Antes de conectar uma conta, leia os <a href="/termos" target="_blank" rel="noopener">termos de uso</a> (versão ${esc(t.version)}, de ${esc(t.date)}). Eles explicam o risco de perder todo o capital e como o serviço é cobrado.`,
+                    submit: 'Li e aceito os termos', onSubmit: () => apiPost('/api/me/terms', { version: t.version }) })) return;
+            }
             const fields = [{ name: 'exchange', label: 'Exchange', type: 'select', value: 'bitget', options: [['bitget', 'Bitget (futuros USDT-M)']] },
                             { name: 'label', label: 'Rótulo', placeholder: 'ex.: Bitget principal', hint: 'Como a conta aparece no seletor do topo' },
                             ENV_FIELD];
             if (IS_ADMIN && usersForOwner.length) fields.push({ name: 'user_id', label: 'Dono', type: 'select', value: String(ME_ID), options: usersForOwner.map(u => [String(u.id), `${u.display_name || u.username} (${u.username})`]) });
             fields.push(CPF_FIELD);
             const out = await formModal({ title: 'Nova conta', hint: 'As chaves são cifradas ao salvar e não são exibidas depois. O perfil inicial sai da banca: menos de 2.000 USDT = Moderado; 2.000 ou mais = Agressivo (você troca depois na Estratégia).', submit: 'Cadastrar', fields: fields.concat(KEY_FIELDS), onSubmit: (v) => apiPost('/api/accounts', v) });
+            if (out && startLoad) { location.hash = '#overview'; return startLoad(); }   // primeiros passos: a lista conta o que vem depois
             if (out) { loadAccounts(); formModal({ title: 'Conta cadastrada', hint: 'Use "Testar conexão" para validar as chaves. O seletor de conta no topo aparece depois de recarregar a página.' }); }
         });
         acctTable.addEventListener('click', async (e) => {
@@ -3531,9 +3539,10 @@
         if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
         e.preventDefault(); setFolded(!isFolded());
     });
+    const startLoad = KEPI && !APP && $('start-card') ? KEPI.start({ ...kepiM, fmt, esc, reqRefresh, openStartCoin: () => openStartCoin(true) }) : null;
     if (APP) APP.start({ state, fmt, esc, isNum, cls, sum, coinBase, mgOf, accountHasBot, observer, acctSel, stopOf, stopRoom, orbFrac, netOf, noStopWhy, legFlag, legOut, legPnlAt, liqCell,
         drainButton, onDrain, closeCell, onClose, legOrder: () => steadyIds.legs || [],
-        apiPost, formModal, twofaCodes, twofa: TWOFA, buyConfirm, creditPct, creditNote, pixNote, brlIn, fmtBrl, fxRate, inBrl, reqRefresh, MIN_TOPUP_BRL, MAX_TOPUP_BRL, QUICK_BRL });
+        apiPost, formModal, twofaCodes, twofa: TWOFA, buyConfirm, creditPct, creditNote, pixNote, brlIn, fmtBrl, fxRate, inBrl, reqRefresh, askCode, acctId: () => accountId() || document.body.dataset.accountId, selectAccount: (id) => { try { localStorage.setItem(ACCT_KEY, id); } catch (e) { /* storage bloqueado */ } }, MIN_TOPUP_BRL, MAX_TOPUP_BRL, QUICK_BRL });
     window.addEventListener('hashchange', () => showPage(location.hash.slice(1)));
     showPage(location.hash.slice(1));
     // Tema: grava em localStorage (o <head> aplica antes do primeiro paint). Os gráficos leem as cores ao nascer: destrói e redesenha.
@@ -3563,7 +3572,8 @@
     if (typeof io !== 'undefined' && accountIsProc()) {
         socket = io({ transports: ['polling', 'websocket'], reconnectionDelayMax: 10000 });
         socket.on('connect', () => { setConn('connected'); socket.emit('request_snapshot'); });
-        socket.on('disconnect', () => { setConn('polling'); startPolling(); });
+        // o servidor encerra o socket quando a sessão dele acaba; se esta aba tem sessão nova (trocou a própria senha), reconecta
+        socket.on('disconnect', (why) => { setConn('polling'); startPolling(); if (why === 'io server disconnect') socket.connect(); });
         socket.on('connect_error', () => { setConn('polling'); startPolling(); });
         socket.on('snapshot', applyLive);
         socket.on('control_changed', () => reqRefresh());
