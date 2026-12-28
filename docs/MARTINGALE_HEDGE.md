@@ -201,6 +201,13 @@ de vez, tire da env). Um par drenando:
   perna até o 9º degrau chega a $2.560 de posição ($128 de margem, mais a perda em aberto), acima da banca: a drenada ainda
   pode consumir a conta sozinha;
 - **nunca é candidato** enquanto estiver na lista;
+- **a marca sai sozinha** (desde 28/12/2026; antes ficava para sempre e a moeda nunca mais era opção): depois de
+  `TRADING_BOT_MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES` (6 h) seguidos fora de `self.pairs` e sem posição na exchange, a
+  moeda volta ao ranking como qualquer outra. A vaga vai primeiro às outras; sem outra elegível, fica vazia até o fim da
+  espera. A hora do fechamento fica em `martingale_drain_closed` no `bot_state` (o restart não reinicia a espera); marca
+  antiga sem essa hora conta do 1º tick depois do deploy; posição que reaparece zera a contagem. `/undrain` ou escolher a
+  moeda como inicial no painel encerra a espera na hora. A env e a `PAIR_BLACKLIST` **não** expiram. Para não operar mais
+  a moeda, o caminho é bloqueá-la na página Moedas;
 - `TRADING_BOT_PAIR_BLACKLIST` (default vazio desde 15/12/26; era `BCHUSDT`) entra na drenagem de todas as contas, mas
   **sem adicionar nem segurar a vaga** (perna aberta só espera o TP), e ainda some do score/ranking/painel; `/undrain` e o botão do painel recusam tirar um par da blacklist.
 - com **ambas as pernas zeradas** sai de `self.pairs` (`🎰 Martingale: ADAUSDT drenado: ambas as pernas zeradas,
@@ -209,8 +216,8 @@ de vez, tire da env). Um par drenando:
 Dashboard: `draining` no JSON do martingale, chip "drenando" ao lado do símbolo em Pernas ativas e na tabela
 Posições, badge do anel esmaecido. O dono da conta drena/mantém pelo botão **Drenar/Manter** do card Posições abertas
 (`POST /api/control/drain {symbol, on}`, com confirmação; em conta com worker vira comando `drain`/`undrain` no
-`control.json`, validado pelo worker; admin em conta de terceiro recebe 403; grava o `bot_state` na hora e é o único jeito de
-desfazer uma drenagem que já persistiu, já que tirar da env não limpa o state).
+`control.json`, validado pelo worker; admin em conta de terceiro recebe 403; grava o `bot_state` na hora e desfaz a
+drenagem antes de a moeda fechar).
 
 ### Moedas bloqueadas pelo dono da conta (página Moedas)
 
