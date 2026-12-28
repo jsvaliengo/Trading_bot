@@ -6,7 +6,7 @@ import sqlite3
 import pyotp
 from werkzeug.security import generate_password_hash
 
-from tests.test_dashboard import _basic_auth, _csrf, _dashboard_config, _login, _make_bot, _post  # noqa: F401  (fixture autouse)
+from tests.test_dashboard import _csrf, _dashboard_config, _login, _make_bot, _post  # noqa: F401  (fixture autouse)
 
 
 def _app():
@@ -112,7 +112,6 @@ def test_admin_without_2fa_is_locked_to_setup_and_logout(monkeypatch):
     assert client.get("/api/users").status_code == 403
     assert client.post("/api/control/pause", json={}).status_code == 403
     assert _post(client, "/api/me/password", {"current": "secret", "new": "outra-senha", "again": "outra-senha"}).status_code == 403
-    assert client.get("/api/live", headers=_basic_auth("admin", "secret")).status_code == 403   # Basic Auth também
     _enable(client)
     html = client.get("/").data.decode()
     assert 'id="twofa-gate"' not in html and 'data-2fa="1"' in html

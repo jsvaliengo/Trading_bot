@@ -130,6 +130,7 @@ def test_tools_on_worker_account(monkeypatch, tmp_path, on):
     with app.test_request_context(f"/?account={aid}"):
         from flask import session
         session["auth"], session["user_id"] = True, app.config["PLATFORM"].user_by_name("maria")["id"]
+        session["sid"] = app.config["PLATFORM"].open_session(session["user_id"])
         bot = app.config["ACCOUNT_BOT"]()
     tools = ai.AccountTools(bot, app.config["PLATFORM"], aid)
     estado = tools.tool_estado()
