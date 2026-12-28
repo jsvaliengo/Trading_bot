@@ -330,6 +330,10 @@ Moedas verdes da planilha: ADAUSDT TRXUSDT ARBUSDT XRPUSDT APTUSDT FILUSDT SUSHI
 MASKUSDT THETAUSDT OPUSDT COMPUSDT CHZUSDT NEARUSDT SANDUSDT CRVUSDT DOTUSDT (vermelhas, evitar: NOTUSDT
 1000PEPEUSDT SNXUSDT SUIUSDT 1000SHIBUSDT DOGEUSDT APEUSDT SOLUSDT).
 
+**Stop que nunca dispara.** Stop em $ ≥ pico dá piso ≤ 0: o saldo acaba antes do corte. No Agressivo isso vale com pico de até
+$360 (faixas de $300 e $360). O painel mostra "Sem stop efetivo" e a rota do perfil recusa (409) a troca para um perfil nessa
+situação, ou com o saldo ilegível (`stop_refusal` em `web/accounts.py`). A conta que já está assim não é alterada: só recebe o aviso.
+
 ### O que a pesquisa confirmou (2026-11-08) e o que ficou como premissa
 
 | Item | Status | Fonte |

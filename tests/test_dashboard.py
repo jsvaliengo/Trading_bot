@@ -3516,7 +3516,7 @@ def test_profile_preview_flags_switch_whose_stop_floor_is_above_equity(monkeypat
     assert r.status_code == 200 and pv["would_stop"] is True and pv["profile"] == "conservative"
     assert (pv["peak_usd"], pv["equity_usd"], pv["stop_floor_usd"], pv["room_usd"]) == (160.0, pytest.approx(96.5), pytest.approx(136.0), pytest.approx(-39.5))
     pv = maria.get(f"/api/accounts/{aid}/profile/preview?profile=aggressive").get_json()   # 160 − 300 < 0: o stop nunca dispara
-    assert pv["would_stop"] is False and pv["stop_floor_usd"] is pv["room_usd"] is None and pv["no_stop_limit_usd"] == 300.0
+    assert pv["would_stop"] is pv["stop_floor_usd"] is pv["room_usd"] is None and "$300,00" in pv["refused"]
     assert maria.get(f"/api/accounts/{aid}/profile/preview?profile=yolo").status_code == 400
     assert maria.get(f"/api/accounts/{aid}/profile/preview").status_code == 400
     monkeypatch.setattr(acc_mod, "STATE_TTL_S", 0.0)
@@ -3533,7 +3533,26 @@ def test_profile_preview_flags_switch_whose_stop_floor_is_above_equity(monkeypat
     assert joao.get(f"/api/accounts/{aid}/profile/preview?profile=moderate").status_code == 404
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "/profile/preview?profile=" in js and "Trocar agora FECHA TODAS as posições no próximo ciclo. Trocar mesmo assim?" in js
-    assert "Stop passa a ${fmt.money(pv.stop_floor_usd)} (folga ${fmt.money(pv.room_usd)})" in js and "pv.would_stop === true || isNum(pv.no_stop_limit_usd));" in js
+    assert "Stop passa a ${fmt.money(pv.stop_floor_usd)} (folga ${fmt.money(pv.room_usd)})" in js and "if (pv.refused) { formModal(" in js
+
+
+def test_profile_change_that_would_leave_the_account_without_stop_is_refused(monkeypatch, tmp_path):
+    """Pico 160 × stop $300 do agressivo: 409 e nada gravado. Conta que JÁ está nele segue com tudo o mais editável."""
+    monkeypatch.setattr(global_config, "SIMULATED_BALANCE_USD", 0.0, raising=False)
+    app, maria, aid, _, _, made = _worker_account(monkeypatch, tmp_path)
+    store = app.config["PLATFORM"]
+    store.set_account_profile(aid, "aggressive")   # conta já irregular, escolha antiga do dono
+    before = store.account(aid)
+    assert _post(maria, f"/api/accounts/{aid}/profile", {"profile": "aggressive"}).status_code == 200   # repetir não muda nada
+    assert _post(maria, f"/api/accounts/{aid}/blocklist", {"blocked": ["ADA"]}).status_code == 200
+    assert _post(maria, f"/api/accounts/{aid}/label", {"label": before["label"]}).status_code == 200
+    assert _post(maria, f"/api/accounts/{aid}/test", {}).get_json()["account"]["strategy_profile"] == "aggressive"
+    assert maria.get(f"/api/live?account={aid}").get_json()["stop"]["effective"] is False   # e o aviso continua
+    assert _post(maria, f"/api/accounts/{aid}/profile", {"profile": "moderate"}).status_code == 200      # sair dele pode
+    r = _post(maria, f"/api/accounts/{aid}/profile", {"profile": "aggressive"})                          # voltar não
+    assert r.status_code == 409 and "$300,00" in r.get_json()["error"] and "$160,00" in r.get_json()["error"]
+    assert store.account_profile(aid) == "moderate"
+    assert _post(maria, f"/api/accounts/{aid}/profile", {"profile": "conservative"}).status_code == 200
 
 
 def test_plan_state_withdrawable_only_above_reserve_floor():

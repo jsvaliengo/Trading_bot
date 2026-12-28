@@ -1951,9 +1951,10 @@
         const id = accountId() || document.body.dataset.accountId;
         // piso do stop do perfil novo com o pico atual vs equity de agora: acima da equity = fecha tudo no próximo tick
         const pv = await fetch(`/api/accounts/${encodeURIComponent(id)}/profile/preview?profile=${encodeURIComponent(key)}`, { credentials: 'include' }).then(r => r.ok ? r.json() : {}).catch(() => ({}));
+        if (pv.refused) { formModal({ title: `${p.name}: stop sem efeito`, hint: esc(pv.refused) }); return; }   // o servidor recusa a troca pelo mesmo motivo
         const msg = pv.would_stop === true
             ? `ATENÇÃO: com o perfil ${p.name} o stop ficaria em ${fmt.money(pv.stop_floor_usd)} e sua banca está em ${fmt.money(pv.equity_usd)}. Trocar agora FECHA TODAS as posições no próximo ciclo. Trocar mesmo assim?`
-            : `${p.description} Vale para as próximas entradas; o stop muda agora.` + (isNum(pv.no_stop_limit_usd) ? ` ATENÇÃO, sem stop efetivo: ${noStopWhy({ limit_usd: pv.no_stop_limit_usd })}` : pv.would_stop === false ? ` Stop passa a ${fmt.money(pv.stop_floor_usd)} (folga ${fmt.money(pv.room_usd)}).` : '');
+            : `${p.description} Vale para as próximas entradas; o stop muda agora.` + (pv.would_stop === false ? ` Stop passa a ${fmt.money(pv.stop_floor_usd)} (folga ${fmt.money(pv.room_usd)}).` : '');
         ask(`Trocar para ${p.name}?`, msg, async () => {
             try {
                 const r = await fetch(`/api/accounts/${encodeURIComponent(id)}/profile`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': document.body.dataset.csrf || '' }, body: JSON.stringify({ profile: key }), credentials: 'include' });
@@ -1962,7 +1963,7 @@
                 profileEl().dataset.profile = d.profile; profileEl().dataset.profileAuto = d.auto ? '1' : '0'; sheetTab = null;
                 renderSheet(state.live && state.live.sheet, activePairs()); reqRefresh();
             } catch (e) { const b = $('pause-banner'); b.textContent = 'Falha ao trocar o perfil: ' + e.message; b.className = 'banner bad'; b.hidden = false; }
-        }, pv.would_stop === true || isNum(pv.no_stop_limit_usd));
+        }, pv.would_stop === true);
     });
 
     // ───────── Conexão ─────────
