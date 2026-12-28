@@ -97,3 +97,7 @@ precisar de rebase.
   criado pelo `scripts/provision_dev.sh`).
 - O health check do restart espera até 90 s no dev (20 s na prod), porque o import é lento no Micro.
 - O cron do heartbeat não é mexido pelo deploy (no dev ele fica comentado pelo provisionamento).
+
+## Backup
+
+Instalação do backup diário, cópia no Mac e restauração: [BACKUP.md](BACKUP.md).
