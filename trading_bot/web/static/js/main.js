@@ -2238,7 +2238,8 @@
             : (worst ? items.filter(i => i[0] > 0) : items.slice(0, 1)).map(i => i[1]);
         // 3. em que saldo o robô para e o que acontece lá (em qualquer cor; os textos são os do stopSay)
         if (!stale && say.kind === 'ok') rows.push(['Falta para o stop', esc(fmt.money(stop.room_usd))], ['Stop (saldo em que o robô para)', esc('≈ ' + fmt.money(stop.floor_usd))]);
-        const riskSub = stale || say.kind === 'off' || say.kind === 'fell' || !items.length ? lines[0]
+        const riskSub = stale || !items.length ? lines[0]
+            : say.kind === 'off' || say.kind === 'fell' ? [say.head + '.', say.act, say.how].filter(Boolean).join(' ')   // vale mesmo com outro item pior
             : say.kind === 'hit' ? `${say.head}. ${say.act}`
             : say.kind === 'ok' ? (l.stop ? 'No stop, o robô fecha todas as posições.' : 'No stop, o robô pausa e não abre operações novas.') : '';
         $('sum-lines').innerHTML = (riskSub ? `<p class="sum-sub">${esc(riskSub)}</p>` : '') + (stale ? '' : sumRows(rows));

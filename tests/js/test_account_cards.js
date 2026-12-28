@@ -18,7 +18,7 @@ const isNum = (v) => typeof v === 'number' && isFinite(v);
 // Cartões antigos (Donchian) que a conta do processo troca pela página P&L: os únicos que podem diferir, e só sobrando
 const LEGACY = ['ft-card', 'rdist-row', 'trades-card'];
 
-function screen(live, { orbita = true, hasBot = true } = {}) {
+function screen(live, { orbita = true, hasBot = true, over = {} } = {}) {
     const els = {};
     for (const [tag, id] of html.matchAll(/<[a-z][^>]*\sid="([\w-]+)"[^>]*>/g)) {
         els[id] = { id, hidden: /\shidden[\s>]/.test(tag), mg: /class="[^"]*\bmg-only\b/.test(tag), textContent: '', innerHTML: '', className: { baseVal: '' }, style: { setProperty() {} },
@@ -32,7 +32,7 @@ function screen(live, { orbita = true, hasBot = true } = {}) {
         money0: (v) => '$' + Math.round(v), esc: String, coinBase: (s) => String(s).replace(/USDT$/, ''), coinColor: () => '', sum: (a) => a.reduce((x, y) => x + y, 0),
         blockedCoins: () => new Set(), closing: new Set(), watchSyms: () => [], miniSyms: () => [], steady: (_, rows) => rows, APP: null, KEPI: null, legsLast: null, ringSel: null, ringHover: null, ringData: null,
         RING_GAP: 4, RING_CR: 4, RING_RO: 147, RING_RI: 121, RING_COLORS: 5,
-        setTile: (id, v, foot) => { els[id].textContent = v; els[id].foot = foot; }, pl: (n, one) => `${n} ${one}`,
+        setTile: (id, v, foot) => { els[id].textContent = v; els[id].foot = foot; }, pl: (n, one) => `${n} ${one}`, ...over,
     };
     // o resto do main.js (gráficos, tabelas, KPIs) vira função vazia: aqui só interessam os cartões
     const scope = new Proxy(known, { has: (t, k) => k in t || (typeof k === 'string' && !(k in globalThis) && k !== 'live'), get: (t, k) => k in t ? t[k] : k === Symbol.unscopables ? undefined : () => '' });
@@ -78,6 +78,12 @@ for (const [summary, hasBot, tone, label, color] of [[{ running: true, paused: t
     assert.deepStrictEqual([t.els['orb-robot-p'].className, t.text('orb-robot')], ['orb-robot ' + tone, label]);
     if (color) assert.ok(css.includes(`.orb-robot.${tone} span { color:var(${color}); }`), tone);
 }
+// Resumo de agora: o quadro de risco diz o stop com os textos do stopSay (sem efeito, disparado); quando outro item está pior, o disparo não some
+const fell = { KEPI: { byStop: () => true, ctx: () => ({}), web() {} }, riskLv: { 'rk-margin-m': 'hot' } }, paused = { last_balance: 100, running: true, paused: true };
+t = screen(live({ stop: none, ladder: escada }));
+assert.ok(/O stop não protege esta conta\. O stop só dispararia com uma perda de \$300, maior que o saldo/.test(t.text('sum-lines').replace(/\u00a0/g, ' ')) && t.text('sum-verdict-t') === 'Risco alto');
+t = screen(live({ ladder: escada, summary: paused }), { over: fell });
+assert.ok(/O stop disparou\. O robô está pausado, mas ainda há posição aberta: confira em Posições\. O stop foi recalculado com o saldo que sobrou: agora é \$82\.50\./.test(t.text('sum-lines')), t.text('sum-lines'));
 // fora do martingale nada disso aparece
 t = screen(live({}));
 assert.ok(!t.visible.includes('gauge-card') && !t.visible.includes('legs-card') && t.visible.includes('hold-card'));
