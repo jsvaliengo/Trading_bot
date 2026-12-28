@@ -28,7 +28,7 @@ from ..core.config import config
 from ..core.martingale import portfolio_stop_floor
 from ..services.martingale_pair_score import (COINTECH2U_RED, COINTECH2U_SHEET, rank_pairs, rank_score, sheet_row_index,
                                               strategy_universe)
-from ..services.strategy_profiles import PROFILES, STOP_PCT, default_profile_for, profile_row
+from ..services.strategy_profiles import NEW_ACCOUNT_PROFILE, PROFILES, STOP_PCT, default_profile_for, profile_row
 from . import auth, credits, fx, terms, worker_supervisor
 from .data import _martingale_peak, _pair_scores, collect_summary
 from .auth import admin_required, login_required
@@ -171,8 +171,8 @@ def _usd(v: float) -> str:
 def stop_refusal(handle, profile: str) -> Optional[str]:
     """Por que o stop desse perfil NUNCA dispararia nesta conta (mensagem para o dono); None = pode usar. Só o stop em $
     corre esse risco: com ele ≥ pico o piso é ≤ 0 e o saldo acaba antes (o "sem stop efetivo" de portfolio_stop). Os
-    stops em % cabem em qualquer saldo. Saldo que a corretora não devolveu agora também recusa: não dá para afirmar.
-    Vale só para quem ESCOLHE o perfil; a conta que já está nele não é tocada."""
+    stops em % cabem em qualquer pico (abaixo da 1ª faixa vale o stop do env, e o aviso do painel cobre).
+    Saldo que a corretora não devolveu agora também recusa: não dá para afirmar. Vale só para quem ESCOLHE o perfil; a conta que já está nele não é tocada."""
     if profile in STOP_PCT:
         return None
     summary = collect_summary(handle) if handle is not None else {}
@@ -456,7 +456,7 @@ def register(app: Flask) -> None:
             return _bad("CPF obrigatório (11 dígitos, com dígito verificador válido)")
         try:
             account_id = store.create_account(owner, exchange, str(body.get("label") or "").strip()[:64],
-                                              environment=environment, **keys)
+                                              environment=environment, profile=NEW_ACCOUNT_PROFILE, **keys)
         except RuntimeError as exc:   # sem segredo da plataforma: não dá pra cifrar
             return _bad(str(exc), 503)
         store.set_account_cpf(account_id, cpf)

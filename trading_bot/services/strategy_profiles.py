@@ -25,6 +25,7 @@ from .martingale_pair_score import COINTECH2U_SHEET, sheet_row_index
 logger = logging.getLogger(__name__)
 
 DEFAULT_PROFILE = "aggressive"
+NEW_ACCOUNT_PROFILE = "moderate"   # conta nova até a checagem ler um saldo (dono, 27/12/26): stop em %, que dispara em toda faixa da planilha
 MIN_FIRST_ORDER_USDT = 5.0   # minNotional da Bitget: ordem abaixo disso é recusada
 PROFILES: Dict[str, Dict[str, str]] = {
     "conservative": {"name": "Conservador",
