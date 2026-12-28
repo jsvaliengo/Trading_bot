@@ -148,7 +148,8 @@
     // ───────── Posições ─────────
     const ladder = (l) => l.max_levels > 0 ? `<span class="app-lad" aria-hidden="true">${Array.from({ length: l.max_levels }, (_, i) => `<i${i < l.level ? ' class="on"' : ''}></i>`).join('')}</span>` : '';
     const gap = (pct) => M.isNum(pct) ? `<small>falta ${M.fmt.pct(Math.abs(pct), 2, false)}</small>` : '';
-    const tri = (l) => `<span class="app-tri"><span><em>Preço médio</em><b>${M.fmt.price(l.avg_price)}</b></span><span><em>Alvo</em><b>${M.fmt.price(l.tp_price)}</b>${gap(l.tp_pct)}</span><span><em>Próx. degrau</em>${capped(l) ? '<b>Teto</b><small>último degrau</small>' : held(l) ? `<b>—</b><small>${held(l)}</small>` : `<b>${M.fmt.price(l.next_add_price)}</b>${gap(l.next_add_pct)}`}</span></span>`;
+    // tp_pnl_usd: resultado líquido das taxas se a perna fechar no alvo, o mesmo número do computador
+    const tri = (l) => `<span class="app-tri"><span><em>Preço médio</em><b>${M.fmt.price(l.avg_price)}</b></span><span><em>Alvo</em><b>${M.fmt.price(l.tp_price)}</b>${gap(l.tp_pct)}${M.isNum(l.tp_pnl_usd) ? amount(l.tp_pnl_usd, 'small') : ''}</span><span><em>Próx. degrau</em>${capped(l) ? '<b>Teto</b><small>último degrau</small>' : held(l) ? `<b>—</b><small>${held(l)}</small>` : `<b>${M.fmt.price(l.next_add_price)}</b>${gap(l.next_add_pct)}`}</span></span>`;
     function positions(ps) {
         const { esc, fmt } = M, all = ps.flatMap(p => p.open), mg = !!M.mgOf(M.state.live).legs;
         const total = (s) => { const v = all.filter(l => l.side === s).map(l => l.unrealized_pnl_usd).filter(M.isNum); return v.length ? signed(M.sum(v)) : '—'; };
