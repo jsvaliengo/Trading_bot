@@ -191,6 +191,10 @@ class BotStatePersistence:
                 sorted(bot.martingale.drain - set(config.PAIR_BLACKLIST or []))
                 if getattr(bot, 'martingale', None) is not None else None
             ),
+            # drenada já fechada → quando: a espera antes de voltar a ser opção sobrevive ao restart
+            'martingale_drain_closed': (
+                dict(bot.martingale.drain_closed) if getattr(bot, 'martingale', None) is not None else None
+            ),
             # moedas bloqueadas pelo dono (fonte = platform.db): cópia pro restart não liberar moeda com o banco ilegível
             'martingale_blocked_pairs': (
                 sorted(bot.martingale.blocklist.symbols) if getattr(bot, 'martingale', None) is not None else None

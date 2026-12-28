@@ -187,8 +187,8 @@
             pos && ['Liquidação', M.liqCell(pos.liquidation_price, pos.mark_price)], pos && ['Aberta há', fmt.dur(age)]])
             : kv([M.isNum(l.next_add_price) && ['Próxima entrada', fmt.price(l.next_add_price)], M.isNum(l.tp_price) && ['Alvo', fmt.price(l.tp_price)]]);
         const drain = M.drainButton(p.m, p.sym), close = own && pos ? M.closeCell(pos) : '';
-        const hint = [p.out === 'bloqueada' ? 'Moeda bloqueada: não faz novos degraus, fecha no alvo e não reabre.' : p.out ? 'Drenando: continua os degraus até o limite da conta, fecha no alvo e não reabre.' : '',
-            !drain ? '' : p.out ? 'Manter: volta a operar normalmente.' : 'Drenar: continua os degraus até o limite da conta, fecha no alvo e não reabre.', close && `Fechar: sai agora do ${SIDE[l.side]}, a mercado.`].filter(Boolean).join(' ');
+        const hint = [p.out === 'bloqueada' ? 'Moeda bloqueada: não faz novos degraus, fecha no alvo e não reabre.' : p.out ? 'Drenando: continua os degraus até o limite da conta, fecha no alvo e fica de fora por algumas horas.' : '',
+            !drain ? '' : p.out ? 'Manter: volta a operar normalmente.' : 'Drenar: continua os degraus até o limite da conta, fecha no alvo e fica de fora por algumas horas.', close && `Fechar: sai agora do ${SIDE[l.side]}, a mercado.`].filter(Boolean).join(' ');
         return [M.coinBase(p.sym), `${seg}<div>${isOpen(l) ? rule(l) : `<p class="wait">Sem posição neste lado: ${waiting(p)}.</p>`}</div><button type="button" class="btn app-wide" data-app-chart="${esc(p.sym)}">Ver no gráfico</button><div class="app-acts">${drain}${close}</div>${hint ? `<p class="hint">${hint}</p>` : ''}<div>${facts}</div>`];
     }
     function healthSheet() {

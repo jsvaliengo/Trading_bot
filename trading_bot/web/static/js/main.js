@@ -181,7 +181,7 @@
     function drainButton(m, sym) {
         const canDrain = accountHasBot() && !observer, out = legOut(m, sym), dr = out === 'drenando';
         if (!canDrain || out === 'bloqueada' || !(sym in (m.pairs || {}))) return '';
-        return `<button type="button" class="btn btn-quiet btn-xs leg-drain" data-drain="${esc(sym)}" data-on="${dr ? 0 : 1}" title="${dr ? 'Voltar a operar este par' : 'Encerrar esta moeda aos poucos: o que está aberto continua até o último degrau e fecha no alvo, sem reabrir. Outra moeda só entra quando esta fechar'}">${dr ? 'Manter' : 'Drenar'}</button>`;
+        return `<button type="button" class="btn btn-quiet btn-xs leg-drain" data-drain="${esc(sym)}" data-on="${dr ? 0 : 1}" title="${dr ? 'Voltar a operar este par' : 'Encerrar esta moeda aos poucos: o que está aberto continua até o último degrau e fecha no alvo. Outra moeda só entra quando esta fechar, e esta fica de fora por algumas horas'}">${dr ? 'Manter' : 'Drenar'}</button>`;
     }
     // Liquidação só informa quando está perto: em cross com conta grande ela vem 0 ou a centenas de % da marca → "—".
     function liqCell(liq, mark) {
@@ -2683,7 +2683,7 @@
     const onDrain = async (e) => {
         const btn = e.target.closest('[data-drain]'); if (!btn) return;
         const sym = btn.dataset.drain, on = btn.dataset.on === '1';
-        if (!confirm(on ? `Drenar ${coinBase(sym)}?\n\nEla continua fazendo os próximos degraus do lado que já está aberto, até o limite da conta, e fecha no alvo. Depois de fechar, não abre de novo.\n\nOutra moeda só entra no lugar quando esta fechar.` : `Manter ${coinBase(sym)}? O par volta a operar normalmente.`)) return;
+        if (!confirm(on ? `Drenar ${coinBase(sym)}?\n\nEla continua fazendo os próximos degraus do lado que já está aberto, até o limite da conta, e fecha no alvo. Outra moeda só entra no lugar quando esta fechar.\n\nDepois de fechar, ela fica de fora por algumas horas e volta a ser opção para o robô. Para não operar mais esta moeda, bloqueie na página Moedas.` : `Manter ${coinBase(sym)}? O par volta a operar normalmente.`)) return;
         btn.disabled = true;
         try { await apiPost('/api/control/drain', { symbol: sym, on }); reqRefresh(); }
         catch (err) { btn.disabled = false; const b = $('pause-banner'); b.textContent = 'Falha na drenagem: ' + err.message; b.className = 'banner bad'; b.hidden = false; }
