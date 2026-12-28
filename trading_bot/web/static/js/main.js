@@ -2388,7 +2388,7 @@
     const miniSyms = () => { const open = [...new Set((mgOf(state.live).legs || []).filter(l => isNum(l.quantity) && l.quantity > 0).map(l => l.symbol))]; return (open.length ? open : activePairs()).slice(0, 12); };
     // Filtro/ordenação das tabelas da visão geral: estado em memória por tabela, reaplicado a cada render (a tabela
     // re-renderiza a cada poll). cfg: { sort, cols: {chave: fn(row)→valor}, match: fn(row, filtro)→bool, text: fn(row)→string, render }
-    const tv = {};
+    const tv = { watch: { sort: null, dir: -1, f: 'active', q: '' } };   // Moedas da estratégia abre em "Ativas" (o .on do chip está no template)
     function tableView(key, rows, cfg) {
         const v = tv[key] || (tv[key] = { sort: cfg.sort, dir: -1, f: '', q: '' });
         if (!v.bound) {
@@ -2408,16 +2408,16 @@
         const cmp = (a, b) => (a == null) - (b == null) || (typeof a === 'string' ? a.localeCompare(b) : (a - b));   // nulos sempre no fim
         return steady(key, rows.filter(r => (!v.f || cfg.match(r, v.f)) && (!v.q || cfg.text(r).includes(v.q))).sort((a, b) => cmp(get(a), get(b)) * v.dir), r => r.symbol || r);
     }
-    const watchFilter = (sym, f) => { const c = (((state.live && state.live.sheet) || {}).scores || {})[sym] || {}; return f === 'active' ? activePairs().includes(sym) : c.color === f; };
-    // corte em 8 DEPOIS do filtro por cor/busca, pra sobrar até 8 que satisfaçam
-    const watchSyms = () => { const a = activePairs(), r = rankedPairs(), v = tv.watch || {}; return [...a, ...r.filter(s => !a.includes(s))].filter(s => (!v.f || watchFilter(s, v.f)) && (!v.q || coinBase(s).includes(v.q))).slice(0, 8); };
+    const watchFilter = (sym, f) => { const c = (((state.live && state.live.sheet) || {}).scores || {})[sym] || {}; return f === 'active' ? ovChartSyms(state.live || {}).includes(sym) : c.color === f; };
+    // corte em 8 DEPOIS do filtro por cor/busca, pra sobrar até 8 que satisfaçam; moeda em operação nunca é cortada
+    const watchSyms = (v = tv.watch) => { const a = ovChartSyms(state.live || {}), r = rankedPairs(); return [...a, ...r.filter(s => !a.includes(s))].filter(s => (!v.f || watchFilter(s, v.f)) && (!v.q || coinBase(s).includes(v.q))).slice(0, Math.max(8, a.length)); };
     function renderOverview(l) {
         const s = l.summary || {};
         renderHold(l.positions || []);
         renderCtl({ ...mgOf(l), sheet: l.sheet }, s, l.credits); renderGauge(s, l.forward_test || {});
         renderOvSyms(); renderWatch();
         if (state.hist) renderPulse();   // par novo na escada entra na tabela sem esperar o próximo histórico
-        const k = [...miniSyms(), ...watchSyms()].join(); if (ov.miniTimer && k !== ov.miniKey) { ov.miniKey = k; ovFetchMini(); }
+        const k = quoteSyms().join(); if (ov.miniTimer && k !== ov.miniKey) { ov.miniKey = k; ovFetchMini(); }
         tickerTick(false);
     }
     function renderOverviewHist(trades) { ov.trades = trades; renderActivity(); renderTact(); renderPulse(); }
@@ -2468,7 +2468,7 @@
         } catch (err) { if (req !== ov.req) return; const e = $('ov-chart-error'); e.textContent = 'Bitget não respondeu: ' + err.message; e.hidden = false; }
     }
     // cotações do topo e dos cartões: moedas da conta, da estratégia e do Mercado + BTC (faixa de cotações e selo de tendência)
-    function quoteSyms() { return [...new Set([...miniSyms(), ...watchSyms(), ...mk.pairs, 'BTCUSDT'])]; }
+    function quoteSyms() { return [...new Set([...miniSyms(), ...watchSyms(), ...mk.pairs, 'BTCUSDT', ...watchSyms({})])]; }   // {} = sem filtro: a faixa não encolhe e "Todas" abre já com preço
     async function ovFetchMini() {
         const syms = quoteSyms();
         try {
@@ -2533,14 +2533,15 @@
         syms.forEach(sym => sparkline(`mini-spark-${coinBase(sym)}`, spark24(sym), sgn((ov.mini[sym] || {}).change_24h_pct) < 0 ? p.bad : p.good));
     }
     function renderWatch() {
-        const act = activePairs(), p = palette(), scores = ((state.live && state.live.sheet) || {}).scores || {}, cl = { green: 'l', yellow: 'w', red: 's' };
+        const act = ovChartSyms(state.live || {}), p = palette(), scores = ((state.live && state.live.sheet) || {}).scores || {}, cl = { green: 'l', yellow: 'w', red: 's' };
         const tb = $('watch-table').querySelector('tbody');
         const syms = tableView('watch', watchSyms(), { sort: null, render: renderWatch, match: () => true, text: () => '',   // filtro/busca já aplicados em watchSyms (antes do corte)
             cols: { symbol: s => coinBase(s), last: s => (ov.mini[s] || {}).last, change: s => (ov.mini[s] || {}).change_24h_pct, star: s => (act.includes(s) ? 1 : 0) } });
         dropCharts('watch-spark-');
-        if (!syms.length) { tb.innerHTML = `<tr><td colspan="6" class="empty sans">${$('watch-card').classList.contains('filtered') ? 'Nenhuma moeda com esse filtro.' : 'Sem moedas na estratégia.'}</td></tr>`; return; }
+        const none = tv.watch.f !== 'active' ? '' : (tv.watch.q ? 'Nenhuma moeda ativa com esse nome.' : 'Nenhuma moeda em operação agora.') + ' Veja a lista completa em Todas.';
+        if (!syms.length) { tb.innerHTML = `<tr><td colspan="6" class="empty sans">${none || ($('watch-card').classList.contains('filtered') ? 'Nenhuma moeda com esse filtro.' : 'Sem moedas na estratégia.')}</td></tr>`; return; }
         tb.innerHTML = syms.map((sym, i) => { const q = ov.mini[sym] || {}, sc = scores[sym] || {}, ch = q.change_24h_pct;
-            return `<tr><td class="idx">${i + 1}</td><td class="sans">${coinCell(sym, `USDT perp`)} <span class="side mini ${cl[sc.color] || 'u'}" title="score da estratégia">${esc(sc.color === 'green' ? 'verde' : sc.color === 'yellow' ? 'amarelo' : sc.color === 'red' ? 'vermelho' : '—')}</span></td><td class="r">${fmt.price(q.last)}</td><td class="r ${cls(ch)}">${fmt.pct(ch)}</td><td><span class="wspark"><canvas id="watch-spark-${esc(coinBase(sym))}"></canvas></span></td><td class="r"><span class="star${act.includes(sym) ? ' on' : ''}" title="${act.includes(sym) ? 'par ativo no robô' : 'fora do robô'}">${act.includes(sym) ? '★' : '☆'}</span></td></tr>`; }).join('');
+            return `<tr><td class="idx">${i + 1}</td><td class="sans">${coinCell(sym, `USDT perp`)} <span class="side mini ${cl[sc.color] || 'u'}" title="score da estratégia">${esc(sc.color === 'green' ? 'verde' : sc.color === 'yellow' ? 'amarelo' : sc.color === 'red' ? 'vermelho' : '—')}</span></td><td class="r">${fmt.price(q.last)}</td><td class="r ${cls(ch)}">${fmt.pct(ch)}</td><td><span class="wspark"><canvas id="watch-spark-${esc(coinBase(sym))}"></canvas></span></td><td class="r"><span class="star${act.includes(sym) ? ' on' : ''}" title="${act.includes(sym) ? 'em operação' : 'fora de operação'}">${act.includes(sym) ? '★' : '☆'}</span></td></tr>`; }).join('');
         syms.forEach(sym => { const sp = (ov.mini[sym] || {}).spark || []; sparkline(`watch-spark-${coinBase(sym)}`, sp, sp.length > 1 && sp[sp.length - 1] < sp[0] ? p.bad : p.good); });
     }
     // valor redondo da faixa (1ª ordem, stop) na moeda principal: "$24" ou "R$ 130"
