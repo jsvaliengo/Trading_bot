@@ -41,7 +41,7 @@
 
 /* Órbita (layout escolhido no painel; antes do login vem do cookie orbe-layout): cartão com raio e luz no topo, sem grade */
 [data-layout="orbita"] .login-body { background:radial-gradient(900px 520px at 50% -10%, #171C2E 0%, transparent 65%), var(--bg-app); }
-[data-layout="orbita"][data-theme="light"] .login-body { background:radial-gradient(900px 520px at 50% -10%, #FFFFFF 0%, transparent 65%), var(--bg-app); }
+[data-layout="orbita"][data-theme="light"] .login-body { background:radial-gradient(900px 520px at 50% -10%, #F4F2EC 0%, transparent 65%), var(--bg-app); }
 [data-layout="orbita"] .login-card { border:0; border-radius:var(--radius-card); background:var(--card-bg); box-shadow:var(--shadow-card); }
 [data-layout="orbita"] .login-title { font-family:var(--font-display); font-weight:500; letter-spacing:-.02em; }
 [data-layout="orbita"] .login-brand .env { border-radius:7px; font-family:var(--font-sans); font-weight:700; }

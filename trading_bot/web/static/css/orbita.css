@@ -34,27 +34,32 @@
     --gutter:24px; --gap:14px;
     --ring-1:#f4b440; --ring-2:#c99239; --ring-3:#9c7233; --ring-4:#6f552d; --ring-5:#4b3c26; --ring-rest:#262a36;
 }
+/* Claro = "papel quente": neutros de pedra (não cinza-azulado) que casam com o ouro e cansam menos a vista. Nada é branco
+   puro: o cartão é marfim (#FAF9F5) e o fundo um tom de areia abaixo, então a tela inteira brilha menos e o cartão ainda
+   se destaca. Texto quase preto quente (16:1), cinzas de apoio >= 5:1 no cartão e no fundo. Ouro vivo com tinta escura nos
+   botões (como as corretoras de tema claro), âmbar escuro (--accent-text) quando o ouro vira texto. */
 :root[data-theme="light"] {
     color-scheme: light;
-    --bg-app:#EEF0F6; --bg-solid:#FFFFFF; --bg-card:#FFFFFF; --bg-elevated:#F4F5FA; --bg-s3:#E7E9F1;
-    --border:#E2E5EE; --border-strong:#D3D7E3; --border-hover:#B9BFD0; --grid:rgba(20,24,38,.07);
-    --hl:rgba(255,255,255,.9); --hl2:rgba(20,24,38,.08);
-    --text:#141826; --text-dim:#454C5F; --text-muted:#5C6377; --text-faint:#B4BACB;
-    --accent:#b8790c; --accent-dark:#9c6608; --accent-soft:rgba(184,121,12,.12); --accent-text:#8a5800; --on-accent:#ffffff;
-    --good:#0b8556; --good-soft:rgba(11,133,86,.10);
-    --warn:#a4470b; --warn-soft:rgba(164,71,11,.10);
-    --bad:#cc2e4c; --bad-soft:rgba(204,46,76,.09);
-    --focus:#8a5800;
-    --shadow-card:0 0 0 1px var(--border), 0 18px 40px -26px rgba(20,24,38,.35);
-    --shadow-pop:0 18px 40px -10px rgba(20,24,38,.28), 0 0 0 1px var(--border);
+    --bg-app:#EDEAE3; --bg-solid:#FAF9F5; --bg-card:#FAF9F5; --bg-elevated:#F3F1EB; --bg-s3:#E8E5DD;
+    --border:#E2DED4; --border-strong:#D3CEC2; --border-hover:#B9B3A5; --grid:rgba(41,33,20,.07);
+    --hl:rgba(255,255,255,.75); --hl2:rgba(41,33,20,.08);
+    --text:#1C1A17; --text-dim:#4A453D; --text-muted:#655E54; --text-faint:#B8B1A4;
+    --accent:#e8a93d; --accent-dark:#d6952a; --accent-soft:rgba(232,169,61,.16); --accent-text:#845505; --on-accent:#2b1d04;
+    --good:#0a714a; --good-soft:rgba(10,113,74,.10);
+    --warn:#a9420a; --warn-soft:rgba(169,66,10,.10);
+    --bad:#bc2b3f; --bad-soft:rgba(188,43,63,.10);
+    --line-equity:#2360c4;
+    --focus:#845505;
+    --shadow-card:0 0 0 1px var(--border), 0 1px 2px rgba(41,33,20,.04), 0 16px 36px -24px rgba(41,33,20,.22);
+    --shadow-pop:0 18px 40px -12px rgba(41,33,20,.24), 0 0 0 1px var(--border);
     --card-bg:var(--bg-card);
-    --ring-1:#b8790c; --ring-2:#cf9a3c; --ring-3:#dfb46a; --ring-4:#ead0a0; --ring-5:#f1e1c4; --ring-rest:#e2e5ee;
+    --ring-1:#d6952a; --ring-2:#e5ae4f; --ring-3:#ecc27a; --ring-4:#f2d7a7; --ring-5:#f5e6c8; --ring-rest:#e2ded4;
 }
 
 /* ───────── base ───────── */
 body { font-family:var(--font-sans); font-size:14.5px; line-height:1.45; font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased;
     background:radial-gradient(1200px 600px at 30% -10%, #171C2E 0%, transparent 60%), var(--bg-app); background-attachment:fixed; }
-:root[data-theme="light"] body { background:radial-gradient(1200px 600px at 30% -10%, #FFFFFF 0%, transparent 60%), var(--bg-app); background-attachment:fixed; }
+:root[data-theme="light"] body { background:radial-gradient(1200px 600px at 30% -10%, #F4F2EC 0%, transparent 60%), var(--bg-app); background-attachment:fixed; }
 body::before { display:none; }
 .top, .sidebar, .modal-card, .assistant, .tabbar, .table thead th, .card, .kpi, .leg { backdrop-filter:none; -webkit-backdrop-filter:none; }
 :focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
@@ -100,6 +105,13 @@ h1, h2, h3, .card-head h2, .headline-t { font-family:var(--font-display); font-w
 .nav-item.on, .nav-item.on:hover { background:var(--bg-elevated); color:var(--text); font-weight:600; box-shadow:inset 0 1px 0 var(--hl); }
 .nav-item.on svg { color:var(--accent); }
 .nav-item.on::before { display:none; }
+/* claro: o menu fica no fundo areia; como nas barras laterais de tema claro, passar o mouse escurece de leve e o item atual
+   vira uma pílula do cartão com contorno (no celular a gaveta já é do cartão: lá vale a regra do @media abaixo) */
+@media (width > 1100px) {
+    :root[data-theme="light"] .nav-item:hover { background:rgba(41,33,20,.05); }
+    :root[data-theme="light"] .nav-item.on, :root[data-theme="light"] .nav-item.on:hover { background:var(--bg-card); box-shadow:0 0 0 1px var(--border), 0 1px 2px rgba(41,33,20,.06); }
+}
+:root[data-theme="light"] .nav-item.on svg { color:var(--accent-dark); }
 .side-av, .avatar { background:linear-gradient(140deg, #FFD68A, var(--accent)) !important; color:#1A1203 !important; border:0 !important; font-family:var(--font-display); font-weight:600; }
 .side-tip { border-radius:8px; }
 @media (width <= 1100px) {
@@ -180,7 +192,7 @@ h1, h2, h3, .card-head h2, .headline-t { font-family:var(--font-display); font-w
 .chips .chip { background:transparent; border:0; color:var(--text-muted); }
 .chips .chip.on, .chips .chip[aria-pressed="true"], .chips .chip[aria-selected="true"] { background:var(--bg-s3); color:var(--text); box-shadow:inset 0 1px 0 var(--hl2); }
 :root[data-theme="light"] .chips { background:var(--bg-elevated); }
-:root[data-theme="light"] .chips .chip.on, :root[data-theme="light"] .chips .chip[aria-pressed="true"] { background:#fff; box-shadow:0 1px 2px rgba(20,24,38,.12); }
+:root[data-theme="light"] .chips .chip.on, :root[data-theme="light"] .chips .chip[aria-pressed="true"] { background:var(--bg-card); box-shadow:0 1px 2px rgba(41,33,20,.12), 0 0 0 1px rgba(41,33,20,.04); }
 .badge { border-radius:7px; font-weight:700; }
 .info { border-radius:50%; }
 input, select, textarea { border-radius:var(--radius-sm); }
@@ -240,6 +252,7 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-gauge { display:none; }
 .orb-ring .g-ticks { stroke:var(--hl2); stroke-width:1.2; }
 .orb-ring .g-val { fill:none; stroke:var(--good); stroke-width:10; stroke-linecap:round; stroke-dasharray:none; filter:drop-shadow(0 0 8px var(--good-soft)); transition:d .6s ease; }
 .orb-ring .g-val.warn { stroke:var(--warn); filter:drop-shadow(0 0 10px rgba(255,158,87,.35)); } .orb-ring .g-val.bad { stroke:var(--bad); filter:drop-shadow(0 0 10px rgba(255,111,134,.35)); }
+:root[data-theme="light"] .orb-ring .g-val.warn { filter:drop-shadow(0 0 6px var(--warn-soft)); } :root[data-theme="light"] .orb-ring .g-val.bad { filter:drop-shadow(0 0 6px var(--bad-soft)); }   /* neon de fundo escuro vira mancha no papel: brilho curto e fraco */
 .orb-sat { fill:var(--good); } .orb-sat-h { fill:none; stroke:var(--good); stroke-opacity:.35; stroke-width:1.5; }
 .orb-ring .g-center { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:2px; padding:0 52px; transform:none; }
 .orb-robot { display:inline-flex; align-items:center; gap:8px; font-weight:600; font-size:15px; margin:0 0 6px; }
@@ -363,7 +376,7 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 #ctl-resume:not(:disabled):not(.now)::before { content:""; width:0; height:0; border-style:solid; border-width:5px 0 5px 8px; border-color:transparent transparent transparent currentColor; }
 :root[data-theme="light"] #ctl-card { background:color-mix(in srgb, var(--bg-elevated) 55%, transparent); }
 :root[data-theme="light"] #ctl-card .seg { background:var(--bg-elevated); }
-:root[data-theme="light"] :is(#ctl-resume.now, #ctl-pause.now, #ctl-defensive.on) { background:#fff; box-shadow:0 1px 2px rgba(20,24,38,.12); }
+:root[data-theme="light"] :is(#ctl-resume.now, #ctl-pause.now, #ctl-defensive.on) { background:var(--bg-card); box-shadow:0 1px 2px rgba(41,33,20,.12), 0 0 0 1px rgba(41,33,20,.04); }
 #ctl-card .ctl-kv dd { font-size:14.5px; }
 #ctl-cycles.pos, #ctl-cycles.neg { color:var(--text); }
 #ctl-card .tg { width:28px; height:16px; border-radius:8px; background:var(--bg-s3); position:relative; display:inline-block; }
@@ -409,6 +422,7 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 .orb .badge { margin-top:6px; font-size:11px; padding:1px 7px; }
 .orb.flag-warn .orb-mini { filter:drop-shadow(0 0 6px rgba(255,158,87,.3)); }
 .orb.flag-bad .orb-mini { filter:drop-shadow(0 0 8px rgba(255,111,134,.35)); }
+:root[data-theme="light"] .orb:is(.flag-warn, .flag-bad) .orb-mini { filter:none; }
 .orb-key { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; margin:14px 6px 0; color:var(--text-muted); font-size:12.5px; }
 .orb-key i { display:inline-block; width:10px; height:4px; border-radius:2px; margin-right:6px; vertical-align:middle; }
 .k-long { background:var(--good); } .k-short { background:var(--bad); } .k-hot { background:var(--accent); }
@@ -462,8 +476,8 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 .pulse-t td.neg { background:rgba(255,111,134,calc(.08 + var(--k, 0) * .9)); }
 .pulse-t tfoot td { background:none; color:var(--text-dim); font-weight:600; font-size:11px; }
 .pulse-t tfoot td.pos { color:var(--good); } .pulse-t tfoot td.neg { color:var(--bad); }
-:root[data-theme="light"] .pulse-t td.pos { background:rgba(11,133,86,calc(.08 + var(--k, 0) * .8)); }
-:root[data-theme="light"] .pulse-t td.neg { background:rgba(204,46,76,calc(.08 + var(--k, 0) * .8)); }
+:root[data-theme="light"] .pulse-t td.pos { background:rgba(10,113,74,calc(.08 + var(--k, 0) * .8)); }
+:root[data-theme="light"] .pulse-t td.neg { background:rgba(188,43,63,calc(.08 + var(--k, 0) * .8)); }
 .mk-chart { border-radius:var(--radius-in); overflow:hidden; }
 /* atividade recente: colunas fixas (há quanto tempo | par + lado | valor); a hora com largura própria alinha os pares de todas as linhas */
 .act-list li { display:grid; grid-template-columns:72px minmax(0,1fr) auto; align-items:center; gap:12px; border-radius:12px; border:0; padding:10px 12px; }

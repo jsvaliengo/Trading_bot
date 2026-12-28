@@ -16,13 +16,13 @@
     --app-top:calc(56px + env(safe-area-inset-top, 0px)); --app-tabs-pad:max(4px, calc(env(safe-area-inset-bottom, 0px) - 14px));
     --app-l:max(16px, env(safe-area-inset-left, 0px)); --app-r:max(16px, env(safe-area-inset-right, 0px));
 }
-:root[data-app][data-theme="light"] {
-    --bg-app:#EEF0F6; --bg-solid:#FFFFFF; --bg-card:#FFFFFF; --bg-elevated:#F4F5FA; --bg-s3:#E7E9F1;
-    --border:#E2E5EE; --border-strong:#D3D7E3; --border-hover:#B9BFD0; --grid:rgba(20,24,38,.07); --hl:rgba(255,255,255,.9);
-    --text:#141826; --text-dim:#454C5F; --text-muted:#5C6377; --text-faint:#B4BACB;
-    --accent:#b8790c; --accent-dark:#9c6608; --accent-soft:rgba(184,121,12,.12); --accent-text:#8a5800; --on-accent:#1A1203; --focus:#8a5800;
-    --good:#0a7a4e; --good-soft:rgba(11,133,86,.10); --warn:#a4470b; --warn-soft:rgba(164,71,11,.10); --bad:#c22844; --bad-soft:rgba(204,46,76,.09);
-    --shadow-card:0 0 0 1px var(--border); --app-track:#D3D7E3; --app-up:#FFFFFF; --app-info:#4a5bd0; --app-on-bad:#FFFFFF;
+:root[data-app][data-theme="light"] {   /* "papel quente", igual à Órbita clara (orbita.css) */
+    --bg-app:#EDEAE3; --bg-solid:#FAF9F5; --bg-card:#FAF9F5; --bg-elevated:#F3F1EB; --bg-s3:#E8E5DD;
+    --border:#E2DED4; --border-strong:#D3CEC2; --border-hover:#B9B3A5; --grid:rgba(41,33,20,.07); --hl:rgba(255,255,255,.75);
+    --text:#1C1A17; --text-dim:#4A453D; --text-muted:#655E54; --text-faint:#B8B1A4;
+    --accent:#e8a93d; --accent-dark:#d6952a; --accent-soft:rgba(232,169,61,.16); --accent-text:#845505; --on-accent:#2b1d04; --focus:#845505;
+    --good:#0a714a; --good-soft:rgba(10,113,74,.10); --warn:#a9420a; --warn-soft:rgba(169,66,10,.10); --bad:#bc2b3f; --bad-soft:rgba(188,43,63,.10);
+    --shadow-card:0 0 0 1px var(--border), 0 1px 2px rgba(41,33,20,.04); --app-track:#D3CEC2; --app-up:#FAF9F5; --app-info:#3f51c4; --app-on-bad:#FFFFFF;
 }
 
 /* casca */
@@ -48,7 +48,6 @@
 [data-app] :is(.btn, .chip, .seg-b, .acct-sel, .tsearch) { border-radius:14px; font-size:15px; }
 [data-app] .btn { font-weight:600; }
 [data-app] .btn-primary { background:var(--accent); color:var(--on-accent); border-color:transparent; }
-[data-app][data-theme="light"] .btn-primary { background:#f4b440; }
 [data-app] :is(h2, h3) { font-family:var(--font-display); }
 [data-app] :focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
 [data-app] .app-ic { fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; width:22px; height:22px; flex:none; display:block; }
