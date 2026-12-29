@@ -1,0 +1,51 @@
+/* Tutorial por página (tour.js): o bloco em destaque (o resto escurece pela sombra do anel e não recebe clique), o balão com
+   Voltar/Próximo e o convite da 1ª visita. Acima do balão do "i" (95) e da folha do celular; abaixo dos modais (100), que vencem. */
+.tour-shade { position:fixed; inset:0; z-index:96; background:transparent; }
+.tour-shade.dim { background:rgba(4,6,12,.62); }   /* sem bloco para destacar: escurece por aqui */
+.tour-ring { position:fixed; z-index:96; pointer-events:none; border-radius:var(--radius-card); box-shadow:0 0 0 2px var(--accent), 0 0 0 200vmax rgba(4,6,12,.62); }
+:root[data-theme="light"] .tour-ring { box-shadow:0 0 0 2px var(--accent), 0 0 0 200vmax rgba(20,24,40,.45); }
+:root[data-theme="light"] .tour-shade.dim { background:rgba(20,24,40,.45); }
+.tour-ring[hidden] { display:none; }
+
+.tour-pop { position:fixed; z-index:97; left:0; top:0; width:min(380px, calc(100vw - 16px)); padding:14px 16px 12px; border-radius:var(--radius-card);
+    border:1px solid var(--border-strong); background:var(--bg-solid); color:var(--text); box-shadow:0 18px 44px rgba(0,0,0,.45);
+    font:400 13.5px/1.55 var(--font-sans); letter-spacing:0; text-align:left; text-transform:none; }
+:root[data-theme="light"] .tour-pop, :root[data-theme="light"] .tour-invite { box-shadow:0 14px 34px rgba(40,30,110,.2); }
+.tour-pop::before { content:""; position:absolute; left:var(--ax, 32px); top:-6px; width:10px; height:10px; margin-left:-5px; background:inherit; border:inherit; border-width:1px 0 0 1px; transform:rotate(45deg); }
+.tour-pop.up::before { top:auto; bottom:-6px; transform:rotate(225deg); }
+.tour-pop:is(.over, .dock, .center)::before { display:none; }
+.tour-pop.center { left:50% !important; top:50% !important; transform:translate(-50%, -50%); }
+/* celular: preso no pé da tela, por cima da barra de abas; o bloco fica acima (tour.js rola até ele) */
+.tour-pop.dock { left:8px !important; right:8px; top:auto !important; bottom:calc(8px + env(safe-area-inset-bottom, 0px)); width:auto; max-height:58vh; overflow:auto; padding-bottom:0; }
+.tour-pop.dock .tour-kepi { width:44px; height:44px; }
+/* texto longo rola dentro do balão; Sair/Voltar/Próximo ficam sempre à vista no pé dele */
+.tour-pop.dock .tour-acts { position:sticky; bottom:0; margin:12px -16px 0; padding:10px 16px 12px; background:var(--bg-solid); border-top:1px solid var(--border); }
+
+.tour-head { display:flex; align-items:center; gap:12px; }
+.tour-kepi { flex:none; width:60px; height:60px; object-fit:contain; }
+.tour-kepi[hidden] { display:none; }
+.tour-n { display:block; font-size:11.5px; font-weight:600; color:var(--text-muted); letter-spacing:.02em; }
+.tour-n:empty { display:none; }
+.tour-t { margin:1px 0 0; font:600 16px/1.3 var(--font-display, var(--font-sans)); letter-spacing:-.01em; color:var(--text); }
+.tour-bar { height:3px; margin:10px 0; border-radius:2px; background:var(--bg-elevated); overflow:hidden; }
+.tour-bar[hidden] { display:none; }
+.tour-bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .25s ease; }
+.tour-d { margin:8px 0 0; color:var(--text-dim); }
+.tour-bar + .tour-d { margin-top:0; }
+/* a dica que costuma passar despercebida: mesma cor de atenção dos avisos do painel */
+.tour-tip { margin:10px 0 0; padding:9px 11px; border-radius:var(--radius-sm); background:var(--warn-soft); border:1px solid color-mix(in srgb, var(--warn) 30%, transparent); color:var(--text); }
+.tour-tip[hidden] { display:none; }
+.tour-tip b { display:block; margin-bottom:2px; font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--warn); }
+.tour-tip p { margin:0; }
+.tour-more { display:inline-block; margin-top:10px; padding:0; border:0; background:none; color:var(--accent-text); font:600 13px/1.3 var(--font-sans); text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+.tour-more[hidden] { display:none; }
+.tour-acts { display:flex; align-items:center; justify-content:flex-end; gap:8px; margin-top:12px; }
+.tour-acts .tour-x { margin-right:auto; }
+.tour-acts [hidden] { display:none; }
+
+/* convite da 1ª visita: cartão no canto, sem escurecer nem prender o foco */
+.tour-invite { position:fixed; z-index:94; right:20px; bottom:20px; width:min(380px, calc(100vw - 24px)); display:flex; align-items:flex-start; gap:12px; padding:14px 16px;
+    border-radius:var(--radius-card); border:1px solid var(--border-strong); background:var(--bg-solid); color:var(--text); box-shadow:0 18px 44px rgba(0,0,0,.45); font:400 13.5px/1.5 var(--font-sans); }
+.tour-invite > div { flex:1; min-width:0; }
+.tour-invite .tour-d { margin-top:4px; }
+[data-app] .tour-invite { left:8px; right:8px; width:auto; bottom:calc(84px + env(safe-area-inset-bottom, 0px)); }
