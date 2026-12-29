@@ -107,17 +107,17 @@ const PAGE = `<div class="main"><header class="top"></header><div class="wrap">
 <div id="profile"><button id="profile-btn"></button><div id="user-menu" hidden><button id="tour-menu">Tutorial desta página</button></div></div>
 <span id="state-pill">Funcionando</span>`;
 
-function boot({ role = 'user', seen = false, kepiOk = false, extra = '' } = {}) {
-    const htmlEl = new El('html'), body = new El('body'); htmlEl.appendChild(body); htmlEl.clientWidth = 1280;
-    const store = seen ? { 'orbe-tour:7': '1' } : {}, timers = [], scrolls = [];
+function boot({ role = 'user', seen = false, kepiOk = false, extra = '', app = false } = {}) {
+    const htmlEl = new El('html'), body = new El('body'); htmlEl.appendChild(body); htmlEl.clientWidth = 1280; if (app) htmlEl.attrs['data-app'] = '';
+    const store = seen ? { 'orbe-tour:7': '1' } : {}, timers = [], scrolls = [], win = {};
     doc = { documentElement: htmlEl, body, activeElement: body, listeners: {}, createElement: (t) => new El(t), getElementById: (id) => htmlEl.querySelector('#' + id),
         querySelector: (s) => htmlEl.querySelector(s), querySelectorAll: (s) => htmlEl.querySelectorAll(s),
         addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }, removeEventListener(t, f) { this.listeners[t] = (this.listeners[t] || []).filter(x => x !== f); } };
     body.innerHTML = PAGE + extra; Object.assign(body.attrs, { 'data-user-id': '7', 'data-role': role, 'data-page-now': 'overview' });
     if (kepiOk) body.classList.add('kepi-ok');
     const ctx = { document: doc, location: { hash: '' }, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
-        matchMedia: () => ({ matches: false }), setTimeout: (f, ms) => timers.push({ f, ms }), requestAnimationFrame: (f) => { f(); return 1; }, cancelAnimationFrame: () => {},
-        innerHeight: 800, scrollBy: (o) => scrolls.push(o), addEventListener() {}, removeEventListener() {}, orbeKepi: { art: (n) => `https://x.test/static/img/kepi-${n}.webp?v=abc` } };
+        matchMedia: () => ({ matches: false }), setTimeout: (f, ms) => { const x = { f, ms }; timers.push(x); return x; }, clearTimeout: (x) => { const i = timers.indexOf(x); if (i >= 0) timers.splice(i, 1); }, requestAnimationFrame: (f) => { f(); return 1; }, cancelAnimationFrame: () => {},
+        innerHeight: 800, scrollBy: (o) => scrolls.push(o), addEventListener: (t, f) => { (win[t] = win[t] || []).push(f); }, removeEventListener() {}, orbeKepi: { art: (n) => `https://x.test/static/img/kepi-${n}.webp?v=abc` } };
     ctx.window = ctx; vm.createContext(ctx); vm.runInContext(js, ctx);
     const $ = (id) => doc.getElementById(id), q = (s) => doc.querySelector(s);
     const run = () => { const t = timers.splice(0); t.forEach(x => x.f()); };
@@ -125,7 +125,8 @@ function boot({ role = 'user', seen = false, kepiOk = false, extra = '' } = {}) 
     const view = () => { const p = q('.tour-pop'); return p && { n: p.querySelector('.tour-n').textContent, t: p.querySelector('.tour-t').textContent, d: p.querySelector('.tour-d').textContent,
         tip: p.querySelector('.tour-tip').hidden ? '' : p.querySelector('.tour-tip p').textContent, next: p.querySelector('.tour-next').textContent,
         more: p.querySelector('.tour-more').hidden ? '' : p.querySelector('.tour-more').textContent, prevOff: p.querySelector('.tour-prev').disabled }; };
-    return { T: ctx.orbeTour, ctx, body, store, timers, scrolls, $, q, run, key, view };
+    const page = (p) => { body.dataset.pageNow = p; (win.hashchange || []).forEach(f => f()); };   // main.js já trocou a página quando o tour.js recebe o hashchange
+    return { page, T: ctx.orbeTour, ctx, body, store, timers, scrolls, $, q, run, key, view };
 }
 
 // 1) passos = blocos visíveis com "i" ou data-tour-text, na ordem da tela; um por bloco; oculto, data-tour="0" e outras páginas ficam de fora
@@ -165,6 +166,15 @@ t.q('.page[data-page="overview"]').hidden = true; t.q('.kpis-top').hidden = true
 t.run(); assert.deepStrictEqual([t.view().n, t.view().t, t.view().next, t.view().more], ['1 de 1', 'P&L', 'Concluir', ''], 'última página do menu não oferece continuar');
 t.q('.tour-next').click(); assert.strictEqual(t.q('.tour-pop'), null, 'Concluir fecha');
 
+// bloco fora da tela (abaixo ou acima da dobra): rola até o bloco e o balão caberem juntos, abaixo do topo fixo
+for (const top of [1000, 760, -500]) {
+    t = boot(); t.$('ctl-card').rect = { top }; t.T.start(); for (let i = 0; i < 3; i++) t.key('ArrowRight');
+    assert.strictEqual(t.view().t, 'Controle rápido');
+    const y = t.scrolls.reduce((s, o) => s + o.top, 0), r = { top: top - y, bottom: top - y + 100 }, ph = t.q('.tour-pop').offsetHeight + 16;
+    assert.ok(r.top >= 114 && r.bottom <= 792 && (r.bottom + ph <= 792 || r.top - ph >= 114), `bloco em ${top}: fora da tela depois de rolar (${JSON.stringify(r)})`);
+}
+t = boot(); t.T.start(); assert.strictEqual(t.scrolls.length, 0, 'já à vista: não rola');
+
 // 3) Esc fecha e devolve o foco; o menu do perfil fecha ao abrir o tutorial por ele
 t = boot(); t.$('tour-btn').focus(); t.$('tour-btn').click(); t.key('Escape');
 assert.deepStrictEqual([t.q('.tour-pop'), t.q('.tour-ring'), t.q('.tour-shade'), t.ctx.document.activeElement], [null, null, null, t.$('tour-btn')]);
@@ -192,6 +202,16 @@ t.$('m').hidden = true; t.run(); assert.ok(t.q('.tour-invite'), 'modal fechado: 
 t = boot(); t.$('state-pill').textContent = 'Carregando'; t.run(); assert.strictEqual(t.q('.tour-invite'), null, 'painel carregando: espera');
 t.$('state-pill').textContent = 'Funcionando'; t.run(); assert.ok(t.q('.tour-invite'));
 t = boot(); t.run(); t.$('tour-btn').click(); assert.strictEqual(t.q('.tour-invite'), null, 'abrir o tutorial tira o convite');
+
+// convite só no Início: sai ao trocar de página, volta no Início se ficou sem resposta; o texto diz onde reabrir em cada layout
+t = boot(); t.run(); assert.ok(t.q('.tour-invite')); t.page('pnl'); assert.strictEqual(t.q('.tour-invite'), null, 'outra página: some na hora');
+t.run(); t.run(); assert.ok(!t.q('.tour-invite') && !t.timers.length && !t.store['orbe-tour:7'], 'fora do Início não convida nem conta como visto');
+t.page('overview'); t.page('overview'); assert.strictEqual(t.timers.length, 1, 'uma espera por vez'); t.run(); assert.strictEqual(t.body.querySelectorAll('.tour-invite').length, 1, 'de volta ao Início: convida de novo');
+t.q('[data-inv="no"]').click(); t.page('pnl'); t.page('overview'); t.run(); assert.strictEqual(t.q('.tour-invite'), null, 'respondido: não volta');
+t = boot({ role: 'admin' }); t.page('overview'); assert.strictEqual(t.timers.length, 0, 'admin não recebe nem ao trocar de página');
+t = boot(); t.run(); assert.ok(/abrir de novo pelo menu do seu perfil\.$/.test(t.q('.tour-invite .tour-d').textContent));
+t = boot({ app: true }); t.run(); assert.ok(/abrir de novo em Mais, Tutorial do Início\.$/.test(t.q('.tour-invite .tour-d').textContent), 'no celular o menu do perfil não existe');
+assert.ok(/body:has\(> \.tour-invite\) \{ padding-bottom:\d+px; \}/.test(css), 'folga para rolar os botões do robô para fora do convite');
 
 // 7) template: dica pelo mesmo "i"; as dicas que pedem atenção estão nos blocos certos e dizem a ordem certa
 assert.ok(/\{% macro info\(text, tip=''\) %\}.*\{% if tip %\} data-tip="\{\{ tip \}\}"\{% endif %\}/.test(html));
