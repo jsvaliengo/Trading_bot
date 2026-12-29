@@ -5,8 +5,8 @@ ciclo do monitor (bot._apply_control_file), aplica e responde em `control_ack.js
 
 Formato do control.json:
     {"paused": bool, "new_cycles": bool, "defensive": bool,
-     "commands": [{"id": str, "cmd": "close_all"|"close_position"|"drain"|"undrain", "symbol": str|None,
-                   "side": str|None, "reason": str}]}
+     "commands": [{"id": str, "cmd": "close_all"|"close_position"|"drain"|"undrain"|"swap", "symbol": str|None,
+                   "side": str|None, "to": str|None (swap: a moeda de destino), "reason": str}]}
 
 `paused`, `defensive` (freio de mercado manual) e os comandos são consumidos pelo worker (somem do arquivo depois de aplicados);
 `new_cycles` é estado (fica): False = sem ciclo novo no martingale, ciclos abertos terminam.
@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 CONTROL_FILE = "control.json"
 ACK_FILE = "control_ack.json"
-COMMANDS = ("close_all", "close_position", "drain", "undrain")
+COMMANDS = ("close_all", "close_position", "drain", "undrain", "swap")
 ACK_KEEP = 50          # acks guardados no arquivo (o dashboard procura o seu por id)
 
 _warned: Dict[str, str] = {}   # path → conteúdo inválido já avisado (1 warning por conteúdo, não por ciclo)
@@ -77,7 +77,7 @@ def read_control(runtime_dir: str) -> Dict[str, Any]:
         if isinstance(cmd, dict) and cmd.get("id") and cmd.get("cmd") in COMMANDS:
             out["commands"].append({
                 "id": str(cmd["id"]), "cmd": cmd["cmd"],
-                "symbol": cmd.get("symbol"), "side": cmd.get("side"),
+                "symbol": cmd.get("symbol"), "side": cmd.get("side"), "to": cmd.get("to"),
                 "reason": str(cmd.get("reason") or "control.json"),
             })
     return out
@@ -91,12 +91,12 @@ def write_control(runtime_dir: str, **fields: Any) -> Dict[str, Any]:
 
 
 def append_command(runtime_dir: str, cmd: str, symbol: Optional[str] = None, side: Optional[str] = None,
-                   reason: str = "dashboard") -> str:
+                   reason: str = "dashboard", to: Optional[str] = None) -> str:
     """Acrescenta um comando (id novo) ao control.json preservando o resto; devolve o id. Lado do dashboard."""
     raw = _raw_control(runtime_dir)
     cmd_id = uuid.uuid4().hex
     raw["commands"] = list(raw.get("commands") or []) + [
-        {"id": cmd_id, "cmd": cmd, "symbol": symbol, "side": side, "reason": reason}]
+        {"id": cmd_id, "cmd": cmd, "symbol": symbol, "side": side, "reason": reason, **({"to": to} if to else {})}]
     _write_atomic(os.path.join(runtime_dir, CONTROL_FILE), raw)
     return cmd_id
 

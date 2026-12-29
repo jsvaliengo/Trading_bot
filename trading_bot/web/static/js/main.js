@@ -194,12 +194,27 @@
     const legPnlAt = (l, price) => (price - l.breakeven_price) * l.quantity * (l.side === 'LONG' ? 1 : -1);   // líquido: do empate (fees já descontadas)
     // par fora de operação: "bloqueada" = o dono tirou na página Moedas; "drenando" = o operador tirou (Drenar): o aberto segue a escada até o alvo
     const legOut = (m, sym) => blockedCoins().has(coinBase(sym)) ? 'bloqueada' : (m.draining || []).includes(sym) ? 'drenando' : '';
-    // Drenar/Manter (dono da conta); moeda bloqueada na página Moedas não tem: desfaz-se lá
-    function drainButton(m, sym) {
-        const canDrain = accountHasBot() && !observer, out = legOut(m, sym), dr = out === 'drenando';
-        if (!canDrain || out === 'bloqueada' || !(sym in (m.pairs || {}))) return '';
-        return `<button type="button" class="btn btn-quiet btn-xs leg-drain" data-drain="${esc(sym)}" data-on="${dr ? 0 : 1}" title="${dr ? 'Voltar a operar este par' : 'Encerrar esta moeda aos poucos: o que está aberto continua até o último degrau e fecha no alvo. Outra moeda só entra quando esta fechar, e esta fica de fora por algumas horas'}">${dr ? 'Manter' : 'Drenar'}</button>`;
+    // Sair de uma moeda (dono da conta). Trocar = drenar com destino escolhido (data-swap abre a lista); Drenar = o ranking escolhe a
+    // próxima. Moeda bloqueada na página Moedas não tem (desfaz-se lá), a não ser para cancelar uma troca já pedida.
+    const swapOf = (m, sym) => (m.swaps || []).find(x => x.from === sym);
+    const SWAP_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></svg>';
+    const DRAIN_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11M7 10l5 5 5-5M5 20h14"/></svg>';
+    function exitButtons(m, sym) {
+        const sw = swapOf(m, sym), out = legOut(m, sym), off = !!sw || out === 'drenando', c = esc(coinBase(sym));
+        if (!accountHasBot() || observer || (out === 'bloqueada' && !sw) || !(sw || sym in (m.pairs || {}))) return '';
+        const swap = out === 'bloqueada' ? '' : `<button type="button" class="btn leg-swap" data-swap="${esc(sym)}" title="${sw ? `Escolher outra moeda para entrar no lugar de ${c}` : `Escolher a moeda que entra quando ${c} fechar no alvo`}">${SWAP_IC}${sw ? 'Mudar' : 'Trocar'}</button>`;
+        return `${swap}<button type="button" class="btn leg-drain" data-drain="${esc(sym)}" data-on="${off ? 0 : 1}" title="${sw ? `Cancelar a troca por ${esc(coinBase(sw.to))}` : off ? `Voltar a operar ${c} normalmente` : `Encerrar ${c} aos poucos: o que está aberto continua até o último degrau e fecha no alvo. A próxima moeda é a melhor do ranking quando ela fechar`}">${off ? '' : DRAIN_IC}${sw ? 'Cancelar' : off ? 'Manter' : 'Drenar'}</button>`;
     }
+    // Órbita: faixa com os dois botões e o que cada um faz, no topo do detalhe da moeda
+    function exitBar(m, sym) {
+        const btns = exitButtons(m, sym); if (!btns) return '';
+        const sw = swapOf(m, sym), c = esc(coinBase(sym)), to = sw && esc(coinBase(sw.to));
+        const [t, d] = sw ? [`Trocando ${c} por ${to}`, `${to} entra quando ${c} fechar no alvo.`] : legOut(m, sym) ? [`Saindo de ${c}`, 'Quando fechar no alvo, entra a melhor do ranking.']
+            : [`Sair de ${c}`, 'Trocar: você escolhe a próxima moeda.<br>Drenar: o ranking escolhe.'];
+        return `<div class="leg-exit${sw || legOut(m, sym) ? ' on' : ''}" role="group" aria-label="${t}"><p><b>${t}</b><small>${d}</small></p><div class="le-b">${btns}</div></div>`;
+    }
+    // Trocas em que a moeda antiga já fechou e a escolhida não pôde entrar: a vaga fica parada até o dono decidir
+    const swapNotes = (m) => (m.swaps || []).filter(x => x.wait && !(x.from in (m.pairs || {}))).map(x => `<div class="swap-note" role="status"><p><b>${esc(coinBase(x.to))} ainda não entrou:</b> ${esc(x.wait)}. ${esc(coinBase(x.from))} já fechou e a vaga está reservada.</p><div class="le-b">${exitButtons(m, x.from)}</div></div>`).join('');
     // Liquidação só informa quando está perto: em cross com conta grande ela vem 0 ou a centenas de % da marca → "—".
     function liqCell(liq, mark) {
         if (!isNum(liq) || liq <= 0 || !isNum(mark) || mark <= 0) return '—';
@@ -996,7 +1011,7 @@
     };
     $('mg-list').addEventListener('click', legToggle); $('mg-list').addEventListener('keydown', legToggle);
     $('mg-list').addEventListener('click', (e) => {   // Órbita: tocar num anel abre aquele par no painel de detalhe
-        const b = e.target.closest('[data-orb]'); if (!b || !legsLast || e.target.closest('[data-drain], .pr-close, [data-chart]')) return;
+        const b = e.target.closest('[data-orb]'); if (!b || !legsLast || e.target.closest('[data-drain], [data-swap], .pr-close, [data-chart]')) return;
         orbSel = b.dataset.orb; renderLegs(...legsLast);
         const again = $('mg-list').querySelector(`[data-orb="${CSS.escape(orbSel)}"]`); if (again) again.focus();
     });
@@ -1040,10 +1055,8 @@
         // conta sem robô ou perna que andou desde o último registro: degrau/teto desconhecidos aparecem como "—"
         const atTop = (l) => l.max_levels > 0 && l.level >= l.max_levels, n0 = (v) => isNum(v) ? v : '—';
         const fill = (l) => l.max_levels > 0 && isNum(l.level) ? (l.level / l.max_levels * 100).toFixed(1) : 0;
-        const outBadge = (sym) => { const o = legOut(m, sym); return o === 'bloqueada' ? '<span class="badge warn">bloqueada</span>' : o ? '<span class="badge warn">drenando</span>' : ''; };
+        const outBadge = (sym) => { const o = legOut(m, sym); const sw = swapOf(m, sym); return o === 'bloqueada' ? '<span class="badge warn">bloqueada</span>' : sw ? `<span class="badge warn" title="Trocando por ${esc(coinBase(sw.to))}: entra quando esta fechar">→ ${esc(coinBase(sw.to))}</span>` : o ? '<span class="badge warn">drenando</span>' : ''; };
         const waitTxt = (sym) => legOut(m, sym) ? 'não abre mais' : 'aguardando entrada';   // lado zerado
-        const drainSeen = new Set();   // um botão por par, na primeira perna renderizada dele
-        const drainBtn = (l) => { if (drainSeen.has(l.symbol)) return ''; const h = drainButton(m, l.symbol); if (h) drainSeen.add(l.symbol); return h; };
         const flagged = (m.legs || []).filter(l => isNum(l.quantity) && l.quantity > 0 && legFlag(l, s.last_balance));
         $('legs-flag').hidden = !flagged.length;
         $('legs-flag').className = 'legs-flag ' + (flagged.some(l => legFlag(l, s.last_balance) === 'bad') ? 'bad' : 'warn');
@@ -1059,7 +1072,7 @@
             const long = l.side === 'LONG', lev = pos && isNum(pos.leverage) ? `<span class="leg-lev">${pos.leverage}×</span>` : '';
             const flagBadge = flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}: ${isNum(l.level) ? `${l.level}ª entrada, ` : ''}${fmt.money(l.unrealized_pnl_usd, { signed: true })}</span>` : '';
             return `<header class="leg-h${toggle ? ' leg-row' : ''}"${toggle ? ` role="button" tabindex="0" aria-expanded="true" data-leg="${esc(legKey(l))}" title="Toque para recolher"` : ''}>
-                <div class="leg-id"><button type="button" class="sym-btn leg-sym" data-chart="${esc(l.symbol)}">${esc(coinBase(l.symbol))}<small>USDT perp</small></button><span class="side ${long ? 'l' : 's'}">${esc(l.side)}</span>${lev}${outBadge(l.symbol)}${flagBadge}${drainBtn(l)}</div>
+                <div class="leg-id"><button type="button" class="sym-btn leg-sym" data-chart="${esc(l.symbol)}">${esc(coinBase(l.symbol))}<small>USDT perp</small></button><span class="side ${long ? 'l' : 's'}">${esc(l.side)}</span>${lev}${outBadge(l.symbol)}${flagBadge}</div>
                 ${pos ? `<div class="leg-pnl ${cls(l.unrealized_pnl_usd)}"><b>${fmt.money(l.unrealized_pnl_usd, { signed: true })}</b><small>${isNum(pos.roe_percent) ? `retorno ${fmt.pct(pos.roe_percent, 1)}` : fmt.pct(pos.unrealized_pnl_percent)}</small></div>` : ''}
                 ${pos ? closeCell(pos) : ''}
             </header>`;
@@ -1084,10 +1097,10 @@
         // Livro espelhado (Mesa): uma linha por par, LONG à esquerda e SHORT à direita do par (espelhados a partir do centro):
         // ações | próx. degrau | alvo | escada | P&L || par, preço, líquido || P&L | escada | alvo | próx. degrau | ações.
         // Tocar no lado (ou na escada, que é o botão de teclado) abre embaixo o card detalhado daquela perna (régua + grade);
-        // Detalhado = todas as pernas abertas. Fechar/Drenar ficam na ponta de cada lado.
+        // Detalhado = todas as pernas abertas. Fechar fica na ponta de cada lado; Trocar/Drenar valem para o par e ficam no centro.
         const pctS = (v) => isNum(v) ? `<small>${fmt.pct(v)}</small>` : '';
         // Órbita: grade de anéis (um por par; metade esquerda enche com a escada LONG de baixo para cima, a direita com a
-        // SHORT; degrau 3+ em dourado) + painel do par escolhido com as duas pernas, Drenar e Fechar. Compacto = resumo de
+        // SHORT; degrau 3+ em dourado) + painel do par escolhido com Trocar/Drenar, as duas pernas e Fechar. Compacto = resumo de
         // cada perna; Detalhado = o card completo (régua de saída e grade) das duas. Mesmos botões/handlers da Mesa.
         function orbitLegs(groups) {
             if (!groups.some(ls => ls[0].symbol === orbSel)) orbSel = groups[0][0].symbol;   // padrão: o par mais crítico (ordem byRisk)
@@ -1130,9 +1143,8 @@
                     <dl><div><dt>Próx. degrau</dt><dd>${nx}</dd></div><div><dt>Alvo</dt><dd>${fmt.price(l.tp_price)} ${pctS(l.tp_pct)}${pa(l.tp_pnl_usd, 'no alvo')}</dd></div>${pos && isNum(pos.leverage) ? `<div><dt>Alavancagem</dt><dd>${pos.leverage}×</dd></div>` : ''}</dl>
                     ${pos && accountHasBot() ? `<div class="la">${closeCell(pos)}</div>` : ''}</div>`;
             };
-            const drain = ls.map(drainBtn).join('');
             const det = `<aside class="orb-det" aria-label="Detalhe de ${esc(coinBase(sym))}">
-                <div class="dh"><h3><button type="button" class="sym-btn" data-chart="${esc(sym)}" title="Abrir o gráfico de ${esc(coinBase(sym))}">${esc(coinBase(sym))}</button></h3><span class="dim">${fmt.price(mark)}</span>${outBadge(sym)}<span class="sp"></span>${drain}<b class="${cls(net)}">${isNum(net) ? fmt.money(net, { signed: true }) : '—'}</b></div>
+                <div class="dh"><h3><button type="button" class="sym-btn" data-chart="${esc(sym)}" title="Abrir o gráfico de ${esc(coinBase(sym))}">${esc(coinBase(sym))}</button></h3><span class="dim">${fmt.price(mark)}</span>${outBadge(sym)}<span class="sp"></span><b class="${cls(net)}">${isNum(net) ? fmt.money(net, { signed: true }) : '—'}</b></div>${exitBar(m, sym)}
                 ${['LONG', 'SHORT'].map(sd => ls.find(l => l.side === sd)).filter(Boolean).map(legBox).join('')}</aside>`;
             return `<div class="orb-pos"><div class="orb-grid-w"><div class="orbs">${orbs}</div>
                 <p class="orb-key"><span><i class="k-long"></i>Degraus Long</span><span><i class="k-short"></i>Degraus Short</span><span><i class="k-hot"></i>3 degraus ou mais</span><span class="sp"></span><span>LONG <b class="${cls(tot.LONG)}">${fmt.money(tot.LONG, { signed: true })}</b></span><span>SHORT <b class="${cls(tot.SHORT)}">${fmt.money(tot.SHORT, { signed: true })}</b></span></p></div>${det}</div>`;
@@ -1144,13 +1156,14 @@
             const pos = posOf(l), flag = pos ? legFlag(l, s.last_balance) : '', k = legKey(l), open = legsMode === 'detailed' || legOpen === k;
             const nx = atTop(l) ? '<span class="dim">teto</span>' : `${fmt.price(l.next_add_price)}${pctS(l.next_add_pct)}`, tp = `${fmt.price(l.tp_price)}${pctS(l.tp_pct)}`;
             const fl = flag ? `<span class="badge leg-flag ${flag}">${flag === 'bad' ? 'risco' : 'atenção'}</span>` : '';
-            if (!pos) return cells(drainBtn(l), nx, tp, `<span class="bk-wait">${lad(l, '')}</span>`, `<small class="dim">${waitTxt(l.symbol)}</small>`, '');
-            return cells(`${drainBtn(l)}${closeCell(pos)}`, nx, tp,
+            if (!pos) return cells('', nx, tp, `<span class="bk-wait">${lad(l, '')}</span>`, `<small class="dim">${waitTxt(l.symbol)}</small>`, '');
+            return cells(closeCell(pos), nx, tp,
                 `<div class="leg-row" role="button" tabindex="0" aria-expanded="${open}" data-leg="${esc(k)}" title="${open ? 'Recolher' : 'Ver régua e detalhes de'} ${esc(coinBase(l.symbol))} ${esc(l.side)}" aria-label="${esc(coinBase(l.symbol))} ${esc(l.side)}: escada ${n0(l.level)} de ${n0(l.max_levels)}">${lad(l, flag)}</div>`,
                 `<b class="${cls(l.unrealized_pnl_usd)}">${fmt.money(l.unrealized_pnl_usd, { signed: true })}</b>${fl}`, k);
         };
         const legs = steady('legs', (m.legs || []).slice().sort(byRisk), legKey), list = $('mg-list');
         list.classList.toggle('compact', legsMode !== 'detailed');
+        const notes = swapNotes(m); $('legs-swap').innerHTML = notes; $('legs-swap').hidden = !notes;
         const pairs = new Map();   // ordem dos pares = ordem da perna mais crítica (legs já vem ordenado)
         for (const l of legs) (pairs.get(l.symbol) || pairs.set(l.symbol, []).get(l.symbol)).push(l);
         if (!pairs.size) { if (KEPI && !APP) KEPI.empty(list, KEPI.ctx(kepiM)); else list.innerHTML = '<p class="empty">Nenhuma posição aberta</p>'; return; }
@@ -1163,7 +1176,7 @@
             const flags = live.map(l => legFlag(l, s.last_balance)), worst = flags.includes('bad') ? 'bad' : flags.includes('warn') ? 'warn' : '';
             const open = live.filter(l => legsMode === 'detailed' || legOpen === legKey(l));
             return `<tr class="bk-row${worst ? ` flag-${worst}` : ''}${open.length ? ' open' : ''}">${half(L, true)}
-                <td class="bk-pair"><button type="button" class="sym-btn" data-chart="${esc(sym)}">${esc(coinBase(sym))}</button><small>${fmt.price(mark)}${isNum(net) ? ` <span class="${cls(net)}">${fmt.money(net, { signed: true })}</span>` : ''}</small>${outBadge(sym)}</td>
+                <td class="bk-pair"><button type="button" class="sym-btn" data-chart="${esc(sym)}">${esc(coinBase(sym))}</button><small>${fmt.price(mark)}${isNum(net) ? ` <span class="${cls(net)}">${fmt.money(net, { signed: true })}</span>` : ''}</small>${outBadge(sym)}<div class="le-b">${exitButtons(m, sym)}</div></td>
                 ${half(S, false)}</tr>`
                 + (open.length ? `<tr class="bk-det"><td colspan="11"><div class="leg-pair">${open.map(l => card(l, legsMode !== 'detailed')).join('')}</div></td></tr>` : '');
         });
@@ -2697,13 +2710,36 @@
     // Drenar/Manter (dono da conta, card das escadas): POST /api/control/drain com CSRF; o snapshot seguinte traz `draining` atualizado
     const onDrain = async (e) => {
         const btn = e.target.closest('[data-drain]'); if (!btn) return;
-        const sym = btn.dataset.drain, on = btn.dataset.on === '1';
-        if (!confirm(on ? `Drenar ${coinBase(sym)}?\n\nEla continua fazendo os próximos degraus do lado que já está aberto, até o limite da conta, e fecha no alvo. Outra moeda só entra no lugar quando esta fechar.\n\nDepois de fechar, ela fica de fora por algumas horas e volta a ser opção para o robô. Para não operar mais esta moeda, bloqueie na página Moedas.` : `Manter ${coinBase(sym)}? O par volta a operar normalmente.`)) return;
+        const sym = btn.dataset.drain, on = btn.dataset.on === '1', m = mgOf(state.live), sw = swapOf(m, sym);
+        if (!confirm(on ? `Drenar ${coinBase(sym)}?\n\nEla continua fazendo os próximos degraus do lado que já está aberto, até o limite da conta, e fecha no alvo. Quando ela fechar, entra a melhor moeda do ranking naquele momento. Para escolher qual, use Trocar.\n\nDepois de fechar, ela fica de fora por algumas horas e volta a ser opção para o robô. Para não operar mais esta moeda, bloqueie na página Moedas.`
+            : !sw ? `Manter ${coinBase(sym)}? O par volta a operar normalmente.`
+            : sym in (m.pairs || {}) ? `Cancelar a troca por ${coinBase(sw.to)}?\n\n${coinBase(sym)} volta a operar normalmente.`
+            : `Cancelar a troca por ${coinBase(sw.to)}?\n\n${coinBase(sym)} já fechou: o robô volta a escolher a próxima moeda pelo ranking.`)) return;
         btn.disabled = true;
         try { await apiPost('/api/control/drain', { symbol: sym, on }); reqRefresh(); }
         catch (err) { btn.disabled = false; const b = $('pause-banner'); b.textContent = 'Falha na drenagem: ' + err.message; b.className = 'banner bad'; b.hidden = false; }
     };
-    $('mg-list').addEventListener('click', onDrain);
+    // Trocar: lista das moedas que o robô pode operar nesta conta (a mesma da moeda inicial), da melhor para a pior do ranking
+    const onSwap = async (e) => {
+        const btn = e.target.closest('[data-swap]'); if (!btn) return;
+        const sym = btn.dataset.swap, from = coinBase(sym), m = mgOf(state.live), sw = swapOf(m, sym), id = accountId() || document.body.dataset.accountId;
+        btn.disabled = true;
+        let d;
+        try { d = await fetch(`/api/accounts/${encodeURIComponent(id)}/start_coins`, { credentials: 'include' }).then(r => r.json()); }
+        catch (err) { d = { ok: false, error: err.message }; }
+        btn.disabled = false;
+        if (!d || !d.ok) return formModal({ title: `Trocar ${from}`, hint: esc((d && d.error) || 'Não deu para carregar as moedas.') });
+        const taken = new Set([from, ...Object.keys(m.pairs || {}).map(coinBase), ...(m.swaps || []).filter(x => x.from !== sym).map(x => coinBase(x.to))]);
+        const coins = d.coins.filter(c => !taken.has(c.coin)).sort((a, b) => (a.rank || 1e9) - (b.rank || 1e9));
+        if (!coins.length) return formModal({ title: `Trocar ${from}`, hint: 'Não há outra moeda liberada para esta conta. Libere moedas na página Moedas.' });
+        const closed = !(sym in (m.pairs || {}));
+        const ok = await formModal({ title: `Trocar ${from} por qual moeda?`, body: coinPicker(coins, 'radio', new Set(sw ? [coinBase(sw.to)] : [])), submit: 'Confirmar troca',
+            hint: closed ? `${esc(from)} já fechou: a moeda escolhida entra na vaga em seguida.`
+                : `<b>${esc(from)} não é fechada agora:</b> ela segue com os degraus até fechar no alvo, e só então a moeda escolhida entra. Até lá, ${esc(from)} ainda pode dar prejuízo se o preço for contra. Depois de entrar, a moeda nova segue as regras de sempre, e o ranking pode trocá-la.`,
+            onSubmit: (v) => { if (!v.sc) throw new Error('Escolha uma moeda.'); return apiPost('/api/control/swap', { symbol: sym, to: v.sc }); } });
+        if (ok) reqRefresh();
+    };
+    for (const id of ['mg-list', 'legs-swap']) { $(id).addEventListener('click', onDrain); $(id).addEventListener('click', onSwap); }
     // Atividade recente: 6 últimos eventos entre trades fechados, cobranças de crédito e PIX em aberto (recarga fica no extrato)
     function renderActivity() {
         const ev = ov.trades.filter(t => t.exit_time).map(t => ({ ts: t.exit_time, ic: sgn(t.pnl_net) < 0 ? '↘' : '↗', k: cls(t.pnl_net), title: `Fechou ${coinBase(t.symbol)} ${t.side}`, sym: coinBase(t.symbol), side: t.side, sub: fmt.dateTime(t.exit_time), v: fmt.money(t.pnl_net, { signed: true }), vk: cls(t.pnl_net), pill: ['ok', 'Concluído'] }));
@@ -3113,6 +3149,10 @@
         if (c.length > slots) throw new Error(slots === 1 ? 'A faixa da sua banca tem 1 vaga: escolha 1 moeda.' : `A faixa da sua banca tem ${slots} vagas: escolha até ${slots} moedas.`);
         return c;
     };
+    const coinPicker = (coins, type, cur) => {   // moeda inicial e Trocar
+        const label = { green: 'verde', yellow: 'amarelo', red: 'vermelho' }, cl = { green: 'l', yellow: 'w', red: 's' };
+        return `<div class="sc-list" role="group" aria-label="Moedas">${coins.map(c => `<label class="sc-item"><input type="${type}" name="${type === 'checkbox' ? 'sc-' + esc(c.coin) : 'sc'}" value="${esc(c.coin)}"${cur.has(c.coin) ? ' checked' : ''}><b>${esc(c.coin)}</b>${label[c.color] ? `<span class="side mini ${cl[c.color]}">${label[c.color]}</span>` : ''}${c.rank ? `<small class="dim">${c.rank}º</small>` : ''}</label>`).join('')}</div>`;
+    };
     let startCoinShown = null;
     function renderStartCoin(sc) {
         const mine = !!sc && !observer;
@@ -3133,8 +3173,7 @@
         catch (e) { d = { ok: false, error: e.message }; }
         if (!d || !d.ok) return formModal({ title: 'Moeda inicial', hint: esc((d && d.error) || 'Não deu para carregar as moedas.') });
         const multi = d.slots > 1, cur = new Set(d.chosen || (d.pairs || []).map(coinBase));
-        const label = { green: 'verde', yellow: 'amarelo', red: 'vermelho' }, cl = { green: 'l', yellow: 'w', red: 's' };
-        const body = `<div class="sc-list" role="group" aria-label="Moedas">${d.coins.map(c => `<label class="sc-item"><input type="${multi ? 'checkbox' : 'radio'}" name="${multi ? 'sc-' + esc(c.coin) : 'sc'}" value="${esc(c.coin)}"${cur.has(c.coin) ? ' checked' : ''}><b>${esc(c.coin)}</b>${label[c.color] ? `<span class="side mini ${cl[c.color]}">${label[c.color]}</span>` : ''}${c.rank ? `<small class="dim">${c.rank}º</small>` : ''}</label>`).join('')}</div>`;
+        const body = coinPicker(d.coins, multi ? 'checkbox' : 'radio', cur);
         const hint = (first ? '<b>O robô está pausado e não opera nenhuma moeda até você escolher.</b> ' : 'Só com o robô pausado e sem posição aberta na moeda atual. ')
             + `Escolha ${multi ? `até ${d.slots} moedas (a faixa da sua banca tem ${d.slots} vagas; as que sobrarem o robô preenche pelo ranking)` : 'a moeda'} em que o robô vai começar. Ele passa a operar quando você der play em Retomar.`;
         const ok = await formModal({ title: first ? 'Escolha a moeda inicial' : 'Trocar moeda inicial', hint, body, submit: 'Confirmar moeda',
@@ -3721,7 +3760,7 @@
         e.preventDefault(); setFolded(!isFolded());
     });
     if (APP) APP.start({ state, fmt, esc, isNum, cls, sum, coinBase, mgOf, accountHasBot, observer, acctSel, stopOf, stopRoom, orbFrac, netOf, stopSay, legFlag, legOut, legPnlAt, liqCell,
-        drainButton, onDrain, closeCell, onClose, legOrder: () => steadyIds.legs || [],
+        exitButtons, swapOf, swapNotes, onDrain, onSwap, closeCell, onClose, legOrder: () => steadyIds.legs || [],
         apiPost, formModal, twofaCodes, twofa: TWOFA, buyConfirm, creditPct, creditNote, pixNote, brlIn, fmtBrl, fxRate, inBrl, reqRefresh, MIN_TOPUP_BRL, MAX_TOPUP_BRL, QUICK_BRL });
     window.addEventListener('hashchange', () => showPage(location.hash.slice(1)));
     showPage(location.hash.slice(1));

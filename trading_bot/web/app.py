@@ -22,7 +22,7 @@ from flask import Flask, Response, abort, jsonify, redirect, render_template, re
 from flask_socketio import SocketIO, disconnect, emit
 
 from ..core.config import config, exchange_label
-from ..core.martingale import set_pair_drain
+from ..core.martingale import set_pair_drain, set_pair_swap
 from . import accounts, asaas, assistant_routes, auth, credits, forward_test, klines, twofa, users, webpush, worker_supervisor
 from .auth import login_required
 from .data import (_deploy_info, collect_forward_test, collect_history, collect_live, collect_martingale, collect_positions,
@@ -708,7 +708,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         on = bool(payload.get("on"))
         try:
             if isinstance(bot, accounts.WorkerAccount):
-                if symbol not in bot.martingale_legs:   # nem enfileira: o worker recusaria
+                if symbol not in bot.martingale_legs and (on or symbol not in bot.swapping):   # nem enfileira: o worker recusaria
                     raise ValueError("símbolo não é um par ativo do martingale")
                 draining = bot.drain_pair(symbol, on)
             else:
@@ -720,6 +720,33 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         except (ValueError, RuntimeError) as exc:
             return jsonify({"ok": False, "error": str(exc)}), 400
         return jsonify({"ok": True, "symbol": symbol, "on": on, "draining": draining})
+
+    @app.route("/api/control/swap", methods=["POST"])
+    @login_required
+    def swap():
+        """Trocar um par do martingale por uma moeda escolhida: JSON {symbol, to}. É o Drenar com destino: `to` ("ETH" ou
+        "ETHUSDT") entra na vaga quando `symbol` fechar. Desfaz-se em /api/control/drain com on=false (Manter / Cancelar troca).
+        Mesmas regras de acesso, erros e caminho do worker do Drenar; quem valida a moeda é o robô da conta."""
+        bot = account_bot(control=True)
+        payload = request.get_json(silent=True) or {}
+        symbol, to = (str(payload.get(k) or "").strip().upper() for k in ("symbol", "to"))
+        to = to if to.endswith("USDT") else f"{to}USDT"
+        try:
+            if to == "USDT":
+                raise ValueError("escolha a moeda que vai entrar no lugar")
+            if isinstance(bot, accounts.WorkerAccount):
+                if symbol not in bot.martingale_legs and symbol not in bot.swapping:
+                    raise ValueError("símbolo não é um par ativo do martingale")
+                draining = bot.swap_pair(symbol, to)
+            else:
+                draining = set_pair_swap(bot, symbol, to, "dashboard")
+        except LookupError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 409
+        except TimeoutError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 504
+        except (ValueError, RuntimeError) as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+        return jsonify({"ok": True, "symbol": symbol, "to": to, "draining": draining})
 
     @app.route("/api/positions/<symbol>/close", methods=["POST"])
     @login_required

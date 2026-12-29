@@ -327,13 +327,13 @@ body[data-view="simple"] .page[data-page="overview"]:not(.ov-mason) { grid-templ
 #legs-card { padding:0; display:flex; flex-direction:column; }
 #legs-card > .card-head { margin:0; }
 #legs-sum { font-family:var(--font-mono); font-size:12.5px; color:var(--text-dim); }
-#legs-card .pills, #legs-card .legs-mode, #legs-card .legs-flag { margin:8px var(--panel-pad) 0; }
+#legs-card .pills, #legs-card .legs-mode, #legs-card .legs-flag, #legs-card .legs-swap { margin:8px var(--panel-pad) 0; }
 body:has(#ctl-card:not([hidden])) #legs-card .pills { display:none; }   /* Pausar/Retomar/Fechar tudo já estão no Controle, no cartão do robô */
 #legs-card .legs-mode { align-self:flex-start; }
 .legs-flag { font-size:12.5px; border:0; padding:0; background:none; }
 #mg-list { margin-top:8px; overflow-x:auto; }
 .book { width:100%; border-collapse:collapse; font-family:var(--font-mono); font-size:13px; font-variant-numeric:tabular-nums; }
-.book col.c-act { width:104px; } .book col.c-ld { width:118px; } .book col.c-pnl { width:76px; } .book col.c-pair { width:120px; }
+.book col.c-act { width:104px; } .book col.c-ld { width:118px; } .book col.c-pnl { width:76px; } .book col.c-pair { width:196px; }
 .book th, .book td { height:34px; padding:0 8px; border-top:1px solid var(--border); white-space:nowrap; text-align:left; vertical-align:middle; }
 .book th.r, .book td.r { text-align:right; }
 .book thead th { height:30px; border-top:0; font-family:var(--font-sans); font-size:12px; font-weight:400; color:var(--text-muted); }
@@ -343,8 +343,10 @@ body:has(#ctl-card:not([hidden])) #legs-card .pills { display:none; }   /* Pausa
 .book tbody tr:first-child td { border-top:0; }
 .book td small { display:block; font-size:12px; line-height:1.2; color:var(--text-muted); }
 .book .bk-nx, .book .bk-tp { line-height:1.2; }
-.book .bk-pair, .book th.bk-pair { width:120px; text-align:center; background:var(--bg-elevated); border-left:1px solid var(--border); border-right:1px solid var(--border); }
-.book td.bk-pair { line-height:1.2; padding:3px 8px; }
+.book .bk-pair, .book th.bk-pair { width:196px; text-align:center; background:var(--bg-elevated); border-left:1px solid var(--border); border-right:1px solid var(--border); }
+.book td.bk-pair { line-height:1.2; padding:6px 8px; }
+.book td.bk-pair .le-b { margin-top:6px; gap:6px; font-family:var(--font-sans); }   /* Trocar/Drenar valem para o par: no centro e sem depender do mouse em cima */
+.book td.bk-pair .le-b .btn { flex:1 1 0; min-height:28px; padding:0 8px; gap:5px; font-size:13px; } .book td.bk-pair .le-b svg { width:14px; height:14px; }
 .book .bk-pair .sym-btn { all:unset; cursor:pointer; font-family:var(--font-sans); font-size:13.5px; font-weight:600; color:var(--text); }
 .book .bk-pair .sym-btn:hover { text-decoration:underline; text-underline-offset:3px; }
 .book .bk-pair .sym-btn:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
@@ -710,8 +712,9 @@ details.card > summary.card-head { justify-content:flex-start; }   /* o space-be
     .book tr.bk-row > td:nth-child(5)::before, .book tr.bk-row > td:nth-child(7)::before { font-family:var(--font-mono); font-size:12px; font-weight:600; margin-right:6px; }
     .book tr.bk-row > td:nth-child(5)::before { content:"LONG"; color:var(--good); } .book tr.bk-row > td:nth-child(7)::before { content:"SHORT"; color:var(--bad); }
     .book tr.bk-row > td.bk-pnl .badge { display:inline-block; margin:0 0 0 6px; }
-    .book td.bk-pair { display:flex !important; width:auto; align-items:baseline; gap:8px; flex-wrap:wrap; padding-bottom:2px !important; }   /* sem os 120px do desktop: preço+P&L não quebra linha conforme os dígitos do poll (a página pulava) */
+    .book td.bk-pair { display:flex !important; width:auto; align-items:baseline; gap:8px; flex-wrap:wrap; padding-bottom:2px !important; }   /* sem a largura fixa do desktop: preço+P&L não quebra linha conforme os dígitos do poll (a página pulava) */
     .book td.bk-pair small { display:inline; } .book td.bk-pair .badge { margin:0; }
+    .book td.bk-pair .le-b { flex:1 1 100%; } .book td.bk-pair .le-b .btn { min-height:40px; }
     .book td.bk-act { display:flex !important; gap:6px; align-items:center; }
     .book tr.bk-row > td:nth-child(11) { justify-content:flex-end; }
     .book td.bk-act .btn-xs { min-height:36px; padding:0 12px; }

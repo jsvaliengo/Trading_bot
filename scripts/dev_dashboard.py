@@ -122,6 +122,9 @@ class FakeExchange:
                 "available_balance": self.wallet - margin, "total_initial_margin": margin,
                 "maintenance_margin": margin * LEVERAGE * 0.01}
 
+    def get_symbol_info(self, symbol):   # Trocar confere o mínimo da corretora
+        return {"minNotional": 5.0, "quantityPrecision": 3, "pricePrecision": 4}
+
     def get_account_balance(self):
         return self.wallet
 
@@ -339,6 +342,7 @@ def main() -> None:
         commission_rates={"taker_rate": 0.0006}, breaker={"active": False, "manual": False, "reason": "", "drop_15m": -0.2, "drop_1h": -0.6},
         known_positions={k: {"symbol": v["symbol"], "side": v["side"], "entry_price": v["entry"], "quantity": v["qty"], "entry_time": v["opened"],
                              "strategy_name": "martingale_hedge", "strategy_type": "martingale_hedge"} for k, v in legs1.items()},
+        save_state=lambda: True, telegram=SimpleNamespace(send_message=lambda msg, **kw: print(f"[preview] telegram: {msg}")),   # Trocar e Drenar
         _close_all_positions_daily_target=lambda reason: print(f"[preview] fechar tudo: {reason}"),
         close_position_manual=lambda symbol, reason="", side=None: print(f"[preview] fechar {symbol} {side}") or True)
     runner = MartingaleRunner(bot)
