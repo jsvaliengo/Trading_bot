@@ -1,0 +1,36 @@
+name: Auditoria de dependências
+
+# Separado do Deploy Oracle de propósito: um aviso novo fica visível aqui, mas não trava deploy.
+# shortcut: audita as versões que uma instalação nova pegaria hoje. O servidor reaproveita a .venv
+# e pode estar com versão mais antiga; fixar as versões para cobrir isso.
+on:
+  pull_request:
+    paths:
+      - 'requirements*.txt'
+      - '.github/workflows/auditoria-dependencias.yml'
+  schedule:
+    # Segunda, 09:17 em Brasília (12:17 UTC). Só roda na branch padrão (main).
+    - cron: '17 12 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Run pip-audit
+        run: |
+          python -m pip install pip-audit==2.10.1
+          pip-audit -r requirements.txt -r requirements-dev.txt
