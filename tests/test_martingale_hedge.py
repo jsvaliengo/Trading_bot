@@ -2116,3 +2116,223 @@ def test_market_breaker_blocks_base_and_new_pair_but_adds_level_and_closes_tp(ca
     r.breaker.prices.clear()
     r.tick()
     assert len(ex.orders) == 4 and r.pairs["ADAUSDT"].legs["SHORT"].level == 1 and len(rebalanced) == 1
+
+
+# ───────────── Trocar: drenagem com destino escolhido pelo dono (29/12/26) ─────────────
+def _swapping(ex, to="ETHUSDT", pairs=("ADAUSDT",), **colors):
+    """ADA com SHORT aberta e a troca pedida; BNB verde e 1ª do ranking, para provar que quem escolhe é o dono."""
+    bot, r = _runner(ex, pairs)
+    _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0)
+    _scored(r, **(colors or dict(BNB="green", ADA="green", ETH="red")))
+    mg.set_pair_swap(bot, "ADAUSDT", to, "dashboard")
+    return bot, r
+
+
+def _announced(bot):
+    return " | ".join(c.args[0] for c in bot.telegram.send_message.call_args_list)
+
+
+def test_swap_waits_for_the_target_price_then_the_chosen_coin_enters(_clock):
+    ex = _Ex(balance=100.0, min_notional=0.5)                  # 1 vaga
+    bot, r = _swapping(ex)
+    assert r.drain == {"ADAUSDT"} and r.snapshot()["swaps"] == [{"from": "ADAUSDT", "to": "ETHUSDT", "wait": ""}]
+    _tick_at(ex, r, 100.0, n=5)
+    assert list(r.pairs) == ["ADAUSDT"] and ex.orders == [] and bot.closed == []   # nunca as duas ao mesmo tempo
+    _tick_at(ex, r, 98.9, n=2)
+    assert bot.closed == [("ADAUSDT", "SHORT", "Martingale TP nível 1")]
+    assert list(r.pairs) == ["ETHUSDT"] and [o["symbol"] for o in ex.orders] == ["ETHUSDT"] * 2   # vermelha, contra BNB verde
+    r.tick()
+    assert r.swaps == {} and "ETHUSDT entrou na vaga" in _announced(bot)
+    assert r.pairs["ETHUSDT"].since == _clock[0]               # o cooldown do ranking conta da 1ª posição
+
+
+def test_swapping_leg_keeps_its_ladder_and_skips_the_breakeven_market_exit(_one_slot_auto):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _swapping(ex, BNB="green", ADA="red", ETH="green")
+    ex.positions[0]["unrealized_pnl"] = 0.01                   # drenada sem destino sairia a mercado aqui
+    _tick_at(ex, r, 100.0, n=2)
+    assert bot.closed == []
+    _tick_at(ex, r, 101.6)
+    assert [(o["symbol"], o["position_side"]) for o in ex.orders] == [("ADAUSDT", "SHORT")]   # degrau seguinte
+
+
+@pytest.mark.parametrize("hold", ["pausado", "defensivo", "sem crédito"])
+def test_chosen_coin_takes_the_slot_but_waits_for_the_robot_to_be_released(_clock, hold):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _swapping(ex)
+    if hold == "pausado":
+        bot.paused = True
+    elif hold == "defensivo":
+        r.breaker.set_manual(True)
+    else:
+        bot.allow_new_cycles = False
+    _tick_at(ex, r, 98.9, n=3)
+    assert bot.closed and list(r.pairs) == ["ETHUSDT"] and ex.orders == []
+    _clock[0] += 7 * 3600                                      # passou da espera do ranking sem abrir: segue sendo ETH
+    r.breaker.set_manual(False)
+    bot.paused, bot.allow_new_cycles = False, True
+    _tick_at(ex, r, 98.9, n=2)
+    assert list(r.pairs) == ["ETHUSDT"] and {o["symbol"] for o in ex.orders} == {"ETHUSDT"}
+
+
+@pytest.mark.parametrize("when", ["fechando", "esperando a vaga"])
+def test_swap_survives_restart(_clock, tmp_path, when):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _swapping(ex)
+    if when == "esperando a vaga":                             # ADA já fechou e ETH está bloqueada: sem par nenhum no state
+        BLOCKED["coins"] = ["ETH"]
+        r.blocklist._read_at = -1e9
+        _tick_at(ex, r, 98.9, n=3)
+        assert r.pairs == {}
+    r.applied_start = ["ADAUSDT"]
+    bot, r = _restart(bot, ex, tmp_path / "bot_state.json")
+    _scored(r, BNB="green", ADA="green", ETH="red")
+    assert r.swaps == {"ADAUSDT": "ETHUSDT"} and r.drain == {"ADAUSDT"}
+    BLOCKED["coins"] = []
+    _tick_at(ex, r, 98.9, n=4)
+    assert list(r.pairs) == ["ETHUSDT"] and {o["symbol"] for o in ex.orders} == {"ETHUSDT"}
+
+
+def test_blocked_target_keeps_the_slot_reserved_warns_once_and_can_be_changed_or_cancelled(_clock):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _swapping(ex)
+    BLOCKED["coins"] = ["ETH"]
+    r.blocklist._read_at = -1e9
+    _tick_at(ex, r, 98.9, n=6)
+    assert r.pairs == {} and ex.orders == []                   # BNB verde não entra no lugar
+    assert "bloqueada" in r.snapshot()["swaps"][0]["wait"] and _announced(bot).count("ainda não entrou") == 1
+    _clock[0] += _WAIT_S + 60
+    r.tick()
+    assert "ADAUSDT" in r.drain and r.pairs == {}              # a marca de ADA não vence com a troca pendente
+    mg.set_pair_swap(bot, "ADAUSDT", "TRXUSDT", "dashboard")   # outro destino, com ADA já fora
+    _tick_at(ex, r, 98.9, n=2)
+    assert list(r.pairs) == ["TRXUSDT"]
+
+
+def test_cancelling_gives_the_slot_back_to_the_ranking(_one_slot_auto):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _swapping(ex)
+    mg.set_pair_drain(bot, "ADAUSDT", False, "dashboard")      # Manter antes de fechar: tudo como era
+    assert r.swaps == {} and r.drain == set()
+    mg.set_pair_swap(bot, "ADAUSDT", "ETHUSDT", "dashboard")
+    BLOCKED["coins"] = ["ETH"]
+    r.blocklist._read_at = -1e9
+    _tick_at(ex, r, 98.9, n=3)
+    assert r.pairs == {}
+    mg.set_pair_drain(bot, "ADAUSDT", False, "dashboard")      # cancelar depois de ADA fechar
+    _tick_at(ex, r, 98.9, n=2)
+    assert list(r.pairs) == ["BNBUSDT"] and r.swaps == {}
+
+
+def test_plain_drain_after_a_swap_forgets_the_destination(_one_slot_auto):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _swapping(ex)
+    mg.set_pair_drain(bot, "ADAUSDT", True, "dashboard")
+    _tick_at(ex, r, 98.9, n=3)
+    assert r.swaps == {} and list(r.pairs) == ["BNBUSDT"]
+
+
+def test_rejected_first_order_reserves_the_slot_instead_of_retrying_forever(_one_slot_auto):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _swapping(ex)
+    tries = []
+    ex.place_market_order = lambda **kw: tries.append(kw["symbol"])
+    _tick_at(ex, r, 98.9, n=10)
+    assert set(tries) == {"ETHUSDT"} and len(tries) <= mg.BASE_REJECT_LIMIT + 1 and r.pairs == {}   # +1: o outro lado, no mesmo tick
+    assert "recusou" in r.snapshot()["swaps"][0]["wait"] and _announced(bot).count("ainda não entrou") == 1
+
+
+def test_blocking_the_leaving_coin_does_not_give_its_slot_to_the_ranking(_one_slot_auto):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _swapping(ex)
+    BLOCKED["coins"] = ["ADA"]
+    r.blocklist._read_at = -1e9
+    _tick_at(ex, r, 100.0, n=3)
+    assert list(r.pairs) == ["ADAUSDT"]
+    _tick_at(ex, r, 98.9, n=2)
+    assert list(r.pairs) == ["ETHUSDT"]
+
+
+def test_portfolio_stop_cancels_the_swap_and_stays_paused(_one_slot_auto):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _swapping(ex)
+    r.stop_usdt, r.stop_pct, r._follow_sheet = 0.0, 20.0, lambda *a, **k: False
+    ex.balance = 70.0
+    _tick_at(ex, r, 100.0, n=3)
+    assert bot.paused and r.swaps == {} and "ETHUSDT" not in r.pairs and ex.orders == []
+    assert "Troca cancelada: ADA → ETH" in _announced(bot)
+
+
+def test_swap_only_replaces_its_own_slot_and_works_without_auto_pairs(_one_slot_auto, monkeypatch):
+    ex = _Ex(balance=300.0, min_notional=0.5)                  # 2 vagas
+    bot, r = _swapping(ex, pairs=("ADAUSDT", "TRXUSDT"), ETH="green", BNB="green", TRX="green", ADA="green")
+    _tick_at(ex, r, 100.0, n=2)
+    assert set(r.pairs) == {"ADAUSDT", "TRXUSDT"}              # ETH é a 1ª do ranking e mesmo assim espera ADA
+    monkeypatch.setattr(config, "MARTINGALE_AUTO_PAIRS", False)
+    ex.positions = [p for p in ex.positions if p["symbol"] != "ADAUSDT"]
+    _tick_at(ex, r, 100.0, n=2)
+    assert set(r.pairs) == {"TRXUSDT", "ETHUSDT"}
+
+
+def test_swap_without_room_in_the_band_waits_for_a_slot(_one_slot_auto):
+    ex = _Ex(balance=100.0, min_notional=0.5)                  # 1 vaga e 2 pares (a banca caiu de faixa)
+    bot, r = _runner(ex, pairs=("ADAUSDT", "TRXUSDT"))
+    _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0)
+    _open_leg(ex, r, "SHORT", avg=100.0, last_fill=100.0, sym="TRXUSDT")
+    _scored(r, BNB="green", TRX="green", ADA="green", ETH="green")
+    mg.set_pair_swap(bot, "ADAUSDT", "ETHUSDT", "dashboard")
+    ex.positions = [p for p in ex.positions if p["symbol"] != "ADAUSDT"]
+    _tick_at(ex, r, 100.0, n=3)
+    assert list(r.pairs) == ["TRXUSDT"] and "vaga livre" in r.snapshot()["swaps"][0]["wait"]
+
+
+def test_swap_refuses_what_cannot_work_and_changes_nothing(_one_slot_auto, monkeypatch):
+    monkeypatch.setattr(config, "PAIR_BLACKLIST", ["BCHUSDT"])
+    ex = _Ex(balance=300.0, min_notional=0.5)
+    ex.min_notionals["LTCUSDT"] = 1e6
+    ex.missing_symbols = {"CRVUSDT"}
+    bot, r = _runner(ex, pairs=("ADAUSDT", "TRXUSDT"))
+    BLOCKED["coins"] = ["ETH"]
+    r.blocklist._read_at = -1e9
+    r._held = {"XRPUSDT"}
+    for to, why in {"ADAUSDT": "já opera", "TRXUSDT": "já opera", "ETHUSDT": "bloqueada", "BCHUSDT": "fora das moedas", "SOLUSDT": "fora das moedas",
+                    "NADAUSDT": "fora das moedas", "CRVUSDT": "fora das moedas", "LTCUSDT": "menor que o mínimo", "XRPUSDT": "fora do robô"}.items():
+        with pytest.raises(ValueError, match=why):
+            mg.set_pair_swap(bot, "ADAUSDT", to, "dashboard")
+    with pytest.raises(ValueError, match="par ativo"):
+        mg.set_pair_swap(bot, "LINKUSDT", "BNBUSDT", "dashboard")
+    assert r.swaps == {} and r.drain == {"BCHUSDT"}
+    mg.set_pair_swap(bot, "ADAUSDT", "BNBUSDT", "dashboard")
+    with pytest.raises(ValueError, match="outra troca"):
+        mg.set_pair_swap(bot, "TRXUSDT", "BNBUSDT", "dashboard")
+    bot.martingale = None
+    with pytest.raises(LookupError):
+        mg.set_pair_swap(bot, "ADAUSDT", "BNBUSDT", "dashboard")
+
+
+def test_swap_back_to_a_recently_drained_coin_does_not_wait(_clock):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _drained_and_closed(ex)                           # ADA drenada há pouco; BNB na vaga
+    mg.set_pair_swap(bot, "BNBUSDT", "ADAUSDT", "dashboard")
+    ex.positions = []
+    _tp_closed_all(ex, r)
+    _tick_at(ex, r, 100.0, n=2)
+    assert list(r.pairs) == ["ADAUSDT"] and r.drain == {"BNBUSDT"}
+
+
+def test_new_start_choice_wins_over_a_pending_swap(_clock):
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _swapping(ex)
+    bot.paused, START["coins"], r._choice_at = True, ["LINK"], -1e9
+    _tick_at(ex, r, 98.9, n=3)
+    assert list(r.pairs) == ["LINKUSDT"] and r.swaps == {}
+
+
+def test_telegram_undrain_also_cancels_the_swap(_one_slot_auto):
+    from trading_bot.services.telegram_commands import TelegramCommandHandler
+    ex = _Ex(balance=100.0, min_notional=0.5)
+    bot, r = _swapping(ex)
+    h = TelegramCommandHandler.__new__(TelegramCommandHandler)
+    h.bot, h.config, h.send_message, h._persist_runtime_state = bot, config, MagicMock(), MagicMock()
+    h.cmd_drain(["ADAUSDT"], undrain=True)
+    assert r.swaps == {} and r.drain == set()

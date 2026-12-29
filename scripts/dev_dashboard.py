@@ -32,9 +32,16 @@ import tempfile
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# Windows não tem fcntl, e o painel importa core/engine_lock. Módulo vazio de propósito: basta para importar, e quem
+# tentar pegar o lock de motor aqui recebe erro em vez de achar que travou.
+try:
+    import fcntl  # noqa: F401
+except ModuleNotFoundError:
+    sys.modules["fcntl"] = ModuleType("fcntl")
 
 # (par, preço, casas) — 11 pares, LONG e SHORT em quase todos = 21 pernas
 COINS = [("BTCUSDT", 68889.7, 1), ("ETHUSDT", 3542.1, 2), ("BNBUSDT", 612.4, 2), ("SOLUSDT", 171.3, 2), ("XRPUSDT", 0.5912, 4),
@@ -121,6 +128,9 @@ class FakeExchange:
         return {"wallet_balance": self.wallet, "unrealized_pnl": upnl, "margin_balance": self.wallet + upnl,
                 "available_balance": self.wallet - margin, "total_initial_margin": margin,
                 "maintenance_margin": margin * LEVERAGE * 0.01}
+
+    def get_symbol_info(self, symbol):   # Trocar confere o mínimo da corretora
+        return {"minNotional": 5.0, "quantityPrecision": 3, "pricePrecision": 4}
 
     def get_account_balance(self):
         return self.wallet
@@ -339,6 +349,7 @@ def main() -> None:
         commission_rates={"taker_rate": 0.0006}, breaker={"active": False, "manual": False, "reason": "", "drop_15m": -0.2, "drop_1h": -0.6},
         known_positions={k: {"symbol": v["symbol"], "side": v["side"], "entry_price": v["entry"], "quantity": v["qty"], "entry_time": v["opened"],
                              "strategy_name": "martingale_hedge", "strategy_type": "martingale_hedge"} for k, v in legs1.items()},
+        save_state=lambda: True, telegram=SimpleNamespace(send_message=lambda msg, **kw: print(f"[preview] telegram: {msg}")),   # Trocar e Drenar
         _close_all_positions_daily_target=lambda reason: print(f"[preview] fechar tudo: {reason}"),
         close_position_manual=lambda symbol, reason="", side=None: print(f"[preview] fechar {symbol} {side}") or True)
     runner = MartingaleRunner(bot)

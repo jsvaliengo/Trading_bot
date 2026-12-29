@@ -337,6 +337,16 @@ class WorkerAccount(ReadOnlyAccount):
         self._command("drain" if on else "undrain", symbol=symbol)
         return list((self._state.get("martingale_view") or {}).get("draining") or [])
 
+    @property
+    def swapping(self) -> List[str]:
+        """Pares com troca pedida, inclusive os que já fecharam e só esperam a moeda escolhida entrar."""
+        return list(self._state.get("martingale_swaps") or {})
+
+    def swap_pair(self, symbol: str, to: str) -> List[str]:
+        """Trocar no worker (é ele que confere a moeda de destino); devolve os pares drenando."""
+        self._command("swap", symbol=symbol, to=to)
+        return list((self._state.get("martingale_view") or {}).get("draining") or [])
+
 
 def _owned(store, account_id: int) -> Optional[Dict[str, Any]]:
     """Conta se existe e é do usuário logado (admin: qualquer); None caso contrário."""
@@ -609,7 +619,8 @@ def register(app: Flask) -> None:
             current = set(st["pairs"]) | {c + "USDT" for c in st["chosen"] or []}
             held = sorted({k.rsplit("_", 1)[0] for k in handle.known_positions} & current)
             if held:
-                return _bad(f"feche as posições abertas em {', '.join(s[:-4] for s in held)} antes de trocar a moeda", 409)
+                return _bad(f"{', '.join(s[:-4] for s in held)} ainda tem posição aberta. Para trocar sem fechar agora, use o botão "
+                            "Trocar em Posições abertas: a moeda nova entra quando esta fechar", 409)
             try:
                 clean = store.set_account_start_coins(account_id, (request.get_json(silent=True) or {}).get("coins"),
                                                       set(_process_universe()) - blocked, slots)

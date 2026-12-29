@@ -398,7 +398,8 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 #legs-card > .card-head { grid-column:1; margin-right:0; margin-bottom:0; }
 #legs-card > .pills { grid-column:2; margin:0; display:flex; gap:6px; }
 #legs-card > .legs-mode { grid-column:3; margin:0 24px 0 0; }
-#legs-card > .legs-flag, #legs-card > #mg-list { grid-column:1 / -1; }
+#legs-card > .legs-flag, #legs-card > .legs-swap, #legs-card > #mg-list { grid-column:1 / -1; }
+#legs-card > .legs-swap { margin:12px 24px 0; }
 #legs-card > .legs-flag { margin-top:12px; margin-bottom:0; border-radius:12px; }
 #legs-card .pills .btn { min-height:32px; padding:4px 12px; font-size:13px; }
 #legs-card .pills .btn:not(.btn-danger) { background:var(--bg-s3); border:0; box-shadow:inset 0 1px 0 var(--hl2); color:var(--text); }
@@ -435,7 +436,8 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 .orb-det .dh h3 .sym-btn:hover { color:var(--accent-text); }
 .orb-det .dh .sp { flex:1; }
 .orb-det .dh > b { font-weight:600; font-size:18px; }
-.orb-det .dh .leg-drain { align-self:center; }
+.leg-exit { margin:0 14px 10px; padding:12px 16px; border-radius:var(--radius-in); background:var(--bg-elevated); box-shadow:inset 0 1px 0 var(--hl); }
+.leg-exit.on { box-shadow:inset 0 1px 0 var(--hl), 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
 .orb-leg { margin:0 14px 10px; padding:16px; border-radius:var(--radius-in); background:var(--bg-elevated); box-shadow:inset 0 1px 0 var(--hl); }
 .orb-leg .lh { display:flex; align-items:center; flex-wrap:wrap; gap:8px 10px; }
 .orb-leg .lh > b { font:500 20px var(--font-display); letter-spacing:-.03em; }
@@ -454,7 +456,7 @@ body[data-page-now]:not([data-page-now="overview"]) .orb-hero .kpi-cv { display:
 .orb-leg .la .pr-close .btn { flex:1; height:36px; border-radius:10px; font-weight:600; background:var(--bg-s3); border:0; box-shadow:inset 0 1px 0 var(--hl2); color:var(--bad); }
 .orb-leg .la .pr-close .btn-danger { background:var(--bad); color:#fff; box-shadow:none; }
 .orb-det .leg { margin:0 14px 10px; border-radius:var(--radius-in); background:var(--bg-elevated); border:0; box-shadow:inset 0 1px 0 var(--hl); }
-.leg-drain { border-radius:10px; }
+.btn:is(.leg-swap, .leg-drain) { border-radius:10px; }
 :root[data-theme="light"] :is(.orb-leg, .orb-det .leg) { background:var(--bg-elevated); box-shadow:inset 0 0 0 1px var(--border); }
 
 /* Posições sem martingale (conta de cliente): a tabela agrupada, arejada */
@@ -652,7 +654,7 @@ details.card > summary .cs { font-family:var(--font-sans); }
     #legs-card > .card-head { flex:1 1 100%; min-width:0; justify-content:flex-start; text-align:left; flex-wrap:wrap; }
     #legs-card > .pills { margin:0 0 0 24px; flex-wrap:wrap; }
     #legs-card > .legs-mode { margin:0 24px 0 auto; }
-    #legs-card > .legs-flag, #legs-card > #mg-list { flex:1 1 100%; min-width:0; }
+    #legs-card > .legs-flag, #legs-card > .legs-swap, #legs-card > #mg-list { flex:1 1 100%; min-width:0; }
 }
 @media (max-width: 600px) {
     :root { --gap:12px; }
