@@ -1,0 +1,2 @@
+# Bibliotecas de terceiros: sem conversão de fim de linha (no Windows mudaria o hash conferido em tests/test_vendor_libs.py)
+trading_bot/web/static/vendor/* -text
