@@ -32,9 +32,16 @@ import tempfile
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# Windows não tem fcntl, e o painel importa core/engine_lock. Módulo vazio de propósito: basta para importar, e quem
+# tentar pegar o lock de motor aqui recebe erro em vez de achar que travou.
+try:
+    import fcntl  # noqa: F401
+except ModuleNotFoundError:
+    sys.modules["fcntl"] = ModuleType("fcntl")
 
 # (par, preço, casas) — 11 pares, LONG e SHORT em quase todos = 21 pernas
 COINS = [("BTCUSDT", 68889.7, 1), ("ETHUSDT", 3542.1, 2), ("BNBUSDT", 612.4, 2), ("SOLUSDT", 171.3, 2), ("XRPUSDT", 0.5912, 4),
