@@ -43,7 +43,8 @@
 .tour-acts .tour-x { margin-right:auto; }
 .tour-acts [hidden] { display:none; }
 
-/* convite da 1ª visita: cartão no canto, sem escurecer nem prender o foco */
+/* convite da 1ª visita: cartão no canto, sem escurecer nem prender o foco. A folga no pé da página deixa rolar qualquer botão (Pausar, Fechar tudo) para fora dele */
+body:has(> .tour-invite) { padding-bottom:240px; }
 .tour-invite { position:fixed; z-index:94; right:20px; bottom:20px; width:min(380px, calc(100vw - 24px)); display:flex; align-items:flex-start; gap:12px; padding:14px 16px;
     border-radius:var(--radius-card); border:1px solid var(--border-strong); background:var(--bg-solid); color:var(--text); box-shadow:0 18px 44px rgba(0,0,0,.45); font:400 13.5px/1.5 var(--font-sans); }
 .tour-invite > div { flex:1; min-width:0; }

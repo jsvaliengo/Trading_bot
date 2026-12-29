@@ -1,6 +1,6 @@
 /*
  * Tutorial por página: "Tutorial" no topo da página, "Tutorial desta página" no menu do perfil, "Tutorial do Início" no Mais do
- * celular e um convite único na 1ª visita do cliente (admin não recebe). Carrega depois do main.js e só lê o DOM.
+ * celular e um convite único na 1ª visita do cliente, só no Início (admin não recebe). Carrega depois do main.js e só lê o DOM.
  *
  * Os passos saem do próprio painel, na ordem da tela: cada bloco visível com botão "i" (data-info = o que é; data-tip = o que pede
  * atenção e costuma passar despercebido, como a ordem certa para trocar de moeda) ou com data-tour-text/-title/-tip (blocos da
@@ -134,7 +134,7 @@
     // rola só o necessário: o bloco (e o balão, no computador) à vista; no celular o bloco fica acima do balão preso no pé
     function reveal(block) {
         const r = block.getBoundingClientRect(), vh = window.innerHeight, top = headH(), ph = ui.pop.offsetHeight + 16;
-        const ok = dock() ? r.top >= top && r.bottom <= vh - ph : r.top >= top && (r.bottom + ph <= vh - 8 || r.top - ph >= top);
+        const ok = dock() ? r.top >= top && r.bottom <= vh - ph : r.top >= top && (r.bottom + ph <= vh - 8 || (r.bottom <= vh - 8 && r.top - ph >= top));
         if (ok) return;
         const room = vh - top - 8;
         const y = !dock() && r.height + ph <= room ? r.top - top - (room - r.height - ph) / 2 : r.top - top;
@@ -175,10 +175,10 @@
         if (!page || body.dataset.pageNow === page) { start(); return; }
         close(false); location.hash = page; setTimeout(start, 450);
     }
-    window.addEventListener('hashchange', () => { if (ui) close(false); });   // voltar do navegador no meio do tutorial
+    window.addEventListener('hashchange', () => { if (ui) close(false); hideInvite(); offerSoon(); });   // outra página (menu ou voltar do navegador): sai o tutorial e o convite; de volta ao Início, convida de novo
 
     // ───────── convite da 1ª visita (cliente) ─────────
-    let invite = null;
+    let invite = null, offerT = 0;
     function hideInvite() { if (invite) { invite.remove(); invite = null; } }
     function showInvite() {
         const k = kepiOn();
@@ -188,7 +188,7 @@
         invite.querySelector('.tour-t').textContent = k ? 'Oi, eu sou o Kepi' : 'Quer conhecer esta página?';
         invite.querySelector('.tour-d').textContent = (k ? 'Posso mostrar o que é cada bloco desta página, um de cada vez, com as dicas que costumam passar despercebidas.'
             : 'O tutorial mostra o que é cada bloco desta página, um de cada vez, com as dicas que costumam passar despercebidas.')
-            + ' Depois, é só abrir de novo pelo menu do seu perfil.';
+            + (APP ? ' Depois, é só abrir de novo em Mais, Tutorial do Início.' : ' Depois, é só abrir de novo pelo menu do seu perfil.');
         kepi(invite.querySelector('.tour-kepi'));
         invite.addEventListener('click', (e) => {
             const b = e.target.closest('[data-inv]'); if (!b) return;
@@ -200,14 +200,15 @@
     // espera o painel carregar e nada estar aberto por cima (abertura do celular, moeda inicial, 2FA, assistente, folhas)
     const BUSY = '#app-splash:not([hidden]), .modal:not([hidden]), #twofa-gate, .app-sheet:not([hidden]), #assistant:not([hidden]), body[data-scr]';
     function offer(tries = 0) {
-        if (seen() || ui || invite) return;
+        if (seen() || ui || invite || (body.dataset.pageNow || 'overview') !== 'overview') return;
         const loading = /Carregando/.test((($('state-pill') || {}).textContent) || '') && tries < 4;
-        if (loading || !body.dataset.pageNow || doc.querySelector(BUSY)) { if (tries < 24) setTimeout(() => offer(tries + 1), 2500); return; }
+        if (loading || !body.dataset.pageNow || doc.querySelector(BUSY)) { if (tries < 24) offerSoon(tries + 1); return; }
         showInvite();
     }
+    function offerSoon(tries = 0) { clearTimeout(offerT); if (body.dataset.role !== 'admin' && !seen()) offerT = setTimeout(() => offer(tries), 2500); }
 
     const btn = $('tour-btn'); if (btn) btn.addEventListener('click', start);
     const item = $('tour-menu'); if (item) item.addEventListener('click', start);
-    if (body.dataset.role !== 'admin' && !seen()) setTimeout(offer, 2500);
+    offerSoon();
     window.orbeTour = { start, startAt, steps, close };
 })();
