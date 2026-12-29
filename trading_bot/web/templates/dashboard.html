@@ -23,6 +23,7 @@
     <link rel="stylesheet" href="{{ static_url('css/kepi-web.css') }}">
     <link rel="stylesheet" href="{{ static_url('css/mobile-app.css') }}">
     <link rel="stylesheet" href="{{ static_url('css/mobile-flow.css') }}">
+    <link rel="stylesheet" href="{{ static_url('css/tour.css') }}">
     <!-- casca de celular, decidida antes do primeiro paint: toque E menor lado da tela até 500px (telefone em pé ou deitado; tablet começa em 744px).
          "Usar a versão completa" grava orbe-mobile=full neste aparelho -->
     <script>try{if((matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0)&&Math.min(screen.width,screen.height)<=500)document.documentElement.dataset[localStorage.getItem('orbe-mobile')==='full'?'appOff':'app']='';if(localStorage.getItem('orbe-calm')!=='0')document.documentElement.dataset.kepi='';}catch(e){}</script>
@@ -33,8 +34,13 @@
 <body{% if not accounts and user.role != 'admin' %} class="no-acct"{% endif %} data-app-version="{{ config.STATIC_VERSION }}" data-environment="{{ environment }}" data-acct-env="{{ accounts[0].environment if accounts else '' }}" data-account-id="{{ accounts[0].id if accounts else '' }}" data-profile="{{ accounts[0].strategy_profile if accounts else 'aggressive' }}" data-profile-auto="{{ '1' if accounts and accounts[0].strategy_profile_auto else '0' }}" data-poll-interval="{{ poll_interval }}" data-strategy="{{ strategy }}" data-csrf="{{ csrf_token }}" data-push-key="{{ push_key }}" data-user-id="{{ user.id }}" data-role="{{ user.role }}" data-2fa="{{ '1' if user.totp_enabled else '0' }}" data-has-bot="{{ '1' if accounts and accounts[0].id in bots else '0' }}" data-proc="{{ '1' if accounts and accounts[0].id in proc else '0' }}">
 <!-- abertura do celular (mobile-flow.css, mobile.js): cobre o esqueleto enquanto o painel carrega. No computador fica escondida e a imagem nem é baixada -->
 <div id="app-splash" aria-hidden="true" hidden><img class="kepi" src="{{ static_url('img/kepi-acenando-abertura.webp') }}" alt="" width="320" height="320" loading="lazy"><div class="wm"><svg viewBox="0 0 72 72" fill="none" stroke-width="9"><circle cx="36" cy="36" r="24" stroke="var(--app-track)"/><circle cx="36" cy="36" r="24" stroke="#f4b440" stroke-linecap="round" stroke-dasharray="113 151" transform="rotate(-90 36 36)"/><circle cx="36" cy="36" r="6.500" fill="#f4b440"/></svg>Orbe</div><p>Sua banca, em foco.</p><div class="load"><i></i></div></div>
-{# Botão "i" de informação: abre um balão com a explicação no mouse, no foco do teclado e no toque/clique (main.js: infoPop). O texto vai em data-info; nada de title nativo. #}
-{% macro info(text) %}<button type="button" class="info" aria-label="Mais informações" aria-expanded="false" data-info="{{ text }}">i</button>{% endmacro %}
+{# Botão "i" de informação: abre um balão com a explicação no mouse, no foco do teclado e no toque/clique (main.js: infoPop). O texto vai em data-info; nada de title nativo.
+   tip = o que pede atenção e costuma passar despercebido (data-tip): aparece só no tutorial da página (tour.js), embaixo da explicação. #}
+{% macro info(text, tip='') %}<button type="button" class="info" aria-label="Mais informações" aria-expanded="false" data-info="{{ text }}"{% if tip %} data-tip="{{ tip }}"{% endif %}>i</button>{% endmacro %}
+{# dicas usadas em mais de um lugar (computador e casca de celular) #}
+{% set tip_robot = "Quando o stop da conta dispara, o robô fecha todas as posições, fica pausado e não volta sozinho: só toque em Retomar depois de decidir se continua. Sem créditos, ele deixa de abrir rodadas novas, mas as posições abertas seguem com os degraus; recarregue antes de zerar." %}
+{% set tip_swap = "Para trocar de moeda, a ordem importa: 1) toque em Drenar na moeda que vai sair; 2) espere ela fechar no alvo: com o robô funcionando, a moeda nova entra sozinha na vaga; 3) só então bloqueie a antiga em Moedas, se não quiser que ela volte depois de algumas horas. Bloquear antes de fechar trava os degraus (a posição pode ficar presa longe do alvo) e libera a vaga na hora: uma moeda nova abre enquanto a antiga continua aberta, e as duas dividem a margem da conta." %}
+{% set tip_close = "Fechar tudo encerra todas as posições a preço de mercado, na hora: o que estiver em aberto vira resultado de verdade, inclusive o prejuízo. E não pausa o robô: com ele funcionando, uma rodada nova pode abrir logo em seguida. Para parar de vez, pause antes de fechar." %}
 {% macro gauge_card() %}{% if layout == 'orbita' %}
 <section class="card mg-only orb-gauge" id="gauge-card" aria-labelledby="gauge-h" hidden>
     <h2 class="orb-gauge-h" id="gauge-h">Saúde da banca{{ info("O stop é o saldo em que o robô fecha todas as posições e pausa. O anel é o caminho do maior saldo até ele, o ponto verde é o saldo de agora e o arco preenchido é o que já caiu. O número é quanto o saldo ainda pode cair. Fica em atenção na metade do caminho e perto do stop a partir de 80%.") }}</h2>
@@ -133,6 +139,7 @@
             <button class="um-item" type="button" id="twofa-btn" title="Verificação em duas etapas com app autenticador">Segurança: 2FA {{ 'ativo' if user.totp_enabled else 'inativo' }}</button>
             {% if push_key %}<button class="um-item" type="button" id="push-btn" title="Notificação do navegador/celular a cada operação fechada">Ativar notificações</button><small class="um-note" id="push-state"></small>{% endif %}
             <button class="um-item" type="button" id="app-return" hidden>Usar a versão para celular</button>
+            <button class="um-item" type="button" id="tour-menu">Tutorial desta página</button>
             <a class="um-item" href="/termos">Termos de uso</a>
             <form action="/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="um-item" type="submit">Sair</button></form>
         </div>
@@ -163,7 +170,7 @@
 
     <!-- Headline da página + ações em pill (Comprar créditos abre o modal de PIX; Assistente abre o painel lateral) -->
     <div class="headline"><h2 class="headline-t" id="page-title">Sua banca, em foco.</h2>
-        <div class="headline-acts"><button class="btn pill-btn" id="buy-credits-btn" type="button" title="Comprar créditos: chave PIX, QR code e copia-e-cola">Comprar créditos</button>{% if assistant_enabled %}<button class="btn btn-quiet" id="assistant-btn" type="button" title="Assistente: explica o serviço e os termos; numa conta com robô, também lê estado, operações, P&amp;L, taxas e créditos (só leitura)">Assistente</button>{% endif %}</div></div>
+        <div class="headline-acts"><button class="btn pill-btn" id="buy-credits-btn" type="button" title="Comprar créditos: chave PIX, QR code e copia-e-cola">Comprar créditos</button><button class="btn btn-quiet" id="tour-btn" type="button" title="Explica cada bloco desta página, um de cada vez, com as dicas que pedem atenção">Tutorial</button>{% if assistant_enabled %}<button class="btn btn-quiet" id="assistant-btn" type="button" title="Assistente: explica o serviço e os termos; numa conta com robô, também lê estado, operações, P&amp;L, taxas e créditos (só leitura)">Assistente</button>{% endif %}</div></div>
 
     <!-- Linha de 4 tiles (Saldo total, Resultado de hoje, Desde o início, Disponível). Cada tile: valor, o equivalente
          em R$ numa linha própria e uma frase que diz o que é o número (quebra em 2 linhas, nunca corta). Margem em uso
@@ -173,7 +180,7 @@
     <div class="orb-hero">{{ gauge_card() }}{% endif %}
     <section class="kpis kpis-top" aria-label="Resumo da conta de futuros">
         <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-equity">—</b><span class="kpi-d" id="kpi-equity-d" hidden></span></div><span class="kpi-l">Saldo total{{ info("Quanto a conta vale agora: saldo em carteira mais o resultado das posições abertas. O percentual é o resultado desde o início sobre o capital inicial.") }}</span><small class="kpi-s" id="kpi-equity-s">—</small></div><div class="kpi-cv"><canvas id="kpi-equity-spark" role="img" aria-label="Saldo total recente"></canvas></div></article>
-        <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-pnl">—</b><span class="kpi-d" id="kpi-pnl-d" hidden></span></div><span class="kpi-l">Resultado de hoje{{ info("Resultado realizado hoje, já descontadas taxas e financiamento · Dia UTC (extrato da corretora). O percentual é sobre o saldo do início do dia.") }}</span><small class="kpi-s" id="kpi-pnl-s">—</small></div><div class="kpi-cv"><canvas id="kpi-pnl-spark" role="img" aria-label="P&amp;L realizado por dia, últimos 30 dias"></canvas></div></article>
+        <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-pnl">—</b><span class="kpi-d" id="kpi-pnl-d" hidden></span></div><span class="kpi-l">Resultado de hoje{{ info("Resultado realizado hoje, já descontadas taxas e financiamento · Dia UTC (extrato da corretora). O percentual é sobre o saldo do início do dia.", "O dia aqui é o da corretora (UTC) e vira às 21h no horário de Brasília. Depois das 21h, o resultado de hoje recomeça do zero.") }}</span><small class="kpi-s" id="kpi-pnl-s">—</small></div><div class="kpi-cv"><canvas id="kpi-pnl-spark" role="img" aria-label="P&amp;L realizado por dia, últimos 30 dias"></canvas></div></article>
         <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V4M4 4h12l-2 4 2 4H4"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-net">—</b></div><span class="kpi-l">Desde o início{{ info("Resultado líquido pelo extrato da corretora desde o início da conta: realizado + taxas + financiamento (dia UTC).") }}</span><small class="kpi-s" id="kpi-net-s">—</small></div></article>
         <article class="kpi" hidden><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6 3"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-margin">—</b><span class="kpi-d" id="kpi-margin-d" hidden></span></div><span class="kpi-l">Margem em uso{{ info("Garantia presa nas posições abertas. O percentual é a margem sobre o saldo total.") }}</span><small class="kpi-s" id="kpi-margin-s">—</small></div><div class="kpi-bar" role="progressbar" aria-label="Margem em uso sobre o saldo total" aria-valuemin="0" aria-valuemax="100" id="kpi-margin-bar"><i></i></div></article>
         <article class="kpi"><div class="kpi-h"><span class="kpi-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span><div class="kpi-row"><b class="kpi-v" id="kpi-avail">—</b><span class="kpi-d" id="kpi-avail-d" hidden></span></div><span class="kpi-l">Disponível{{ info("Saldo livre para o robô abrir novas ordens. O percentual é sobre o saldo em carteira (sem contar o resultado das posições abertas).") }}</span><small class="kpi-s" id="kpi-avail-s">—</small></div></article>
@@ -225,7 +232,7 @@
     <section class="bot-st" id="bot-st" aria-labelledby="bot-st-h" hidden><div class="bot-st-in">
         <span class="bot-st-ic" aria-hidden="true"><i data-i="dot"></i><svg data-i="pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg><svg data-i="shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"/></svg><svg data-i="stop" viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg><svg data-i="alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 6v8M12 18h.01"/></svg></span>
         <div class="bot-st-tx">
-            <h2 class="bot-st-h" id="bot-st-h">Status do robô{{ info("O que o robô está fazendo agora. Funcionando: abre rodadas novas sozinho. Pausado: não abre operações novas, mas segue cuidando das posições abertas. Modo defensivo: sem rodadas novas; as escadas abertas seguem.") }}</h2>
+            <h2 class="bot-st-h" id="bot-st-h">Status do robô{{ info("O que o robô está fazendo agora. Funcionando: abre rodadas novas sozinho. Pausado: não abre operações novas, mas segue cuidando das posições abertas. Modo defensivo: sem rodadas novas; as escadas abertas seguem.", tip_robot) }}</h2>
             <p class="bot-st-t" id="bot-st-t" role="status" aria-live="polite">—</p>
             <p class="bot-st-d" id="bot-st-d"></p>
         </div>
@@ -239,7 +246,7 @@
         <!-- Controle rápido: pausar/retomar, modo defensivo, ciclos novos, parâmetros da faixa (só leitura), moeda inicial e
              Fechar tudo (os data-action de sempre, com confirmação). As moedas ficam nos fatos do status, logo acima. -->
         <section class="bot-ctl" id="ctl-card" aria-labelledby="ctl-h" hidden>
-            <header class="card-head"><h2 id="ctl-h">Controle rápido{{ info("Comandos do robô. Pausar: ele não abre operações novas, mas as posições abertas continuam. Retomar: volta a operar. Modo defensivo: mantém as posições e não começa rodadas novas. Fechar tudo encerra todas as posições pelo preço de mercado.") }}</h2></header>
+            <header class="card-head"><h2 id="ctl-h">Controle rápido{{ info("Comandos do robô. Pausar: ele não abre operações novas, mas as posições abertas continuam. Retomar: volta a operar. Modo defensivo: mantém as posições e não começa rodadas novas. Fechar tudo encerra todas as posições pelo preço de mercado.", "Pausar não fecha nada, mas também para os degraus: as posições abertas só fecham quando o preço voltar ao alvo. " ~ tip_close ~ " Trocar moeda inicial só funciona com o robô pausado e sem posição aberta nas moedas atuais.") }}</h2></header>
             <div class="seg" role="group" aria-label="Entradas">
                 <button class="seg-b" id="ctl-pause" data-action="pause" type="button">Pausar</button>
                 <button class="seg-b" id="ctl-resume" data-action="resume" type="button">Retomar</button>
@@ -269,7 +276,7 @@
          stop de portfólio entra como 4º item quando há martingale neste processo. As barras enchem conforme o risco
          sobe (cor: normal, atenção, crítico). Cada um desses números mora só aqui. -->
     <section class="card sec risk" id="risk-card" aria-labelledby="risk-h">
-        <header class="card-head"><h2 id="risk-h">Risco da conta{{ info("O quanto a conta está exposta agora: quanto o saldo já caiu e quanto falta para o stop, a garantia presa nas posições e a distância até a liquidação. Cada barra enche e muda de cor (normal, atenção, crítico) conforme o risco sobe.") }}</h2><span class="cs">As barras enchem conforme o risco sobe</span></header>
+        <header class="card-head"><h2 id="risk-h">Risco da conta{{ info("O quanto a conta está exposta agora: quanto o saldo já caiu e quanto falta para o stop, a garantia presa nas posições e a distância até a liquidação. Cada barra enche e muda de cor (normal, atenção, crítico) conforme o risco sobe.", "O stop acompanha o maior saldo, não o valor depositado: quando a conta sobe, o stop sobe junto. Saque registrado pela corretora ajusta o maior saldo e não dispara o stop.") }}</h2><span class="cs">As barras enchem conforme o risco sobe</span></header>
         <div class="risk-grid">
             <div class="risk-i">
                 <span class="tl">Queda desde o maior saldo{{ info("Quanto o saldo total está, agora, abaixo do maior valor que já atingiu, comparado à queda que aciona o stop.") }}</span>
@@ -324,7 +331,7 @@
         </section>
         <!-- 0b. Posições abertas (pernas da escada) + ações (só no martingale) -->
         <section class="card c12" id="legs-card" aria-labelledby="legs-h" hidden>
-            <header class="ch card-head"><h2 id="legs-h">Posições abertas{{ info("Cada posição aberta, com o resultado de agora. A escada mostra quantas entradas já foram feitas: com o preço contra, o robô aumenta a posição para melhorar o preço médio. A régua mostra a próxima entrada e o alvo. Drenar encerra a moeda aos poucos: segue até o último degrau, fecha no alvo e fica fora por algumas horas.") }}</h2><span class="cs" id="legs-sum">—</span></header>
+            <header class="ch card-head"><h2 id="legs-h">Posições abertas{{ info("Cada posição aberta, com o resultado de agora. A escada mostra quantas entradas já foram feitas: com o preço contra, o robô aumenta a posição para melhorar o preço médio. A régua mostra a próxima entrada e o alvo. Drenar encerra a moeda aos poucos: segue até o último degrau, fecha no alvo e fica fora por algumas horas.", tip_swap) }}</h2><span class="cs" id="legs-sum">—</span></header>
             <div class="pills">
                 <button class="btn" id="btn-pause" data-action="pause" title="Pausar novas entradas">Pausar</button>
                 <button class="btn" id="btn-resume" data-action="resume" title="Retomar entradas">Retomar</button>
@@ -411,7 +418,7 @@
         <!-- 4. Referência, mais leve (seção sem caixa) -->
         <!-- 5a. Watchlist: moedas da planilha com score, preço/24h/7d (mini) e estrela nos pares ativos -->
         <section class="card c12 sec mg-only" id="watch-card" aria-labelledby="watch-h" hidden>
-            <header class="card-head"><h2 id="watch-h">Moedas da estratégia{{ info("As moedas que a estratégia pode operar, com preço, variação e a nota de cada uma (verde, amarelo ou vermelho). A estrela marca os pares em que o robô está operando agora.") }}</h2><a href="#sheet">Ver estratégia →</a></header>
+            <header class="card-head"><h2 id="watch-h">Moedas da estratégia{{ info("As moedas que a estratégia pode operar, com preço, variação e a nota de cada uma (verde, amarelo ou vermelho). A estrela marca os pares em que o robô está operando agora.", "Moeda que fica vermelha não sai na hora: o robô espera o resultado dela (os dois lados somados) voltar ao zero a zero e só então troca por uma moeda verde ou amarela. Até lá, ela continua na vaga.") }}</h2><a href="#sheet">Ver estratégia →</a></header>
             <div class="tfilt" id="watch-filters"><div class="chips"><button type="button" class="chip" data-f="">Todas</button><button type="button" class="chip on" data-f="active">Ativas</button><button type="button" class="chip" data-f="green">Verde</button><button type="button" class="chip" data-f="yellow">Amarelo</button><button type="button" class="chip" data-f="red">Vermelho</button></div><input type="search" class="tsearch" id="watch-q" placeholder="Buscar ativo" aria-label="Buscar entre as moedas da estratégia" autocomplete="off"></div>
             <div class="table-scroll"><table class="table" id="watch-table">
                 <thead><tr><th scope="col" class="idx">#</th><th scope="col" data-sort="symbol"><button type="button">Ativo</button></th><th scope="col" class="r" data-sort="last"><button type="button">Preço</button></th><th scope="col" class="r" data-sort="change"><button type="button">24h</button></th><th scope="col">Tendência 7d</th><th scope="col" class="r" data-sort="star" aria-label="Ativo no robô"><button type="button">★</button></th></tr></thead>
@@ -765,7 +772,7 @@
         <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>
     <!-- Planilha de banca (no lugar de Trades, só no martingale) -->
     <details class="card" id="sheet-card" hidden>
-        <summary class="card-head"><h2>Estratégia — Perfis{{ info("Os três perfis de risco (conservador, moderado e agressivo) e a tabela que define, para cada tamanho de banca, o valor da primeira ordem, o stop e quantas moedas o robô opera. A linha destacada é a faixa da sua banca.") }}</h2><span class="cs" id="sheet-sub">—</span><span class="cs" id="sheet-pace" hidden></span></summary>
+        <summary class="card-head"><h2>Estratégia — Perfis{{ info("Os três perfis de risco (conservador, moderado e agressivo) e a tabela que define, para cada tamanho de banca, o valor da primeira ordem, o stop e quantas moedas o robô opera. A linha destacada é a faixa da sua banca.", "Trocar de perfil muda o stop na hora; o valor novo da 1ª ordem só vale nas próximas rodadas. Se o stop do perfil novo ficar acima do saldo de agora, a troca dispara o stop: fecha todas as posições e pausa o robô. O painel avisa antes de confirmar; leia o aviso com calma.") }}</h2><span class="cs" id="sheet-sub">—</span><span class="cs" id="sheet-pace" hidden></span></summary>
         <!-- 3 cartões de perfil (1ª ordem e stop por perfil; faixas/pares iguais); o ativo leva o badge, os outros o botão. Observador: só vê. -->
         <div class="profile-cards" id="profile-cards"></div>
         <p class="profile-auto" id="profile-auto"></p>
@@ -787,7 +794,7 @@
     <div class="page" data-page="coins" hidden>
         <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>
         <section class="card" id="coins-card" aria-labelledby="coins-h">
-            <header class="ch card-head"><div><h2 id="coins-h">Moedas{{ info("Aqui você escolhe em quais moedas o robô pode operar nesta conta. Todas começam liberadas. Desligue as que você não quer: o robô deixa de abrir operações nelas e usa outra moeda no lugar. A escolha é só desta conta.") }}</h2><p class="cs" id="coins-sub">Marcada = o robô pode operar · Desmarcada = o robô não opera · A escolha vale só para esta conta</p></div>
+            <header class="ch card-head"><div><h2 id="coins-h">Moedas{{ info("Aqui você escolhe em quais moedas o robô pode operar nesta conta. Todas começam liberadas. Desligue as que você não quer: o robô deixa de abrir operações nelas e usa outra moeda no lugar. A escolha é só desta conta.", "Não use o bloqueio para trocar uma moeda que ainda tem posição aberta: bloqueada, ela para de fazer degraus, continua aberta e ainda libera a vaga na hora, então outra moeda entra e as duas dividem a margem da conta. Primeiro toque em Drenar na posição dela (no Início, modo Completo; no celular, na aba Posições) e bloqueie só depois que ela fechar no alvo. Nada muda antes de tocar em Salvar.") }}</h2><p class="cs" id="coins-sub">Marcada = o robô pode operar · Desmarcada = o robô não opera · A escolha vale só para esta conta</p></div>
                 <span class="tag" id="coins-count" aria-live="polite">—</span></header>
             <p class="cs coins-info" id="coins-info" hidden></p>
             <div class="coins-tools">
@@ -877,7 +884,7 @@
             <p class="empty" id="tax-error" hidden></p>
         </section>
         <section class="card" id="tax-months-card" aria-labelledby="tax-months-h" hidden>
-            <header class="ch card-head"><div><h2 id="tax-months-h">Mês a mês{{ info("Valores em reais. Completo: temos todos os lançamentos do mês. Parcial: falta um pedaço do extrato. Em andamento: o mês ainda não terminou. Sem dados: a corretora já não informava esse período quando começamos a guardar.") }}</h2><p class="cs" id="tax-months-sub">Valores em reais</p></div>
+            <header class="ch card-head"><div><h2 id="tax-months-h">Mês a mês{{ info("Valores em reais. Completo: temos todos os lançamentos do mês. Parcial: falta um pedaço do extrato. Em andamento: o mês ainda não terminou. Sem dados: a corretora já não informava esse período quando começamos a guardar.", "Para declarar, use os meses Completos: Parcial e Em andamento ainda não têm todos os lançamentos do mês.") }}</h2><p class="cs" id="tax-months-sub">Valores em reais</p></div>
                 <div class="tax-dl"><a class="btn btn-quiet btn-xs" id="tax-csv" href="/api/tax_report?format=csv" download>Baixar meses (CSV)</a><a class="btn btn-quiet btn-xs" id="tax-entries" href="/api/tax_report?format=entries" download>Baixar lançamentos (CSV)</a></div></header>
             <div class="table-scroll">
                 <table class="table" id="tax-table">
@@ -964,7 +971,7 @@
     <!-- Plataforma › Contas: contas de exchange do usuário (admin vê todas). Chaves cifradas; nunca voltam ao browser. -->
     <div class="page" data-page="accounts" hidden>
         <section class="card" id="accounts-card" aria-labelledby="accounts-h">
-            <header class="ch card-head"><div><h2 id="accounts-h">Contas{{ info("As contas de corretora ligadas ao painel. Conta com chaves válidas pode ter robô; sem robô ela é só de leitura. Para o robô operar, a chave precisa de Futuros: leitura e escrita (ordens e posições), sem saque. As chaves ficam cifradas e nunca voltam ao navegador.") }}</h2><p class="cs">Contas de exchange ligadas ao painel · Conta com chaves válidas ganha o próprio <b>bot</b> (nasce pausado; "Ligar/Desligar bot" é do admin); sem bot é <b>Só leitura</b> (saldo, posições e execuções direto da corretora) · Secret e passphrase nunca são exibidos</p></div>
+            <header class="ch card-head"><div><h2 id="accounts-h">Contas{{ info("As contas de corretora ligadas ao painel. Conta com chaves válidas pode ter robô; sem robô ela é só de leitura. Para o robô operar, a chave precisa de Futuros: leitura e escrita (ordens e posições), sem saque. As chaves ficam cifradas e nunca voltam ao navegador.", "Crie a chave da Bitget sem permissão de saque. Assim, mesmo que a chave vaze, ninguém consegue sacar o dinheiro da conta com ela. Se a chave tiver saque, o painel mostra um aviso até você trocá-la.") }}</h2><p class="cs">Contas de exchange ligadas ao painel · Conta com chaves válidas ganha o próprio <b>bot</b> (nasce pausado; "Ligar/Desligar bot" é do admin); sem bot é <b>Só leitura</b> (saldo, posições e execuções direto da corretora) · Secret e passphrase nunca são exibidos</p></div>
                 <button class="btn pill-btn" id="accounts-new" type="button">+ Nova conta</button></header>
             <div class="table-scroll">
                 <table class="table" id="accounts-table">
@@ -1126,9 +1133,9 @@
     <button type="button" class="app-acct" id="app-acct" aria-haspopup="dialog"><small id="app-hello">Olá, {{ user.display_name or user.username }}</small><span><b id="app-acct-n">{{ accounts[0].label if accounts else exchange_label }}</b>{{ aic('<path d="M6 9l6 6 6-6"/>', 'chev') }}</span><span class="sr-only">trocar de conta</span></button>
     <a class="app-pill" id="app-pill" href="#robot"><i aria-hidden="true"></i><span>Carregando</span></a>
 </header>
-<div class="app-hero" id="app-hero"><div class="a"><div><p>Saldo total</p><p class="v">—</p></div></div></div>
+<div class="app-hero" id="app-hero" data-tour-title="Saldo total" data-tour-text="Quanto a conta vale agora: saldo em carteira mais o resultado das posições abertas. Muda com o preço, mesmo sem nenhuma operação fechar."><div class="a"><div><p>Saldo total</p><p class="v">—</p></div></div></div>
 <section id="app-home">
-    <div class="app-robot" id="app-robot">
+    <div class="app-robot" id="app-robot" data-tour-title="Robô" data-tour-text="O que o robô está fazendo agora, com o botão para pausar ou retomar. Pausado, ele não abre rodadas novas nem faz degraus; as posições abertas continuam e fecham quando o preço chegar ao alvo." data-tour-tip="{{ tip_robot }}">
         <img id="app-kepi" alt="" width="56" height="56" hidden><!-- Kepi: o mobile.js escolhe a imagem ou nenhuma (calm) -->
         <div class="t" id="app-robot-t"></div>
         <button type="button" class="btn" id="app-pause" data-action="pause" hidden>Pausar</button>
@@ -1137,12 +1144,12 @@
     </div>
     <a class="app-row" id="app-steps" href="#passos" hidden><span class="t"><b>Continue os primeiros passos</b><small>Falta pouco para o robô operar.</small></span><svg class="app-ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
     <div class="app-sec"><h2>Posições</h2><a href="#positions">Ver todas</a></div>
-    <div id="app-home-pos"></div>
+    <div id="app-home-pos" data-tour-title="Posições" data-tour-text="As posições abertas agora, com o resultado de cada uma. Toque numa posição para ver a escada de entradas, o alvo e o botão Drenar." data-tour-tip="{{ tip_swap }}"></div>
 </section>
 <div class="page" data-page="positions" data-title="Posições" hidden>
     <p class="app-legs-note" id="app-legs-note"></p>
-    <div id="app-pos"></div>
-    <button type="button" class="btn btn-danger app-wide" id="app-close-all" data-action="close_all">Fechar todas as posições</button>
+    <div id="app-pos" data-tour-title="Posições abertas" data-tour-text="Cada posição aberta, com o resultado de agora. Toque numa para ver a escada de entradas, o alvo e o botão Drenar." data-tour-tip="{{ tip_swap }}"></div>
+    <button type="button" class="btn btn-danger app-wide" id="app-close-all" data-action="close_all" data-tour-title="Fechar todas as posições" data-tour-text="Encerra todas as posições abertas a preço de mercado, agora." data-tour-tip="{{ tip_close }}">Fechar todas as posições</button>
 </div>
 <div class="page" data-page="chart" data-title="Gráfico" hidden><p class="empty page-empty" hidden>Esta conta não tem moedas em operação para mostrar. Os preços ficam em Mais, Mercado.</p></div>
 <div class="page" data-page="more" data-title="Mais" hidden><div class="app-more" id="app-more">
@@ -1165,6 +1172,7 @@
     </ul>
     <h2>Ajuda e aplicativo</h2><ul>
         {% if assistant_enabled %}{{ arow('<path d="M5 5h14a1.500 1.500 0 0 1 1.500 1.500v8A1.500 1.500 0 0 1 19 16h-7l-5 4v-4H5a1.500 1.500 0 0 1-1.500-1.500v-8A1.500 1.500 0 0 1 5 5z"/>', 'Assistente', '', 'assistant-btn') }}{% endif %}
+        {{ arow('<circle cx="12" cy="12" r="9"/><path d="M9.500 9.300a2.500 2.500 0 0 1 4.900.700c0 1.700-2.400 2.100-2.400 3.800M12 17h.01"/>', 'Tutorial do Início', '', 'tour') }}
         {{ arow('<circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/>', 'Perfil, segurança e aparência', 'perfil') }}
         {{ arow('<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>', 'Sistema', 'system') }}
         {{ arow('<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>', 'Usar a versão completa', '', 'app-full') }}
@@ -1200,6 +1208,7 @@
 <script src="{{ static_url('js/mobile.js') }}"></script>
 <script src="{{ static_url('js/mobile-flow.js') }}"></script>
 <script src="{{ static_url('js/main.js') }}"></script>
+<script src="{{ static_url('js/tour.js') }}"></script>
 <script src="{{ static_url('js/assistant-md.js') }}"></script>
 {% if assistant_enabled %}<script src="{{ static_url('js/assistant.js') }}"></script>{% endif %}
 </body>
