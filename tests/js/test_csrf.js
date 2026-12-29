@@ -21,12 +21,12 @@ function page({ token = 'novo', server = 'novo', user = 1, live = 200, down = fa
         if (down) throw new TypeError('Failed to fetch');   // executou, mas a resposta se perdeu
         return reply(live, live < 400 ? { ok: true } : { ok: false, error: 'falhou' });
     };
-    const document = { body: { dataset: { csrf: token, userId: '1' } } }, notices = [];
-    const f = new Function('rawFetch', 'document', 'askCode', 'formModal', 'reqRefresh', 'esc', 'loadClients', 'withAccount',
-        `${['sendApi', 'renewCsrf', 'apiPost', 'postControl', 'setDefensive'].map(fn).join('')}
+    const document = { body: { dataset: { csrf: token, userId: '1' } } }, notices = [], reloads = [];
+    const f = new Function('rawFetch', 'document', 'askCode', 'formModal', 'reqRefresh', 'esc', 'loadClients', 'withAccount', 'location',
+        `${['sendApi', 'renewCsrf', 'apiPost', 'failModal', 'postControl', 'setDefensive'].map(fn).join('')}
         const fetch = sendApi; return { sendApi, postControl, setDefensive, apiPost };`)(
-        rawFetch, document, async () => '123456', (o) => { notices.push(o); }, () => {}, String, () => {}, (u) => u);
-    return { ...f, log, ran, notices, document };
+        rawFetch, document, async () => '123456', (o) => { notices.push(o); }, () => {}, String, () => {}, (u) => u, { reload: () => { reloads.push(1); } });
+    return { ...f, log, ran, notices, reloads, document };
 }
 
 (async () => {
@@ -49,13 +49,16 @@ function page({ token = 'novo', server = 'novo', user = 1, live = 200, down = fa
     p = page({ token: 'velho', user: 2 });
     await p.postControl('/api/control/close_all');
     assert.deepStrictEqual(p.ran, []); assert.strictEqual(p.log.length, 2);
-    assert.match(p.notices[0].hint, /Recarregue a página e tente de novo/);
+    const stale = (n) => assert.deepStrictEqual([n.title, n.hint, n.submit, n.cancel], ['Página desatualizada', 'Nada foi feito. Recarregue e tente de novo.', 'Recarregar', 'Agora não']);
+    stale(p.notices[0]); assert.strictEqual(p.reloads.length, 0); assert.strictEqual(p.notices[0].stay, true);   // fechar antes de recarregar cancela o reload no celular
+    p.notices[0].onSubmit(); assert.strictEqual(p.reloads.length, 1);
 
     // erro do servidor ou resposta perdida depois de executar: nunca repete, e avisa
     for (const o of [{ live: 500 }, { live: 502 }, { live: 400 }, { down: true }]) {
         p = page(o);
         await p.postControl('/api/control/close_all');
         assert.strictEqual(p.log.length, 1, JSON.stringify(o)); assert.strictEqual(p.ran.length, 1); assert.strictEqual(p.notices.length, 1);
+        assert.strictEqual(p.notices[0].title, 'O comando falhou'); assert.strictEqual(p.notices[0].cancel, 'Entendi'); assert.strictEqual(p.notices[0].onSubmit, undefined);
     }
 
     // freio em várias contas: cada uma com token; a falha aparece
@@ -64,7 +67,10 @@ function page({ token = 'novo', server = 'novo', user = 1, live = 200, down = fa
     assert.deepStrictEqual(p.ran, ['/api/control/defensive?account=1', '/api/control/defensive?account=2']);
     p = page({ token: 'velho', user: 2 });
     await p.setDefensive([1], true);
-    assert.deepStrictEqual(p.ran, []); assert.match(p.notices[0].hint, /conta #1: Recarregue/);
+    assert.deepStrictEqual(p.ran, []); stale(p.notices[0]);
+    p = page({ live: 500 });
+    await p.setDefensive([1], true);
+    assert.deepStrictEqual([p.notices[0].hint, p.notices[0].cancel], ['Freio da conta #1: falhou', 'Entendi']);
 
     // leitura e endereço de fora não levam o token
     p = page();
@@ -74,6 +80,8 @@ function page({ token = 'novo', server = 'novo', user = 1, live = 200, down = fa
     // cada botão de operação passa por postControl/apiPost, e todo fetch do painel pelo wrapper
     for (const a of ['pause', 'resume', 'defensive', 'close_all']) assert.match(main, new RegExp(`postControl\\('/api/control/${a}'`));
     assert.match(main, /apiPost\(`\/api\/positions\/\$\{encodeURIComponent\(sym\)\}\/close`, \{ confirm: sym, side \}, 'POST', code\)/);
+    assert.match(main, /failModal\(`\$\{sym\} não foi fechada`, esc\(err\.message\), err\.stale\)/);
+    assert.match(main, /textContent = o\.cancel \|\| \(o\.onSubmit \? 'Cancelar' : 'Fechar'\)/);   // sem `cancel`, os outros usos do modal não mudam
     assert.match(main, /window\.fetch = async \(url, opts\) => \{\n\s+const r = await sendApi\(url, opts\);/);
     for (const f of fs.readdirSync(dir).filter(x => x.endsWith('.js'))) assert.doesNotMatch(fs.readFileSync(dir + f, 'utf8'), /XMLHttpRequest|sendBeacon/, f);
     console.log('ok test_csrf');
