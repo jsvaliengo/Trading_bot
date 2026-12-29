@@ -15,6 +15,9 @@ python-dotenv>=1.0.0
 
 # Para notificações Telegram
 requests>=2.28.0
+# Dependência do requests, citada só para o deploy trocar a versão com raízes emSign
+# comprometidas (CVE-2026-144304): o pip não atualiza o que já atende ao requisito.
+certifi>=2026.10.19
 
 # Métricas Prometheus (exporter HTTP embutido)
 prometheus-client>=0.20.0
