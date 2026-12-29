@@ -918,7 +918,7 @@
             } catch (err) {
                 closing.delete(sym);
                 cell.innerHTML = '<button type="button" class="btn btn-quiet btn-xs" data-close="ask">Fechar</button>';
-                formModal({ title: `${sym} não foi fechada`, hint: esc(err.message) });   // na linha, a leitura seguinte (5 s) apagava o motivo
+                failModal(`${sym} não foi fechada`, esc(err.message), err.stale);   // na linha, a leitura seguinte (5 s) apagava o motivo
                 return;
             }
             reqRefresh();
@@ -1971,7 +1971,7 @@
         try {
             await apiPost(path, body, 'POST', code);
             reqRefresh();
-        } catch (e) { formModal({ title: 'O comando falhou', hint: esc(e.message) }); }   // modal: a faixa de aviso some na leitura seguinte (5 s)
+        } catch (e) { failModal('O comando falhou', esc(e.message), e.stale); }   // modal: a faixa de aviso some na leitura seguinte (5 s)
     }
     $$('[data-action]').forEach(btn => btn.addEventListener('click', () => {
         const a = btn.dataset.action;
@@ -3056,10 +3056,16 @@
     async function apiPost(path, body, method = 'POST', code = '') {
         const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json', 'X-2FA-Code': code }, body: JSON.stringify(body || {}), credentials: 'include' });
         const data = await r.json().catch(() => ({}));
-        if (!r.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + r.status));
+        if (!r.ok || data.ok === false) throw Object.assign(new Error(data.error || ('HTTP ' + r.status)), { stale: r.headers.get('X-CSRF-Refused') === '1' });
         return data;
     }
-    // formModal({title, hint, fields:[{name,label,type,value,required,hint,options:[[v,label]]}], submit, onSubmit, cls, stay}) → Promise(resultado de onSubmit | null)
+    // Falha ao pausar, retomar, frear ou fechar. stale = página desatualizada: o app na tela inicial do iPhone não tem recarregar próprio.
+    function failModal(title, hint, stale) {
+        return formModal(stale
+            ? { title: 'Página desatualizada', hint: 'Nada foi feito. Recarregue e tente de novo.', submit: 'Recarregar', cancel: 'Agora não', stay: true, onSubmit: () => location.reload() }   // stay: no celular, fechar a janela faz history.back(), que cancelava o reload
+            : { title, hint, cancel: 'Entendi' });
+    }
+    // formModal({title, hint, fields:[{name,label,type,value,required,hint,options:[[v,label]]}], submit, cancel, onSubmit, cls, stay}) → Promise(resultado de onSubmit | null)
     // Sem campos vira um aviso (ex.: senha gerada) com só o botão de fechar. onSubmit lança Error → mensagem no form.
     // cls: classe extra no cartão (visual próprio, ex. buy-modal); stay: o onSubmit bem-sucedido NÃO fecha (o fluxo segue no modal).
     const fm = $('form-modal'), fmForm = $('form-modal-form'), fmFields = $('form-fields'), fmErr = $('form-error');
@@ -3075,7 +3081,7 @@
             return `<label>${esc(f.label)}${input}${f.hint ? `<small>${f.hint}</small>` : ''}</label>`;
         }).join('') + (o.body || '');
         fmErr.hidden = true; fmErr.textContent = '';
-        $('form-submit').textContent = o.submit || 'Salvar'; $('form-submit').hidden = !o.onSubmit; $('form-cancel').textContent = o.onSubmit ? 'Cancelar' : 'Fechar';
+        $('form-submit').textContent = o.submit || 'Salvar'; $('form-submit').hidden = !o.onSubmit; $('form-cancel').textContent = o.cancel || (o.onSubmit ? 'Cancelar' : 'Fechar');
         fmSubmit = o.onSubmit || null; fmFocus = document.activeElement; fm.hidden = false;
         const first = fmFields.querySelector('input, select'); (first || $('form-cancel')).focus();
         return new Promise(res => { fmResolve = res; });
@@ -3432,12 +3438,12 @@
     // Freio manual por conta (admin em qualquer conta): um código 2FA serve para a leva toda ("em todas")
     async function setDefensive(ids, on) {
         const code = await askCode(); if (code === null) return;
-        const fails = [];
+        const fails = []; let stale = 0;
         for (const id of ids) {
             try { await apiPost(`/api/control/defensive?account=${encodeURIComponent(id)}`, { on }, 'POST', code); }
-            catch (err) { fails.push(`Freio da conta #${id}: ${esc(err.message)}`); }
+            catch (err) { fails.push(`Freio da conta #${id}: ${esc(err.message)}`); if (err.stale) stale++; }
         }
-        if (fails.length) formModal({ title: 'O comando falhou', hint: fails.join('<br>') });   // loadClients apaga o aviso da página
+        if (fails.length) failModal('O comando falhou', fails.join('<br>'), stale === ids.length);   // loadClients apaga o aviso da página
         loadClients();
     }
     if (clientsTable) clientsTable.addEventListener('click', (e) => {
