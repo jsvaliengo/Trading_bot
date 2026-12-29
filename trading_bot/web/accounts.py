@@ -429,11 +429,6 @@ def _keys(body: Dict[str, Any]) -> Optional[Dict[str, str]]:
 def register(app: Flask) -> None:
     app.config.setdefault("HANDLES", {})   # account_id → ReadOnlyAccount (descartado ao trocar as chaves)
 
-    @app.before_request
-    def _csrf_on_account_posts():
-        if request.method == "POST" and request.path.startswith("/api/accounts") and not auth.csrf_ok():
-            return _bad("Sessão expirada, recarregue a página.", 400)
-
     @app.route("/api/accounts")
     @login_required
     def list_accounts():

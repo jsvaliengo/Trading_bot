@@ -107,8 +107,6 @@ def register(app: Flask) -> None:
     def assistant_post():
         bot, account_id, user = scoped()
         target = _operator_target(app.config["PLATFORM"], user) if account_id == 0 else None
-        if not auth.csrf_ok():
-            return _bad("Sessão expirada, recarregue a página.", 400)
         body: Dict[str, Any] = request.get_json(silent=True) or {}
         message = str(body.get("message") or "").strip()[:MESSAGE_MAX_CHARS]
         if not message:

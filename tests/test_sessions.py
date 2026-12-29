@@ -57,7 +57,7 @@ def test_action_code_has_attempt_limit_shared_with_login(panel):
     client = _client(app)
     secret, _ = _enable(client)
     for _ in range(7):   # sem código não é tentativa: o painel pode abrir o modal quantas vezes quiser
-        assert client.post("/api/control/pause", json={}).status_code == 403
+        assert _post(client, "/api/control/pause", {}).status_code == 403
     for _ in range(5):
         assert _code(client, "/api/control/pause", {}, "000000").status_code == 403
     r = _code(client, "/api/control/pause", {}, pyotp.TOTP(secret).now())

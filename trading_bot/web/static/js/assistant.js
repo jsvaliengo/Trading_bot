@@ -81,7 +81,6 @@
     if (regen) regen.addEventListener('click', (e) => { e.preventDefault(); regen.textContent = 'gerando…'; loadReport(true).then(() => { regen.textContent = 'regenerar'; }); });
     if (hasBot) loadReport(false);
 
-    const CSRF = document.body.dataset.csrf || '';
     // Escopo: "account" (conta com bot), "operator" (admin: logs/workers/heartbeat) ou "onboarding" (só docs); conversa separada por escopo.
     let scope = hasBot ? 'account' : 'onboarding', conversationId = null, quotaHit = false;
     const HINT = { account: 'Só lê os dados desta conta e explica; não opera nem recomenda ordens.',
@@ -217,7 +216,7 @@
         input.value = ''; autoGrow(); send.disabled = true; input.disabled = true;
         try {
             const r = await fetch('/api/assistant', { method: 'POST', credentials: 'include',
-                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ message, conversation_id: conversationId, scope }) });
             const d = await r.json().catch(() => ({}));
             pending.remove();
