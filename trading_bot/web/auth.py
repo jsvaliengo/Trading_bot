@@ -11,6 +11,7 @@ A senha é comparada com hmac.compare_digest pra evitar timing attacks.
 from __future__ import annotations
 
 import hmac
+import json
 import secrets
 import time
 from collections import defaultdict, deque
@@ -29,6 +30,8 @@ LOGIN_MAX_FAILURES = 5
 LOGIN_WINDOW_SECONDS = 15 * 60
 # Admin sem 2FA só chega aqui (ativar o 2FA e sair); o resto responde 403 até ativar.
 TWOFA_FREE_PATHS = ("/", "/termos", "/api/docs/termos", "/api/me", "/api/2fa/setup", "/api/2fa/enable")
+# Escritas fora do csrf_guard: login, 2º passo e logout conferem o token do form; o webhook do PIX não tem sessão (token do Asaas).
+CSRF_EXEMPT = {"login", "login_2fa", "logout", "webhook"}
 
 
 def _credentials_match(username: str, password: str) -> bool:
@@ -237,6 +240,16 @@ def csrf_ok() -> bool:
     """Token do form (campo `csrf`) ou do header `X-CSRF-Token` (POST JSON do painel) igual ao da sessão."""
     sent = request.form.get("csrf", "") or request.headers.get("X-CSRF-Token", "")
     return bool(sent) and hmac.compare_digest(sent, session.get("csrf", ""))
+
+
+def csrf_guard() -> Optional[Response]:
+    """before_request único do painel: escrita com sessão exige o token, e a recusa sai antes da rota (e do 2FA), sem efeito
+    nenhum. `X-CSRF-Refused` diz ao main.js que pode renovar o token e repetir. Sem sessão, login_required responde 401."""
+    if request.method not in ("POST", "PUT", "PATCH", "DELETE") or request.endpoint in CSRF_EXEMPT or not has_session() or csrf_ok():
+        return None
+    # texto sem \uXXXX: a página aberta antes de um deploy mostra o corpo como veio
+    body = json.dumps({"ok": False, "error": "Esta página ficou desatualizada e nada foi feito. Recarregue a página e tente de novo."}, ensure_ascii=False)
+    return Response(body, 400, {"X-CSRF-Refused": "1"}, mimetype="application/json")
 
 
 class LoginRateLimiter:

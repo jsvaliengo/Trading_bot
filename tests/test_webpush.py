@@ -64,7 +64,7 @@ def test_subscribe_routes_need_login_csrf_and_bind_to_owner(monkeypatch, tmp_pat
     anon = app.test_client()
     assert anon.post("/api/push/subscribe", json=SUB).status_code in (302, 401)
     client.get("/")
-    assert client.post("/api/push/subscribe", json=SUB).status_code == 403          # sem X-CSRF-Token
+    assert client.post("/api/push/subscribe", json=SUB).status_code == 400          # sem X-CSRF-Token
     assert _post(client, "/api/push/subscribe", {"endpoint": "http://x"}).status_code == 400
     assert _post(client, "/api/push/subscribe", {"endpoint": SUB["endpoint"]}).status_code == 400   # sem keys
     assert _post(client, "/api/push/subscribe", SUB).status_code == 200
