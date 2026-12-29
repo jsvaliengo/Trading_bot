@@ -195,7 +195,7 @@ def test_api_routes_resolve_account_of_logged_user():
     assert client.get("/api/live?account=1").status_code == 200
     assert client.get("/api/history?account=2").status_code == 404
     assert client.get("/api/live?account=x").status_code == 400
-    assert client.post("/api/control/pause?account=2").status_code == 404
+    assert _post(client, "/api/control/pause?account=2", {}).status_code == 404
     store = app.config["PLATFORM"]
     uid = store.create_user("outro", "senha2")
     acc = store.create_account(uid, "bitget", "conta do outro")
@@ -223,11 +223,11 @@ def test_index_shows_logged_user_and_platform_placeholders():
 # ---------- Plataforma › Usuários (admin) e Meu perfil ----------
 
 
-def _post(client, path, body):
+def _post(client, path, body, code=""):
     """POST JSON com o CSRF da sessão no header (o token nasce no render da página, como no browser)."""
     if not _csrf(client):
         client.get("/")
-    return client.post(path, json=body, headers={"X-CSRF-Token": _csrf(client)})
+    return client.post(path, json=body, headers={"X-CSRF-Token": _csrf(client), "X-2FA-Code": code})
 
 
 def _accept_terms(client):
@@ -1010,7 +1010,7 @@ def test_login_success_redirects_to_next_and_grants_access():
     assert r.status_code == 302 and r.headers["Location"] == "/?tab=pnl"
     assert client.get("/").status_code == 200
     assert client.get("/api/live").status_code == 200
-    assert client.post("/api/control/pause").status_code == 200
+    assert _post(client, "/api/control/pause", {}).status_code == 200
     cookie = client.get_cookie("session")
     assert cookie is not None and cookie.http_only and cookie.same_site == "Lax" and not cookie.secure
     assert cookie.expires is not None  # "lembrar-me": cookie persistente (30 dias)
@@ -1124,7 +1124,7 @@ def test_pause_sets_paused_true():
     bot = _make_bot(paused=False)
     app, _ = create_app(bot)
     client = _logged(app)
-    r = client.post("/api/control/pause")
+    r = _post(client, "/api/control/pause", {})
     assert r.status_code == 200
     assert r.get_json() == {"ok": True, "paused": True}
     assert bot.paused is True
@@ -1136,7 +1136,7 @@ def test_resume_sets_paused_false(caplog):
     app, _ = create_app(bot)
     client = _logged(app)
     with caplog.at_level("WARNING"):
-        r = client.post("/api/control/resume")
+        r = _post(client, "/api/control/resume", {})
     assert r.status_code == 200
     assert bot.paused is False
     # filtra pela mensagem: threads de fundo (ex.: restart do user stream) podem logar WARNING antes
@@ -1148,19 +1148,13 @@ def test_close_all_invokes_bot_method_with_reason():
     bot = _make_bot()
     app, _ = create_app(bot)
     client = _logged(app)
-    r = client.post(
-        "/api/control/close_all",
-        json={"reason": "test reason"},
-    )
+    r = _post(client, "/api/control/close_all", {"reason": "test reason"})
     assert r.status_code == 200
     bot._close_all_positions_daily_target.assert_called_once_with("test reason")
 
 
 def _close_position(client, symbol, body):
-    return client.post(
-        f"/api/positions/{symbol}/close",
-        json=body,
-    )
+    return _post(client, f"/api/positions/{symbol}/close", body)
 
 
 def _drain_bot():
@@ -1296,10 +1290,7 @@ def test_close_all_returns_500_when_bot_method_fails():
     bot._close_all_positions_daily_target = MagicMock(side_effect=RuntimeError("boom"))
     app, _ = create_app(bot)
     client = _logged(app)
-    r = client.post(
-        "/api/control/close_all",
-        json={},
-    )
+    r = _post(client, "/api/control/close_all", {})
     assert r.status_code == 500
     payload = r.get_json()
     assert payload["ok"] is False
@@ -2843,8 +2834,8 @@ def test_account_without_bot_serves_readonly_snapshot_and_blocks_controls(monkey
     assert client.get(f"/api/fills?account={aid}").status_code == 200
     assert client.get(f"/api/live?account={empty}").status_code == 404   # sem chaves: nada a ler
     for path in ("/api/control/pause", "/api/control/resume", "/api/control/close_all"):
-        assert client.post(f"{path}?account={aid}").status_code == 409
-    assert client.post(f"/api/positions/ADAUSDT/close?account={aid}", json={"confirm": "ADAUSDT"}).status_code == 409
+        assert _post(client, f"{path}?account={aid}", {}).status_code == 409
+    assert _post(client, f"/api/positions/ADAUSDT/close?account={aid}", {"confirm": "ADAUSDT"}).status_code == 409
     # trocar as chaves descarta o handle: o próximo poll cria outro cliente com as chaves novas
     _post(client, f"/api/accounts/{aid}/keys", {"api_key": "outra_key_CD34", "api_secret": "s2", "passphrase": "p2"})
     client.get(f"/api/live?account={aid}")
@@ -3779,7 +3770,7 @@ def test_worker_account_reads_state_and_trades_from_worker_files(monkeypatch, tm
     assert _post(client, f"/api/accounts/{aid}/environment", {"environment": "prod"}).status_code == 200
     admin = app.test_client()
     _login(admin)
-    assert admin.post("/api/control/pause").get_json() == {"ok": True, "paused": True} and app.config["BOT"].paused is True
+    assert _post(admin, "/api/control/pause", {}).get_json() == {"ok": True, "paused": True} and app.config["BOT"].paused is True
 
 
 def test_kpi_row_and_credits_tile_in_worker_account_without_martingale(monkeypatch, tmp_path):
@@ -4001,11 +3992,11 @@ def test_admin_observes_other_users_account_but_controls_are_403(monkeypatch, tm
     assert live.status_code == 200 and live.get_json()["summary"]["paused"] is True and "credits" in live.get_json()
     assert admin.get(f"/api/summary?account={plain}").status_code == 200
     for path in (f"/api/control/pause?account={aid}", f"/api/control/resume?account={aid}", f"/api/control/close_all?account={aid}"):
-        assert admin.post(path).status_code == 403, path
-    assert admin.post(f"/api/positions/ADAUSDT/close?account={aid}", json={"confirm": "ADAUSDT"}).status_code == 403
+        assert _post(admin, path, {}).status_code == 403, path
+    assert _post(admin, f"/api/positions/ADAUSDT/close?account={aid}", {"confirm": "ADAUSDT"}).status_code == 403
     assert _post(admin, f"/api/control/drain?account={aid}", {"symbol": "ADAUSDT", "on": True}).status_code == 403
-    assert admin.post("/api/control/pause").status_code == 200   # a própria conta segue controlável
-    assert maria.post(f"/api/control/pause?account={aid}").status_code == 200   # e o dono também
+    assert _post(admin, "/api/control/pause", {}).status_code == 200   # a própria conta segue controlável
+    assert _post(maria, f"/api/control/pause?account={aid}", {}).status_code == 200   # e o dono também
     html = admin.get("/").data.decode()
     assert 'href="#clients" data-page="clients"' in html and 'id="clients-table"' in html and 'id="observer-tag"' in html
     assert f'<option value="{aid}" data-has-bot="1" data-proc="0" data-owner="{app.config["PLATFORM"].user_by_name("maria")["id"]}" data-owner-name="maria"' in html
@@ -4061,12 +4052,12 @@ def test_worker_account_pause_resume_write_control_and_plain_account_still_409(m
     assert client.get(f"/api/summary?account={aid}").get_json()["paused"] is True   # sem state ainda: worker nasce pausado
     cf.write_control(str(d), new_cycles=False)
     app.config["PLATFORM"].set_account_start_coins(aid, ["ADA"], ["ADA"], 1)   # sem moeda inicial o play é recusado
-    assert client.post(f"/api/control/resume?account={aid}").get_json() == {"ok": True, "paused": False}
+    assert _post(client, f"/api/control/resume?account={aid}", {}).get_json() == {"ok": True, "paused": False}
     assert json.loads((d / cf.CONTROL_FILE).read_text()) == {"new_cycles": False, "paused": False}   # merge: new_cycles preservado
-    assert client.post(f"/api/control/pause?account={aid}").status_code == 200
+    assert _post(client, f"/api/control/pause?account={aid}", {}).status_code == 200
     assert cf.read_control(str(d))["paused"] is True
     for path in ("/api/control/pause", "/api/control/resume", "/api/control/close_all"):
-        assert client.post(f"{path}?account={plain}").status_code == 409
+        assert _post(client, f"{path}?account={plain}", {}).status_code == 409
     # Controle rápido em toda conta com robô; observador só lê os parâmetros (botões fora por body.observer, 403 no servidor)
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "$('ctl-card').hidden = !accountHasBot();" in js
@@ -4096,17 +4087,17 @@ def test_worker_account_close_commands_wait_for_ack(monkeypatch, tmp_path):
         t.start()
         return t
 
-    r = client.post(f"/api/positions/ADAUSDT/close?account={aid}", json={"confirm": "ADAUSDT", "side": "LONG"})
+    r = _post(client, f"/api/positions/ADAUSDT/close?account={aid}", {"confirm": "ADAUSDT", "side": "LONG"})
     assert r.status_code == 500 and "não respondeu" in r.get_json()["error"]
     pending = cf.read_control(str(d))["commands"]
     assert [(c["cmd"], c["symbol"], c["side"], c["reason"]) for c in pending] == [("close_position", "ADAUSDT", "LONG", "Manual (dashboard)")]
     cf.consume_commands(str(d), [pending[0]["id"]])
     worker = fake_worker(True)
-    assert client.post(f"/api/positions/ADAUSDT/close?account={aid}", json={"confirm": "ADAUSDT"}).get_json() == {"ok": True, "symbol": "ADAUSDT"}
+    assert _post(client, f"/api/positions/ADAUSDT/close?account={aid}", {"confirm": "ADAUSDT"}).get_json() == {"ok": True, "symbol": "ADAUSDT"}
     worker.join(timeout=2)   # a rota volta no ack; o worker (como bot._apply_control_file) só tira o comando da fila depois
     assert cf.read_control(str(d))["commands"] == []
     fake_worker(False, "ADAUSDT não tem posição aberta")
-    r = client.post(f"/api/control/close_all?account={aid}", json={"reason": "teste"})
+    r = _post(client, f"/api/control/close_all?account={aid}", {"reason": "teste"})
     assert r.status_code == 500 and r.get_json()["error"] == "ADAUSDT não tem posição aberta"
 
 
@@ -4245,9 +4236,9 @@ def test_defensive_route_sets_bot_flag_and_live_carries_breaker():
     app, _ = create_app(bot)
     client = app.test_client()
     _login(client)
-    r = client.post("/api/control/defensive", json={"on": True})
+    r = _post(client, "/api/control/defensive", {"on": True})
     assert r.status_code == 200 and r.get_json() == {"ok": True, "defensive": True} and bot.defensive is True
-    assert client.post("/api/control/defensive", json={"on": False}).status_code == 200 and bot.defensive is False
+    assert _post(client, "/api/control/defensive", {"on": False}).status_code == 200 and bot.defensive is False
     assert client.get("/api/live").get_json()["breaker"]["drop_15m"] == 0.3
     html = client.get("/").data.decode()
     assert 'id="ctl-defensive" data-action="defensive"' in html and "Modo defensivo" in html and 'id="clients-def-all"' in html
@@ -4267,14 +4258,14 @@ def test_defensive_worker_account_writes_control_admin_allowed_on_any_account_pl
     (d / "bot_state.prod.mainnet.json").write_text(json.dumps(state))
     live = maria.get(f"/api/live?account={aid}").get_json()
     assert live["breaker"]["active"] is True and live["breaker"]["reason"] == "BTC caiu 4.3% em 15 min"
-    assert maria.post(f"/api/control/defensive?account={aid}", json={"on": True}).get_json() == {"ok": True, "defensive": True}
+    assert _post(maria, f"/api/control/defensive?account={aid}", {"on": True}).get_json() == {"ok": True, "defensive": True}
     assert cf.read_control(str(d))["defensive"] is True
     admin = app.test_client()
     _login(admin)
-    assert admin.post(f"/api/control/pause?account={aid}").status_code == 403          # pausa segue só do dono
-    assert admin.post(f"/api/control/defensive?account={aid}", json={"on": False}).status_code == 200   # freio: admin em qualquer conta
+    assert _post(admin, f"/api/control/pause?account={aid}", {}).status_code == 403          # pausa segue só do dono
+    assert _post(admin, f"/api/control/defensive?account={aid}", {"on": False}).status_code == 200   # freio: admin em qualquer conta
     assert cf.read_control(str(d))["defensive"] is False
-    assert maria.post(f"/api/control/defensive?account={plain}", json={"on": True}).status_code == 409
+    assert _post(maria, f"/api/control/defensive?account={plain}", {"on": True}).status_code == 409
     rows = {c["id"]: c for c in admin.get("/api/admin/clients").get_json()["clients"]}
     assert rows[aid]["defensive"] is True and rows[plain]["defensive"] is None
 

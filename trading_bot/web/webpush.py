@@ -46,8 +46,6 @@ def register(app: Flask) -> None:
     @app.route("/api/push/subscribe", methods=["POST", "DELETE"])
     @login_required
     def subscribe():
-        if not auth.csrf_ok():
-            return jsonify({"ok": False, "error": "CSRF inválido"}), 403
         body = request.get_json(silent=True) or {}
         endpoint = str(body.get("endpoint") or "")[:2048]
         if not endpoint.startswith("https://"):

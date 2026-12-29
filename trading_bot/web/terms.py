@@ -35,7 +35,7 @@ def status(store, user_id: int) -> Optional[Dict[str, Any]]:
 
 def register(app: Flask) -> None:
 
-    @app.route("/api/me/terms", methods=["POST"])   # CSRF: users._csrf_on_platform_posts cobre /api/me/
+    @app.route("/api/me/terms", methods=["POST"])   # CSRF: auth.csrf_guard
     @login_required
     def accept_terms():
         store, user, terms = current_app.config["PLATFORM"], auth.current_user(), current()
