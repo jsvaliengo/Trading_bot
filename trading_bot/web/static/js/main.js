@@ -2734,7 +2734,7 @@
         catch (err) { d = { ok: false, error: err.message }; }
         btn.disabled = false;
         if (!d || !d.ok) return formModal({ title: `Trocar ${from}`, hint: esc((d && d.error) || 'Não deu para carregar as moedas.') });
-        const taken = new Set([from, ...Object.keys(m.pairs || {}).map(coinBase), ...(m.swaps || []).filter(x => x.from !== sym).map(x => coinBase(x.to))]);
+        const taken = new Set([from, ...Object.keys(m.pairs || {}).map(coinBase), ...(m.swaps || []).filter(x => x.from !== sym && x.to !== sym).flatMap(x => [x.from, x.to]).map(coinBase)]);
         const coins = d.coins.filter(c => !taken.has(c.coin)).sort((a, b) => (a.rank || 1e9) - (b.rank || 1e9));
         if (!coins.length) return formModal({ title: `Trocar ${from}`, hint: 'Não há outra moeda liberada para esta conta. Libere moedas na página Moedas.' });
         const closed = !(sym in (m.pairs || {}));
