@@ -98,14 +98,14 @@ def _send(platform, sub: Dict[str, Any], payload: Dict[str, Any], send) -> None:
 
 
 def notify_admins(platform, body: str, tag: str, url: str = "/", send=None) -> int:
-    """Push para todos os admins com assinatura (alerta da plataforma, ex.: cliente sem crédito). Devolve envios."""
+    """Push para todos os admins ativos com assinatura (alerta da plataforma, ex.: cliente sem crédito). Devolve envios."""
     if not enabled():
         return 0
     if send is None:
         from pywebpush import webpush as send
     n = 0
     for u in platform.users():
-        if u["role"] != "admin":
+        if u["role"] != "admin" or not u["active"]:
             continue
         for sub in platform.push_subscriptions_for(u["id"]):
             _send(platform, sub, {"title": "Orbe", "body": body, "url": url, "tag": tag}, send)
