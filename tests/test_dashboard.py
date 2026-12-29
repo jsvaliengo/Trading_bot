@@ -574,7 +574,7 @@ def test_market_page_and_menu_item_are_wired():
     assert re.search(r'<a class="nav-item" href="#market" data-page="market" title="Mercado">.*?<span>Mercado</span></a>', html)
     for i in ("mk-pairs", "mk-chart", "mk-tf", "mk-funding-chart", "mk-ls-chart", "mk-last", "mk-mark", "mk-funding", "mk-oi", "mk-ls"):
         assert f'id="{i}"' in html, i
-    assert html.count("lightweight-charts@") == 1   # a mesma lib do modal 1m, carregada uma vez
+    assert html.count("vendor/lightweight-charts-") == 1   # a mesma lib do modal 1m, carregada uma vez
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     # mesmo gráfico do modal 1m: buildChart/chartFill/chartLevels (velas + volume + EMAs + linhas das pernas)
     assert "function buildChart(" in js and js.count("buildChart(") == 4 and "chartLevels(mk.g, mk.sym)" in js   # modal 1m, aba Mercado e gráfico da visão geral
@@ -2654,7 +2654,7 @@ def test_klines_endpoint_serves_exchange_candles_for_chart():
     assert client.get("/api/klines?symbol=ADA/USDT").status_code == 400
     assert client.get("/api/klines?symbol=ADAUSDT&interval=2m").status_code == 400
     html = open("trading_bot/web/templates/dashboard.html", encoding="utf-8").read()
-    assert 'src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"' in html
+    assert "static_url('vendor/lightweight-charts-4.2.3.standalone.production.js')" in html
     assert 'id="chart-box"' in html and "chart-frame" not in html
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "fetch(`/api/klines?symbol=${encodeURIComponent(cg.sym)}&interval=1m&limit=300`" in js
