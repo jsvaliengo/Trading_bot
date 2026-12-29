@@ -72,13 +72,13 @@
         const legs = m.legs ? m.legs.slice().sort((a, b) => at(a) - at(b)) : (l.positions || []).map(p => ({ ...p, avg_price: p.entry_price }));
         for (const x of legs) (out.get(x.symbol) || out.set(x.symbol, []).get(x.symbol)).push(x);
         return [...out].map(([sym, ls]) => { const open = ls.filter(isOpen), v = open.map(x => x.unrealized_pnl_usd).filter(M.isNum);
-            return { sym, m, open, leg: (s) => ls.find(x => x.side === s), net: v.length ? M.sum(v) : null, mark: (ls.find(x => M.isNum(x.mark_price)) || {}).mark_price, out: M.legOut(m, sym) }; });
+            return { sym, m, open, leg: (s) => ls.find(x => x.side === s), net: v.length ? M.sum(v) : null, mark: (ls.find(x => M.isNum(x.mark_price)) || {}).mark_price, out: M.legOut(m, sym), swap: M.swapOf(m, sym) }; });
     }
     const equity = () => (M.state.live.summary || {}).last_balance;
     const posOf = (l) => (M.state.live.positions || []).find(p => p.symbol === l.symbol && p.side === l.side);
     const amount = (v, tag = 'b', c = '') => `<${tag} class="${c} ${M.isNum(v) ? M.cls(v) : ''}">${M.esc(M.isNum(v) ? signed(v) : '—')}</${tag}>`;
     const badge = (p) => { const f = p.open.map(l => M.legFlag(l, equity())), w = f.includes('bad') ? 'risco' : f.includes('warn') ? 'atenção' : '';
-        return (p.out ? `<span class="app-bd">${p.out}</span>` : '') + (w ? `<span class="app-bd${w === 'risco' ? ' bad' : ''}">${w}</span>` : ''); };
+        return (p.swap && p.out !== 'bloqueada' ? `<span class="app-bd">→ ${M.esc(M.coinBase(p.swap.to))}</span>` : p.out ? `<span class="app-bd">${p.out}</span>` : '') + (w ? `<span class="app-bd${w === 'risco' ? ' bad' : ''}">${w}</span>` : ''); };
     const waiting = (p) => p.out ? 'não abre mais' : (M.state.live.summary || {}).paused ? 'robô pausado' : 'aguardando entrada';
     const capped = (l) => l.max_levels > 0 && l.level >= l.max_levels;
     // por que o robô não fará o próximo degrau (martingale.py, _leg_tick/_can_add): bloqueada pelo dono ou pausado; drenada CONTINUA os degraus
@@ -157,10 +157,10 @@
         $('app-legs-note').hidden = !all.length;
         $('app-pos').hidden = !mg && ps.length > 0;   // fora da escada a tabela "Posições abertas" (hold-card) já mostra tudo
         if (!mg && ps.length) return;
-        draw($('app-pos'), !ps.length ? empty() : ps.map(p => `<button type="button" class="app-pos" data-app-coin="${esc(p.sym)}" aria-haspopup="dialog">
+        draw($('app-pos'), (mg ? M.swapNotes(M.mgOf(M.state.live)) : '') + (!ps.length ? empty() : ps.map(p => `<button type="button" class="app-pos" data-app-coin="${esc(p.sym)}" aria-haspopup="dialog">
             <span class="h"><strong>${esc(M.coinBase(p.sym))}</strong><span class="p">${fmt.price(p.mark)}</span>${badge(p)}${amount(p.net)}${chev}</span>${['LONG', 'SHORT'].map(s => { const l = p.leg(s); if (!l) return '';
                 const tag = `<span class="app-tag ${s.toLowerCase()}">${SIDE[s]}</span>`;
-                return `<span class="leg"><span class="lh">${tag}${isOpen(l) ? `<span class="n">${M.isNum(l.level) ? `Degrau <b>${l.level}</b> de ${n0(l.max_levels)}` : 'Posição aberta'}</span>${amount(l.unrealized_pnl_usd)}` : `<span class="n">${waiting(p)}</span>`}</span>${isOpen(l) ? ladder(l) + tri(l) : ''}</span>`; }).join('')}</button>`).join(''));
+                return `<span class="leg"><span class="lh">${tag}${isOpen(l) ? `<span class="n">${M.isNum(l.level) ? `Degrau <b>${l.level}</b> de ${n0(l.max_levels)}` : 'Posição aberta'}</span>${amount(l.unrealized_pnl_usd)}` : `<span class="n">${waiting(p)}</span>`}</span>${isOpen(l) ? ladder(l) + tri(l) : ''}</span>`; }).join('')}</button>`).join('')));
     }
 
     // ───────── Folhas ─────────
@@ -190,10 +190,10 @@
             pos && ['Alavancagem', M.isNum(pos.leverage) ? `${pos.leverage}×` : '—'], pos && ['Retorno sobre a margem', fmt.pct(pos.roe_percent, 1)], pos && ['Variação do preço', fmt.pct(pos.unrealized_pnl_percent)], ['Stop', stopTxt],
             pos && ['Liquidação', M.liqCell(pos.liquidation_price, pos.mark_price)], pos && ['Aberta há', fmt.dur(age)]])
             : kv([M.isNum(l.next_add_price) && ['Próxima entrada', fmt.price(l.next_add_price)], M.isNum(l.tp_price) && ['Alvo', fmt.price(l.tp_price)]]);
-        const drain = M.drainButton(p.m, p.sym), close = own && pos ? M.closeCell(pos) : '';
-        const hint = [p.out === 'bloqueada' ? 'Moeda bloqueada: não faz novos degraus, fecha no alvo e não reabre.' : p.out ? 'Drenando: continua os degraus até o limite da conta, fecha no alvo e fica de fora por algumas horas.' : '',
-            !drain ? '' : p.out ? 'Manter: volta a operar normalmente.' : 'Drenar: continua os degraus até o limite da conta, fecha no alvo e fica de fora por algumas horas.', close && `Fechar: sai agora do ${SIDE[l.side]}, a mercado.`].filter(Boolean).join(' ');
-        return [M.coinBase(p.sym), `${seg}<div>${isOpen(l) ? rule(l) : `<p class="wait">Sem posição neste lado: ${waiting(p)}.</p>`}</div><button type="button" class="btn app-wide" data-app-chart="${esc(p.sym)}">Ver no gráfico</button><div class="app-acts">${drain}${close}</div>${hint ? `<p class="hint">${hint}</p>` : ''}<div>${facts}</div>`];
+        const exit = M.exitButtons(p.m, p.sym), to = p.swap && esc(M.coinBase(p.swap.to)), close = own && pos ? M.closeCell(pos) : '';
+        const hint = [p.out === 'bloqueada' ? 'Moeda bloqueada: não faz novos degraus, fecha no alvo e não reabre.' : p.swap ? `Trocando por ${to}: continua os degraus até o limite da conta, fecha no alvo e só então ${to} entra.` : p.out ? 'Drenando: continua os degraus até o limite da conta, fecha no alvo e fica de fora por algumas horas.' : '',
+            !exit ? '' : p.swap ? 'Cancelar: desfaz a troca e volta a operar normalmente.' : p.out ? 'Manter: volta a operar normalmente.' : 'Trocar e Drenar: continua os degraus até o limite da conta e fecha no alvo. Em Trocar você escolhe a próxima moeda; em Drenar, o ranking.', close && `Fechar: sai agora do ${SIDE[l.side]}, a mercado.`].filter(Boolean).join(' ');
+        return [M.coinBase(p.sym), `${seg}<div>${isOpen(l) ? rule(l) : `<p class="wait">Sem posição neste lado: ${waiting(p)}.</p>`}</div><button type="button" class="btn app-wide" data-app-chart="${esc(p.sym)}">Ver no gráfico</button><div class="app-acts">${exit}${close}</div>${hint ? `<p class="hint">${hint}</p>` : ''}<div>${facts}</div>`];
     }
     function healthSheet() {
         const { fmt, esc, state } = M, l = state.live, s = l.summary || {}, u = state.sum || {}, say = M.stopSay(l), stop = M.stopOf(l, l.forward_test || {}), p = (t) => t ? `<p>${esc(t)}</p>` : '';
@@ -232,7 +232,7 @@
         const end = (e) => { if (y0 === null) return; y0 = null; if (e.type === 'pointerup' && (dy > 110 || (dy > 30 && dy / Math.max(1, e.timeStamp - t0) > 0.5))) closeSheet(); else card.style.transform = ''; };
         grab.addEventListener('pointerup', end); grab.addEventListener('pointercancel', end);
         const b = $('app-sheet-b');
-        b.addEventListener('click', M.onClose); b.addEventListener('click', M.onDrain);
+        b.addEventListener('click', M.onClose); b.addEventListener('click', M.onDrain); b.addEventListener('click', M.onSwap);
         b.addEventListener('click', (e) => {
             const x = e.target.closest('button, a'); if (!x) return;
             if (x.dataset.appSide) { sheet.side = x.dataset.appSide; drawSheet(); }
@@ -262,6 +262,7 @@
             $('app-acct').addEventListener('click', () => openSheet({ kind: 'accounts' }));
             $('app-hero').addEventListener('click', (e) => { const x = e.target.closest('[data-app-open]'); if (x) openSheet({ kind: x.dataset.appOpen }); });
             $('app-home').addEventListener('click', (e) => { const x = e.target.closest('[data-app-coin]'); if (x) openSheet({ kind: 'coin', sym: x.dataset.appCoin }); });
+            $('app-pos').addEventListener('click', M.onDrain); $('app-pos').addEventListener('click', M.onSwap);   // aviso de troca parada
             $('app-pos').addEventListener('click', (e) => { const x = e.target.closest('[data-app-coin]'); if (x) openSheet({ kind: 'coin', sym: x.dataset.appCoin }); });
             if (own) $('app-start-coin').addEventListener('click', () => $('ctl-start-coin').click());
             $('app-more').addEventListener('click', (e) => {

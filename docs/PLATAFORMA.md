@@ -143,8 +143,8 @@ imprime o env com os segredos mascarados e sai sem importar o bot. Não subir na
 **Feito (PR 2): canal de controle `control.json`.** O dashboard escreve `runtime/accounts/N/control.json`
 (`trading_bot/core/control_file.py: write_control`); o worker lê a cada ciclo do monitor
 (`TradingBot._apply_control_file`, só com `TRADING_BOT_CONTROL_FILE_ENABLED=true` — a conta 1 nunca lê).
-Formato: `{"paused": bool, "new_cycles": bool, "commands": [{"id", "cmd": "close_all"|"close_position"|"drain"|"undrain",
-"symbol", "side", "reason"}]}`. `paused` e os comandos são consumidos (somem do arquivo depois de
+Formato: `{"paused": bool, "new_cycles": bool, "commands": [{"id", "cmd": "close_all"|"close_position"|"drain"|"undrain"|"swap",
+"symbol", "side", "to" (só no `swap`: a moeda de destino), "reason"}]}`. `paused` e os comandos são consumidos (somem do arquivo depois de
 aplicados; assim o stop de portfólio/kill switch pausam sem o arquivo religar); cada comando ganha um ack
 `{"id", "ok", "error", "at"}` em `control_ack.json`. `new_cycles` é estado e fica: `false` = conta
 pré-paga sem crédito — o martingale não abre ciclo novo (base de uma perna zerada), mas ciclos abertos
@@ -564,7 +564,8 @@ bloquear **nesta conta** (regra do robô em `docs/MARTINGALE_HEDGE.md`, "Moedas 
   moedas que entrarem depois. O robô não abre ciclos novos."; moeda nova aparece desmarcada); liberar qualquer moeda (uma
   ou **Liberar todas**) desliga a marca e grava a lista explícita; **Desfazer** volta ao salvo, marca incluída.
 - **Onde mais aparece**: selo "bloqueada" nas posições do Início (tabela, pernas e anel) e moeda riscada na lista da
-  página Estratégia. O botão Drenar/Manter some na moeda bloqueada na página Moedas (desfaz-se lá).
+  página Estratégia. Os botões Trocar e Drenar/Manter somem na moeda bloqueada na página Moedas (desfaz-se lá); se
+  já havia uma troca pedida, fica o Cancelar.
 
 ## 10. Extrato guardado e PTAX — base do Relatório Impostos
 

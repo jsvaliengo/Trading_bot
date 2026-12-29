@@ -37,8 +37,8 @@ def test_read_control_normalizes_and_drops_bad_entries(tmp_path):
     got = cf.read_control(str(tmp_path))
     assert got["paused"] is None and got["new_cycles"] is False
     assert got["commands"] == [
-        {"id": "7", "cmd": "close_all", "symbol": None, "side": None, "reason": "control.json"},
-        {"id": "b", "cmd": "close_position", "symbol": "ADAUSDT", "side": "LONG", "reason": "x"},
+        {"id": "7", "cmd": "close_all", "symbol": None, "side": None, "to": None, "reason": "control.json"},
+        {"id": "b", "cmd": "close_position", "symbol": "ADAUSDT", "side": "LONG", "to": None, "reason": "x"},
     ]
 
 

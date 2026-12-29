@@ -1161,7 +1161,10 @@ def _close_position(client, symbol, body):
 
 def _drain_bot():
     bot = _make_bot()
-    bot.martingale = SimpleNamespace(pairs={"ADAUSDT": {}, "BNBUSDT": {}}, drain={"BNBUSDT"}, _announce=MagicMock())
+    r = bot.martingale = SimpleNamespace(pairs={"ADAUSDT": {}, "BNBUSDT": {}}, drain={"BNBUSDT"}, swaps={}, _announce=MagicMock(),
+                                         _can_add=lambda s: True, swap_refusal=lambda s: "está bloqueada na página Moedas" if s == "LINKUSDT" else "")
+    r.drop_swap = lambda s: r.swaps.pop(s, None)
+    bot.exchange = SimpleNamespace()
     bot.save_state = MagicMock()
     return bot
 
@@ -1203,9 +1206,49 @@ def test_drain_route_only_owner_and_no_runner_409():
     assert _post(admin, "/api/control/drain", {"symbol": "ADAUSDT", "on": True}).status_code == 409
 
 
+def test_swap_route_reserves_the_chosen_coin_and_drain_off_cancels():
+    """Trocar pelo painel: aceita ETH ou ETHUSDT, drena a atual e guarda o destino; pedir de novo muda; Manter/Cancelar desfaz,
+    inclusive depois de a antiga fechar. Moeda recusada, repetida, vazia ou de fora volta 400 com o motivo e nada muda."""
+    from trading_bot.web.app import create_app
+    bot = _drain_bot()
+    app, _ = create_app(bot)
+    client = app.test_client()
+    _login(client)
+    url, r = "/api/control/swap", bot.martingale
+    assert client.post(url, json={"symbol": "ADAUSDT", "to": "ETH"}).status_code == 400 and not r.swaps     # sem CSRF
+    ok = _post(client, url, {"symbol": "adausdt", "to": "eth"})
+    assert ok.status_code == 200 and ok.get_json() == {"ok": True, "symbol": "ADAUSDT", "to": "ETHUSDT", "draining": ["ADAUSDT", "BNBUSDT"]}
+    assert r.swaps == {"ADAUSDT": "ETHUSDT"} and bot.save_state.call_count == 1 and "ADAUSDT → ETHUSDT" in r._announce.call_args[0][0]
+    for body, why in (({"symbol": "ADAUSDT", "to": "LINK"}, "bloqueada"), ({"symbol": "ADAUSDT", "to": "BNB"}, "já opera"), ({"symbol": "ADAUSDT"}, "escolha a moeda"),
+                      ({"symbol": "BNBUSDT", "to": "ETH"}, "destino de outra troca"), ({"symbol": "ADAUSDT", "to": "NADA"}, "fora das moedas"), ({"symbol": "XRPUSDT", "to": "ETH"}, "par ativo")):
+        bad = _post(client, url, body)
+        assert bad.status_code == 400 and why in bad.get_json()["error"], (body, bad.get_json())
+    assert r.swaps == {"ADAUSDT": "ETHUSDT"} and bot.save_state.call_count == 1
+    assert _post(client, url, {"symbol": "ADAUSDT", "to": "LTCUSDT"}).status_code == 200 and r.swaps == {"ADAUSDT": "LTCUSDT"}
+    r.pairs.pop("ADAUSDT")                                                      # fechou e a escolhida ainda não entrou
+    assert _post(client, "/api/control/drain", {"symbol": "ADAUSDT", "on": True}).status_code == 400
+    assert _post(client, "/api/control/drain", {"symbol": "ADAUSDT", "on": False}).status_code == 200
+    assert r.swaps == {} and r.drain == {"BNBUSDT"}
+
+
+def test_swap_route_only_owner_and_no_runner_409():
+    from trading_bot.web.app import create_app
+    bot = _drain_bot()
+    app, _ = create_app(bot)
+    app.config["PLATFORM"].create_user("maria", "senha-forte")
+    maria, admin, body = app.test_client(), app.test_client(), {"symbol": "ADAUSDT", "to": "ETH"}
+    _login(maria, user="maria", pw="senha-forte")
+    assert _post(maria, "/api/control/swap?account=1", body).status_code == 404
+    assert app.test_client().post("/api/control/swap", json=body).status_code == 401
+    assert bot.martingale.swaps == {} and bot.martingale.drain == {"BNBUSDT"}
+    del bot.martingale
+    _login(admin)
+    assert _post(admin, "/api/control/swap", body).status_code == 409
+
+
 def test_overview_tables_have_filters_sort_and_drain_button():
     """Posições/Watchlist: chips + busca + cabeçalhos ordenáveis (th[data-sort] como o histórico); coluna Drenagem só
-    pro admin; JS usa um único helper tableView e o botão Drenar/Manter bate em /api/control/drain com confirm()."""
+    pro admin; JS usa um único helper tableView; Trocar/Drenar são um bloco só, usado na Órbita, na Mesa e no celular."""
     from trading_bot.web.app import create_app
     app, _ = create_app(_make_bot())
     app.config["PLATFORM"].create_user("maria", "senha-forte")
@@ -1225,11 +1268,13 @@ def test_overview_tables_have_filters_sort_and_drain_button():
     assert 'data-role="admin"' in html and 'data-role="admin"' not in maria.get("/").data.decode()
     js = client.get("/static/js/main.js").data.decode()
     legs_js = js.split("function renderLegs(")[1].split("// ───────── Anel da carteira")[0]
-    drain_js = js.split("function drainButton(")[1].split("\n    }")[0]   # o mesmo botão no card e na folha do celular
-    assert "const canDrain = accountHasBot() && !observer" in drain_js and "data-drain=" in drain_js and "drainButton(m, l.symbol)" in legs_js
-    assert "$('mg-list').addEventListener('click', onDrain);" in js and "const onDrain = async (e) => {\n        const btn = e.target.closest('[data-drain]')" in js
+    exit_js = js.split("function exitButtons(")[1].split("\n    }")[0]   # os mesmos botões nos dois layouts e na folha do celular
+    assert "if (!accountHasBot() || observer ||" in exit_js and "data-drain=" in exit_js and "data-swap=" in exit_js
+    assert "${exitBar(m, sym)}" in legs_js and '<div class="le-b">${exitButtons(m, sym)}</div>' in legs_js   # Órbita: faixa; Mesa: centro do par
+    assert "for (const id of ['mg-list', 'legs-swap']) { $(id).addEventListener('click', onDrain); $(id).addEventListener('click', onSwap); }" in js
+    assert 'id="legs-swap" hidden' in html and "apiPost('/api/control/swap', { symbol: sym, to: v.sc })" in js
     assert js.count("function tableView(") == 1 and "tableView('hold'" in js and "tableView('watch'" in js
-    assert "data-drain=" in js and "'/api/control/drain'" in js and "confirm(on ?" in js and "'Manter' : 'Drenar'" in js
+    assert "data-drain=" in js and "'/api/control/drain'" in js and "confirm(on ?" in js and "'Cancelar' : off ? 'Manter' : 'Drenar'" in js
     assert '<span class="badge warn">drenando</span>' in js
     assert ".slice(0, Math.max(8, a.length))" in js.split("const watchSyms = ")[1].split("\n")[0] and "watchFilter(s, v.f)" in js   # corte depois do filtro
     css = client.get("/static/css/shell.css").data.decode()
@@ -3866,6 +3911,43 @@ def test_pulse_and_pair_chart_in_every_martingale_account(monkeypatch, tmp_path)
     assert _post(admin, "/api/control/drain?account=%d" % aid, {"symbol": "ADAUSDT", "on": True}).status_code == 403
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "renderMartingale(l.martingale || l.ladder," in js and "$('ov-chart-card').hidden = !mgOf(state.live).legs;" in js
+
+
+def test_swap_route_on_worker_account(monkeypatch, tmp_path):
+    """Trocar na conta com worker: vira o comando `swap` com destino; a recusa do worker volta com o motivo (400) e sem resposta é 504.
+    Moeda que já fechou, com a troca pendente no bot_state, ainda aceita mudar e cancelar."""
+    from trading_bot.web import accounts as acc_mod
+    app, maria, aid, plain, d, _ = _worker_account(monkeypatch, tmp_path)
+    monkeypatch.setattr(acc_mod, "STATE_TTL_S", -1.0)   # sempre relê (o relógio do Windows anda de 15 em 15 ms)
+    url, drain, body, sent = f"/api/control/swap?account={aid}", f"/api/control/drain?account={aid}", {"symbol": "ADAUSDT", "to": "eth"}, []
+
+    def worker(answer):
+        monkeypatch.setattr(acc_mod.control_file, "append_command", lambda rd, cmd, **kw: sent.append((cmd, kw)) or "x")
+        monkeypatch.setattr(acc_mod.control_file, "find_ack", lambda *a: answer)
+    worker({"id": "x", "ok": True, "error": ""})
+    _edit_state(d, martingale_view={**_worker_view(), "draining": ["ADAUSDT"]})
+    assert _post(maria, url, body).get_json() == {"ok": True, "symbol": "ADAUSDT", "to": "ETHUSDT", "draining": ["ADAUSDT"]}
+    assert sent == [("swap", {"symbol": "ADAUSDT", "to": "ETHUSDT"})]
+    assert _post(maria, url, {"symbol": "XRPUSDT", "to": "ETH"}).status_code == 400 and len(sent) == 1         # nem enfileira
+    assert maria.post(url, json=body).status_code == 400 and _post(maria, f"/api/control/swap?account={plain}", body).status_code == 409
+    admin = app.test_client()
+    _login(admin)
+    assert _post(admin, url, body).status_code == 403 and len(sent) == 1
+    swaps = [{"from": "XRPUSDT", "to": "ETHUSDT", "wait": "está bloqueada na página Moedas"}]
+    _edit_state(d, martingale_swaps={"XRPUSDT": "ETHUSDT"}, martingale_view={**_worker_view(), "swaps": swaps})
+    with monkeypatch.context() as mp:                                                                         # o painel lê a troca do worker
+        mp.setattr(global_config, "STRATEGY", "martingale_hedge")
+        assert maria.get(f"/api/live?account={aid}").get_json()["ladder"]["swaps"] == swaps
+    assert _post(maria, url, {"symbol": "XRPUSDT", "to": "LTC"}).status_code == 200
+    assert _post(maria, drain, {"symbol": "XRPUSDT", "on": True}).status_code == 400
+    assert _post(maria, drain, {"symbol": "XRPUSDT", "on": False}).status_code == 200
+    assert [c for c, _ in sent] == ["swap", "swap", "undrain"]
+    worker({"id": "x", "ok": False, "error": "não dá para trocar por ETH: está bloqueada na página Moedas"})
+    r = _post(maria, url, body)
+    assert r.status_code == 400 and "bloqueada" in r.get_json()["error"]
+    monkeypatch.setattr(acc_mod, "ACK_TIMEOUT_S", 0.0)
+    worker(None)
+    assert _post(maria, url, body).status_code == 504
 
 
 def test_drain_route_on_worker_account(monkeypatch, tmp_path):
