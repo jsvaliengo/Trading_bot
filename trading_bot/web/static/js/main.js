@@ -2708,16 +2708,21 @@
         const b = Array.from($('hold-table').querySelectorAll('tr[data-hold]')).find(r => r.dataset.hold === k); if (b) b.querySelector('.hold-tgl').focus({ preventScroll: true });
     });
     // Drenar/Manter (dono da conta, card das escadas): POST /api/control/drain com CSRF; o snapshot seguinte traz `draining` atualizado
+    // Texto da confirmação (formModal). Em Cancelar a troca, o botão de sair é "Voltar": dois "Cancelar" confundiriam.
+    function drainAsk(m, sym, on) {
+        const c = coinBase(sym), sw = swapOf(m, sym), to = sw && coinBase(sw.to);
+        if (on) return { title: `Drenar ${c}?`, submit: `Drenar ${c}`, body: `<ul class="ask-l">
+            <li><b>Agora</b>${esc(c)} não fecha na hora: o que está aberto segue com os próximos degraus e fecha no alvo. Até lá, ainda pode dar prejuízo.</li>
+            <li><b>Quando fechar</b>Entra a melhor moeda do ranking. Para escolher qual, use Trocar.</li>
+            <li><b>Depois</b>${esc(c)} fica de fora por algumas horas e pode voltar. Para não voltar, bloqueie na página Moedas, só depois que ela fechar.</li></ul>` };
+        if (!sw) return { title: `Manter ${c}?`, submit: `Manter ${c}`, hint: `${esc(c)} deixa de ser drenada e volta a operar normalmente, com rodadas novas.` };
+        return { title: `Cancelar a troca por ${to}?`, submit: 'Cancelar troca', cancel: 'Voltar', hint: sym in (m.pairs || {}) ? `${esc(c)} volta a operar normalmente, com rodadas novas, e ${esc(to)} não entra mais no lugar dela.`
+            : `${esc(c)} já fechou. A vaga deixa de esperar ${esc(to)}, e o robô escolhe a próxima moeda pelo ranking.` };
+    }
     const onDrain = async (e) => {
         const btn = e.target.closest('[data-drain]'); if (!btn) return;
-        const sym = btn.dataset.drain, on = btn.dataset.on === '1', m = mgOf(state.live), sw = swapOf(m, sym);
-        if (!confirm(on ? `Drenar ${coinBase(sym)}?\n\nEla continua fazendo os próximos degraus do lado que já está aberto, até o limite da conta, e fecha no alvo. Quando ela fechar, entra a melhor moeda do ranking naquele momento. Para escolher qual, use Trocar.\n\nDepois de fechar, ela fica de fora por algumas horas e volta a ser opção para o robô. Para não operar mais esta moeda, bloqueie na página Moedas.`
-            : !sw ? `Manter ${coinBase(sym)}? O par volta a operar normalmente.`
-            : sym in (m.pairs || {}) ? `Cancelar a troca por ${coinBase(sw.to)}?\n\n${coinBase(sym)} volta a operar normalmente.`
-            : `Cancelar a troca por ${coinBase(sw.to)}?\n\n${coinBase(sym)} já fechou: o robô volta a escolher a próxima moeda pelo ranking.`)) return;
-        btn.disabled = true;
-        try { await apiPost('/api/control/drain', { symbol: sym, on }); reqRefresh(); }
-        catch (err) { btn.disabled = false; const b = $('pause-banner'); b.textContent = 'Falha na drenagem: ' + err.message; b.className = 'banner bad'; b.hidden = false; }
+        const sym = btn.dataset.drain, on = btn.dataset.on === '1';
+        if (await formModal({ ...drainAsk(mgOf(state.live), sym, on), onSubmit: () => apiPost('/api/control/drain', { symbol: sym, on }) })) reqRefresh();   // a recusa do servidor aparece no próprio modal
     };
     // Trocar: lista das moedas que o robô pode operar nesta conta (a mesma da moeda inicial), da melhor para a pior do ranking
     const onSwap = async (e) => {

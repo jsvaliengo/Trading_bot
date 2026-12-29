@@ -1267,7 +1267,7 @@ def test_overview_tables_have_filters_sort_and_drain_button():
     assert "for (const id of ['mg-list', 'legs-swap']) { $(id).addEventListener('click', onDrain); $(id).addEventListener('click', onSwap); }" in js
     assert 'id="legs-swap" hidden' in html and "apiPost('/api/control/swap', { symbol: sym, to: v.sc })" in js
     assert js.count("function tableView(") == 1 and "tableView('hold'" in js and "tableView('watch'" in js
-    assert "data-drain=" in js and "'/api/control/drain'" in js and "confirm(on ?" in js and "'Cancelar' : off ? 'Manter' : 'Drenar'" in js
+    assert "data-drain=" in js and "'/api/control/drain'" in js and "...drainAsk(mgOf(state.live), sym, on)" in js and not re.search(r"(?<![\w.])confirm\(", js) and "'Cancelar' : off ? 'Manter' : 'Drenar'" in js
     assert '<span class="badge warn">drenando</span>' in js
     assert ".slice(0, Math.max(8, a.length))" in js.split("const watchSyms = ")[1].split("\n")[0] and "watchFilter(s, v.f)" in js   # corte depois do filtro
     css = client.get("/static/css/shell.css").data.decode()
