@@ -109,5 +109,6 @@ def register(app: Flask) -> None:
             return redirect(auth.safe_next(next_))
         else:
             logger.warning(f"2FA falhou: user_id={user_id} ip={ip}")
+            current_app.config["LOGIN_WATCH"].code_failed(int(user_id))
         return render_template("login.html", error=error, next="/", csrf_token=auth.csrf_token(), username="", pending=True, blocked=status == 429,
                                environment="testnet" if getattr(config, "USE_TESTNET", False) else "mainnet"), status

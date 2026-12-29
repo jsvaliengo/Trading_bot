@@ -13,7 +13,7 @@ import secrets
 
 from flask import Flask, current_app, jsonify, request
 
-from . import auth
+from . import auth, security_alerts
 from .auth import admin_required, login_required
 from .platform import LAYOUTS
 
@@ -74,6 +74,8 @@ def register(app: Flask) -> None:
         role = "admin" if body.get("role") == "admin" else "user"
         user_id = store.create_user(username, password, str(body.get("display_name") or "").strip()[:64], role=role)
         logger.info(f"👤 Usuário {username!r} ({role}) criado por {auth.current_user()['username']!r}")
+        if role == "admin":
+            security_alerts.new_admin(store, store.user(user_id), by=auth.current_user())
         return jsonify({"ok": True, "user": store.user(user_id), "password": password if generated else None}), 201
 
     @app.route("/api/users/<int:user_id>/password", methods=["POST"])
@@ -117,6 +119,8 @@ def register(app: Flask) -> None:
         except ValueError as exc:
             return _bad(str(exc))
         logger.info(f"👤 Usuário {target['username']!r} agora é {role} (por {auth.current_user()['username']!r})")
+        if role == "admin" and target["role"] != "admin":
+            security_alerts.new_admin(store, target, by=auth.current_user())
         return jsonify({"ok": True, "user": store.user(user_id)})
 
     @app.route("/api/me/layout", methods=["POST"])
