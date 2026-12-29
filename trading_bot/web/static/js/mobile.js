@@ -262,7 +262,9 @@
             $('app-more').addEventListener('click', (e) => {
                 const x = e.target.closest('[data-app-click]'); if (!x) return;
                 e.stopPropagation();   // o menu do perfil fecha com clique fora dele: este clique não pode chegar lá
-                if (x.dataset.appClick === 'app-full') setVersion(true); else $(x.dataset.appClick).click();
+                if (x.dataset.appClick === 'app-full') setVersion(true);
+                else if (x.dataset.appClick === 'tour') { if (window.orbeTour) window.orbeTour.startAt('overview'); }   // tour.js: vai ao Início e explica lá
+                else $(x.dataset.appClick).click();
             });
             $('fx-toggle').addEventListener('click', () => this.render());
         },

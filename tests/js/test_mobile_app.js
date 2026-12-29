@@ -31,7 +31,8 @@ const cards = [...overview.matchAll(/<(?:section|details|div)\b[^>]*\bid="([a-z-
 assert.ok(cards.length >= 12, cards.join());
 for (const id of cards) assert.ok(ids.includes(id) || ['legs-card', 'perf-card'].includes(id), 'cartão sem destino no celular: ' + id);   // legs = página Posições; perf vai dentro de eqperf-row
 for (const a of ['pause', 'resume', 'close_all']) assert.ok(tpl.includes(`data-action="${a}"`), a);
-for (const id of [...tpl.matchAll(/arow\('[^']*', '[^']*', '', '([^']+)'/g)].map(m => m[1]).filter(x => x !== 'app-full')) assert.ok(full.includes(`id="${id}"`), 'Mais aponta para ' + id);
+for (const id of [...tpl.matchAll(/arow\('[^']*', '[^']*', '', '([^']+)'/g)].map(m => m[1]).filter(x => !['app-full', 'tour'].includes(x))) assert.ok(full.includes(`id="${id}"`), 'Mais aponta para ' + id);
+assert.ok(/'Tutorial do Início', '', 'tour'/.test(tpl) && /appClick === 'tour'\) \{ if \(window\.orbeTour\) window\.orbeTour\.startAt\('overview'\)/.test(js), 'Tutorial do Início: vai ao Início e abre o tutorial lá');
 assert.ok(/id="app-return" hidden/.test(full) && /setVersion\(false\)/.test(js) && /setVersion\(true\)/.test(js), 'ida e volta entre as versões');
 assert.ok(/<img id="app-kepi" alt="" width="56" height="56" hidden>/.test(tpl), 'tamanho fixo');
 
