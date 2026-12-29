@@ -866,7 +866,9 @@ def test_mobile_first_pwa_metas_hero_and_tabbar():
     tabbar = re.findall(r'<nav class="tabbar"[^>]*>(.*?)</nav>', html, re.S)[0]
     for page in re.findall(r'data-page="([^"]+)"', tabbar):
         assert f'<div class="page" data-page="{page}"' in html
-    icons = client.get("/static/manifest.webmanifest").get_json(force=True)["icons"]
+    manifest = client.get("/static/manifest.webmanifest").get_json(force=True)
+    assert manifest["orientation"] == "portrait"   # instalado no Android, não gira; o iPhone ignora
+    icons = manifest["icons"]
     assert {i.get("purpose") for i in icons} == {None, "any", "maskable"}
     for icon in icons:   # existe, tem o tamanho declarado e é opaco (o iOS pinta transparência de preto)
         resp = client.get(icon["src"])
