@@ -41,23 +41,24 @@ const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const legs = [{ symbol: 'SOLUSDT', side: 'LONG', level: 3, max_levels: 9, quantity: 2, avg_price: 100, breakeven_price: 101, tp_price: 102, mark_price: 98, next_add_price: 97, next_add_pnl_usd: -8, tp_pct: 4.08, tp_pnl_usd: 1.8, stop_price: 80, unrealized_pnl_usd: -5, notional: 196 },
     { symbol: 'SOLUSDT', side: 'SHORT', level: 9, max_levels: 9, quantity: 1, avg_price: 95, breakeven_price: 94, tp_price: 93, mark_price: 98, next_add_price: null, unrealized_pnl_usd: -4 },
     { symbol: '<X>USDT', side: 'LONG', level: 0, max_levels: 9, quantity: 0, next_add_price: 1 }];
-const drainSrc = main.match(/function drainButton\(m, sym\) \{[\s\S]*?\n {4}\}/)[0], pnlSrc = main.match(/const legPnlAt = ([^\n]*?);   \/\//)[1];
+// Trocar/Drenar e o aviso de vaga reservada: o código de verdade do main.js, igual ao do computador
+const exitSrc = main.slice(main.indexOf('    const swapOf = '), main.indexOf('    // Liquidação só informa quando está perto')), pnlSrc = main.match(/const legPnlAt = ([^\n]*?);   \/\//)[1];
 // a regra do Kepi é a do kepi.js de verdade
 const kepiWin = {}; vm.runInNewContext(read('static/js/kepi.js'), { window: kepiWin, URL, document: { currentScript: { src: 'https://x.test/static/js/kepi.js?v=abc' }, documentElement: { dataset: { app: '' } } } });
 const block = js.slice(js.indexOf('    let M = null'), js.indexOf('    const SHEETS'));
-function screen(key, { observer = false, bot = true, draining = [], blocked = false, paused = false } = {}) {
+function screen(key, { observer = false, bot = true, draining = [], blocked = false, paused = false, swaps = [] } = {}) {
     const out = {}, el = (id) => (out[id] = out[id] || { classList: {}, querySelector: () => ({}) });
     const live = { summary: { running: true, paused, last_balance: 1000 }, positions: legs.filter(l => l.quantity).map(l => ({ symbol: l.symbol, side: l.side, leverage: 10, roe_percent: -5, unrealized_pnl_percent: -1, margin_usd: 9 })) };
-    live[key] = { legs, draining, pairs: { SOLUSDT: {}, '<X>USDT': {} } };
+    live[key] = { legs, draining, swaps, pairs: { SOLUSDT: {}, '<X>USDT': {} } };
     const legOut = (m, s) => blocked ? 'bloqueada' : (m.draining || []).includes(s) ? 'drenando' : '', mgOf = (l) => l.martingale || l.ladder || {}, accountHasBot = () => bot;
-    const drainButton = new Function('legOut', 'accountHasBot', 'observer', 'esc', drainSrc + '; return drainButton;')(legOut, accountHasBot, observer, esc);
-    const M = { state: { live, sum: {} }, fmt: new Proxy({}, { get: (_, k) => (v) => isNum(v) ? `${k}:${v}` : '—' }), esc, isNum, cls: (v) => v < 0 ? 'neg' : 'pos', sum: (a) => a.reduce((x, y) => x + y, 0), coinBase: (s) => s.replace('USDT', ''), mgOf, accountHasBot, observer,
-        legFlag: () => '', legOut, legPnlAt: eval(pnlSrc), liqCell: () => '—', drainButton, closeCell: (p) => `<span class="pr-close" data-symbol="${esc(p.symbol)}"><button data-close="ask">Fechar</button></span>`, legOrder: () => ['SOLUSDT_LONG', 'SOLUSDT_SHORT'] };
+    const coinBase = (s) => s.replace('USDT', ''), exits = new Function('legOut', 'accountHasBot', 'observer', 'esc', 'coinBase', exitSrc + '; return { swapOf, exitButtons, exitBar, swapNotes };')(legOut, accountHasBot, observer, esc, coinBase);
+    const M = { state: { live, sum: {} }, fmt: new Proxy({}, { get: (_, k) => (v) => isNum(v) ? `${k}:${v}` : '—' }), esc, isNum, cls: (v) => v < 0 ? 'neg' : 'pos', sum: (a) => a.reduce((x, y) => x + y, 0), coinBase, mgOf, accountHasBot, observer,
+        legFlag: () => '', legOut, legPnlAt: eval(pnlSrc), liqCell: () => '—', ...exits, closeCell: (p) => `<span class="pr-close" data-symbol="${esc(p.symbol)}"><button data-close="ask">Fechar</button></span>`, legOrder: () => ['SOLUSDT_LONG', 'SOLUSDT_SHORT'] };
     const f = new Function('$', 'draw', 'document', 'KEPI', block + '; return { set(m, s) { M = m; sheet = s; }, pairs, positions, homePositions, coinSheet, rule };')(el, (e, h) => { e.html = h; }, { body: { dataset: {} } }, kepiWin.orbeKepi);
     f.set(M, { sym: 'SOLUSDT' });
     const ps = f.pairs(); f.positions(ps); f.homePositions(ps);
     const long = f.coinSheet()[1]; f.set(M, { sym: 'SOLUSDT', side: 'SHORT' });
-    return { pos: out['app-pos'].html, home: out['app-home-pos'].html, long, short: f.coinSheet()[1] };
+    return { pos: out['app-pos'].html, home: out['app-home-pos'].html, long, short: f.coinSheet()[1], bar: exits.exitBar(live[key], 'SOLUSDT') };
 }
 const own = screen('martingale');
 assert.deepStrictEqual(screen('ladder'), own, 'conta de worker e conta principal: mesma tela');
@@ -65,19 +66,31 @@ assert.ok(/Degrau <b>3<\/b> de 9/.test(own.pos) && /aguardando entrada/.test(own
 assert.ok(/Short no degrau 9 de 9/.test(own.home) && !own.home.includes('&#60;X'), 'Início resume só o que está aberto, pelo degrau mais fundo');
 // resultado no alvo: o mesmo tp_pnl_usd do computador; sem ele (Short) a coluna fica só com o preço
 assert.deepStrictEqual([...own.pos.matchAll(/<em>Alvo<\/em>(.*?)<\/span>/g)].map(m => m[1]), ['<b>price:102</b><small>falta pct:4.08</small><small class=" pos">money:1.8</small>', '<b>price:93</b>']);
-assert.ok(own.long.includes('data-drain="SOLUSDT" data-on="1"') && own.long.includes('data-close="ask"'), 'dono: Drenar e Fechar');
+assert.ok(own.long.includes('data-swap="SOLUSDT"') && own.long.includes('data-drain="SOLUSDT" data-on="1"') && own.long.includes('data-close="ask"'), 'dono: Trocar, Drenar e Fechar');
 assert.ok(own.long.includes('money:-42'), 'perda no stop sai do empate (legPnlAt), como na régua do computador');
 assert.ok(/Degrau 4/.test(own.long) && !/robô reforça/.test(own.short) && /<b>Teto<\/b>/.test(own.pos), 'último degrau não promete outro');
 assert.ok(screen('ladder', { draining: ['SOLUSDT'] }).long.includes('data-on="0"'), 'drenando: o botão vira Manter');
 // o texto segue o motor: drenada continua os degraus até o limite, fecha no alvo e descansa algumas horas; bloqueada e pausado não fazem degrau
 const hint = (h) => h.match(/<p class="hint">([^<]*)/)[1], drained = screen('ladder', { draining: ['SOLUSDT'] }), blk = screen('ladder', { blocked: true }), paused = screen('ladder', { paused: true });
-assert.strictEqual(hint(own.short), 'Drenar: continua os degraus até o limite da conta, fecha no alvo e fica de fora por algumas horas. Fechar: sai agora do Short, a mercado.');
+assert.strictEqual(hint(own.short), 'Trocar e Drenar: continua os degraus até o limite da conta e fecha no alvo. Em Trocar você escolhe a próxima moeda; em Drenar, o ranking. Fechar: sai agora do Short, a mercado.');
 assert.strictEqual(hint(drained.long), 'Drenando: continua os degraus até o limite da conta, fecha no alvo e fica de fora por algumas horas. Manter: volta a operar normalmente. Fechar: sai agora do Long, a mercado.');
 assert.ok(/Degrau 4/.test(drained.long) && /robô reforça aqui/.test(drained.long), 'drenada mostra o próximo degrau');
 assert.strictEqual(hint(blk.long), 'Moeda bloqueada: não faz novos degraus, fecha no alvo e não reabre. Fechar: sai agora do Long, a mercado.');
 for (const [s, why] of [[blk, 'moeda bloqueada'], [paused, 'robô pausado']]) assert.ok(!/Degrau 4|robô reforça/.test(s.long) && s.pos.includes(`<b>—</b><small>${why}</small>`), why);
 assert.ok(!/aos poucos/.test(js + tpl), 'drenar não é sair aos poucos');
-for (const o of [{ observer: true }, { bot: false }]) for (const k of ['martingale', 'ladder']) { const s = screen(k, o); assert.ok(!/data-drain|data-close/.test(s.long + s.short + s.pos + s.home), 'sem ação para ' + JSON.stringify(o)); }
+for (const o of [{ observer: true }, { bot: false }]) for (const k of ['martingale', 'ladder']) { const s = screen(k, o); assert.ok(!/data-drain|data-swap|data-close/.test(s.long + s.short + s.pos + s.home + s.bar), 'sem ação para ' + JSON.stringify(o)); }
+// Trocar: a folha e a faixa do computador dizem o destino; Drenar vira Cancelar. Bloqueada só deixa cancelar o que já foi pedido
+const labels = (h) => [...h.matchAll(/data-(?:swap|drain)="[^>]*>(?:<svg[\s\S]*?<\/svg>)?([^<]+)<\/button>/g)].map(x => x[1]);
+const to = [{ from: 'SOLUSDT', to: '<E>USDT', wait: '' }], sw = screen('ladder', { draining: ['SOLUSDT'], swaps: to });
+assert.deepStrictEqual([own, drained, sw, blk, screen('ladder', { blocked: true, swaps: to })].map(s => labels(s.bar)), [['Trocar', 'Drenar'], ['Trocar', 'Manter'], ['Mudar', 'Cancelar'], [], ['Cancelar']]);
+assert.deepStrictEqual(labels(sw.long), ['Mudar', 'Cancelar']);
+assert.ok(sw.bar.includes('Trocando SOL por &#60;E&#62;') && sw.pos.includes('<span class="app-bd">→ &#60;E&#62;</span>') && !(sw.bar + sw.pos + sw.long).includes('<E>'), 'destino à vista e escapado');
+assert.strictEqual(hint(sw.long), 'Trocando por &#60;E&#62;: continua os degraus até o limite da conta, fecha no alvo e só então &#60;E&#62; entra. Cancelar: desfaz a troca e volta a operar normalmente. Fechar: sai agora do Long, a mercado.');
+// a antiga já fechou e a escolhida não pôde entrar: aviso no topo, com o motivo e os dois botões; enquanto a antiga está aberta, nada
+const stuck = screen('ladder', { swaps: [{ from: 'ADAUSDT', to: 'ETHUSDT', wait: 'está bloqueada <na> página Moedas' }] });
+assert.ok(/^<div class="swap-note"/.test(stuck.pos) && /ETH ainda não entrou:<\/b> está bloqueada &#60;na&#62; página Moedas\. ADA já fechou/.test(stuck.pos), 'aviso de vaga reservada');
+assert.deepStrictEqual(labels(stuck.pos), ['Mudar', 'Cancelar']);
+assert.ok(!sw.pos.includes('swap-note') && !own.pos.includes('swap-note'));
 assert.ok(/if \(!own\) document\.querySelectorAll\('#app-robot button, #app-close-all'\)\.forEach\(b => b\.remove\(\)\)/.test(js), 'Pausar/Retomar/Fechar tudo saem do DOM para quem só observa');
 
 // 4) Kepi (nome e imagem) por estado: [cartão do Início, Controle do robô, "Nenhuma posição aberta"]; '' = sem imagem

@@ -2032,6 +2032,7 @@ class TelegramCommandHandler:
             return
         if sym:
             (runner.drain.discard if undrain else runner.drain.add)(sym)
+            runner.drop_swap(sym)   # vale por cima de um Trocar pedido no painel
             self._persist_runtime_state()
         self.send_message(f"🚰 <b>Drenando</b>: {', '.join(sorted(runner.drain)) or 'nenhum par'}"
                           + (f"\n{sym}: {DRAIN_TEXT}." if sym and not undrain else ""))
