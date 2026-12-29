@@ -34,11 +34,6 @@ def _recovery_codes(n: int = 10) -> list[str]:
 
 def register(app: Flask) -> None:
 
-    @app.before_request
-    def _csrf_on_2fa_posts():
-        if request.method == "POST" and request.path.startswith("/api/2fa/") and not auth.csrf_ok():
-            return _bad("Sessão expirada, recarregue a página.", 400)
-
     @app.route("/api/2fa/setup", methods=["POST"])
     @login_required
     def setup():

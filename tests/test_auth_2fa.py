@@ -110,7 +110,7 @@ def test_admin_without_2fa_is_locked_to_setup_and_logout(monkeypatch):
     assert client.get("/api/me").status_code == 200
     assert client.get("/api/live").status_code == 403
     assert client.get("/api/users").status_code == 403
-    assert client.post("/api/control/pause", json={}).status_code == 403
+    assert _post(client, "/api/control/pause", {}).status_code == 403
     assert _post(client, "/api/me/password", {"current": "secret", "new": "outra-senha", "again": "outra-senha"}).status_code == 403
     _enable(client)
     html = client.get("/").data.decode()
@@ -160,13 +160,12 @@ def test_admin_control_routes_demand_code_when_2fa_active():
     _login(client)
     secret, _ = _enable(client)
     bot = app.config["BOT"]
-    assert client.post("/api/control/pause", json={}).status_code == 403 and bot.paused is False
-    assert client.post("/api/control/pause", json={}, headers={"X-2FA-Code": pyotp.TOTP(secret).now()}).status_code == 200
+    assert _post(client, "/api/control/pause", {}).status_code == 403 and bot.paused is False
+    assert _post(client, "/api/control/pause", {}, pyotp.TOTP(secret).now()).status_code == 200
     assert bot.paused is True
-    assert client.post("/api/positions/ADAUSDT/close", json={"confirm": "ADAUSDT"}).status_code == 403
-    assert client.post("/api/positions/ADAUSDT/close", json={"confirm": "ADAUSDT"},
-                       headers={"X-2FA-Code": pyotp.TOTP(secret).now()}).status_code == 200
-    assert client.post("/api/control/close_all", json={}, headers={"X-2FA-Code": "abc"}).status_code == 403
+    assert _post(client, "/api/positions/ADAUSDT/close", {"confirm": "ADAUSDT"}).status_code == 403
+    assert _post(client, "/api/positions/ADAUSDT/close", {"confirm": "ADAUSDT"}, pyotp.TOTP(secret).now()).status_code == 200
+    assert _post(client, "/api/control/close_all", {}, "abc").status_code == 403
     bot._close_all_positions_daily_target.assert_not_called()
 
 
@@ -188,7 +187,7 @@ def test_defensive_route_demands_code_when_2fa_active():
     secret, _ = _enable(client)
     bot = app.config["BOT"]
     bot.breaker = None
-    r = client.post("/api/control/defensive", json={"on": True})
+    r = _post(client, "/api/control/defensive", {"on": True})
     assert r.status_code == 403 and r.get_json()["need_2fa"] is True and not hasattr(bot, "defensive")
-    assert client.post("/api/control/defensive", json={"on": True}, headers={"X-2FA-Code": pyotp.TOTP(secret).now()}).status_code == 200
+    assert _post(client, "/api/control/defensive", {"on": True}, pyotp.TOTP(secret).now()).status_code == 200
     assert bot.defensive is True

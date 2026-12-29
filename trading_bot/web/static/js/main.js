@@ -37,7 +37,7 @@
     // Sessão expirou: qualquer /api/* com 401 manda pro login e volta pra cá depois (código errado ao ativar o 2FA também é 401, com mensagem na tela).
     const rawFetch = window.fetch.bind(window);
     window.fetch = async (url, opts) => {
-        const r = await rawFetch(withAccount(url), opts);
+        const r = await sendApi(url, opts);
         if (r.status === 401 && String(url).startsWith('/api/') && !/^\/api\/2fa\/enable/.test(url)) location.href = '/login?next=' + encodeURIComponent(location.pathname);
         const v = r.headers.get('X-App-Version');
         // 502/503/504 sem X-App-Version vem do Caddy (painel reiniciando no deploy), não do app: aviso até ele voltar
@@ -45,6 +45,23 @@
         checkAppVersion(v);
         return r;
     };
+    // Toda escrita leva o token da sessão. Página antiga (outro login neste navegador) tem token velho: o servidor recusa ANTES
+    // de executar, com X-CSRF-Refused; só aí renova o token e repete, uma vez. Erro de rede ou da ação nunca repete.
+    async function sendApi(url, opts) {
+        const to = withAccount(url), body = document.body.dataset;
+        if (!to.startsWith('/') || !opts || !opts.method || opts.method === 'GET') return rawFetch(to, opts);
+        const send = () => rawFetch(to, { ...opts, headers: { ...opts.headers, 'X-CSRF-Token': body.csrf || '' } });
+        const r = await send();
+        return r.headers.get('X-CSRF-Refused') === '1' && await renewCsrf(body) ? send() : r;
+    }
+    // só para a mesma pessoa: se outra entrou neste navegador, a página ainda mostra a conta anterior e precisa recarregar
+    async function renewCsrf(body) {
+        try {
+            const me = await (await rawFetch('/api/me', { credentials: 'include' })).json();
+            if (!me.csrf || String(me.user.id) !== body.userId) return false;
+            body.csrf = me.csrf; return true;
+        } catch (e) { return false; }
+    }
     function deployToast(on) {
         const t = document.getElementById('deploy-toast');
         if (!on) { if (t) t.remove(); return; }
@@ -897,12 +914,11 @@
             const code = await askCode(); if (code === null) return;
             closing.add(sym); cell.innerHTML = '<small class="dim">fechando…</small>';
             try {
-                const r = await fetch(`/api/positions/${encodeURIComponent(sym)}/close`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-2FA-Code': code }, body: JSON.stringify({ confirm: sym, side }), credentials: 'include' });
-                const body = await r.json().catch(() => ({}));
-                if (!r.ok || !body.ok) throw new Error(body.error || ('HTTP ' + r.status));
+                await apiPost(`/api/positions/${encodeURIComponent(sym)}/close`, { confirm: sym, side }, 'POST', code);
             } catch (err) {
                 closing.delete(sym);
-                cell.innerHTML = `<small class="neg">${esc(err.message)}</small> <button type="button" class="btn btn-quiet btn-xs" data-close="ask">Fechar</button>`;
+                cell.innerHTML = '<button type="button" class="btn btn-quiet btn-xs" data-close="ask">Fechar</button>';
+                formModal({ title: `${sym} não foi fechada`, hint: esc(err.message) });   // na linha, a leitura seguinte (5 s) apagava o motivo
                 return;
             }
             reqRefresh();
@@ -1953,10 +1969,9 @@
     async function postControl(path, body) {
         const code = await askCode(); if (code === null) return;
         try {
-            const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-2FA-Code': code }, body: JSON.stringify(body || {}), credentials: 'include' });
-            if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()));
+            await apiPost(path, body, 'POST', code);
             reqRefresh();
-        } catch (e) { const b = $('pause-banner'); b.textContent = 'Falha no comando: ' + e.message; b.className = 'banner bad'; b.hidden = false; }
+        } catch (e) { formModal({ title: 'O comando falhou', hint: esc(e.message) }); }   // modal: a faixa de aviso some na leitura seguinte (5 s)
     }
     $$('[data-action]').forEach(btn => btn.addEventListener('click', () => {
         const a = btn.dataset.action;
@@ -1987,7 +2002,7 @@
             : `${p.description} Vale para as próximas entradas; o stop muda agora.` + (pv.would_stop === false ? ` O robô passa a parar se o saldo cair a ${fmt.money(pv.stop_floor_usd)} (faltam ${fmt.money(pv.room_usd)}).` : '');
         ask(`Trocar para ${p.name}?`, msg, async () => {
             try {
-                const r = await fetch(`/api/accounts/${encodeURIComponent(id)}/profile`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': document.body.dataset.csrf || '' }, body: JSON.stringify({ profile: key }), credentials: 'include' });
+                const r = await fetch(`/api/accounts/${encodeURIComponent(id)}/profile`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profile: key }), credentials: 'include' });
                 const d = await r.json().catch(() => ({}));
                 if (!r.ok || !d.ok) throw new Error(d.error || ('HTTP ' + r.status));
                 profileEl().dataset.profile = d.profile; profileEl().dataset.profileAuto = d.auto ? '1' : '0'; sheetTab = null;
@@ -3036,11 +3051,10 @@
     }
 
     // ───────── Plataforma: formulário genérico no modal, Usuários (admin) e Meu perfil ─────────
-    // POST JSON com o token CSRF da sessão no header (o servidor exige em /api/users* e /api/me/*).
-    const CSRF = document.body.dataset.csrf || '';
+    // POST JSON; o token da sessão entra no wrapper do fetch (sendApi).
     const ME_ID = parseInt(document.body.dataset.userId, 10) || 0;
     async function apiPost(path, body, method = 'POST', code = '') {
-        const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF, 'X-2FA-Code': code }, body: JSON.stringify(body || {}), credentials: 'include' });
+        const r = await fetch(path, { method, headers: { 'Content-Type': 'application/json', 'X-2FA-Code': code }, body: JSON.stringify(body || {}), credentials: 'include' });
         const data = await r.json().catch(() => ({}));
         if (!r.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + r.status));
         return data;
@@ -3418,12 +3432,12 @@
     // Freio manual por conta (admin em qualquer conta): um código 2FA serve para a leva toda ("em todas")
     async function setDefensive(ids, on) {
         const code = await askCode(); if (code === null) return;
+        const fails = [];
         for (const id of ids) {
-            try {
-                const r = await fetch(`/api/control/defensive?account=${encodeURIComponent(id)}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-2FA-Code': code }, body: JSON.stringify({ on }), credentials: 'include' });
-                if (!r.ok) throw new Error('HTTP ' + r.status);
-            } catch (err) { $('clients-error').textContent = `Freio da conta #${id}: ${err.message}`; $('clients-error').hidden = false; }
+            try { await apiPost(`/api/control/defensive?account=${encodeURIComponent(id)}`, { on }, 'POST', code); }
+            catch (err) { fails.push(`Freio da conta #${id}: ${esc(err.message)}`); }
         }
+        if (fails.length) formModal({ title: 'O comando falhou', hint: fails.join('<br>') });   // loadClients apaga o aviso da página
         loadClients();
     }
     if (clientsTable) clientsTable.addEventListener('click', (e) => {

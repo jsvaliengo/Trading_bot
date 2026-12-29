@@ -4,7 +4,7 @@ Flask app factory + rotas + Socket.IO setup.
 Arquitetura:
 - Endpoints `/` (HTML) e `/api/snapshot` (JSON) servem leitura.
 - Endpoints `/api/control/*` recebem POST para ações sensíveis (pause/resume/
-  close_all). Cada um exige sessão e modifica o bot.
+  close_all). Cada um exige sessão e o token dela (auth.csrf_guard) e modifica o bot.
 - Socket.IO emite eventos `snapshot`, `position_opened`, `position_closed`,
   `regime_changed` quando o bot fala com `DashboardServer.emit_*()`.
 
@@ -125,6 +125,7 @@ def create_app(bot) -> tuple[Flask, SocketIO]:
             return url_for("static", filename=filename, v=app.config["STATIC_VERSION"])
         return {"static_url": static_url}
 
+    app.before_request(auth.csrf_guard)
     _register_routes(app, socketio)
     klines.register(app)
     users.register(app)
@@ -304,7 +305,8 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
     def me():
         user = auth.current_user()
         rows = [{**a, "has_bot": accounts.has_bot(a["id"])} for a in app.config["PLATFORM"].accounts_for(user["id"])]
-        return jsonify({"user": user, "accounts": rows, "asaas": app.config.get("ASAAS_CLIENT") is not None, "pix_fee_brl": asaas.PIX_FEE_BRL})
+        return jsonify({"user": user, "accounts": rows, "asaas": app.config.get("ASAAS_CLIENT") is not None, "pix_fee_brl": asaas.PIX_FEE_BRL,
+                        "csrf": auth.csrf_token()})   # main.js renova o token da página antiga (outro login neste navegador)
 
     def created_ms(acc):
         return int(datetime.fromisoformat(acc["created_at"]).timestamp() * 1000)
@@ -700,8 +702,6 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         """Drenar/Manter um par do martingale pelo painel (mesmo efeito do /drain do Telegram): JSON {symbol, on}.
         Persiste na hora em `martingale_drain_pairs` do bot_state; só o dono da conta e com CSRF (POST JSON do painel).
         Conta com worker: comando no control.json, aplicado e validado pelo worker (ack)."""
-        if not auth.csrf_ok():
-            return jsonify({"ok": False, "error": "Sessão expirada, recarregue a página."}), 400
         bot = account_bot(control=True)
         payload = request.get_json(silent=True) or {}
         symbol = str(payload.get("symbol") or "").upper()
