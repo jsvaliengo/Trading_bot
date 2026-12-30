@@ -545,9 +545,10 @@ class BitgetConnection:
                 self._recent_error = (time.monotonic(), exc)
                 raise
 
-    def place_market_order(self, symbol: str, side: str, position_side: str, quantity: float) -> Optional[Dict]:
+    def place_market_order(self, symbol: str, side: str, position_side: str, quantity: float, whole: bool = False) -> Optional[Dict]:
         """side BUY/SELL + position_side LONG/SHORT (hedge). Devolve dict Binance-like
-        (orderId, avgPrice, executedQty) ou None se falhou."""
+        (orderId, avgPrice, executedQty) ou None se falhou. `whole` = `quantity` é o tamanho que a corretora informou para
+        a posição: se o passo da lista de contratos cortaria um pedaço, a lista está antiga e vai o tamanho inteiro."""
         self.last_order_error = None
         try:
             c = self._contract(symbol, for_order=True)
@@ -555,7 +556,10 @@ class BitgetConnection:
                 logger.error(f"❌ Contrato Bitget não encontrado para {symbol}")
                 return None
             qty = floor_qty(quantity, c)
-            if qty <= 0:
+            cut = qty if whole and qty != Decimal(str(quantity)) else None
+            if cut is not None:
+                qty = Decimal(str(quantity))
+            elif qty <= 0:
                 if _f(quantity) <= 0:
                     return None
                 # shortcut: o caller já garantiu notional ≥ minNotional no preço dele; o floor só
@@ -565,10 +569,16 @@ class BitgetConnection:
             closing = _is_close(side, position_side)
             # hedge na Bitget: `side` é a DIREÇÃO DA POSIÇÃO (buy=long, sell=short); abrir/fechar vai em tradeSide
             body = {"symbol": c["symbol"], "productType": self.product_type, "marginMode": "crossed",
-                    "marginCoin": self.margin_coin, "size": str(qty), "side": "buy" if position_side == "LONG" else "sell",
+                    "marginCoin": self.margin_coin, "size": f"{qty:f}", "side": "buy" if position_side == "LONG" else "sell",
                     "tradeSide": "close" if closing else "open", "orderType": "market"}
             try:
-                data = self._request("POST", "/api/v2/mix/order/place-order", body=body) or {}
+                try:
+                    data = self._request("POST", "/api/v2/mix/order/place-order", body=body) or {}
+                except BitgetApiError as exc:
+                    if not cut:
+                        raise
+                    logger.warning(f"⚠️ {symbol}: fechamento de {qty} recusado ({exc}); enviando {cut}, no passo da lista de contratos")
+                    data = self._request("POST", "/api/v2/mix/order/place-order", body={**body, "size": str(cut)}) or {}
             finally:   # também sem resposta: a ordem pode ter entrado
                 self.invalidate_positions_cache()
             if not data.get("orderId"):
@@ -612,7 +622,7 @@ class BitgetConnection:
             for pos in self.get_open_positions(force_refresh=True):
                 if pos["symbol"] == symbol and pos["side"] == position_side:
                     order = self.place_market_order(symbol=symbol, side="SELL" if position_side == "LONG" else "BUY",
-                                                    position_side=position_side, quantity=pos["quantity"])
+                                                    position_side=position_side, quantity=pos["quantity"], whole=True)
                     if order is None:
                         logger.error(f"❌ Ordem de fechamento falhou: {position_side} {symbol}. Posição segue aberta.")
                         return None
