@@ -694,11 +694,13 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
         reason = str(payload.get("reason", "Close all via dashboard"))[:120]
         # Mesmo método usado pelo /closeall do Telegram.
         try:
-            bot._close_all_positions_daily_target(reason)
+            left = bot._close_all_positions_daily_target(reason)
         except Exception as exc:
             logger.exception("Falha no close_all via dashboard")
             return jsonify({"ok": False, "error": str(exc)}), 500
         logger.warning(f"🚨 close_all via dashboard: {reason}")
+        if left:
+            return jsonify({"ok": False, "error": left}), 502
         return jsonify({"ok": True, "reason": reason})
 
     @app.route("/api/control/drain", methods=["POST"])
@@ -774,7 +776,8 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             return jsonify({"ok": False, "error": str(exc)}), 500
         if not closed:
             return jsonify({"ok": False, "error": "a exchange não confirmou o fechamento"}), 502
-        return jsonify({"ok": True, "symbol": symbol, "server_time": datetime.now(timezone.utc).isoformat()})
+        return jsonify({"ok": True, "symbol": symbol, "note": closed if isinstance(closed, str) else "",
+                        "server_time": datetime.now(timezone.utc).isoformat()})
 
 
 # ----------------------------------------------------------------------

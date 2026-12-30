@@ -938,6 +938,7 @@
             try {
                 const r = await apiPost(`/api/positions/${encodeURIComponent(sym)}/close`, { confirm: sym, side }, 'POST', code);
                 closing.set(key, Date.parse(r.server_time));
+                if (r.note) failModal(`${sym}: ordem de fechamento enviada`, esc(r.note));
             } catch (err) {
                 closing.delete(key);
                 cell.innerHTML = '<button type="button" class="btn btn-quiet btn-xs" data-close="ask">Fechar</button>';

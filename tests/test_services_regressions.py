@@ -805,7 +805,7 @@ def test_closeall_reports_partial_failures():
                 return {"orderId": 1}
             return None
 
-    bot = SimpleNamespace(exchange=ExchangeStub())
+    bot = SimpleNamespace(exchange=ExchangeStub(), unread_positions=lambda _read: [])
     handler.set_bot_reference(bot, SimpleNamespace())
 
     messages = []
@@ -839,7 +839,7 @@ def _build_panic_guard_handler(unrealized_pnls, initial_capital=100.0):
             return {"orderId": 1}
 
     bot = SimpleNamespace(exchange=ExchangeStub(unrealized_pnls),
-                         initial_capital=initial_capital)
+                         initial_capital=initial_capital, unread_positions=lambda _read: [])
     handler.set_bot_reference(bot, SimpleNamespace())
     messages = []
     handler.send_message = lambda text: messages.append(text) or True
