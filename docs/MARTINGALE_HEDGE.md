@@ -240,7 +240,9 @@ diferença é quem entra depois: no Drenar é a melhor do ranking, no Trocar é 
   cancela a troca (`Troca cancelada: ADA → ETH` no aviso);
 - **desfazer**: Cancelar (`/api/control/drain` com `on: false`) antes de a atual fechar volta ao normal; depois, devolve a
   vaga ao ranking. Mudar troca só o destino. Drenar, `/drain`, `/undrain` e uma moeda inicial nova também valem por cima;
-- **persistência**: `martingale_swaps` (`{"ADAUSDT": "ETHUSDT"}`) no `bot_state`; o restart continua a troca. No painel,
+- **persistência**: `martingale_swaps` (`{"ADAUSDT": "ETHUSDT"}`) no `bot_state`; o restart continua a troca, mesmo sem
+  nenhum par na conta: a vaga segue reservada, a moeda inicial não entra no lugar e a conta não fica pausada à espera dela;
+- **uma troca por moeda**: a que está saindo em outra troca não pode ser escolhida como destino. No painel,
   `swaps: [{from, to, wait}]` no JSON do martingale (`wait` = por que a escolhida ainda não entrou).
 
 ### Moedas bloqueadas pelo dono da conta (página Moedas)
