@@ -3,6 +3,7 @@
   "short_name": "Orbe",
   "start_url": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#090B12",
   "theme_color": "#090B12",
   "icons": [
