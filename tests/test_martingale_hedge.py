@@ -68,6 +68,7 @@ def _no_transfer_wait(monkeypatch):
 
 PROFILE = {"key": "aggressive"}   # perfil da conta "no platform.db" (os testes trocam em runtime)
 BLOCKED = {"coins": [], "all": False}   # moedas que o dono bloqueou "no platform.db" + marca "todas, inclusive as novas"
+ROTATE = {"on": False}           # chave da troca automática "no platform.db"
 START = {"coins": None}           # moeda inicial escolhida "no platform.db" (None = o dono ainda não escolheu)
 
 
@@ -77,9 +78,10 @@ def _fake_platform_store(monkeypatch):
     PROFILE["key"] = "aggressive"
     BLOCKED.update(coins=[], all=False)
     START["coins"] = None
+    ROTATE["on"] = False
     monkeypatch.setattr(mg, "_platform_store", lambda: SimpleNamespace(
         account_profile=lambda _id: PROFILE["key"], account_blocked=lambda _id: list(BLOCKED["coins"]),
-        account_blocked_all=lambda _id: BLOCKED["all"],
+        account_blocked_all=lambda _id: BLOCKED["all"], account_auto_rotate=lambda _id: ROTATE["on"],
         account_start_coins=lambda _id: None if START["coins"] is None else list(START["coins"])))
 
 

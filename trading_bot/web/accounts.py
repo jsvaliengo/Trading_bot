@@ -404,6 +404,7 @@ def blocklist_payload(store, acc: Dict[str, Any]) -> Dict[str, Any]:
                        "rank": rank.get(c)} for c in coins],
             "avoided": [p[:-4] for p in config.PAIR_BLACKLIST or [] if p.endswith("USDT")] + list(COINTECH2U_RED),
             "scores_updated_at": sc["updated_at"],
+            "auto_rotate": store.account_auto_rotate(acc["id"]),
             "has_bot": has_bot(acc["id"]), "can_edit": acc["user_id"] == auth.current_user()["id"]}
 
 
@@ -596,6 +597,34 @@ def register(app: Flask) -> None:
             logger.info(f"🚫 Conta {account_id}: moedas bloqueadas {'todas, inclusive as novas' if every else clean or 'nenhuma'} "
                         f"por {auth.current_user()['username']!r}")
         return jsonify(blocklist_payload(store, acc))
+
+    @app.route("/api/accounts/<int:account_id>/auto_rotate", methods=["POST"])
+    @login_required
+    def account_auto_rotate(account_id: int):
+        """Troca automática de moedas pelo ranking (core/martingale_rotation.py): POST {on: bool}, só o dono da conta (admin
+        observando → 403). Ligar exige 2FA ativo e o código em X-2FA-Code; desligar, não. O robô relê em ≤30 s."""
+        store = current_app.config["PLATFORM"]
+        acc = _owned(store, account_id)
+        if acc is None:
+            return _bad("conta não existe", 404)
+        user = auth.current_user()
+        if acc["user_id"] != user["id"]:
+            return _bad("só o dono da conta liga ou desliga a troca automática", 403)
+        body = request.get_json(silent=True)
+        on = body.get("on") if isinstance(body, dict) else None
+        if not isinstance(on, bool):
+            return _bad("on precisa ser true ou false")
+        if on:
+            if not has_bot(account_id):
+                return _bad("esta conta ainda não tem robô ligado", 409)
+            if not user.get("totp_enabled"):
+                return _bad("ative o 2FA primeiro", 403)
+            refused = auth.require_2fa_code(lambda: None)()
+            if refused is not None:
+                return refused
+        store.set_account_auto_rotate(account_id, on)
+        logger.info(f"🔄 Conta {account_id}: troca automática {'ligada' if on else 'desligada'} no painel por {user['username']!r}")
+        return jsonify({"ok": True, "on": on})
 
     @app.route("/api/accounts/<int:account_id>/start_coins", methods=["GET", "POST"])
     @login_required

@@ -594,8 +594,8 @@ body:has(#ctl-card:not([hidden])) #legs-card .pills { display:none; }   /* Pausa
 .coin-list { gap:0 24px; }
 .coin-row .coin { display:none; }
 .coin-row label { min-height:48px; padding:6px 4px; }
-.coin-row input { --toggle-knob:var(--on-accent); }   /* destaque da Mesa é quase branco no escuro: bolinha branca sumiria */
-.coin-row input, .coin-row input::before { border-radius:0; }   /* chave reta como a do Controle (.tg) */
+.coin-row input, .ar-sw input { --toggle-knob:var(--on-accent); }   /* destaque da Mesa é quase branco no escuro: bolinha branca sumiria */
+.coin-row input, .coin-row input::before, .ar-sw input, .ar-sw input::before { border-radius:0; }   /* chave reta como a do Controle (.tg) */
 .sheet-coins { gap:6px; }   /* com 4px o contorno de 2px das moedas em uso encostava nas vizinhas */
 .coins-save { border-radius:0; border-color:var(--border-strong); }
 #coins-note.ok { background:var(--good-soft); }

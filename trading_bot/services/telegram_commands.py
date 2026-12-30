@@ -2031,6 +2031,7 @@ class TelegramCommandHandler:
             self.send_message(f"⛔ {sym} está na blacklist da plataforma (TRADING_BOT_PAIR_BLACKLIST): não volta")
             return
         if sym:
+            runner.rotation.owner_acted(sym, keep=undrain)
             (runner.drain.discard if undrain else runner.drain.add)(sym)
             runner.drop_swap(sym)   # vale por cima de um Trocar pedido no painel
             self._persist_runtime_state()

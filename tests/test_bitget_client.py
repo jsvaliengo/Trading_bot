@@ -169,6 +169,41 @@ def test_rwa_symbols_come_from_the_contracts_cache(conn):
     assert conn.rwa_symbols() == {"TSLAUSDT"} and sum(c["path"] == "/api/v2/mix/market/contracts" for c in conn.http.calls) == 1
 
 
+def _contract_calls(c):
+    return sum(x["path"].endswith("/contracts") for x in c.http.calls)
+
+
+@pytest.mark.parametrize("broken", [{"code": "429", "msg": "Too many requests"}, {"code": "00000", "data": []}])
+def test_failed_contract_renewal_keeps_the_old_list_and_waits(conn, monkeypatch, broken):
+    now = [1e6]
+    monkeypatch.setattr(bg.time, "monotonic", lambda: now[0])
+    assert conn.available_symbols() == {"ADAUSDT", "BNBUSDT"} and conn.contracts_ready(renew=False)
+    good, n = conn.http.routes[("GET", "/api/v2/mix/market/contracts")], _contract_calls(conn)
+    conn.http.routes[("GET", "/api/v2/mix/market/contracts")] = broken
+    now[0] += bg.CONTRACTS_TTL_S + 1
+    assert not conn.contracts_ready(renew=False) and _contract_calls(conn) == n            # só diz que venceu, não consulta
+    for _ in range(30):
+        assert conn.get_symbol_info("ADAUSDT")["minQty"] == 1.0 and conn.get_symbol_info("NAOEXISTEUSDT") == {}
+    assert _contract_calls(conn) == n + 1 and conn.contracts_ready(renew=True)
+    now[0] += bg.CONTRACTS_RETRY_S + 1
+    conn.http.routes[("GET", "/api/v2/mix/market/contracts")] = good
+    assert conn.available_symbols() == {"ADAUSDT", "BNBUSDT"} and _contract_calls(conn) == n + 2
+
+
+def test_no_contract_list_at_all_is_one_query_except_for_orders(conn):
+    """Primeira carga falhando: uma consulta, não uma por moeda. A ordem tenta na hora e nunca sai sem a especificação."""
+    good = conn.http.routes[("GET", "/api/v2/mix/market/contracts")]
+    conn.http.routes[("GET", "/api/v2/mix/market/contracts")] = {"code": "429", "msg": "Too many requests"}
+    assert [conn.get_symbol_info(s) for s in ("ADAUSDT", "BNBUSDT", "TRXUSDT")] == [{}, {}, {}]
+    assert conn.contracts_ready(renew=True) is False and _contract_calls(conn) == 1
+    assert conn.place_market_order("ADAUSDT", "BUY", "LONG", 30) is None
+    assert "indisponível" in str(conn.last_order_error) and _contract_calls(conn) == 2
+    assert not any(x["path"].endswith("/place-order") for x in conn.http.calls)
+    conn.http.routes[("GET", "/api/v2/mix/market/contracts")] = good
+    conn.place_market_order("ADAUSDT", "BUY", "LONG", 30)
+    assert any(x["path"].endswith("/place-order") for x in conn.http.calls) and conn.get_symbol_info("BNBUSDT")
+
+
 def test_demo_available_symbols_is_the_signed_demo_contract_list(monkeypatch, tmp_path):
     """Demo: a rota de contratos assinada (paptrading) lista só os contratos do simulador; specs seguem do mainnet."""
     c = _make(monkeypatch, demo=True, runtime_dir=tmp_path)
@@ -362,6 +397,22 @@ def test_close_long_is_side_buy_trade_side_close(conn):
     realized = conn.pop_realized_close("ADAUSDT", "LONG", since_ms=int(time.time() * 1000) - 5000)
     assert realized == {"gross": 0.9, "exit_price": 0.52, "qty": 30.0}
     assert conn.pop_realized_close("ADAUSDT", "LONG") is None    # consumido uma vez
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_close_sends_the_whole_position_when_the_contract_list_is_older_than_the_step(conn, refused):
+    """Passo 1 na lista, posição de 10,5: arredondar deixaria 0,5 aberto. Recusado, vai no passo da lista, como antes."""
+    _order_routes(conn, base_vol="10.5")
+    ok = conn.http.routes[("POST", "/api/v2/mix/order/place-order")]
+    conn.http.routes[("POST", "/api/v2/mix/order/place-order")] = (
+        lambda q, b: {"code": "40808", "msg": "size"} if refused and b["size"] == "10.5" else ok)
+    conn.http.routes[("GET", "/api/v2/mix/position/all-position")] = {"code": "00000", "data": [
+        {"symbol": "ADAUSDT", "holdSide": "long", "total": "10.5", "openPriceAvg": "0.49", "markPrice": "0.52"}]}
+    assert conn.close_position("ADAUSDT", "LONG")
+    sizes = [x["body"]["size"] for x in conn.http.calls if x["path"].endswith("/place-order")]
+    assert sizes == (["10.5", "10"] if refused else ["10.5"])
+    conn.place_market_order("ADAUSDT", "SELL", "LONG", 10.5)   # fechamento parcial calculado pelo robô: segue no passo
+    assert _last_post(conn)["body"]["size"] == "10"
 
 
 def test_open_short_and_close_short_use_sell(conn):

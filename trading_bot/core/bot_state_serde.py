@@ -201,6 +201,10 @@ class BotStatePersistence:
             'martingale_swaps': (
                 dict(bot.martingale.swaps) if getattr(bot, 'martingale', None) is not None else None
             ),
+            # troca automática: chave lida por último, moeda saindo e desde quando cada par ocupa a vaga
+            'martingale_rotation': (
+                bot.martingale.rotation.state() if getattr(bot, 'martingale', None) is not None else None
+            ),
             # moedas bloqueadas pelo dono (fonte = platform.db): cópia pro restart não liberar moeda com o banco ilegível
             'martingale_blocked_pairs': (
                 sorted(bot.martingale.blocklist.symbols) if getattr(bot, 'martingale', None) is not None else None
