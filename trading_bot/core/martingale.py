@@ -943,7 +943,7 @@ class MartingaleRunner:
         worker lê posições e escada do bot_state, e o save periódico (minutos) as mostraria atrasadas. Nunca levanta
         pro tick; gravação que falha é tentada de novo no próximo."""
         legs = ({s: [(leg.level, leg.qty, leg.last_fill) for leg in p.legs.values()] for s, p in self.pairs.items()},
-                dict(self.swaps), dict(self._swap_wait), self.rotation.state(), self.rotation.view)
+                dict(self.swaps), dict(self._swap_wait), self.rotation.state(), self.rotation.view, self._stop_pending)
         if legs == self._saved_legs:
             return
         try:
@@ -1143,7 +1143,8 @@ class MartingaleRunner:
         logger.error(f"🛑 Martingale: STOP DE PORTFÓLIO — equity ${equity:.2f} ≤ piso ${floor:.2f} "
                      f"(pico ${self.peak:.2f}). Fechando {len(positions)} posição(ões) e pausando o bot.")
         failed = [p for p in positions if not self.bot.close_position(p, "Stop de portfólio")]
-        if any(p in unseen for p in failed):   # fora da leitura: o stop só termina quando ela voltar ou o fechamento for confirmado
+        resumed = self._stop_pending
+        if any(resumed or p in unseen for p in failed):   # fora da leitura: o stop só termina com ela fechada
             self.bot.paused = True
             if not self._stop_pending:
                 self._stop_pending = True
@@ -1164,7 +1165,7 @@ class MartingaleRunner:
         self._reset_transfer_reference()
         self.bot.telegram.send_message(
             f"🛑 <b>MARTINGALE — STOP DE PORTFÓLIO</b>\nEquity ${equity:.2f} caiu ${peak - equity:.2f} "
-            f"do pico ${peak:.2f}. {len(positions) - len(failed)} posição(ões) fechadas a mercado"
+            f"do pico ${peak:.2f}. " + ("Todas as posições estão fechadas" if resumed else f"{len(positions) - len(failed)} posição(ões) fechadas a mercado")
             + (f", {len(failed)} FALHARAM ({', '.join(p['symbol'] + ' ' + p['side'] for p in failed)}) — verifique na exchange"
                if failed else "")
             + (f".\nTroca cancelada: {', '.join(dropped)}" if dropped else "")

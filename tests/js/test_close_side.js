@@ -26,10 +26,15 @@ function boot() {
         await new Promise(setImmediate);
         return { post: log.posts[log.posts.length - 1], done, cell };
     };
-    return { log, p, has, confirm, read: (s, ...positions) => f.read({ server_time: T(s), positions }) };
+    return { closeCell: f.closeCell, log, p, has, confirm, read: (s, ...positions) => f.read({ server_time: T(s), positions }) };
 }
 
 const cases = {
+    async 'posição sem confirmação da corretora leva o aviso ao lado do Fechar'() {
+        const { closeCell, p } = boot();
+        assert.ok(/sem confirmação da corretora/.test(closeCell({ ...p('LONG'), unconfirmed: true })));
+        assert.ok(!/sem confirmação/.test(closeCell(p('LONG'))));
+    },
     async 'fechar LONG mantém o Fechar do SHORT'() {
         const { p, has, confirm, read, log } = boot();
         const c = await confirm('LONG');

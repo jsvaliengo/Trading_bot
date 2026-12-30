@@ -165,6 +165,8 @@ class BotStatePersistence:
             'martingale_peak_equity': (
                 float(bot.martingale.peak or 0.0) if getattr(bot, 'martingale', None) is not None else None
             ),
+            # stop de portfólio disparado e ainda com perna fora da leitura: o reinício continua fechando
+            'martingale_stop_pending': bool(getattr(getattr(bot, 'martingale', None), '_stop_pending', False)),
             # transferências já descontadas do pico: no mesmo save que o pico, senão um restart aplicaria duas vezes
             'martingale_transfers': (
                 bot.martingale.transfer_state() if getattr(bot, 'martingale', None) is not None else None
