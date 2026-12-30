@@ -305,6 +305,9 @@ lucro diária, stop loss global, regime swap, scoring/rotação de pares do pull
   reais da exchange (corretos). Adições não geram linha própria.
 - Estado da perna (nível, último fill, média/qty locais) é persistido no `bot_state`; sem state o nível é
   inferido do notional na exchange e o último fill = média da exchange.
+- Leitura de posições vazia (ou sem um lado) com sucesso não é fechamento: a posição rastreada segue como aberta, sem
+  ordem nova, até o fill de fechamento aparecer na corretora (`_confirm_closes`, 1 consulta por símbolo a cada 5 s). Sem fill
+  por 10 min, com a corretora respondendo, sai do rastreamento sem registro de P&L; reiniciar readota se ela voltar.
 - Não há fechamento intrabar: o gatilho é avaliado no intervalo do monitor, a mercado (slippage real > simulado).
 
 ## Incidente 2026-11-08: cascata de adições (nível 3→9 em 18 s)

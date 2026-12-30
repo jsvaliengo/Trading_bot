@@ -595,6 +595,17 @@ def test_account_trades_map_fills(conn):
                        "positionSide": "LONG", "maker": False}
 
 
+@pytest.mark.parametrize("raw_side", ["buy", "sell"])
+@pytest.mark.parametrize("trade_side,expected", [
+    ("burst_close_long", ("LONG", "SELL")), ("burst_close_short", ("SHORT", "BUY")),
+    ("reduce_close_long", ("LONG", "SELL")), ("reduce_close_short", ("SHORT", "BUY"))])
+def test_account_trades_liquidation_side_comes_from_trade_side(conn, raw_side, trade_side, expected):
+    conn.http.routes[("GET", "/api/v2/mix/order/fills")] = {"code": "00000", "data": {"fillList": [
+        {"tradeId": "t1", "price": "0.5", "baseVolume": "30", "side": raw_side, "tradeSide": trade_side, "cTime": "1700000100000"}]}}
+    row, = conn.get_account_trades("ADAUSDT", 1700000000000, 1700000300000)
+    assert (row["positionSide"], row["side"]) == expected
+
+
 def test_account_trades_sem_fee_detail_fica_zero_sem_quebrar(conn):
     conn.http.routes[("GET", "/api/v2/mix/order/fills")] = {"code": "00000", "data": {"endId": "t1", "fillList": [
         {"tradeId": "t1", "orderId": "o1", "price": "0.50", "baseVolume": "30", "profit": "0",

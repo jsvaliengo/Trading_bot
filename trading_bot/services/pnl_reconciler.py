@@ -94,6 +94,15 @@ def round_trips(fills: Iterable[dict]) -> List[Dict[str, Any]]:
     return trips
 
 
+def closed_qty(fills: Iterable[dict], side: str, since_ms: int) -> float:
+    """Quanto da perna fechou de `since_ms` em diante, contado depois da última abertura dela na janela."""
+    total = 0.0
+    for f in sorted(fills, key=lambda x: int(x["time"])):
+        if f.get("positionSide") == side and int(f["time"]) >= since_ms:
+            total = 0.0 if f["side"] == ("BUY" if side == "LONG" else "SELL") else total + float(f["qty"])
+    return total
+
+
 def attribute(
     trades: Iterable[dict], fills: Iterable[dict], funding: Optional[Iterable[dict]]
 ) -> Dict[int, Dict[str, Any]]:
