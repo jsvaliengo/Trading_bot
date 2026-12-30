@@ -1299,8 +1299,18 @@ def test_close_position_calls_bot_with_symbol_and_manual_reason():
     bot = _make_bot()
     app, _ = create_app(bot)
     r = _close_position(_logged(app), "BTCUSDT", {"confirm": "BTCUSDT"})
-    assert r.status_code == 200 and r.get_json() == {"ok": True, "symbol": "BTCUSDT"}
+    body = r.get_json()
+    assert r.status_code == 200 and body.pop("server_time") and body == {"ok": True, "symbol": "BTCUSDT"}
     bot.close_position_manual.assert_called_once_with("BTCUSDT", "Manual (dashboard)", side=None)
+
+
+def test_live_server_time_is_taken_before_reading_positions(monkeypatch):
+    """O painel solta o botão Fechar comparando server_time com a hora do fechamento: leitura começada antes não conta."""
+    from trading_bot.web import data
+    read_at = []
+    monkeypatch.setattr(data, "collect_positions", lambda bot: read_at.append(datetime.utcnow()) or [])
+    live = data.collect_live(_make_bot())
+    assert datetime.fromisoformat(live["server_time"].rstrip("Z")) <= read_at[0]
 
 
 def test_close_position_passes_side_and_rejects_bad_side():
@@ -4183,7 +4193,7 @@ def test_worker_account_close_commands_wait_for_ack(monkeypatch, tmp_path):
     assert [(c["cmd"], c["symbol"], c["side"], c["reason"]) for c in pending] == [("close_position", "ADAUSDT", "LONG", "Manual (dashboard)")]
     cf.consume_commands(str(d), [pending[0]["id"]])
     worker = fake_worker(True)
-    assert _post(client, f"/api/positions/ADAUSDT/close?account={aid}", {"confirm": "ADAUSDT"}).get_json() == {"ok": True, "symbol": "ADAUSDT"}
+    assert _post(client, f"/api/positions/ADAUSDT/close?account={aid}", {"confirm": "ADAUSDT"}).get_json()["ok"] is True
     worker.join(timeout=2)   # a rota volta no ack; o worker (como bot._apply_control_file) só tira o comando da fila depois
     assert cf.read_control(str(d))["commands"] == []
     fake_worker(False, "ADAUSDT não tem posição aberta")
