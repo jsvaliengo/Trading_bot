@@ -6,10 +6,10 @@ from __future__ import annotations
 import logging
 import math
 import time
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Set, Tuple
 
 from ..services.martingale_pair_score import (
-    _COLOR_RANK, COINTECH2U_SHEET, rank_pairs, rank_score, sheet_row_index, strategy_universe,
+    _COLOR_RANK, COINTECH2U_SHEET, rank_pairs, rank_score, sheet_row_index, strategy_universe, universe_loaded,
 )
 from .config import config
 
@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MIN_SCORE_GAP = 0.25   # mesma cor: a candidata precisa de nota ao menos isto menor (menos disso é ruído do ranking)
+NO_CONTRACT = "a corretora não informou o contrato"   # swap_refusal sem leitura: não prova que a moeda não serve
 LOG_SIZE = 6           # acontecimentos guardados para o cartão da página Moedas
 WHY = {"back": "voltou às melhores do ranking", "off": "a troca automática foi desligada", "blocked": "a moeda foi bloqueada",
        "owner": "o dono decidiu o destino da moeda", "other": "o dono mandou outra moeda sair", "stop": "stop de portfólio",
@@ -66,6 +67,8 @@ class Rotation:
         self.since: Dict[str, float] = {}        # par → epoch em que ocupou a vaga (state antigo: conta da 1ª leitura)
         self.log: List[Dict[str, Any]] = []      # últimos começo/cancelamento/entrada, o mais novo no fim
         self.view: Optional[Dict[str, Any]] = None   # última comparação com o ranking (painel); None = ainda sem ranking
+        self.ahead: Set[str] = set()             # moedas que estavam à frente de `coin` na última avaliação (_doubt)
+        self._off_key: Any = None                # desligada: com que ranking, pares e faixa `view` foi feita
 
     # ---- persistência e painel ----
     def state(self) -> Dict[str, Any]:
@@ -78,7 +81,7 @@ class Rotation:
         self.log = [dict(e) for e in state.get("log") or []][-LOG_SIZE:]
 
     def payload(self) -> Dict[str, Any]:
-        return {"on": self.on, "coin": self.coin, "view": self.view, "log": list(self.log)}
+        return {"on": self.on, "auto_pairs": bool(config.MARTINGALE_AUTO_PAIRS), "coin": self.coin, "view": self.view, "log": list(self.log)}
 
     # ---- começo e fim ----
     def _note(self, kind: str, coin: str, **extra: str) -> None:
@@ -132,7 +135,7 @@ class Rotation:
         """Compara os pares em operação com as melhores do ranking. `act` = a seleção roda neste tick (não pausado, sem freio):
         só então começa, cancela ou conclui. Desligada, só mostra ao painel o que faria. Nunca levanta pro tick."""
         if not act and not self.on:
-            self.view = None
+            self.view = self._off_key = None
             return
         try:
             self._review(equity, act)
@@ -145,6 +148,18 @@ class Rotation:
         if not scores:
             self.view = None
             return
+        row = sheet_row_index(equity)
+        if not self.on:   # só o cartão usa: refaz quando algo muda (e a cada minuto, pela espera de 6 h), nunca indo à corretora
+            key = (scores, list(r.pairs), row, int(time.time() // 60))
+            if key == self._off_key:
+                return
+            self._off_key = key
+        else:
+            self._off_key = None
+        ready = getattr(r.bot.exchange, "contracts_ready", None)
+        readable = ready(self.on) if ready else self.on
+        if self.on and not readable:
+            return   # sem a lista de contratos nenhuma decisão é confiável: não começa, não cancela e não conclui
         # o par em operação entra no ranking mesmo fora do universo (tickers indisponíveis encolhem o universo)
         names = {b + "USDT" for b in strategy_universe(r.bot.exchange)} | set(r.pairs)
         order = rank_pairs({s: scores.get(s, {"color": "unknown"}) for s in names})
@@ -156,9 +171,9 @@ class Rotation:
         def eligible(s: str) -> bool:
             if s in r.pairs:
                 return s == self.coin or s not in out
-            return color(s) != "unknown" and s not in out and s not in chosen and not r.swap_refusal(s)
+            return color(s) != "unknown" and s not in out and s not in chosen and not r.swap_refusal(s, readable)
 
-        row, occupied = sheet_row_index(equity), r.occupied()
+        occupied = r.occupied()
         slots = COINTECH2U_SHEET[row][8] if row is not None else occupied
         best: List[str] = []
         for sym in order:
@@ -169,7 +184,10 @@ class Rotation:
 
         if act and self.on and self.coin:
             if self.coin in best:
-                self.cancel("back")
+                ahead = set(best[:best.index(self.coin)])
+                unsure = {s for s in self._was_ahead() - ahead if self._doubt(s, scores, names)}
+                if len(ahead | unsure) < slots:   # mesmo contando as que não deu para ler, ela está entre as melhores
+                    self.cancel("back")
             elif self._flat(self.coin):
                 self._finish([s for s in order if s not in r.pairs and eligible(s)], drop=occupied > slots)
         enters = next((s for s in best if s not in r.pairs), "")
@@ -180,8 +198,29 @@ class Rotation:
             wait = self._hold(row is not None and occupied == slots) or wait
             if act and self.on and leaves and not wait:
                 self._start(leaves, enters, order)
+        if self.coin:
+            before = order[:order.index(self.coin)]
+            self.ahead = {s for s in before if eligible(s)} | {s for s in self._was_ahead() if self._doubt(s, scores, names)}
         self.view = {"slots": slots, "best": best, "leaves": leaves, "enters": enters, "wait": wait,
                      "ranks": {s: order.index(s) + 1 for s in {*r.pairs, *best} if color(s) != "unknown"}}
+
+    def _was_ahead(self) -> Set[str]:
+        """Depois de reinício só se sabe da moeda que motivou a troca (no log) e das outras em operação."""
+        return self.ahead or {str(e.get("to") or "") for e in self.log[-1:]} | set(self.runner.pairs) - {self.coin}
+
+    def _doubt(self, sym: str, scores: Dict[str, Dict[str, Any]], names: Set[str]) -> bool:
+        """`sym` estava à frente e sumiu do ranking por falta de leitura (nota, universo ou contrato), não por ter piorado?
+        Passa sozinho na rodada de nota seguinte à leitura voltar."""
+        r = self.runner
+        if not sym or sym in r.excluded:
+            return False
+        if sym not in r.pairs:
+            why = r.swap_refusal(sym)
+            if why:
+                return why == NO_CONTRACT
+            if sym not in names:   # fora do universo: só vale como saída se ele foi lido e a rodada de nota já a tirou também
+                return sym in scores or not universe_loaded(r.bot.exchange)
+        return str(scores.get(sym, {}).get("color", "unknown")) == "unknown"
 
     def _weakest(self, worst_first: List[str], enters: str, scores: Dict[str, Dict[str, Any]]) -> Tuple[str, str]:
         """(moeda, "") que pode sair; senão a pior colocada e o que falta: "margin" ou "age"."""
@@ -216,7 +255,7 @@ class Rotation:
         return not self.runner._has_open_leg(self.runner.pairs[sym])
 
     def _start(self, sym: str, enters: str, order: List[str]) -> None:
-        self.coin = sym
+        self.coin, self.ahead = sym, set()
         self.runner.drain.add(sym)
         self._note("start", sym, to=enters)
         self.runner._announce(f"troca automática: {sym} começou a sair ({order.index(sym) + 1}º no ranking; {enters} é {order.index(enters) + 1}º). "
@@ -229,12 +268,15 @@ class Rotation:
         new = None if drop else r._take(candidates, time.time())
         if new is None and not drop:
             return
+        if self.coin != coin:   # o dono decidiu o destino dela enquanto a nova entrava (o painel roda noutra thread): vale o dele
+            if new is not None:
+                del r.pairs[new]   # ainda sem ordem: a base só abre no fim do tick
+            return
         del r.pairs[coin]   # a marca de drenagem fica: _release_drained conta a espera antes de ela voltar a ser opção
         self.coin = ""
         if new is None:
             self._note("exit", coin)
             r._announce(f"troca automática: {coin} fechou e saiu; a faixa da banca pede menos moedas")
             return
-        self.since[new] = time.time()
         self._note("enter", coin, to=new)
         r._announce(f"troca automática: {coin} fechou e {new} entrou na vaga")

@@ -252,7 +252,7 @@ operação que saiu das melhores do ranking é drenada sozinha, uma por vez, e a
 **Não garante lucro nem evita prejuízo**: até fechar, a moeda que sai segue fazendo degraus e conta no stop. Código:
 `Rotation` (`core/martingale_rotation.py`), chamada pelo `_tick` e pelo `_rebalance`.
 
-- **Ligar** exige 2FA ativo e o código (sem 2FA: "ative o 2FA primeiro"); **desligar** não pede código. Só o dono:
+- **Ligar** exige 2FA ativo e o código (sem 2FA: "ative o 2FA primeiro"); **desligar** não pede código, só confirmação. Só o dono:
   `POST /api/accounts/<id>/auto_rotate {on}` (admin observando → 403, conta alheia → 404, conta sem robô → 409). O robô relê
   em ≤30 s, no processo do painel e no worker; banco ilegível mantém o último valor, também gravado no `bot_state`;
 - **quando avalia**: na seleção de pares, a cada tick. O ranking só muda quando o score é refeito
@@ -266,17 +266,26 @@ operação que saiu das melhores do ranking é drenada sozinha, uma por vez, e a
 - **enquanto sai** é uma drenagem comum: degraus até o último e fechamento no alvo. Nenhuma ordem nasce da troca automática;
 - **cancela** se a moeda voltar às N melhores (aqui sem margem), se a chave for desligada (vale até pausado), se o dono
   mandar outra moeda sair ou bloquear a que está saindo, e no stop de portfólio. A moeda volta a operar normalmente;
+- **leitura que falha não cancela**: "voltou às melhores" só vale se cada moeda que estava à frente foi avaliada e piorou, saiu do
+  universo ou deixou de poder entrar. Nota, universo ou contrato que não veio conta como dúvida e a moeda segue saindo (`_doubt`).
+  Sem a lista de contratos (`contracts_ready`) nada começa, cancela nem conclui naquele tick;
 - **termina** quando as duas pernas zeram: entra a melhor **daquele momento**, no mesmo tick. A moeda fechada segura a própria
   vaga até lá, sem abrir nada: pausa, freio ou reinício no meio não deixam a vaga vazia. Se a faixa encolheu, ela só sai. Depois
   vale a espera de 6 h da drenagem antes de ela voltar a ser opção;
 - **o dono vence**: Manter cancela e dá 6 h de folga; Drenar e Trocar na moeda que sai a tornam uma saída manual (desligar a
-  chave não a desfaz). `/drain` e `/undrain` do Telegram contam igual.
+  chave não a desfaz). `/drain` e `/undrain` do Telegram contam igual. Se o painel age enquanto a moeda nova está entrando, vale
+  o que o dono pediu e a nova sai da vaga, ainda sem ordem.
 
 **Precedência sobre as regras 4 e 8**: com a chave ligada, as duas saídas por cor vermelha (par zerado e zero-a-zero a mercado)
 ficam suspensas nos pares em operação, porque a troca automática cobre os mesmos casos (cor melhor não exige margem) e sai
-no alvo. Nunca há duas regras tirando moeda. A regra 8 continua valendo para a moeda que o **dono** drenou ou bloqueou, como
-antes, e nunca para a que está em troca automática. Desligada, as regras 4 e 8 valem como sempre: desligar com a moeda
-vermelha e sem prejuízo pode fechá-la a mercado logo em seguida.
+no alvo. Nunca há duas regras tirando moeda. A drenada pelo **dono** também espera o alvo enquanto a chave estiver ligada; a
+regra 8 só continua valendo para a bloqueada. Desligada, as regras 4 e 8 valem como sempre: desligar com a moeda
+vermelha e sem prejuízo pode fechá-la a mercado logo em seguida (a confirmação ao desligar avisa).
+
+**Consultas à corretora**: desligada, nenhuma. A comparação que o cartão mostra é refeita quando o ranking, os pares ou a faixa
+mudam (e a cada minuto, pela espera de 6 h), sem conferir o mínimo da 1ª ordem se a lista de contratos não estiver em cache. A
+lista de contratos da Bitget vale 6 h; renovação que falha mantém a anterior e tenta de novo em 5 min (`_contract`), e sem lista
+nenhuma só uma ordem consulta antes disso. O universo de moedas também mantém a última lista boa quando a leitura falha.
 
 **Persistência**: `martingale_rotation` no `bot_state` (`on`, `coin` = moeda saindo, `since` = desde quando cada par ocupa a vaga,
 `log` = últimos 6 acontecimentos). `since` é separado do `PairPlan.since` das regras 4 e 8, que continua zerando no restart. State

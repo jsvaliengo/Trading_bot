@@ -3600,6 +3600,7 @@
                 text: (x.legs ? `${out} tem ${x.legs === 1 ? '1 posição aberta: ela segue' : `${x.legs} posições abertas: elas seguem`} com os degraus até o alvo, e isso pode levar dias. Quando fechar, ${next}.`
                     : `${out} já fechou: ${next}.`) + (x.paused ? ' Com o Kepi pausado, a troca espera você retomar.' : '') };
         }
+        if (x.stuck) return { title: x.on ? 'Ligada, mas sem efeito agora' : 'Sem comparação agora', text: x.stuck };
         if (!v) return x.paused ? { title: 'O Kepi está pausado', text: 'A comparação com o ranking volta quando você retomar.' } : { title: 'O Kepi ainda está avaliando as moedas', text: 'Quando terminar, a comparação com o ranking aparece aqui.' };
         const rk = (s) => `${v.ranks[s]}ª`, best = v.best.map(b), n = best.length;
         const calm = !out && (n === 1 ? `${best[0]} é a melhor do ranking agora, entre as liberadas.` : n ? `${listPt(best)} são as ${{ 2: 'duas', 3: 'três' }[n] || n} melhores do ranking agora, entre as liberadas.` : 'Nenhuma moeda liberada pode entrar agora.');
@@ -3607,6 +3608,12 @@
         if (!x.on) return out && !v.wait ? { title: `Se estivesse ligada agora: ${out} sairia`, text: `${out} é a ${rk(v.leaves)} do ranking e ${into} é a ${rk(v.enters)}. ${out} terminaria no alvo e só depois ${into} entraria.` }
             : { title: 'Se estivesse ligada agora: nenhuma moeda sairia', text: calm || why };
         return { title: 'Nenhuma troca em andamento', text: (calm || why || `${out} é a próxima a sair.`) + ' O Kepi confere de hora em hora.' };
+    }
+    // por que o robô não está comparando moedas agora (além de pausa e freio, que a comparação já explica); '' = está
+    function rotateStuck(m, running) {
+        if (!running || !m.enabled) return 'O robô desta conta está parado. A troca automática só funciona com ele rodando.';
+        if (m.awaiting_start) return 'Falta escolher a moeda inicial. Depois disso, o Kepi passa a comparar com o ranking.';
+        return m.rotation && m.rotation.auto_pairs === false ? 'A escolha automática de moedas está desativada na plataforma. Sem ela, o Kepi não troca nenhuma moeda.' : '';
     }
     // a última linha do histórico e, se ela não for uma troca concluída, também a última troca
     function rotateLog(log, when) {
@@ -3675,15 +3682,15 @@
         $('coins-info').hidden = !info; $('coins-info').textContent = info;
     }
     const rotateWhen = (at) => { const d = new Date(at * 1000), t = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); return (d.toDateString() === new Date().toDateString() ? 'hoje' : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })) + ', ' + t; };
-    const rotateErr = (msg) => { $('ar-err').hidden = !msg; $('ar-err').textContent = msg || ''; };
     function renderRotate() {
         const d = coinsSt.data, m = mgOf(state.live), r = m.rotation, v = r && r.view, on = !!d.auto_rotate, cx = coinsCtx(), box = $('ar-on'), mine = coinsEditable();
         const rank = (s) => coinBase(s) + (v && v.ranks[s] ? ` (${v.ranks[s]}ª)` : ''), legs = ((state.live || {}).positions || []).filter(p => r && p.symbol === r.coin).length;
-        const i = rotateInfo(r, { on, hasBot: d.has_bot, paused: !!((state.live || {}).summary || {}).paused, legs });
+        const stuck = d.has_bot ? rotateStuck(m, !!((state.live || {}).summary || {}).running) : '';
+        const i = rotateInfo(r, { on, stuck, hasBot: d.has_bot, paused: !!((state.live || {}).summary || {}).paused, legs });
         $('ar-card').hidden = false;
         box.checked = on; box.disabled = !mine || (!d.has_bot && !on);
         $('ar-tag').textContent = on ? 'Ligada' : 'Desligada'; $('ar-tag').className = 'tag' + (on ? ' on' : '');
-        const info = !mine ? 'Somente visualização: só o dono da conta liga ou desliga.' : !on && d.has_bot && !TWOFA ? 'Para ligar, ative antes a verificação em duas etapas (2FA).' : on && d.has_bot && r && !r.on ? 'Ligada. O Kepi passa a seguir em até 30 segundos.' : '';
+        const info = !mine ? 'Somente visualização: só o dono da conta liga ou desliga.' : !on && d.has_bot && !TWOFA ? 'Para ligar, ative antes a verificação em duas etapas (2FA).' : on && d.has_bot && !stuck && r && !r.on ? 'Ligada. O Kepi passa a seguir em até 30 segundos.' : '';
         $('ar-info').hidden = !info; $('ar-info').textContent = info;
         $('ar-used').textContent = listPt(Object.keys(m.pairs || {}).map(rank)) || 'nenhuma';
         $('ar-best').textContent = v && v.best.length ? listPt(v.best.map(coinBase)) : '—';
@@ -3694,13 +3701,18 @@
     }
     const saveRotate = async (on, code) => {
         const d = await apiPost(`/api/accounts/${encodeURIComponent(coinsAcct())}/auto_rotate`, { on }, 'POST', code);
-        coinsSt.data.auto_rotate = d.on; rotateErr(''); renderRotate(); reqRefresh();
+        coinsSt.data.auto_rotate = d.on; renderRotate(); reqRefresh();
         return true;
     };
     $('ar-on').addEventListener('change', async () => {
         const on = $('ar-on').checked; $('ar-on').checked = !on;   // só muda quando o servidor aceitar
-        rotateErr('');
-        if (!on) { try { await saveRotate(false); } catch (e) { rotateErr('Não deu para desligar: ' + e.message + '. Tente de novo.'); } return; }
+        if (!on) {
+            const out = esc(coinBase((mgOf(state.live).rotation || {}).coin || ''));
+            await formModal({ title: 'Desligar a troca automática?', submit: 'Desligar', cancel: 'Agora não', onSubmit: () => saveRotate(false),
+                hint: (out ? `${out} deixa de sair e volta a operar normalmente.<br><br>` : '')
+                    + '<b>Volta a valer a regra de sempre:</b> uma moeda avaliada como Arriscada que estiver no empate ou no lucro pode ser encerrada a preço de mercado, logo em seguida, para dar lugar a outra.<br><br>Para ligar de novo, você vai precisar do código do 2FA.' });
+            return;
+        }
         if (!TWOFA) {
             if (await formModal({ title: 'Ative o 2FA primeiro', hint: 'Ligar a troca automática pede o código do app autenticador do celular. Ative a verificação em duas etapas e depois volte aqui.', submit: 'Ativar 2FA', cancel: 'Agora não', onSubmit: () => true })) twofaSetup();
             return;
@@ -3714,7 +3726,6 @@
     $('ar-card').addEventListener('click', onDrain);
     async function loadCoins() {
         const on = document.body.dataset.strategy === 'martingale_hedge' && !!coinsAcct();
-        rotateErr('');
         $('coins-card').hidden = !on; if (!on) $('ar-card').hidden = true;
         pageEmpties();
         if (!on) return;

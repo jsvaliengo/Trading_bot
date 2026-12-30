@@ -8,7 +8,7 @@ const main = fs.readFileSync(path.join(__dirname, '../../trading_bot/web/static/
 const from = main.indexOf('    const ROT_WAIT = {'), to = main.indexOf('    const coinsSt = {');
 assert.ok(from > 0 && to > from);
 const listPt = main.match(/const listPt = [^\n]+;\n/)[0];
-const { rotateInfo, rotateLog } = new Function(`${listPt}${main.slice(from, to)}return { rotateInfo, rotateLog };`)();
+const { rotateInfo, rotateLog, rotateStuck } = new Function(`${listPt}${main.slice(from, to)}return { rotateInfo, rotateLog, rotateStuck };`)();
 
 const view = { slots: 2, best: ['ETHUSDT', 'ADAUSDT'], leaves: 'HYPEUSDT', enters: 'ADAUSDT', wait: '', ranks: { ETHUSDT: 1, ADAUSDT: 2, HYPEUSDT: 4 } };
 const X = { on: true, hasBot: true, paused: false, legs: 2 };
@@ -45,6 +45,17 @@ for (const why of py.match(/^WHY = \{[\s\S]*?\}$/m)[0].match(/"(\w+)":/g)) asser
 // sem robô, sem ranking e state antigo (sem `rotation`)
 assert.ok(info(undefined, { hasBot: false }).title.includes('não tem robô'));
 assert.ok(info(undefined).title.includes('avaliando') && info({ coin: '', view: null }, { on: false, paused: true }).title.includes('pausado'));
+
+// ligada mas sem efeito: diz o motivo em vez de "passa a seguir em até 30 segundos"
+const m = { enabled: true, awaiting_start: false, rotation: { auto_pairs: true } };
+assert.strictEqual(rotateStuck(m, true), '');
+assert.strictEqual(rotateStuck({ ...m, rotation: undefined }, true), '');   // state antigo
+const stuck = [rotateStuck(m, false), rotateStuck({ ...m, awaiting_start: true }, true), rotateStuck({ ...m, rotation: { auto_pairs: false } }, true)];
+assert.ok(stuck[0].includes('parado') && stuck[1].includes('moeda inicial') && stuck[2].includes('desativada'));
+assert.strictEqual(rotateStuck({ ...m, enabled: false }, true), stuck[0]);
+i = info({ coin: '', view: null }, { stuck: stuck[2] });
+assert.deepStrictEqual([i.title, i.text], ['Ligada, mas sem efeito agora', stuck[2]]);
+assert.strictEqual(info({ coin: '', view: null }, { on: false, stuck: stuck[0] }).title, 'Sem comparação agora');
 
 // histórico: a última linha e, se ela não for uma troca concluída, também a última troca
 const w = (at) => `h${at}`, start = { at: 3, kind: 'start', coin: 'HYPEUSDT', to: 'ADAUSDT' }, enter = { at: 2, kind: 'enter', coin: 'BTCUSDT', to: 'HYPEUSDT' };

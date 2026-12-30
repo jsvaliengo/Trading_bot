@@ -4387,6 +4387,8 @@ def test_auto_rotate_route_needs_owner_and_2fa_to_turn_on_and_nothing_to_turn_of
     assert post(maria, f"/api/accounts/{plain}/auto_rotate", True, pyotp.TOTP(secret).now()).status_code == 409      # sem robô
     for bad in ("sim", 1, None):
         assert post(maria, url, bad, pyotp.TOTP(secret).now()).status_code == 400
+    for body in ([1], "on", 123, None):                                                                              # corpo que não é objeto
+        assert _post(maria, url, body).status_code == 400
     r = post(maria, url, True, pyotp.TOTP(secret).now())
     assert r.status_code == 200 and r.get_json() == {"ok": True, "on": True} and state() is True
     assert store.account_auto_rotate(plain) is False                                                                 # por conta

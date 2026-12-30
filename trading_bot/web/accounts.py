@@ -610,7 +610,8 @@ def register(app: Flask) -> None:
         user = auth.current_user()
         if acc["user_id"] != user["id"]:
             return _bad("só o dono da conta liga ou desliga a troca automática", 403)
-        on = (request.get_json(silent=True) or {}).get("on")
+        body = request.get_json(silent=True)
+        on = body.get("on") if isinstance(body, dict) else None
         if not isinstance(on, bool):
             return _bad("on precisa ser true ou false")
         if on:

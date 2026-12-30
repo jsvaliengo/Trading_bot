@@ -834,7 +834,7 @@ body[data-view="simple"]:is(.observer, .readonly) #ctl-card, body[data-view="sim
 .ar-kv { display:flex; flex-wrap:wrap; gap:8px 28px; margin:14px 0 0; font-size:13.5px; }
 .ar-kv div { display:flex; gap:6px; } .ar-kv dt { flex:none; color:var(--text-muted); } .ar-kv dd { margin:0; font-weight:600; }
 #ar-card h2 { margin:0; } #ar-info { margin:12px 0 0; }
-#ar-card .leg-exit, #ar-err { margin:14px 0 0; } .ar-log { margin:14px 0 0; font-size:13px; color:var(--text-muted); } .ar-log + .ar-log { margin-top:4px; }
+#ar-card .leg-exit { margin:14px 0 0; } .ar-log { margin:14px 0 0; font-size:13px; color:var(--text-muted); } .ar-log + .ar-log { margin-top:4px; }
 @media (max-width: 640px) {
     .ar-top { flex-wrap:wrap; } .ar-top .cs { flex-basis:100%; } .ar-sw { width:100%; justify-content:space-between; }
     #ar-card .le-b, #ar-card .le-b .btn { width:100%; min-height:44px; }

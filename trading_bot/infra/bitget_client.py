@@ -49,6 +49,7 @@ PAGE = 100
 BILL_WINDOW_MS = 30 * 86_400_000  # /account/bill: startTime..endTime ≤ 30 dias; histórico total 90 dias
 CONTRACTS_TTL_S = 21_600.0
 DEMO_SYMBOLS_RETRY_S = 300.0   # lista do demo falhou: o dashboard pergunta a cada poll, não martela a API
+CONTRACTS_RETRY_S = 300.0      # idem para a lista de contratos: o robô pergunta por moeda a cada tick
 # businessType do /account/bill (extrato)
 FUNDING_TYPES = ("contract_settle_fee", "contract_main_settle_fee", "contract_margin_settle_fee")
 MARGIN_TYPES = ("append_margin", "auto_append_margin", "adjust_down_lever_append_margin", "reduce_margin")  # margem da posição: não é ganho nem perda
@@ -133,6 +134,7 @@ class BitgetConnection:
         self._lock = threading.Lock()
         self._contracts: Dict[str, Dict[str, Any]] = {}
         self._contracts_ts = float("-inf")  # 0.0 parece "fresco" se o host subiu há < TTL
+        self._contracts_error = ""
         self._demo_symbols: Optional[set] = None
         self._demo_symbols_ts = float("-inf")
         # símbolos que a conta respondeu 40034 "does not exist": a lista pública de contratos é a do
@@ -227,13 +229,36 @@ class BitgetConnection:
             raise ConnectionError(f"Não foi possível conectar à Bitget: {e}")
 
     # ---- contratos / símbolos ----
-    def _contract(self, symbol: str) -> Optional[Dict[str, Any]]:
+    def _contract(self, symbol: str, for_order: bool = False) -> Optional[Dict[str, Any]]:
+        """Especificação do contrato; None = a lista foi lida e ele não está nela; sem lista nenhuma, levanta. Renovação que
+        falha (ou vem vazia) mantém a lista anterior e só consulta de novo em CONTRACTS_RETRY_S. `for_order` sem lista
+        nenhuma ignora essa espera: ordem de saída não pode ficar minutos parada. Com lista antiga a ordem segue: tamanho
+        que deixou de valer é recusado pela corretora."""
         with self._lock:
-            if time.monotonic() - self._contracts_ts > CONTRACTS_TTL_S:
-                data = self._request("GET", "/api/v2/mix/market/contracts", {"productType": self.product_type}, auth=False)
-                self._contracts = {c["symbol"]: c for c in data or [] if c.get("symbolType") == "perpetual"}
-                self._contracts_ts = time.monotonic()
+            if time.monotonic() - self._contracts_ts > CONTRACTS_TTL_S or (for_order and not self._contracts):
+                try:
+                    data = self._request("GET", "/api/v2/mix/market/contracts", {"productType": self.product_type}, auth=False)
+                    fresh = {c["symbol"]: c for c in data or [] if c.get("symbolType") == "perpetual"}
+                    if not fresh:
+                        raise ValueError("lista vazia")
+                    self._contracts, self._contracts_ts = fresh, time.monotonic()
+                except Exception as exc:
+                    self._contracts_error = str(exc)
+                    self._contracts_ts = time.monotonic() - CONTRACTS_TTL_S + CONTRACTS_RETRY_S
+                    logger.warning(f"⚠️ Lista de contratos da Bitget indisponível ({exc}); "
+                                   f"{'mantendo a anterior' if self._contracts else 'ainda sem nenhuma'}, nova tentativa em {CONTRACTS_RETRY_S / 60:.0f} min")
+            if not self._contracts:
+                raise ConnectionError(f"lista de contratos indisponível: {self._contracts_error}")
             return self._contracts.get(self.to_bitget(symbol))
+
+    def contracts_ready(self, renew: bool) -> bool:
+        """get_symbol_info responde agora sem ir à rede? `renew` busca a lista antes, se já for hora."""
+        try:
+            if renew:
+                self._contract("BTCUSDT")
+        except Exception:
+            return False
+        return bool(self._contracts) and time.monotonic() - self._contracts_ts <= CONTRACTS_TTL_S
 
     def available_symbols(self) -> set:
         """Símbolos perpétuos da lista pública (cache de CONTRACTS_TTL_S; sem chamada se quente). Em demo,
@@ -519,7 +544,7 @@ class BitgetConnection:
         (orderId, avgPrice, executedQty) ou None se falhou."""
         self.last_order_error = None
         try:
-            c = self._contract(symbol)
+            c = self._contract(symbol, for_order=True)
             if not c:
                 logger.error(f"❌ Contrato Bitget não encontrado para {symbol}")
                 return None
