@@ -31,6 +31,13 @@ assert.strictEqual(info({ coin: 'HYPEUSDT', view }, { legs: 0 }).text, 'HYPE já
 assert.ok(info({ coin: 'HYPEUSDT', view: null }, { paused: true }).text.endsWith('a troca espera você retomar.'));
 assert.strictEqual(info({ coin: 'HYPEUSDT', view: null }).title, 'HYPE saindo');
 
+// à espera da nota da moeda que motivou a troca: não promete entrada de outra, com ou sem posição aberta
+const unsure = { ...view, enters: 'LINKUSDT', unsure: ['ADAUSDT'] };
+i = info({ coin: 'HYPEUSDT', view: unsure }, { legs: 0 });
+assert.deepStrictEqual([i.title, i.text], ['HYPE saindo', 'HYPE já fechou. Aguardando a avaliação de ADA para confirmar a troca.']);
+i = info({ coin: 'HYPEUSDT', view: unsure });
+assert.ok(i.text.endsWith('e isso pode levar dias. Aguardando a avaliação de ADA para confirmar a troca.') && !i.text.includes('LINK'));
+
 // em dia, e cada motivo de espera tem frase própria com as duas moedas no lugar certo
 const calm = { ...view, leaves: '', enters: '' };
 assert.strictEqual(info({ coin: '', view: calm }).text, 'ETH e ADA são as duas melhores do ranking agora, entre as liberadas. O Kepi confere de hora em hora.');

@@ -87,7 +87,7 @@ def test_off_by_default_changes_nothing_but_shows_what_it_would_do(_clock):
     assert r.drain == set() and list(r.pairs) == [ETH, HYPE] and ex.orders == [] and r.rotation.log == []
     p = r.snapshot()["rotation"]
     assert p["on"] is False and p["coin"] == "" and p["view"] == {
-        "slots": 2, "best": [ETH, ADA], "leaves": HYPE, "enters": ADA, "wait": "", "ranks": {ETH: 1, ADA: 2, HYPE: 4}}
+        "slots": 2, "best": [ETH, ADA], "leaves": HYPE, "enters": ADA, "wait": "", "unsure": [], "ranks": {ETH: 1, ADA: 2, HYPE: 4}}
 
 
 def test_off_keeps_the_red_breakeven_exit_and_on_replaces_it_with_the_target(_clock):
@@ -99,6 +99,15 @@ def test_off_keeps_the_red_breakeven_exit_and_on_replaces_it_with_the_target(_cl
     ex, bot, r = _two(on=True, clock=_clock)
     _tick_at(ex, r, 100.0, n=3)
     assert bot.closed == [] and ex.orders == [] and r.rotation.coin == HYPE and list(r.pairs) == [ETH, HYPE]
+
+
+@pytest.mark.parametrize("blocked", [True, False])
+def test_on_keeps_the_red_exit_only_for_the_coin_the_owner_blocked(_clock, blocked):
+    ex, bot, r = _two(on=True, clock=_clock)
+    r.pairs[HYPE].since = 0.0
+    BLOCKED["coins"] = ["HYPE"] if blocked else []
+    r.tick()
+    assert {s for s, _, _ in bot.closed} == ({HYPE} if blocked else set())
 
 
 # ───────────── começo ─────────────
@@ -289,6 +298,20 @@ def test_telegram_drain_and_undrain_count_as_the_owner(_clock):
     assert r.rotation.coin == "" and r.rotation.view["wait"] == "age"
 
 
+def test_telegram_drain_on_the_leaving_coin_becomes_manual_and_survives_turning_off(_clock):
+    from trading_bot.services.telegram_commands import TelegramCommandHandler
+    ex, bot, r = _two(clock=_clock)
+    r.tick()
+    assert r.rotation.coin == HYPE
+    h = TelegramCommandHandler.__new__(TelegramCommandHandler)
+    h.bot, h.config, h.send_message, h._persist_runtime_state = bot, config, lambda *a, **k: None, lambda: None
+    h.cmd_drain([HYPE])
+    assert r.rotation.coin == "" and _kinds(r)[-1] == ("cancel", "HYPE", "owne")
+    ROTATE["on"] = False
+    r.tick()
+    assert r.drain == {HYPE}                                   # a marca agora é do dono: desligar a chave não a tira
+
+
 # ───────────── leitura que falha não vale como "voltou às melhores" ─────────────
 @pytest.mark.parametrize("failure", ["contract", "all_contracts", "universe", "score"])
 def test_failed_read_never_cancels_nor_opens_a_base_on_the_leaving_coin(_clock, monkeypatch, failure):
@@ -323,6 +346,52 @@ def test_failed_read_right_after_a_restart_does_not_cancel_either(_clock, tmp_pa
     _rank(r, ETH=("yellow", 1.0), HYPE=("red", 3.0))           # a nota de ADA, que motivou a troca, não veio
     r.tick()
     assert r.rotation.coin == HYPE
+
+
+@pytest.mark.parametrize("closed", [True, False])
+def test_the_wait_for_a_missing_score_ends_after_two_rounds(_clock, closed):
+    """A nota da moeda que motivou a troca nunca mais vem: a que sai não segura a vaga sem operar para sempre."""
+    ex, bot, r = _two(clock=_clock)
+    r.tick()
+    if closed:
+        _close(ex, r, HYPE)
+    missing = dict(ETH=("yellow", 1.0), HYPE=("red", 3.0), LINK=("red", 3.5))
+    limit, t0 = 2 * config.MARTINGALE_SCORE_REFRESH_MINUTES * 60, _clock[0]
+    _rank(r, **missing)
+    for step in (0, limit / 2, limit - 60):
+        _clock[0] = t0 + step
+        r.tick()
+        assert r.rotation.coin == HYPE and ex.orders == [] and r.rotation.payload()["view"]["unsure"] == [ADA]
+    if not closed:                                             # a leitura voltou: o prazo da próxima falha começa do zero
+        _rank(r, **missing, ADA=("yellow", 1.2))
+        r.tick()
+        assert r.rotation.coin == HYPE and r.rotation.view["unsure"] == []
+        _rank(r, **missing)
+        _clock[0] += 60
+        r.tick()
+        t0 = _clock[0]
+        _clock[0] = t0 + limit - 60
+        r.tick()
+        assert r.rotation.coin == HYPE
+    _clock[0] = t0 + limit
+    r.tick()
+    assert r.rotation.coin == "" and _kinds(r)[-1] == ("cancel", "HYPE", "back") and HYPE not in r.drain
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_absent_from_a_contract_list_that_was_read_is_an_answer(_clock, monkeypatch, listed):
+    """A moeda que motivou a troca foi deslistada: a que saía volta a operar já, sem esperar prazo."""
+    rank = dict(ETH=("yellow", 1.0), ADA=("yellow", 1.2), HYPE=("red", 3.0), LINK=("red", 3.5))
+    ex, bot, r = _two(clock=_clock, **rank)
+    monkeypatch.setattr(ex, "contracts_ready", lambda renew: True, raising=False)
+    r.tick()
+    assert r.rotation.coin == HYPE
+    _close(ex, r, HYPE)
+    info = ex.get_symbol_info
+    if not listed:
+        monkeypatch.setattr(ex, "get_symbol_info", lambda s: {} if s == ADA else info(s))
+    r.tick()
+    assert _kinds(r)[-1] == (("enter", "HYPE", "ADAU") if listed else ("cancel", "HYPE", "back"))
 
 
 def test_a_coin_that_really_left_the_universe_does_not_block_the_cancel(_clock, monkeypatch):
