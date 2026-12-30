@@ -59,6 +59,7 @@ def collect_live(bot, shared_scores: Optional[Dict[str, Any]] = None) -> Dict[st
     """O que o dashboard pede a cada poll (pequeno): KPIs, posições, motor, saúde,
     progresso do forward test. `shared_scores`: avaliação das moedas (dado público de mercado) para a planilha de uma
     conta fora deste processo, que não tem o cache de score do runner."""
+    server_time = datetime.utcnow().isoformat() + "Z"   # antes de ler: o painel compara com a hora de um fechamento
     summary = collect_summary(bot)
     positions = collect_positions(bot)
     engine = collect_engine(bot)
@@ -84,7 +85,7 @@ def collect_live(bot, shared_scores: Optional[Dict[str, Any]] = None) -> Dict[st
         "engine": engine,
         "breaker": getattr(bot, "breaker", None),   # freio de mercado (None sem martingale / conta só-leitura)
         "health": collect_health(bot, summary),
-        "server_time": datetime.utcnow().isoformat() + "Z",
+        "server_time": server_time,
         # fuso em que o dashboard mostra horários (o mesmo do dia de trading)
         "tz_offset_hours": float(getattr(config, "DAILY_PNL_TZ_OFFSET_HOURS", 0.0) or 0.0),
         "fx": usd_brl(),

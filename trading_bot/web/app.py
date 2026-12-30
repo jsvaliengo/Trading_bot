@@ -769,7 +769,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
             return jsonify({"ok": False, "error": str(exc)}), 500
         if not closed:
             return jsonify({"ok": False, "error": "a exchange não confirmou o fechamento"}), 502
-        return jsonify({"ok": True, "symbol": symbol})
+        return jsonify({"ok": True, "symbol": symbol, "server_time": datetime.now(timezone.utc).isoformat()})
 
 
 # ----------------------------------------------------------------------
