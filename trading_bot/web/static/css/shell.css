@@ -820,6 +820,25 @@ body[data-view="simple"]:is(.observer, .readonly) #ctl-card, body[data-view="sim
 .coins-save-acts { display:flex; gap:8px; margin-left:auto; }
 #coins-note { margin-top:12px; }
 #coins-note.ok { background:var(--good-soft); color:var(--good); border-color:color-mix(in srgb, var(--good) 25%, transparent); }
+/* Troca automática: mesmo interruptor das moedas, maior */
+.ar-top { display:flex; align-items:center; gap:14px; }
+.ar-top .cs { flex:1; margin:0; max-width:68ch; }
+.ar-sw { display:flex; align-items:center; gap:10px; min-height:44px; margin-left:auto; font-weight:600; white-space:nowrap; cursor:pointer; }
+.ar-sw:has(input:disabled) { cursor:default; }
+.ar-sw input { -webkit-appearance:none; appearance:none; flex:none; position:relative; width:46px; height:26px; margin:0; border:2px solid var(--accent); border-radius:999px; background:transparent; cursor:inherit; }
+.ar-sw input::before { content:""; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:var(--accent); }
+.ar-sw input:checked { background:var(--accent); }
+.ar-sw input:checked::before { transform:translateX(20px); background:var(--toggle-knob, #fff); }
+.ar-sw input:disabled { opacity:.55; }
+.ar-sw input:focus-visible { outline:none; box-shadow:0 0 0 3px var(--accent-soft), 0 0 0 1px var(--accent-text); }
+.ar-kv { display:flex; flex-wrap:wrap; gap:8px 28px; margin:14px 0 0; font-size:13.5px; }
+.ar-kv div { display:flex; gap:6px; } .ar-kv dt { flex:none; color:var(--text-muted); } .ar-kv dd { margin:0; font-weight:600; }
+#ar-card h2 { margin:0; } #ar-info { margin:12px 0 0; }
+#ar-card .leg-exit, #ar-err { margin:14px 0 0; } .ar-log { margin:14px 0 0; font-size:13px; color:var(--text-muted); } .ar-log + .ar-log { margin-top:4px; }
+@media (max-width: 640px) {
+    .ar-top { flex-wrap:wrap; } .ar-top .cs { flex-basis:100%; } .ar-sw { width:100%; justify-content:space-between; }
+    #ar-card .le-b, #ar-card .le-b .btn { width:100%; min-height:44px; }
+}
 .blk { color:var(--warn); font-weight:600; }   /* "bloqueada" ao lado da moeda nas posições */
 .sheet-coins .side.blk-pill { text-decoration:line-through; opacity:.6; }
 @media (max-width: 600px) {
