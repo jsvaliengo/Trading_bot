@@ -399,6 +399,22 @@ def test_close_long_is_side_buy_trade_side_close(conn):
     assert conn.pop_realized_close("ADAUSDT", "LONG") is None    # consumido uma vez
 
 
+@pytest.mark.parametrize("refused", [False, True])
+def test_close_sends_the_whole_position_when_the_contract_list_is_older_than_the_step(conn, refused):
+    """Passo 1 na lista, posição de 10,5: arredondar deixaria 0,5 aberto. Recusado, vai no passo da lista, como antes."""
+    _order_routes(conn, base_vol="10.5")
+    ok = conn.http.routes[("POST", "/api/v2/mix/order/place-order")]
+    conn.http.routes[("POST", "/api/v2/mix/order/place-order")] = (
+        lambda q, b: {"code": "40808", "msg": "size"} if refused and b["size"] == "10.5" else ok)
+    conn.http.routes[("GET", "/api/v2/mix/position/all-position")] = {"code": "00000", "data": [
+        {"symbol": "ADAUSDT", "holdSide": "long", "total": "10.5", "openPriceAvg": "0.49", "markPrice": "0.52"}]}
+    assert conn.close_position("ADAUSDT", "LONG")
+    sizes = [x["body"]["size"] for x in conn.http.calls if x["path"].endswith("/place-order")]
+    assert sizes == (["10.5", "10"] if refused else ["10.5"])
+    conn.place_market_order("ADAUSDT", "SELL", "LONG", 10.5)   # fechamento parcial calculado pelo robô: segue no passo
+    assert _last_post(conn)["body"]["size"] == "10"
+
+
 def test_open_short_and_close_short_use_sell(conn):
     _order_routes(conn, base_vol="10")
     conn.place_market_order(symbol="ADAUSDT", side="SELL", position_side="SHORT", quantity=10)
