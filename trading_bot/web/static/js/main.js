@@ -2792,7 +2792,7 @@
                 <td class="r ${cls(f.fee)}">${esc(fmt.money(f.fee, { signed: true }))}${f.fee_coin && f.fee_coin !== 'USDT' ? ` <small>${esc(f.fee_coin)}</small>` : ''}</td>
                 <td class="r ${cls(f.profit)}">${f.action === 'close' ? esc(fmt.money(f.profit, { signed: true })) : '—'}</td>
                 <td class="sans">${esc(f.role || '—')}</td>
-                <td class="sans">${f.bot_trade_id != null ? `<span class="bot">bot #${esc(f.bot_trade_id)}</span>` : '<span class="nobot">manual / fora do bot</span>'}</td>
+                <td class="sans">${f.bot_trade_id != null ? `<span class="bot">Kepi #${esc(f.bot_trade_id)}</span>` : '<span class="nobot">manual / fora do Kepi</span>'}</td>
             </tr>`).join('') || '<tr><td colspan="11" class="empty sans">Nenhuma execução no período.</td></tr>';
             $('fills-pager').hidden = d.pages <= 1; $('fills-page').textContent = `${d.page} / ${d.pages}`;
             $('fills-prev').disabled = d.page <= 1; $('fills-next').disabled = d.page >= d.pages;
