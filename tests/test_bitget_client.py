@@ -169,6 +169,41 @@ def test_rwa_symbols_come_from_the_contracts_cache(conn):
     assert conn.rwa_symbols() == {"TSLAUSDT"} and sum(c["path"] == "/api/v2/mix/market/contracts" for c in conn.http.calls) == 1
 
 
+def _contract_calls(c):
+    return sum(x["path"].endswith("/contracts") for x in c.http.calls)
+
+
+@pytest.mark.parametrize("broken", [{"code": "429", "msg": "Too many requests"}, {"code": "00000", "data": []}])
+def test_failed_contract_renewal_keeps_the_old_list_and_waits(conn, monkeypatch, broken):
+    now = [1e6]
+    monkeypatch.setattr(bg.time, "monotonic", lambda: now[0])
+    assert conn.available_symbols() == {"ADAUSDT", "BNBUSDT"} and conn.contracts_ready(renew=False)
+    good, n = conn.http.routes[("GET", "/api/v2/mix/market/contracts")], _contract_calls(conn)
+    conn.http.routes[("GET", "/api/v2/mix/market/contracts")] = broken
+    now[0] += bg.CONTRACTS_TTL_S + 1
+    assert not conn.contracts_ready(renew=False) and _contract_calls(conn) == n            # só diz que venceu, não consulta
+    for _ in range(30):
+        assert conn.get_symbol_info("ADAUSDT")["minQty"] == 1.0 and conn.get_symbol_info("NAOEXISTEUSDT") == {}
+    assert _contract_calls(conn) == n + 1 and conn.contracts_ready(renew=True)
+    now[0] += bg.CONTRACTS_RETRY_S + 1
+    conn.http.routes[("GET", "/api/v2/mix/market/contracts")] = good
+    assert conn.available_symbols() == {"ADAUSDT", "BNBUSDT"} and _contract_calls(conn) == n + 2
+
+
+def test_no_contract_list_at_all_is_one_query_except_for_orders(conn):
+    """Primeira carga falhando: uma consulta, não uma por moeda. A ordem tenta na hora e nunca sai sem a especificação."""
+    good = conn.http.routes[("GET", "/api/v2/mix/market/contracts")]
+    conn.http.routes[("GET", "/api/v2/mix/market/contracts")] = {"code": "429", "msg": "Too many requests"}
+    assert [conn.get_symbol_info(s) for s in ("ADAUSDT", "BNBUSDT", "TRXUSDT")] == [{}, {}, {}]
+    assert conn.contracts_ready(renew=True) is False and _contract_calls(conn) == 1
+    assert conn.place_market_order("ADAUSDT", "BUY", "LONG", 30) is None
+    assert "indisponível" in str(conn.last_order_error) and _contract_calls(conn) == 2
+    assert not any(x["path"].endswith("/place-order") for x in conn.http.calls)
+    conn.http.routes[("GET", "/api/v2/mix/market/contracts")] = good
+    conn.place_market_order("ADAUSDT", "BUY", "LONG", 30)
+    assert any(x["path"].endswith("/place-order") for x in conn.http.calls) and conn.get_symbol_info("BNBUSDT")
+
+
 def test_demo_available_symbols_is_the_signed_demo_contract_list(monkeypatch, tmp_path):
     """Demo: a rota de contratos assinada (paptrading) lista só os contratos do simulador; specs seguem do mainnet."""
     c = _make(monkeypatch, demo=True, runtime_dir=tmp_path)
