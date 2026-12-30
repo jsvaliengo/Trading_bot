@@ -47,7 +47,8 @@
         if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) return a.replaceWith(b);
         if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; }
         if (a.classList.contains('pr-close')) {
-            if (b.dataset.symbol !== a.dataset.symbol || b.dataset.side !== a.dataset.side) a.replaceWith(b); else a.dataset.pnl = b.dataset.pnl;
+            const freed = !a.querySelector('button') && b.querySelector('button');   // "fechando…" acabou
+            if (freed || b.dataset.symbol !== a.dataset.symbol || b.dataset.side !== a.dataset.side) a.replaceWith(b); else a.dataset.pnl = b.dataset.pnl;
             return;
         }
         for (const x of [...a.attributes]) if (!b.hasAttribute(x.name)) a.removeAttribute(x.name);
