@@ -399,6 +399,22 @@ def test_close_long_is_side_buy_trade_side_close(conn):
     assert conn.pop_realized_close("ADAUSDT", "LONG") is None    # consumido uma vez
 
 
+@pytest.mark.parametrize("refused", [False, True])
+def test_close_sends_the_whole_position_when_the_contract_list_is_older_than_the_step(conn, refused):
+    """Passo 1 na lista, posição de 10,5: arredondar deixaria 0,5 aberto. Recusado, vai no passo da lista, como antes."""
+    _order_routes(conn, base_vol="10.5")
+    ok = conn.http.routes[("POST", "/api/v2/mix/order/place-order")]
+    conn.http.routes[("POST", "/api/v2/mix/order/place-order")] = (
+        lambda q, b: {"code": "40808", "msg": "size"} if refused and b["size"] == "10.5" else ok)
+    conn.http.routes[("GET", "/api/v2/mix/position/all-position")] = {"code": "00000", "data": [
+        {"symbol": "ADAUSDT", "holdSide": "long", "total": "10.5", "openPriceAvg": "0.49", "markPrice": "0.52"}]}
+    assert conn.close_position("ADAUSDT", "LONG")
+    sizes = [x["body"]["size"] for x in conn.http.calls if x["path"].endswith("/place-order")]
+    assert sizes == (["10.5", "10"] if refused else ["10.5"])
+    conn.place_market_order("ADAUSDT", "SELL", "LONG", 10.5)   # fechamento parcial calculado pelo robô: segue no passo
+    assert _last_post(conn)["body"]["size"] == "10"
+
+
 def test_open_short_and_close_short_use_sell(conn):
     _order_routes(conn, base_vol="10")
     conn.place_market_order(symbol="ADAUSDT", side="SELL", position_side="SHORT", quantity=10)
@@ -630,15 +646,29 @@ def test_account_trades_map_fills(conn):
                        "positionSide": "LONG", "maker": False}
 
 
-@pytest.mark.parametrize("raw_side", ["buy", "sell"])
-@pytest.mark.parametrize("trade_side,expected", [
-    ("burst_close_long", ("LONG", "SELL")), ("burst_close_short", ("SHORT", "BUY")),
-    ("reduce_close_long", ("LONG", "SELL")), ("reduce_close_short", ("SHORT", "BUY"))])
-def test_account_trades_liquidation_side_comes_from_trade_side(conn, raw_side, trade_side, expected):
-    conn.http.routes[("GET", "/api/v2/mix/order/fills")] = {"code": "00000", "data": {"fillList": [
-        {"tradeId": "t1", "price": "0.5", "baseVolume": "30", "side": raw_side, "tradeSide": trade_side, "cTime": "1700000100000"}]}}
-    row, = conn.get_account_trades("ADAUSDT", 1700000000000, 1700000300000)
-    assert (row["positionSide"], row["side"]) == expected
+@pytest.mark.parametrize("raw_side,trade_side,action,position_side,side", [
+    ("buy", "open", "open", "LONG", "buy"),
+    ("sell", "open", "open", "SHORT", "sell"),
+    ("buy", "close", "close", "LONG", "sell"),
+    ("sell", "close", "close", "SHORT", "buy"),
+    ("buy", "burst_close_long", "close", "LONG", "sell"),      # liquidação total / parcial / ADL
+    ("sell", "burst_close_short", "close", "SHORT", "buy"),
+    ("buy", "reduce_close_long", "close", "LONG", "sell"),
+    ("sell", "dte_sys_adl_close_short", "close", "SHORT", "buy"),
+    ("sell", "burst_close_long", "close", "LONG", "sell"),     # o lado escrito no tradeSide vence o `side`
+    ("buy", "burst_close_short", "close", "SHORT", "buy"),
+    ("buy", "buy_single", "open", "LONG", "buy"),              # one-way: o robô não usa; segue como antes
+    ("sell", "sell_single", "open", "SHORT", "sell"),
+])
+def test_fill_side_is_the_position_side_in_both_readers(conn, raw_side, trade_side, action, position_side, side):
+    """Hedge: `side` da Bitget é a direção da POSIÇÃO; get_fills lia como direção da ordem e trocava todo fechamento."""
+    conn.http.routes[("GET", "/api/v2/mix/order/fills")] = {"code": "00000", "data": {"endId": "t1", "fillList": [
+        {"tradeId": "t1", "orderId": "o1", "symbol": "ADAUSDT", "price": "0.50", "baseVolume": "30",
+         "side": raw_side, "tradeSide": trade_side, "cTime": "1700000100000"}]}}
+    fill = conn.get_fills()[0]
+    assert (fill["action"], fill["position_side"], fill["side"]) == (action, position_side, side)
+    row = conn.get_account_trades("ADAUSDT", 1700000000000, 1700000300000)[0]
+    assert (row["positionSide"], row["side"]) == (position_side, side.upper())
 
 
 def test_account_trades_sem_fee_detail_fica_zero_sem_quebrar(conn):

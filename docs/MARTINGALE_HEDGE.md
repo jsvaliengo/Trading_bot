@@ -267,7 +267,10 @@ operação que saiu das melhores do ranking é drenada sozinha, uma por vez, e a
 - **cancela** se a moeda voltar às N melhores (aqui sem margem), se a chave for desligada (vale até pausado), se o dono
   mandar outra moeda sair ou bloquear a que está saindo, e no stop de portfólio. A moeda volta a operar normalmente;
 - **leitura que falha não cancela**: "voltou às melhores" só vale se cada moeda que estava à frente foi avaliada e piorou, saiu do
-  universo ou deixou de poder entrar. Nota, universo ou contrato que não veio conta como dúvida e a moeda segue saindo (`_doubt`).
+  universo ou deixou de poder entrar. Nota, universo ou contrato que não veio conta como dúvida e a moeda segue saindo (`_doubt`),
+  por no máximo duas rodadas de nota (`DOUBT_ROUNDS`; 2 h com a nota de hora em hora): depois disso decide sem ela. O prazo zera
+  quando a leitura volta, e também num reinício. Lista de contratos lida em que a moeda não está é resposta, não dúvida: foi
+  deslistada. Enquanto espera, o cartão diz "Aguardando a avaliação de X para confirmar a troca" (`view.unsure`).
   Sem a lista de contratos (`contracts_ready`) nada começa, cancela nem conclui naquele tick;
 - **termina** quando as duas pernas zeram: entra a melhor **daquele momento**, no mesmo tick. A moeda fechada segura a própria
   vaga até lá, sem abrir nada: pausa, freio ou reinício no meio não deixam a vaga vazia. Se a faixa encolheu, ela só sai. Depois
