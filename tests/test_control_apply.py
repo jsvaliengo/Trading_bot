@@ -18,7 +18,7 @@ def bot(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "RUNTIME_DIR", str(tmp_path))
     b = TradingBot.__new__(TradingBot)
     b._init_runtime_state()
-    b._close_all_positions_daily_target = MagicMock()
+    b._close_all_positions_daily_target = MagicMock(return_value="")
     b.close_position_manual = MagicMock(return_value=True)
     return b
 
@@ -77,6 +77,17 @@ def test_close_position_passes_symbol_reason_side(bot, tmp_path):
     bot._apply_control_file()
     bot.close_position_manual.assert_called_once_with("ADAUSDT", "manual", "SHORT")
     assert _acks(tmp_path)[0]["ok"] is True
+
+
+def test_closes_that_did_not_finish_ack_the_reason_and_the_note(bot, tmp_path):
+    bot._close_all_positions_daily_target.return_value = "não fecharam: ADAUSDT LONG"
+    bot.close_position_manual.side_effect = [False, "pode restar uma parte"]
+    cf.write_control(str(tmp_path), commands=[{"id": "c", "cmd": "close_all"}] + [
+        {"id": i, "cmd": "close_position", "symbol": "ADAUSDT"} for i in ("p1", "p2")])
+    bot._apply_control_file()
+    acks = {a["id"]: (a["ok"], a["error"], a["note"]) for a in _acks(tmp_path)}
+    assert acks == {"c": (False, "não fecharam: ADAUSDT LONG", ""), "p1": (False, "a exchange não confirmou o fechamento", ""),
+                    "p2": (True, "", "pode restar uma parte")}
 
 
 def test_failing_command_acks_error_and_is_removed_without_raising(bot, tmp_path):

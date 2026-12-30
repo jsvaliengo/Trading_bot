@@ -407,7 +407,7 @@ class MartingaleRunner:
         self._held: set = set()   # símbolos com posição na última leitura da exchange (start e cada tick), com os de _unseen
         # "SYM_LADO" que o bot rastreia e a leitura do tick não trouxe: aberta até o monitor confirmar o fechamento
         self._unseen: set = set()
-        self._stop_pending = False   # stop de portfólio disparou com perna fora da leitura: repete até fechar tudo
+        self._stop_pending = False   # stop de portfólio disparou e perna fora da leitura não fechou: repete até fechar tudo
 
     @staticmethod
     def _fixed_drain() -> set:
@@ -1123,14 +1123,14 @@ class MartingaleRunner:
         positions = positions + unseen
         logger.error(f"🛑 Martingale: STOP DE PORTFÓLIO — equity ${equity:.2f} ≤ piso ${floor:.2f} "
                      f"(pico ${self.peak:.2f}). Fechando {len(positions)} posição(ões) e pausando o bot.")
-        failed = [p for p in positions if not self.bot.close_position(p, "Stop de portfólio")]
+        failed = [p for p in positions if not (self.bot._close_unread if p in unseen else self.bot.close_position)(p, "Stop de portfólio")]
         resumed = self._stop_pending
         if any(resumed or p in unseen for p in failed):   # fora da leitura: o stop só termina com ela fechada
             self.bot.paused = True
             if not self._stop_pending:
                 self._stop_pending = True
-                self._announce(f"stop de portfólio disparou, mas a corretora não devolveu {', '.join(p['symbol'] + ' ' + p['side'] for p in failed)}. "
-                               "Robô pausado e tentando fechar a cada leitura.")
+                self._announce(f"stop de portfólio disparou, mas a corretora não mostra nem deixou fechar {', '.join(p['symbol'] + ' ' + p['side'] for p in failed)}. "
+                               "Robô pausado e tentando fechar a cada ciclo.")
             return
         self._stop_pending = False
         self.stops += 1

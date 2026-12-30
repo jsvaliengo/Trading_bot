@@ -308,8 +308,8 @@ class WorkerAccount(ReadOnlyAccount):
     trail_floors = property(lambda self: dict(self._state.get("trail_floors") or {}))
     trailing_activated = property(lambda self: dict(self._state.get("trailing_activated") or {}))
 
-    def _command(self, cmd: str, **fields: Any) -> None:
-        """Escreve o comando no control.json e espera o ack do worker. RuntimeError com o erro do worker;
+    def _command(self, cmd: str, **fields: Any) -> str:
+        """Escreve o comando no control.json e espera o ack do worker, de que devolve o aviso (se houver). RuntimeError com o erro do worker;
         TimeoutError se não respondeu em ACK_TIMEOUT_S (worker parado ou ciclo lento)."""
         cmd_id = control_file.append_command(self.runtime_dir, cmd, **fields)
         deadline = time.monotonic() + ACK_TIMEOUT_S
@@ -321,7 +321,7 @@ class WorkerAccount(ReadOnlyAccount):
                 with self._lock:   # espera a leitura em curso, que senão regravaria o cache com o dado de antes
                     self._state_at = self._positions_at = float("-inf")   # o worker já gravou o efeito: a próxima leitura não usa o cache
                     self.exchange.invalidate_positions_cache()
-                return
+                return str(ack.get("note") or "")
             if time.monotonic() >= deadline:
                 raise TimeoutError(f"o worker da conta não respondeu em {ACK_TIMEOUT_S:.0f} s (comando {cmd} fica na fila)")
             time.sleep(ACK_POLL_S)
@@ -329,9 +329,8 @@ class WorkerAccount(ReadOnlyAccount):
     def _close_all_positions_daily_target(self, reason: str) -> None:
         self._command("close_all", reason=reason)
 
-    def close_position_manual(self, symbol: str, reason: str = "Manual (dashboard)", side: Optional[str] = None) -> bool:
-        self._command("close_position", symbol=symbol, side=side, reason=reason)
-        return True
+    def close_position_manual(self, symbol: str, reason: str = "Manual (dashboard)", side: Optional[str] = None) -> bool | str:
+        return self._command("close_position", symbol=symbol, side=side, reason=reason) or True
 
     def drain_pair(self, symbol: str, on: bool) -> List[str]:
         """Drenar/Manter no worker (validação e save do lado de lá); devolve os pares drenando."""

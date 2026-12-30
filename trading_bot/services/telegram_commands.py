@@ -2046,6 +2046,8 @@ class TelegramCommandHandler:
         try:
             # force_refresh: /closeall é ação destrutiva; snapshot tem que ser fresco
             positions = self.bot.exchange.get_open_positions(force_refresh=True)
+            unread = list(self.bot.unread_positions(positions))
+            positions = positions + unread
 
             if not positions:
                 self.send_message("📍 Nenhuma posição aberta para fechar.")
@@ -2082,7 +2084,9 @@ class TelegramCommandHandler:
                 side = pos.get('side', 'UNKNOWN')
                 qty = pos.get('quantity', 0)
                 try:
-                    if side == 'LONG':
+                    if pos in unread:
+                        result = self.bot._close_unread(pos, "Telegram /closeall")
+                    elif side == 'LONG':
                         result = self.bot.exchange.place_market_order(
                             symbol=symbol,
                             side='SELL',
