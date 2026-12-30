@@ -3606,10 +3606,11 @@
         const b = (s) => String(s || '').replace(/USDT$/, ''), v = r && r.view, out = b((r && r.coin) || (v && v.leaves)), into = b(v && v.enters);
         if (!x.hasBot) return { title: 'Esta conta ainda não tem robô ligado', text: 'A troca automática fica disponível quando ele for ligado.' };
         if (r && r.coin) {
-            const next = `entra a melhor do ranking naquela hora${into ? ` (agora é ${into})` : ''}`;
-            return { run: true, keep: r.coin, title: `${out} saindo${into ? ` → ${into} entra quando fechar` : ''}`,
-                text: (x.legs ? `${out} tem ${x.legs === 1 ? '1 posição aberta: ela segue' : `${x.legs} posições abertas: elas seguem`} com os degraus até o alvo, e isso pode levar dias. Quando fechar, ${next}.`
-                    : `${out} já fechou: ${next}.`) + (x.paused ? ' Com o Kepi pausado, a troca espera você retomar.' : '') };
+            const wait = listPt((v && v.unsure || []).map(b));
+            const next = `entra a melhor do ranking naquela hora${into ? ` (agora é ${into})` : ''}.`, hold = `Aguardando a avaliação de ${wait} para confirmar a troca.`;
+            return { run: true, keep: r.coin, title: `${out} saindo${into && !wait ? ` → ${into} entra quando fechar` : ''}`,
+                text: (x.legs ? `${out} tem ${x.legs === 1 ? '1 posição aberta: ela segue' : `${x.legs} posições abertas: elas seguem`} com os degraus até o alvo, e isso pode levar dias. ${wait ? hold : `Quando fechar, ${next}`}`
+                    : `${out} já fechou${wait ? `. ${hold}` : `: ${next}`}`) + (x.paused ? ' Com o Kepi pausado, a troca espera você retomar.' : '') };
         }
         if (x.stuck) return { title: x.on ? 'Ligada, mas sem efeito agora' : 'Sem comparação agora', text: x.stuck };
         if (!v) return x.paused ? { title: 'O Kepi está pausado', text: 'A comparação com o ranking volta quando você retomar.' } : { title: 'O Kepi ainda está avaliando as moedas', text: 'Quando terminar, a comparação com o ranking aparece aqui.' };

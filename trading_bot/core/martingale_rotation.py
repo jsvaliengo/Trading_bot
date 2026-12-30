@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 MIN_SCORE_GAP = 0.25   # mesma cor: a candidata precisa de nota ao menos isto menor (menos disso é ruído do ranking)
 NO_CONTRACT = "a corretora não informou o contrato"   # swap_refusal sem leitura: não prova que a moeda não serve
+DOUBT_ROUNDS = 2       # rodadas de nota que a moeda saindo espera por uma que ficou sem leitura; depois decide sem ela
 LOG_SIZE = 6           # acontecimentos guardados para o cartão da página Moedas
 WHY = {"back": "voltou às melhores do ranking", "off": "a troca automática foi desligada", "blocked": "a moeda foi bloqueada",
        "owner": "o dono decidiu o destino da moeda", "other": "o dono mandou outra moeda sair", "stop": "stop de portfólio",
@@ -68,6 +69,7 @@ class Rotation:
         self.log: List[Dict[str, Any]] = []      # últimos começo/cancelamento/entrada, o mais novo no fim
         self.view: Optional[Dict[str, Any]] = None   # última comparação com o ranking (painel); None = ainda sem ranking
         self.ahead: Set[str] = set()             # moedas que estavam à frente de `coin` na última avaliação (_doubt)
+        self.doubts: Dict[str, float] = {}       # moeda sem leitura → epoch da 1ª avaliação sem ela (_unsure)
         self._off_key: Any = None                # desligada: com que ranking, pares e faixa `view` foi feita
 
     # ---- persistência e painel ----
@@ -185,8 +187,7 @@ class Rotation:
         if act and self.on and self.coin:
             if self.coin in best:
                 ahead = set(best[:best.index(self.coin)])
-                unsure = {s for s in self._was_ahead() - ahead if self._doubt(s, scores, names)}
-                if len(ahead | unsure) < slots:   # mesmo contando as que não deu para ler, ela está entre as melhores
+                if len(ahead | self._unsure(scores, names)) < slots:   # mesmo contando as que não deu para ler, ela está entre as melhores
                     self.cancel("back")
             elif self._flat(self.coin):
                 self._finish([s for s in order if s not in r.pairs and eligible(s)], drop=occupied > slots)
@@ -198,26 +199,36 @@ class Rotation:
             wait = self._hold(row is not None and occupied == slots) or wait
             if act and self.on and leaves and not wait:
                 self._start(leaves, enters, order)
+        unsure: Set[str] = set()
         if self.coin:
-            before = order[:order.index(self.coin)]
-            self.ahead = {s for s in before if eligible(s)} | {s for s in self._was_ahead() if self._doubt(s, scores, names)}
+            before = {s for s in order[:order.index(self.coin)] if eligible(s)}
+            unsure = self._unsure(scores, names) - before
+            self.ahead = before | unsure
         self.view = {"slots": slots, "best": best, "leaves": leaves, "enters": enters, "wait": wait,
+                     "unsure": sorted(unsure) if self.coin in best else [],   # é por elas que a moeda saindo ainda espera
                      "ranks": {s: order.index(s) + 1 for s in {*r.pairs, *best} if color(s) != "unknown"}}
 
     def _was_ahead(self) -> Set[str]:
         """Depois de reinício só se sabe da moeda que motivou a troca (no log) e das outras em operação."""
         return self.ahead or {str(e.get("to") or "") for e in self.log[-1:]} | set(self.runner.pairs) - {self.coin}
 
+    def _unsure(self, scores: Dict[str, Dict[str, Any]], names: Set[str]) -> Set[str]:
+        """As que estavam à frente e seguem sem leitura, cada uma por no máximo DOUBT_ROUNDS rodadas de nota: sem prazo, uma
+        moeda que nunca mais fosse avaliada seguraria a vaga da que já fechou. A leitura que volta zera o prazo."""
+        now, limit = time.time(), DOUBT_ROUNDS * config.MARTINGALE_SCORE_REFRESH_MINUTES * 60
+        self.doubts = {s: self.doubts.get(s, now) for s in self._was_ahead() | set(self.doubts) if self._doubt(s, scores, names)}
+        return {s for s, since in self.doubts.items() if now - since < limit}
+
     def _doubt(self, sym: str, scores: Dict[str, Dict[str, Any]], names: Set[str]) -> bool:
         """`sym` estava à frente e sumiu do ranking por falta de leitura (nota, universo ou contrato), não por ter piorado?
-        Passa sozinho na rodada de nota seguinte à leitura voltar."""
+        Lista de contratos lida (contracts_ready) em que ela não está é resposta: foi deslistada."""
         r = self.runner
         if not sym or sym in r.excluded:
             return False
         if sym not in r.pairs:
             why = r.swap_refusal(sym)
             if why:
-                return why == NO_CONTRACT
+                return why == NO_CONTRACT and not hasattr(r.bot.exchange, "contracts_ready")
             if sym not in names:   # fora do universo: só vale como saída se ele foi lido e a rodada de nota já a tirou também
                 return sym in scores or not universe_loaded(r.bot.exchange)
         return str(scores.get(sym, {}).get("color", "unknown")) == "unknown"
@@ -255,7 +266,7 @@ class Rotation:
         return not self.runner._has_open_leg(self.runner.pairs[sym])
 
     def _start(self, sym: str, enters: str, order: List[str]) -> None:
-        self.coin, self.ahead = sym, set()
+        self.coin, self.ahead, self.doubts = sym, set(), {}
         self.runner.drain.add(sym)
         self._note("start", sym, to=enters)
         self.runner._announce(f"troca automática: {sym} começou a sair ({order.index(sym) + 1}º no ranking; {enters} é {order.index(enters) + 1}º). "
