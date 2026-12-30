@@ -1142,13 +1142,14 @@ class MartingaleRunner:
         positions = positions + unseen
         logger.error(f"🛑 Martingale: STOP DE PORTFÓLIO — equity ${equity:.2f} ≤ piso ${floor:.2f} "
                      f"(pico ${self.peak:.2f}). Fechando {len(positions)} posição(ões) e pausando o bot.")
-        failed = [p for p in positions if not (self.bot._close_unread if p in unseen else self.bot.close_position)(p, "Stop de portfólio")]
+        failed = [p for p in positions if not (self.bot._close_unread if p in unseen else self.bot.close_position)(p, "Stop de portfólio")
+                  or (p in unseen and self.bot.awaiting_close(p))]
         resumed = self._stop_pending
         if any(resumed or p in unseen for p in failed):   # fora da leitura: o stop só termina com ela fechada
             self.bot.paused = True
             if not self._stop_pending:
                 self._stop_pending = True
-                self._announce(f"stop de portfólio disparou, mas a corretora não mostra nem deixou fechar {', '.join(p['symbol'] + ' ' + p['side'] for p in failed)}. "
+                self._announce(f"stop de portfólio disparou, mas a corretora não mostra nem confirmou o fechamento de {', '.join(p['symbol'] + ' ' + p['side'] for p in failed)}. "
                                "Robô pausado e tentando fechar a cada ciclo.")
             return
         self._stop_pending = False
@@ -1168,6 +1169,7 @@ class MartingaleRunner:
             f"do pico ${peak:.2f}. " + ("Todas as posições estão fechadas" if resumed else f"{len(positions) - len(failed)} posição(ões) fechadas a mercado")
             + (f", {len(failed)} FALHARAM ({', '.join(p['symbol'] + ' ' + p['side'] for p in failed)}) — verifique na exchange"
                if failed else "")
+            + (".\nA corretora chegou a não mostrar posição: confira no app se restou alguma parte" if unseen or resumed else "")
             + (f".\nTroca cancelada: {', '.join(dropped)}" if dropped else "")
             + ".\nBot PAUSADO: retome com /resume só depois de decidir se continua."
         )
