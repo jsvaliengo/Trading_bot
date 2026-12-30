@@ -245,6 +245,45 @@ diferença é quem entra depois: no Drenar é a melhor do ranking, no Trocar é 
 - **uma troca por moeda**: a que está saindo em outra troca não pode ser escolhida como destino. No painel,
   `swaps: [{from, to, wait}]` no JSON do martingale (`wait` = por que a escolhida ainda não entrou).
 
+### Troca automática (chave por conta, desligada por padrão)
+
+Interruptor **Trocar sozinho** no topo da página Moedas (`accounts.auto_rotate` no `platform.db`). Ligada, a moeda em
+operação que saiu das melhores do ranking é drenada sozinha, uma por vez, e a melhor entra no lugar quando ela fecha.
+**Não garante lucro nem evita prejuízo**: até fechar, a moeda que sai segue fazendo degraus e conta no stop. Código:
+`Rotation` (`core/martingale_rotation.py`), chamada pelo `_tick` e pelo `_rebalance`.
+
+- **Ligar** exige 2FA ativo e o código (sem 2FA: "ative o 2FA primeiro"); **desligar** não pede código. Só o dono:
+  `POST /api/accounts/<id>/auto_rotate {on}` (admin observando → 403, conta alheia → 404, conta sem robô → 409). O robô relê
+  em ≤30 s, no processo do painel e no worker; banco ilegível mantém o último valor, também gravado no `bot_state`;
+- **quando avalia**: na seleção de pares, a cada tick. O ranking só muda quando o score é refeito
+  (`TRADING_BOT_MARTINGALE_SCORE_REFRESH_MINUTES`), então na prática a decisão acompanha essa rodada;
+- **as melhores** = as N primeiras do ranking, N = vagas da faixa, entre as moedas em operação e as que podem entrar agora
+  (liberadas, com avaliação, com contrato, 1ª ordem acima do mínimo, sem posição fora do robô: `swap_refusal`);
+- **começa** quando a moeda está fora das N melhores, ocupa a vaga há `TRADING_BOT_MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES`
+  (6 h) e a melhor candidata tem cor melhor **ou** nota ao menos 0,25 menor (`MIN_SCORE_GAP`). Sai a pior colocada que
+  cumpra isso. Não começa com robô pausado, freio ativo, sem crédito, `AUTO_PAIRS=false`, outra moeda saindo (Drenar,
+  Trocar ou bloqueada), pares diferentes do nº de vagas, ou banca abaixo da 1ª faixa. Moeda sem avaliação nunca sai;
+- **enquanto sai** é uma drenagem comum: degraus até o último e fechamento no alvo. Nenhuma ordem nasce da troca automática;
+- **cancela** se a moeda voltar às N melhores (aqui sem margem), se a chave for desligada (vale até pausado), se o dono
+  mandar outra moeda sair ou bloquear a que está saindo, e no stop de portfólio. A moeda volta a operar normalmente;
+- **termina** quando as duas pernas zeram: entra a melhor **daquele momento**, no mesmo tick. A moeda fechada segura a própria
+  vaga até lá, sem abrir nada: pausa, freio ou reinício no meio não deixam a vaga vazia. Se a faixa encolheu, ela só sai. Depois
+  vale a espera de 6 h da drenagem antes de ela voltar a ser opção;
+- **o dono vence**: Manter cancela e dá 6 h de folga; Drenar e Trocar na moeda que sai a tornam uma saída manual (desligar a
+  chave não a desfaz). `/drain` e `/undrain` do Telegram contam igual.
+
+**Precedência sobre as regras 4 e 8**: com a chave ligada, as duas saídas por cor vermelha (par zerado e zero-a-zero a mercado)
+ficam suspensas nos pares em operação, porque a troca automática cobre os mesmos casos (cor melhor não exige margem) e sai
+no alvo. Nunca há duas regras tirando moeda. A regra 8 continua valendo para a moeda que o **dono** drenou ou bloqueou, como
+antes, e nunca para a que está em troca automática. Desligada, as regras 4 e 8 valem como sempre: desligar com a moeda
+vermelha e sem prejuízo pode fechá-la a mercado logo em seguida.
+
+**Persistência**: `martingale_rotation` no `bot_state` (`on`, `coin` = moeda saindo, `since` = desde quando cada par ocupa a vaga,
+`log` = últimos 6 acontecimentos). `since` é separado do `PairPlan.since` das regras 4 e 8, que continua zerando no restart. State
+antigo sem o campo carrega normalmente e os pares já abertos contam as 6 h do **primeiro tick** da versão nova. Começo,
+cancelamento e entrada vão para o log, o Telegram e o cartão; `rotation` no JSON do martingale leva também a última
+comparação com o ranking (`view`), com a chave desligada inclusive, para o cartão dizer o que faria.
+
 ### Moedas bloqueadas pelo dono da conta (página Moedas)
 
 Cada conta tem a própria lista de moedas que o **dono** tirou do robô (`accounts.blocked_coins` no `platform.db`,

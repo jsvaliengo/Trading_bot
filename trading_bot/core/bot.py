@@ -912,6 +912,8 @@ class TradingBot:
                 self.martingale.drain_closed = {str(s): float(t) for s, t in (state.get('martingale_drain_closed') or {}).items()}
             if getattr(self, 'martingale', None) is not None and state.get('martingale_swaps'):
                 self.martingale.swaps = {str(s): str(t) for s, t in state['martingale_swaps'].items()}
+            if getattr(self, 'martingale', None) is not None and state.get('martingale_rotation'):
+                self.martingale.rotation.load(state['martingale_rotation'])
             if getattr(self, 'martingale', None) is not None and (state.get('martingale_blocked_pairs') or state.get('martingale_blocked_all')):
                 self.martingale.blocklist.seed(state.get('martingale_blocked_pairs'), bool(state.get('martingale_blocked_all')))
             saved_max_drawdown = state.get('max_drawdown_from_peak_percent')

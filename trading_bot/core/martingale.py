@@ -32,6 +32,7 @@ from ..services.pair_blocklist import AccountBlocklist
 from ..services.strategy_profiles import AccountProfile, profile_row
 from .config import config
 from .equity import simulated_balance
+from .martingale_rotation import Rotation
 
 if TYPE_CHECKING:
     from .bot import TradingBot
@@ -285,6 +286,7 @@ def set_pair_drain(bot: Any, symbol: str, on: bool, via: str) -> List[str]:
         raise ValueError("símbolo não é um par ativo do martingale")
     if not on and symbol in (config.PAIR_BLACKLIST or []):
         raise ValueError(f"{symbol} está na blacklist da plataforma: não sai da drenagem")
+    runner.rotation.owner_acted(symbol, keep=not on)
     (runner.drain.add if on else runner.drain.discard)(symbol)
     runner.drop_swap(symbol)   # Drenar sem destino e Manter valem por cima de uma troca pedida antes
     try:
@@ -318,6 +320,7 @@ def set_pair_swap(bot: Any, symbol: str, target: str, via: str) -> List[str]:
     if why:
         raise ValueError(f"não dá para trocar por {target[:-4]}: {why}")
     runner.drain.discard(target)   # escolher a moeda vale como Manter: não espera a drenagem dela (swap_refusal já barrou a fixa)
+    runner.rotation.owner_acted(symbol, keep=False)
     runner.drop_swap(symbol)
     runner.drain.add(symbol)
     runner.swaps[symbol] = target
@@ -359,6 +362,8 @@ class MartingaleRunner:
         self.profile = AccountProfile(_platform_store, account_id)
         # moedas que o DONO da conta tirou do robô (página Moedas; platform.db, relido a cada 30 s)
         self.blocklist = AccountBlocklist(_platform_store, account_id)
+        # troca automática pelo ranking (chave da conta no platform.db, desligada por padrão)
+        self.rotation = Rotation(self, _platform_store, account_id)
         self._profile: Optional[str] = None     # perfil em uso (None = ainda não aplicado)
         self._sheet_row: Optional[int] = None
         self._stop_row: Optional[int] = None    # faixa do pico (stop)
@@ -434,6 +439,10 @@ class MartingaleRunner:
         """Vagas presas por troca: a antiga já saiu e a escolhida ainda não entrou."""
         return sum(src not in self.pairs and dst not in self.pairs for src, dst in list(self.swaps.items()))
 
+    def occupied(self) -> int:
+        """Vagas da faixa em uso, contando a que uma troca com a antiga já fechada segura para a moeda escolhida."""
+        return sum(self._holds_slot(s) for s in self.pairs) + self._reserved()
+
     def _holds_slot(self, symbol: str) -> bool:
         """Par que ocupa vaga da faixa. Bloqueada e blacklist não ocupam, a menos que o dono já tenha dito quem entra no lugar:
         sem isto o ranking preencheria a vaga e a escolhida não caberia mais."""
@@ -503,6 +512,7 @@ class MartingaleRunner:
             "peak_equity": self.peak, "portfolio_stops": self.stops,
             "draining": sorted(s for s in self.pairs if s in self.excluded),   # inclui as bloqueadas pelo dono (o painel as rotula pelo blocked_coins do /api/live)
             "swaps": [{"from": s, "to": d, "wait": self._swap_wait.get(s, "")} for s, d in list(self.swaps.items())],
+            "rotation": self.rotation.payload(),
             "pairs": {s: {side: {k: getattr(leg, k) for k in LEG_STATE} for side, leg in p.legs.items()}
                       for s, p in list(self.pairs.items())},   # list(): o dashboard lê noutra thread
             "params": {
@@ -768,7 +778,8 @@ class MartingaleRunner:
         self._last_ok, self._stop_hit_at = self._last[:2], None
         by_key = {f"{p['symbol']}_{p['side']}": p for p in positions}
         busy = self._held = {k.rsplit("_", 1)[0] for k in by_key}
-        for sym in [s for s, p in self.pairs.items() if s in self.excluded and s not in busy
+        self.rotation.sync()
+        for sym in [s for s, p in self.pairs.items() if s in self.excluded and s != self.rotation.coin and s not in busy
                     and all(leg.level == 0 for leg in p.legs.values())]:
             del self.pairs[sym]
             why = "drenado" if sym in self.drain else "bloqueado pelo dono da conta"
@@ -779,6 +790,8 @@ class MartingaleRunner:
             bot.paused = True   # sem moeda escolhida: nem /resume do Telegram faz o ranking escolher por ele
         elif c.MARTINGALE_AUTO_PAIRS and not bot.paused and not self.breaker.active:   # defensivo: sem par novo
             self._rebalance(by_key, equity)   # antes do loop: a base do par novo abre neste tick
+        else:
+            self.rotation.review(equity, act=False)
         self._release_drained(busy)
         for sym, plan in list(self.pairs.items()):
             try:
@@ -924,7 +937,7 @@ class MartingaleRunner:
         worker lê posições e escada do bot_state, e o save periódico (minutos) as mostraria atrasadas. Nunca levanta
         pro tick; gravação que falha é tentada de novo no próximo."""
         legs = ({s: [(leg.level, leg.qty, leg.last_fill) for leg in p.legs.values()] for s, p in self.pairs.items()},
-                dict(self.swaps), dict(self._swap_wait))
+                dict(self.swaps), dict(self._swap_wait), self.rotation.state(), self.rotation.view)
         if legs == self._saved_legs:
             return
         try:
@@ -974,17 +987,19 @@ class MartingaleRunner:
     def _rebalance(self, by_key: Dict[str, Dict[str, Any]], equity: float) -> None:
         """Par vermelho zerado (ambas as pernas) → melhor candidato verde/amarelo; par vermelho com
         perna aberta sai no zero-a-zero (RED_EXIT_AT_BREAKEVEN); nº de vagas = moedas da faixa da
-        planilha; vaga livre sem verde/amarelo vai pro 1º vermelho do ranking. Sem score, nada muda."""
+        planilha; vaga livre sem verde/amarelo vai pro 1º vermelho do ranking. Sem score, nada muda. Com a troca automática
+        ligada, as duas saídas por cor dão lugar a ela (Rotation) nos pares em operação: nunca duas regras tirando moeda."""
         c = config
         scores = self.score_cache.get()["scores"] if self.score_cache else {}
         if not scores:
             return
+        self.rotation.review(equity, act=True)
         out = self.excluded                                                # drenando ou bloqueado pelo dono: uma leitura por passada
         normal = lambda: sum(s not in out for s in self.pairs)             # noqa: E731  em operação
         # a drenada pelo operador segura a vaga até zerar (a perna segue até o último degrau: a substituta somaria na
         # mesma margem); bloqueada e blacklist não ocupam. Pode passar de `slots`: ninguém sai, só não entra par novo.
         # A troca com a antiga já fechada também segura a vaga, até a moeda escolhida entrar.
-        active = lambda: sum(self._holds_slot(s) for s in self.pairs) + self._reserved()   # noqa: E731
+        active = self.occupied
         row = sheet_row_index(equity)
         slots = COINTECH2U_SHEET[row][8] if row is not None else active()
         busy = {k.rsplit("_", 1)[0] for k in by_key}                      # símbolo com posição na exchange
@@ -1007,7 +1022,7 @@ class MartingaleRunner:
             del self.pairs[sym]
             self._announce(f"soltando vaga de {sym} (faixa da planilha pede {slots} moeda(s))")
         for sym in flat:
-            if active() > slots:   # drenadas em excesso: trocar traria par novo sem caber
+            if self.rotation.on or active() > slots:   # drenadas em excesso: trocar traria par novo sem caber
                 break
             if sym not in self.pairs or color(sym) != "red" or now - self.pairs[sym].since < c.MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES * 60:
                 continue
@@ -1025,6 +1040,8 @@ class MartingaleRunner:
                 if color(sym) != "red" or now - self.pairs[sym].since < c.MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES * 60:
                     continue
                 if sym in self.swaps:   # o dono escolheu o destino e pediu para fechar no alvo, não a mercado
+                    continue
+                if sym == self.rotation.coin or (self.rotation.on and sym not in out):   # quem tira é a troca automática, no alvo
                     continue
                 if sym not in out and active() > slots:   # idem; a drenada vermelha sai mesmo assim e libera a vaga
                     continue
@@ -1122,6 +1139,7 @@ class MartingaleRunner:
         dropped = [f"{src[:-4]} → {dst[:-4]}" for src, dst in list(self.swaps.items())]
         self.swaps.clear()                        # quem retomar decide de novo; a moeda de saída segue drenada
         self._swap_wait.clear()
+        self.rotation.cancel("stop")
         peak, self.peak = self.peak, equity       # próximo ciclo (se um humano retomar) mede do zero
         self._reset_transfer_reference()
         self.bot.telegram.send_message(
