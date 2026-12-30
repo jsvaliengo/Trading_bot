@@ -136,7 +136,7 @@ def test_defensive_without_martingale_is_409_material(bot):
 
 
 def _drain_bot(bot):
-    bot.martingale = SimpleNamespace(pairs={"ADAUSDT": {}, "BCHUSDT": {}}, drain={"BCHUSDT"}, drop_swap=MagicMock(), _announce=MagicMock())
+    bot.martingale = SimpleNamespace(pairs={"ADAUSDT": {}, "BCHUSDT": {}}, drain={"BCHUSDT"}, drop_swap=MagicMock(), _announce=MagicMock(), rotation=MagicMock())
     bot.save_state = MagicMock()
     return bot.martingale
 

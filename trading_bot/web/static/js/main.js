@@ -2723,7 +2723,7 @@
             <li><b>Agora</b>${esc(c)} não fecha na hora: o que está aberto segue com os próximos degraus e fecha no alvo. Até lá, ainda pode dar prejuízo.</li>
             <li><b>Quando fechar</b>Entra a melhor moeda do ranking. Para escolher qual, use Trocar.</li>
             <li><b>Depois</b>${esc(c)} fica de fora por algumas horas e pode voltar. Para não voltar, bloqueie na página Moedas, só depois que ela fechar.</li></ul>` };
-        if (!sw) return { title: `Manter ${c}?`, submit: `Manter ${c}`, hint: `${esc(c)} deixa de ser drenada e volta a operar normalmente, com rodadas novas.` };
+        if (!sw) return { title: `Manter ${c}?`, submit: `Manter ${c}`, hint: `${esc(c)} deixa de ser drenada e volta a operar normalmente, com rodadas novas.${(m.rotation || {}).coin === sym ? ' A troca automática só volta a olhar para ela depois de 6 horas.' : ''}` };
         return { title: `Cancelar a troca por ${to}?`, submit: 'Cancelar troca', cancel: 'Voltar', hint: sym in (m.pairs || {}) ? `${esc(c)} volta a operar normalmente, com rodadas novas, e ${esc(to)} não entra mais no lugar dela.`
             : `${esc(c)} já fechou. A vaga deixa de esperar ${esc(to)}, e o robô escolhe a próxima moeda pelo ranking.` };
     }
@@ -3590,6 +3590,50 @@
     // alfabético; bloqueada fica na posição dela (o robô só a pula) e a ordem não depende do que está marcado
     const coinsOrder = (used) => (a, b) => (used.has(b.coin) - used.has(a.coin)) || ((a.rank ?? 1e9) - (b.rank ?? 1e9)) || a.coin.localeCompare(b.coin);
     const coinsSaved = (d) => new Set([...(d.blocked || []), ...(d.all ? (d.coins || []).map(c => c.coin) : [])]);
+    // Troca automática (card da página Moedas). rotateInfo: `r` = `rotation` do robô (Rotation.payload), `x` = {on, hasBot, paused, legs}; textos sem escape
+    const ROT_WAIT = {
+        margin: (a, b) => `${b} está à frente de ${a} no ranking, mas por pouco. O Kepi só troca quando a diferença é clara.`,
+        age: (a, b) => `${b} passou à frente de ${a}, mas o Kepi espera 6 horas desde que a moeda entrou, ou desde que você pediu para manter.`,
+        paused: () => 'O Kepi está pausado. Nenhuma troca começa até você retomar.',
+        breaker: () => 'O freio de mercado está ativo. Nenhuma troca começa até ele soltar.',
+        credit: () => 'Sem créditos, nenhuma troca começa.',
+        leaving: () => 'Outra moeda já está saindo. O Kepi espera ela fechar.',
+        slots: () => 'O Kepi espera as moedas em uso caberem nas vagas da sua banca.',
+    };
+    const ROT_WHY = { back: 'ela voltou às melhores do ranking', off: 'você desligou a troca automática', blocked: 'ela foi bloqueada', owner: 'você decidiu o que fazer com ela',
+        other: 'você mandou outra moeda sair', stop: 'o stop fechou as posições', gone: 'ela saiu da vaga' };
+    function rotateInfo(r, x) {
+        const b = (s) => String(s || '').replace(/USDT$/, ''), v = r && r.view, out = b((r && r.coin) || (v && v.leaves)), into = b(v && v.enters);
+        if (!x.hasBot) return { title: 'Esta conta ainda não tem robô ligado', text: 'A troca automática fica disponível quando ele for ligado.' };
+        if (r && r.coin) {
+            const next = `entra a melhor do ranking naquela hora${into ? ` (agora é ${into})` : ''}`;
+            return { run: true, keep: r.coin, title: `${out} saindo${into ? ` → ${into} entra quando fechar` : ''}`,
+                text: (x.legs ? `${out} tem ${x.legs === 1 ? '1 posição aberta: ela segue' : `${x.legs} posições abertas: elas seguem`} com os degraus até o alvo, e isso pode levar dias. Quando fechar, ${next}.`
+                    : `${out} já fechou: ${next}.`) + (x.paused ? ' Com o Kepi pausado, a troca espera você retomar.' : '') };
+        }
+        if (x.stuck) return { title: x.on ? 'Ligada, mas sem efeito agora' : 'Sem comparação agora', text: x.stuck };
+        if (!v) return x.paused ? { title: 'O Kepi está pausado', text: 'A comparação com o ranking volta quando você retomar.' } : { title: 'O Kepi ainda está avaliando as moedas', text: 'Quando terminar, a comparação com o ranking aparece aqui.' };
+        const rk = (s) => `${v.ranks[s]}ª`, best = v.best.map(b), n = best.length;
+        const calm = !out && (n === 1 ? `${best[0]} é a melhor do ranking agora, entre as liberadas.` : n ? `${listPt(best)} são as ${{ 2: 'duas', 3: 'três' }[n] || n} melhores do ranking agora, entre as liberadas.` : 'Nenhuma moeda liberada pode entrar agora.');
+        const why = v.wait ? ROT_WAIT[v.wait](out, into) : '';
+        if (!x.on) return out && !v.wait ? { title: `Se estivesse ligada agora: ${out} sairia`, text: `${out} é a ${rk(v.leaves)} do ranking e ${into} é a ${rk(v.enters)}. ${out} terminaria no alvo e só depois ${into} entraria.` }
+            : { title: 'Se estivesse ligada agora: nenhuma moeda sairia', text: calm || why };
+        return { title: 'Nenhuma troca em andamento', text: (calm || why || `${out} é a próxima a sair.`) + ' O Kepi confere de hora em hora.' };
+    }
+    // por que o robô não está comparando moedas agora (além de pausa e freio, que a comparação já explica); '' = está
+    function rotateStuck(m, running) {
+        if (!running || !m.enabled) return 'O robô desta conta está parado. A troca automática só funciona com ele rodando.';
+        if (m.awaiting_start) return 'Falta escolher a moeda inicial. Depois disso, o Kepi passa a comparar com o ranking.';
+        return m.rotation && m.rotation.auto_pairs === false ? 'A escolha automática de moedas está desativada na plataforma. Sem ela, o Kepi não troca nenhuma moeda.' : '';
+    }
+    // a última linha do histórico e, se ela não for uma troca concluída, também a última troca
+    function rotateLog(log, when) {
+        const b = (s) => String(s || '').replace(/USDT$/, ''), all = log || [], last = all[all.length - 1], done = [...all].reverse().find(e => e.kind === 'enter');
+        const line = (e) => e.kind === 'enter' ? `Última troca: ${when(e.at)} · ${b(e.coin)} saiu, ${b(e.to)} entrou.`
+            : `${when(e.at)} · ` + (e.kind === 'start' ? `${b(e.coin)} começou a sair: ${b(e.to)} passou à frente no ranking.`
+                : e.kind === 'exit' ? `${b(e.coin)} fechou e saiu: sua banca pede menos moedas agora.` : `Troca de ${b(e.coin)} cancelada: ${ROT_WHY[e.why] || 'ela segue em operação'}.`);
+        return [...new Set([last, done].filter(Boolean))].map(line);
+    }
     const coinsSt = { data: null, saved: new Set(), draft: new Set(), savedAll: false, draftAll: false, q: '', filter: 'all', sig: '' };
     const COIN_EVAL = { green: ['l', 'Favorável', 'Oscila pouco e sem tendência forte'], yellow: ['w', 'Atenção', 'Perto do limite'], red: ['s', 'Arriscada agora', 'Oscilando demais ou em tendência forte'] };
     const coinsAcct = () => accountId() || document.body.dataset.accountId;
@@ -3603,6 +3647,7 @@
     function coinsNote(msg, kind) { const n = $('coins-note'); n.hidden = !msg; n.textContent = msg || ''; n.className = 'banner' + (kind ? ' ' + kind : ''); }
     function renderCoins() {
         const d = coinsSt.data; if (!d) return;
+        renderRotate();
         const cx = coinsCtx(), editable = coinsEditable(), off = coinsSt.draft, f = coinsSt.filter;
         coinsSt.sig = coinsSig(cx);
         const rows = d.coins.filter(c => coinMatch(c.coin, coinsSt.q) && (f === 'all' || (f === 'on' && !off.has(c.coin)) || (f === 'off' && off.has(c.coin)) || (f === 'used' && cx.used.has(c.coin)))).sort(coinsOrder(cx.used));
@@ -3647,9 +3692,53 @@
             : stuck.length ? `${listPt(stuck)} ${stuck.length === 1 ? 'está bloqueada e ainda tem posição aberta' : 'estão bloqueadas e ainda têm posição aberta'}: o robô não aumenta, e ela fecha sozinha quando chegar no alvo. Para sair antes, feche a posição no Início.` : ''].filter(Boolean).join(' ');
         $('coins-info').hidden = !info; $('coins-info').textContent = info;
     }
+    const rotateWhen = (at) => { const d = new Date(at * 1000), t = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); return (d.toDateString() === new Date().toDateString() ? 'hoje' : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })) + ', ' + t; };
+    function renderRotate() {
+        const d = coinsSt.data, m = mgOf(state.live), r = m.rotation, v = r && r.view, on = !!d.auto_rotate, cx = coinsCtx(), box = $('ar-on'), mine = coinsEditable();
+        const rank = (s) => coinBase(s) + (v && v.ranks[s] ? ` (${v.ranks[s]}ª)` : ''), legs = ((state.live || {}).positions || []).filter(p => r && p.symbol === r.coin).length;
+        const stuck = d.has_bot ? rotateStuck(m, !!((state.live || {}).summary || {}).running) : '';
+        const i = rotateInfo(r, { on, stuck, hasBot: d.has_bot, paused: !!((state.live || {}).summary || {}).paused, legs });
+        $('ar-card').hidden = false;
+        box.checked = on; box.disabled = !mine || (!d.has_bot && !on);
+        $('ar-tag').textContent = on ? 'Ligada' : 'Desligada'; $('ar-tag').className = 'tag' + (on ? ' on' : '');
+        const info = !mine ? 'Somente visualização: só o dono da conta liga ou desliga.' : !on && d.has_bot && !TWOFA ? 'Para ligar, ative antes a verificação em duas etapas (2FA).' : on && d.has_bot && !stuck && r && !r.on ? 'Ligada. O Kepi passa a seguir em até 30 segundos.' : '';
+        $('ar-info').hidden = !info; $('ar-info').textContent = info;
+        $('ar-used').textContent = listPt(Object.keys(m.pairs || {}).map(rank)) || 'nenhuma';
+        $('ar-best').textContent = v && v.best.length ? listPt(v.best.map(coinBase)) : '—';
+        $('ar-slots').textContent = v ? v.slots : cx.slots ?? '—';
+        const html = `<div class="leg-exit${i.run ? ' on' : ''}"><p><b>${esc(i.title)}</b><small>${esc(i.text)}</small></p>${i.keep && mine ? `<div class="le-b"><button class="btn" type="button" data-drain="${esc(i.keep)}" data-on="0">Manter ${esc(coinBase(i.keep))}</button></div>` : ''}</div>`
+            + (on || r && r.coin ? rotateLog(r && r.log, rotateWhen).map(t => `<p class="ar-log">${esc(t[0].toUpperCase() + t.slice(1))}</p>`).join('') : '');
+        if ($('ar-now').dataset.html !== html) { $('ar-now').innerHTML = html; $('ar-now').dataset.html = html; }   // sem mudança não redesenha: o foco fica no Manter
+    }
+    const saveRotate = async (on, code) => {
+        const d = await apiPost(`/api/accounts/${encodeURIComponent(coinsAcct())}/auto_rotate`, { on }, 'POST', code);
+        coinsSt.data.auto_rotate = d.on; renderRotate(); reqRefresh();
+        return true;
+    };
+    $('ar-on').addEventListener('change', async () => {
+        const on = $('ar-on').checked; $('ar-on').checked = !on;   // só muda quando o servidor aceitar
+        if (!on) {
+            const out = esc(coinBase((mgOf(state.live).rotation || {}).coin || ''));
+            await formModal({ title: 'Desligar a troca automática?', submit: 'Desligar', cancel: 'Agora não', onSubmit: () => saveRotate(false),
+                hint: (out ? `${out} deixa de sair e volta a operar normalmente.<br><br>` : '')
+                    + '<b>Volta a valer a regra de sempre:</b> uma moeda avaliada como Arriscada que estiver no empate ou no lucro pode ser encerrada a preço de mercado, logo em seguida, para dar lugar a outra.<br><br>Para ligar de novo, você vai precisar do código do 2FA.' });
+            return;
+        }
+        if (!TWOFA) {
+            if (await formModal({ title: 'Ative o 2FA primeiro', hint: 'Ligar a troca automática pede o código do app autenticador do celular. Ative a verificação em duas etapas e depois volte aqui.', submit: 'Ativar 2FA', cancel: 'Agora não', onSubmit: () => true })) twofaSetup();
+            return;
+        }
+        const v = (mgOf(state.live).rotation || {}).view, a = v && !v.wait && esc(coinBase(v.leaves)), b = v && esc(coinBase(v.enters));
+        await formModal({ title: 'Ligar a troca automática?', submit: 'Ligar', cancel: 'Agora não', fields: [CODE_FIELD], onSubmit: (f) => saveRotate(true, f.code),
+            hint: 'O Kepi vai tirar da operação a moeda que sair das melhores do ranking e pôr a melhor no lugar, uma por vez, sem perguntar de novo.<br><br>'
+                + (a ? `<b>Agora: ${a} começa a sair e ${b} deve entrar quando ela fechar.</b><br><br>` : '<b>Agora nenhuma moeda sairia.</b><br><br>')
+                + `Não garante lucro nem evita prejuízo: até fechar, ${a || 'a moeda que sai'} continua fazendo degraus e contando no stop. Você pode desligar quando quiser.` });
+    });
+    $('ar-card').addEventListener('click', onDrain);
     async function loadCoins() {
         const on = document.body.dataset.strategy === 'martingale_hedge' && !!coinsAcct();
-        $('coins-card').hidden = !on; pageEmpties();
+        $('coins-card').hidden = !on; if (!on) $('ar-card').hidden = true;
+        pageEmpties();
         if (!on) return;
         try {
             const r = await fetch(`/api/accounts/${encodeURIComponent(coinsAcct())}/blocklist`, { credentials: 'include' }), d = await r.json().catch(() => ({}));
@@ -3663,7 +3752,10 @@
     }
     function coinsVisible(on) { if (on) loadCoins(); }
     // /api/live novo: só redesenha se mudou o que a lista mostra (posição aberta, em uso, sem contrato, vagas)
-    function coinsLive() { if (document.body.dataset.pageNow === 'coins' && coinsSt.data && coinsSig(coinsCtx()) !== coinsSt.sig) renderCoins(); }
+    function coinsLive() {
+        if (document.body.dataset.pageNow !== 'coins' || !coinsSt.data) return;
+        if (coinsSig(coinsCtx()) !== coinsSt.sig) renderCoins(); else renderRotate();
+    }
     async function saveCoins() {
         try {
             const d = await apiPost(`/api/accounts/${encodeURIComponent(coinsAcct())}/blocklist`, coinsPayload(coinsSt.draft, coinsSt.draftAll));

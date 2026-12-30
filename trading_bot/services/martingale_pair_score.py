@@ -136,8 +136,8 @@ def strategy_universe(exchange, cfg=config) -> List[str]:
     as pinta de vermelho se for o caso; só as que available_symbols lista, que no demo é a lista do demo) + todo perpétuo USDT de cripto da exchange (sem RWA: ações/ETFs/commodities)
     com volume 24h ≥ MARTINGALE_SCORE_MIN_VOLUME_USD
     (1 chamada de tickers, cache UNIVERSE_TTL_S), menos as vermelhas fixas da planilha, a PAIR_BLACKLIST e os
-    missing_symbols da conta (40034 neste ambiente, relidos a cada chamada). Sem exchange, falha ou lista vazia →
-    COINTECH2U_GREEN (fail-safe: o robô segue com as moedas da planilha)."""
+    missing_symbols da conta (40034 neste ambiente, relidos a cada chamada). Falha ou lista vazia → a última lista boa;
+    sem nenhuma (ou sem exchange) → COINTECH2U_GREEN (fail-safe: o robô segue com as moedas da planilha)."""
     bases: List[str] = list(COINTECH2U_GREEN)
     if exchange is not None and hasattr(exchange, "get_all_tickers_24h"):
         now = time.monotonic()
@@ -153,16 +153,21 @@ def strategy_universe(exchange, cfg=config) -> List[str]:
                                 if sym.endswith("USDT") and (not perps or sym in perps) and sym not in rwa
                                 and float(t.get("quoteVolume") or 0) >= floor and sym[:-4] not in COINTECH2U_RED)
                 if not listed:
-                    logger.warning("⚠️ Universo de moedas vazio (tickers sem volume); usando as moedas da planilha")
+                    logger.warning("⚠️ Universo de moedas vazio (tickers sem volume); usando a última lista boa ou as moedas da planilha")
                 else:   # verdes mesmo abaixo do piso (decisão 15/12/26), mas só as listadas: 16 das 28 não existem no demo
                     listed += [b for b in bases if not perps or b + "USDT" in perps]
             except Exception as exc:
-                logger.warning(f"⚠️ Universo de moedas indisponível ({exc}); usando as moedas da planilha")
-            hit = (now, listed) if listed else (now - UNIVERSE_TTL_S + UNIVERSE_RETRY_S, [])
+                logger.warning(f"⚠️ Universo de moedas indisponível ({exc}); usando a última lista boa ou as moedas da planilha")
+            hit = (now, listed) if listed else (now - UNIVERSE_TTL_S + UNIVERSE_RETRY_S, hit[1] if hit else [])
             _universe_cache[id(exchange)] = (*hit, exchange)
         bases = sorted(set(hit[1]) or set(bases))
     missing = set(getattr(exchange, "missing_symbols", ()) or ())
     return [b for b in sheet_coins(bases, cfg) if b + "USDT" not in missing]
+
+
+def universe_loaded(exchange) -> bool:
+    """strategy_universe(exchange) veio da corretora, e não da planilha por falta de leitura?"""
+    return not hasattr(exchange, "get_all_tickers_24h") or bool((_universe_cache.get(id(exchange)) or (0, []))[1])
 
 
 def sheet_row_index(equity: Optional[float]) -> Optional[int]:

@@ -241,6 +241,7 @@ class PlatformStore:
                              ("strategy_profile", "TEXT NOT NULL DEFAULT 'aggressive'"),
                              ("strategy_profile_auto", "INTEGER NOT NULL DEFAULT 1"),
                              ("blocked_coins", "TEXT NOT NULL DEFAULT ''"), ("blocked_all", "INTEGER NOT NULL DEFAULT 0"),
+                             ("auto_rotate", "INTEGER NOT NULL DEFAULT 0"),   # troca automática pelo ranking (só o dono liga)
                              ("start_coins", "TEXT"),   # NULL = o dono ainda não escolheu a moeda inicial
                              ("key_withdraw", "INTEGER")):   # a chave permite saque? NULL = não deu para conferir
                 if col not in acols:
@@ -521,6 +522,17 @@ class PlatformStore:
             self._conn.execute("UPDATE accounts SET blocked_coins = ?, blocked_all = ? WHERE id = ?",
                                (",".join(clean), 1 if all_coins else 0, account_id))
         return clean
+
+    def account_auto_rotate(self, account_id: int) -> bool:
+        """Troca automática de moedas pelo ranking (conta de antes da coluna = desligada); KeyError se a conta não existe."""
+        rows = self._select("SELECT auto_rotate FROM accounts WHERE id = ?", (account_id,))
+        if not rows:
+            raise KeyError(f"conta {account_id} não existe")
+        return bool(rows[0]["auto_rotate"])
+
+    def set_account_auto_rotate(self, account_id: int, on: bool) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE accounts SET auto_rotate = ? WHERE id = ?", (1 if on else 0, account_id))
 
     def account_start_coins(self, account_id: int) -> Optional[List[str]]:
         """Moedas iniciais (bases, ex. "ADA") que o dono escolheu no painel; None = ainda não escolheu. KeyError se a conta

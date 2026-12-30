@@ -794,6 +794,15 @@
          desmarcada = bloqueada: o robô não abre nem aumenta posição nela e escolhe outra para a vaga. Só vale depois de Salvar. -->
     <div class="page" data-page="coins" hidden>
         <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>
+        <!-- Troca automática pelo ranking (POST /api/accounts/N/auto_rotate): ligar pede o código do 2FA. Textos: rotateInfo no main.js -->
+        <section class="card" id="ar-card" aria-labelledby="ar-h" hidden>
+            <header class="card-head"><h2 id="ar-h">Troca automática{{ info("Sai a pior colocada, se estiver na vaga há 6 horas ou mais e a candidata tiver avaliação claramente melhor. Se ela voltar às melhores antes de fechar, a troca é cancelada. Manter, Drenar e Trocar continuam seus: o que você pedir vale por cima.", "Ligar pode começar uma troca em seguida, e ela pode levar dias: a moeda só sai quando fechar no alvo. Se nesse meio-tempo você tocar em Drenar ou Trocar em outra moeda, a troca automática é cancelada, porque só uma sai por vez. E, ao desligar, volta a regra de sempre: uma moeda arriscada pode ser encerrada a preço de mercado quando empatar.") }}</h2><span class="tag" id="ar-tag">—</span></header>
+            <div class="ar-top"><p class="cs" id="ar-about">O Kepi acompanha o ranking e troca sozinho a moeda que perdeu a posição, uma por vez. Nada é vendido na hora: a que sai fecha no alvo, e só então a nova entra.</p>
+                <label class="ar-sw">Trocar sozinho<input type="checkbox" role="switch" id="ar-on" aria-describedby="ar-about ar-info" disabled></label></div>
+            <p class="cs coins-info" id="ar-info" hidden></p>
+            <dl class="ar-kv"><div><dt>Em uso</dt><dd id="ar-used">—</dd></div><div><dt>Melhores agora</dt><dd id="ar-best">—</dd></div><div><dt>Vagas da sua banca</dt><dd id="ar-slots">—</dd></div></dl>
+            <div id="ar-now" role="status"></div>
+        </section>
         <section class="card" id="coins-card" aria-labelledby="coins-h">
             <header class="ch card-head"><div><h2 id="coins-h">Moedas{{ info("Aqui você escolhe em quais moedas o robô pode operar nesta conta. Todas começam liberadas. Desligue as que você não quer: o robô deixa de abrir operações nelas e usa outra moeda no lugar. A escolha é só desta conta.", "Não use o bloqueio para trocar uma moeda que ainda tem posição aberta: bloqueada, ela para de fazer degraus, continua aberta e ainda libera a vaga na hora, então outra moeda entra e as duas dividem a margem da conta. Primeiro toque em Trocar ou Drenar na posição dela (no Início, modo Completo; no celular, na aba Posições) e bloqueie só depois que ela fechar no alvo. Nada muda antes de tocar em Salvar.") }}</h2><p class="cs" id="coins-sub">Marcada = o robô pode operar · Desmarcada = o robô não opera · A escolha vale só para esta conta</p></div>
                 <span class="tag" id="coins-count" aria-live="polite">—</span></header>
