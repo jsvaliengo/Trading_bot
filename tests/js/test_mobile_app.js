@@ -133,7 +133,7 @@ const imgs = fs.readdirSync(path.join(web, 'static/img')).sort();
 assert.deepStrictEqual(imgs, ['acenando-abertura', 'esperando-cartao', 'esperando-folha', 'explicando-passos', 'pausado-cartao', 'pausado-folha', 'trabalhando-cartao', 'trabalhando-folha'].map(n => `kepi-${n}.webp`), 'só os WebP usados');
 
 // 5) Cartão de saldo: ganho verde, perda vermelha, zero e sem dado na cor do cartão; tons legíveis no âmbar (4,5:1)
-const cls = new Function('isNum', main.match(/const sgn = [^\n]*/)[0] + main.match(/const cls = [^\n]*/)[0] + '; return cls;')(isNum);
+const cls = new Function('fmt', ['sgn', 'clsN', 'cls'].map(n => main.match(new RegExp(`const ${n} = [^\\n]*\\n`))[0]).join('') + 'return cls;')({ cur: (v) => v });
 function hero(daily_pnl, net) {
     const out = {}, M = { state: { live: { summary: { last_balance: 90, daily_pnl } }, sum: {} }, fmt: new Proxy({}, { get: (_, k) => (v) => isNum(v) ? `${k}:${v}` : '—' }), esc, isNum, cls, stopOf: () => null, stopSay: () => ({ kind: 'none', head: 'Ainda sem dados do stop' }), stopRoom: () => null, netOf: () => net };
     const f = new Function('$', 'draw', 'document', 'KEPI', block + '; return { set(m) { M = m; }, hero };')((id) => (out[id] = out[id] || {}), (e, h) => { e.html = h; }, {}, kepiWin.orbeKepi);
