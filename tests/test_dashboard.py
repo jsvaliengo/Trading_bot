@@ -1299,8 +1299,18 @@ def test_close_position_calls_bot_with_symbol_and_manual_reason():
     bot = _make_bot()
     app, _ = create_app(bot)
     r = _close_position(_logged(app), "BTCUSDT", {"confirm": "BTCUSDT"})
-    assert r.status_code == 200 and r.get_json() == {"ok": True, "symbol": "BTCUSDT"}
+    body = r.get_json()
+    assert r.status_code == 200 and body.pop("server_time") and body == {"ok": True, "symbol": "BTCUSDT"}
     bot.close_position_manual.assert_called_once_with("BTCUSDT", "Manual (dashboard)", side=None)
+
+
+def test_live_server_time_is_taken_before_reading_positions(monkeypatch):
+    """O painel solta o botão Fechar comparando server_time com a hora do fechamento: leitura começada antes não conta."""
+    from trading_bot.web import data
+    read_at = []
+    monkeypatch.setattr(data, "collect_positions", lambda bot: read_at.append(datetime.utcnow()) or [])
+    live = data.collect_live(_make_bot())
+    assert datetime.fromisoformat(live["server_time"].rstrip("Z")) <= read_at[0]
 
 
 def test_close_position_passes_side_and_rejects_bad_side():
@@ -2479,14 +2489,14 @@ def test_info_buttons_open_a_popover_instead_of_a_native_title():
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     css = open("trading_bot/web/static/css/style.css", encoding="utf-8").read()
     shell = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
-    assert ('{% macro info(text) %}<button type="button" class="info" aria-label="Mais informações" aria-expanded="false"'
-            ' data-info="{{ text }}">i</button>{% endmacro %}') in tpl
+    assert ('{% macro info(text, tip=\'\') %}<button type="button" class="info" aria-label="Mais informações" aria-expanded="false"'
+            ' data-info="{{ text }}"{% if tip %} data-tip="{{ tip }}"{% endif %}>i</button>{% endmacro %}') in tpl
     # todo título de card leva o botão (ficam de fora só a manchete da página e um título só para leitor de tela)
     bare = [h for h in re.findall(r"<h2[^>]*>.*?</h2>", tpl.split('<template id="app-tpl">')[0], flags=re.S) if "{{ info(" not in h]
     assert bare == ['<h2 class="headline-t" id="page-title">Sua banca, em foco.</h2>', '<h2 id="ov-chart-h" class="sr-only">Gráfico do par</h2>']
     for hid in ("sum-h", "risk-h", "report-h", "eq-h", "ft-h"):   # os componentes novos também
         assert re.search(r'<h2 id="%s">[^<{]+\{\{ info\("' % hid, tpl), hid
-    texts = re.findall(r'\{\{ info\("([^"]*)"\) \}\}', tpl)
+    texts = re.findall(r'\{\{ info\("([^"]*)"(?:, .*?)?\) \}\}', tpl)   # 2º argumento opcional: a dica do tutorial (data-tip)
     assert len(texts) == tpl.count("{{ info(") >= 47 and all(40 <= len(t) <= 320 and t.endswith(".") for t in texts)
     # cards de saldo e itens do painel de risco: o texto saiu do title do bloco e foi para o botão ao lado do rótulo
     assert not re.search(r'<(?:article class="kpi"|div class="risk-i")[^>]*\btitle=', tpl)
@@ -2496,8 +2506,10 @@ def test_info_buttons_open_a_popover_instead_of_a_native_title():
     client = app.test_client()
     _login(client)
     html = client.get("/").data.decode()
-    served = re.findall(r'<button type="button" class="info" aria-label="Mais informações" aria-expanded="false" data-info="([^"]*)">i</button>', html)
+    served = re.findall(r'<button type="button" class="info" aria-label="Mais informações" aria-expanded="false" data-info="([^"]*)"(?: data-tip="[^"]*")?>i</button>', html)
     assert len(served) == html.count('class="info"') >= 30 and all(t and "{{" not in t and "<" not in t for t in served)
+    tips = re.findall(r'class="info"[^>]* data-tip="([^"]*)">i</button>', html)   # a dica sai pronta (variáveis do template resolvidas)
+    assert len(tips) >= 6 and all(t and "{{" not in t and "tip_" not in t and "<" not in t for t in tips)
     assert "{{ info(" not in html and "macro info" not in html
     # sem o "i" decorativo de antes (pseudo-elemento que não recebia foco nem toque)
     assert "h2::after" not in css and ".kpi-l::after" not in shell
@@ -4181,7 +4193,7 @@ def test_worker_account_close_commands_wait_for_ack(monkeypatch, tmp_path):
     assert [(c["cmd"], c["symbol"], c["side"], c["reason"]) for c in pending] == [("close_position", "ADAUSDT", "LONG", "Manual (dashboard)")]
     cf.consume_commands(str(d), [pending[0]["id"]])
     worker = fake_worker(True)
-    assert _post(client, f"/api/positions/ADAUSDT/close?account={aid}", {"confirm": "ADAUSDT"}).get_json() == {"ok": True, "symbol": "ADAUSDT"}
+    assert _post(client, f"/api/positions/ADAUSDT/close?account={aid}", {"confirm": "ADAUSDT"}).get_json()["ok"] is True
     worker.join(timeout=2)   # a rota volta no ack; o worker (como bot._apply_control_file) só tira o comando da fila depois
     assert cf.read_control(str(d))["commands"] == []
     fake_worker(False, "ADAUSDT não tem posição aberta")

@@ -47,7 +47,8 @@
         if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) return a.replaceWith(b);
         if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; }
         if (a.classList.contains('pr-close')) {
-            if (b.dataset.symbol !== a.dataset.symbol || b.dataset.side !== a.dataset.side) a.replaceWith(b); else a.dataset.pnl = b.dataset.pnl;
+            const freed = !a.querySelector('button') && b.querySelector('button');   // "fechando…" acabou
+            if (freed || b.dataset.symbol !== a.dataset.symbol || b.dataset.side !== a.dataset.side) a.replaceWith(b); else a.dataset.pnl = b.dataset.pnl;
             return;
         }
         for (const x of [...a.attributes]) if (!b.hasAttribute(x.name)) a.removeAttribute(x.name);
@@ -263,7 +264,9 @@
             $('app-more').addEventListener('click', (e) => {
                 const x = e.target.closest('[data-app-click]'); if (!x) return;
                 e.stopPropagation();   // o menu do perfil fecha com clique fora dele: este clique não pode chegar lá
-                if (x.dataset.appClick === 'app-full') setVersion(true); else $(x.dataset.appClick).click();
+                if (x.dataset.appClick === 'app-full') setVersion(true);
+                else if (x.dataset.appClick === 'tour') { if (window.orbeTour) window.orbeTour.startAt('overview'); }   // tour.js: vai ao Início e explica lá
+                else $(x.dataset.appClick).click();
             });
             $('fx-toggle').addEventListener('click', () => this.render());
         },

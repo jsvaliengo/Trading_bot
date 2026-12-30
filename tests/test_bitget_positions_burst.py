@@ -1,6 +1,7 @@
 """Rajada do painel + tick do robô contra uma Bitget falsa com o limite real de all-position (5 consultas/s por conta)."""
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -190,3 +191,27 @@ def test_worker_ack_invalidates_the_panel_client(http, monkeypatch, tmp_path):
     monkeypatch.setattr(accounts.control_file, "find_ack", lambda *a: {"ok": True})
     w.close_position_manual("ADAUSDT", side="LONG")
     assert w.exchange_positions() == {} and data._panel_positions(w.exchange) == []
+
+
+def test_close_ack_waits_for_a_read_in_flight(monkeypatch, tmp_path):
+    """Leitura começada antes do fechamento não pode regravar o cache depois do ack: a posição fechada reapareceria com o botão Fechar."""
+    book, reading, go = [{"symbol": "ADAUSDT", "side": "LONG"}], threading.Event(), threading.Event()
+
+    def get_open_positions():
+        out = list(book)
+        reading.set()
+        go.wait(5)
+        return out
+    w = accounts.WorkerAccount(SimpleNamespace(get_open_positions=get_open_positions, invalidate_positions_cache=lambda: None), str(tmp_path), 2)
+    monkeypatch.setattr(accounts.control_file, "append_command", lambda *a, **k: "c1")
+    monkeypatch.setattr(accounts.control_file, "find_ack", lambda *a: {"ok": True})
+    poll = threading.Thread(target=w.exchange_positions)
+    poll.start()
+    assert reading.wait(5)
+    book.clear()                                                         # o worker fechou
+    close = threading.Thread(target=w.close_position_manual, args=("ADAUSDT",), kwargs={"side": "LONG"})
+    close.start()
+    close.join(0.2)
+    go.set()
+    [t.join(5) for t in (poll, close)]
+    assert w.exchange_positions() == {}
