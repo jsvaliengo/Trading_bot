@@ -2286,8 +2286,9 @@ def test_js_formatters_treat_rounded_zero_as_neutral():
     assert "const s = sgn(v), sign = s < 0 ? '−' : (signed && s > 0 ? '+' : '');" in js
     assert "const b = usd * fxRate(), s = sgn(b), sign = s < 0 ? '−' : (signed && s > 0 ? '+' : '')" in js
     assert "const z = sgn(v, d), s = z < 0 ? '−' : (signed && z > 0 ? '+' : '')" in js
-    assert "const cls = (v) => { const z = sgn(v); return z > 0 ? 'pos' : z < 0 ? 'neg' : ''; };" in js
-    assert "v < 0 ? '−'" not in js.split("const cls")[0].split("const fmt")[1]
+    assert "const clsN = (v) => { const z = sgn(v); return z > 0 ? 'pos' : z < 0 ? 'neg' : ''; };" in js
+    assert "const cls = (v) => clsN(fmt.cur(v));" in js
+    assert "v < 0 ? '−'" not in js.split("const clsN")[0].split("const fmt")[1]
 
 
 def test_snapshot_martingale_legs_carry_exit_marks_in_price(monkeypatch):
