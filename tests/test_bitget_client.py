@@ -595,6 +595,31 @@ def test_account_trades_map_fills(conn):
                        "positionSide": "LONG", "maker": False}
 
 
+@pytest.mark.parametrize("raw_side,trade_side,action,position_side,side", [
+    ("buy", "open", "open", "LONG", "buy"),
+    ("sell", "open", "open", "SHORT", "sell"),
+    ("buy", "close", "close", "LONG", "sell"),
+    ("sell", "close", "close", "SHORT", "buy"),
+    ("buy", "burst_close_long", "close", "LONG", "sell"),      # liquidação total / parcial / ADL
+    ("sell", "burst_close_short", "close", "SHORT", "buy"),
+    ("buy", "reduce_close_long", "close", "LONG", "sell"),
+    ("sell", "dte_sys_adl_close_short", "close", "SHORT", "buy"),
+    ("sell", "burst_close_long", "close", "LONG", "sell"),     # o lado escrito no tradeSide vence o `side`
+    ("buy", "burst_close_short", "close", "SHORT", "buy"),
+    ("buy", "buy_single", "open", "LONG", "buy"),              # one-way: o robô não usa; segue como antes
+    ("sell", "sell_single", "open", "SHORT", "sell"),
+])
+def test_fill_side_is_the_position_side_in_both_readers(conn, raw_side, trade_side, action, position_side, side):
+    """Hedge: `side` da Bitget é a direção da POSIÇÃO; get_fills lia como direção da ordem e trocava todo fechamento."""
+    conn.http.routes[("GET", "/api/v2/mix/order/fills")] = {"code": "00000", "data": {"endId": "t1", "fillList": [
+        {"tradeId": "t1", "orderId": "o1", "symbol": "ADAUSDT", "price": "0.50", "baseVolume": "30",
+         "side": raw_side, "tradeSide": trade_side, "cTime": "1700000100000"}]}}
+    fill = conn.get_fills()[0]
+    assert (fill["action"], fill["position_side"], fill["side"]) == (action, position_side, side)
+    row = conn.get_account_trades("ADAUSDT", 1700000000000, 1700000300000)[0]
+    assert (row["positionSide"], row["side"]) == (position_side, side.upper())
+
+
 def test_account_trades_sem_fee_detail_fica_zero_sem_quebrar(conn):
     conn.http.routes[("GET", "/api/v2/mix/order/fills")] = {"code": "00000", "data": {"endId": "t1", "fillList": [
         {"tradeId": "t1", "orderId": "o1", "price": "0.50", "baseVolume": "30", "profit": "0",

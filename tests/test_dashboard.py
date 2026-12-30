@@ -443,7 +443,7 @@ def test_bitget_get_fills_paginates_and_normalizes(monkeypatch):
                                   "feeDetail": [{"feeCoin": "USDT", "totalFee": "-0.00084"}], "cTime": str(1795255260000 - i)} for i in range(100)],
                     "endId": "t99"},
              "t99": {"fillList": [{"tradeId": "t100", "orderId": "o100", "symbol": "ADAUSDT", "price": "0.15", "baseVolume": "10",
-                                   "quoteVolume": "", "side": "sell", "tradeSide": "close", "profit": "0.1", "tradeScope": "maker",
+                                   "quoteVolume": "", "side": "buy", "tradeSide": "close", "profit": "0.1", "tradeScope": "maker",
                                    "feeDetail": [{"feeCoin": "BGB", "totalFee": "-0.001"}, {"feeCoin": "USDT", "totalFee": "-0.0002"}],
                                    "cTime": "1795255000000"}], "endId": "t100"}}
     conn.http.routes[("GET", "/api/v2/mix/order/fills")] = lambda q, b: {"code": "00000", "data": pages[q.get("idLessThan")]}
@@ -454,10 +454,42 @@ def test_bitget_get_fills_paginates_and_normalizes(monkeypatch):
     assert f0 == {"time": 1795255260000, "symbol": "ADAUSDT", "side": "buy", "action": "open", "position_side": "LONG", "price": 0.14,
                   "qty": 10.0, "notional": 1.4, "fee": pytest.approx(-0.00084), "fee_coin": "USDT", "profit": 0.0, "role": "taker",
                   "order_id": "o0", "trade_id": "t0"}
-    assert f100["action"] == "close" and f100["position_side"] == "LONG" and f100["notional"] == pytest.approx(1.5)   # sell+close = fecha LONG; sem quoteVolume → qty×preço
+    assert f100["action"] == "close" and f100["position_side"] == "LONG" and f100["side"] == "sell" and f100["notional"] == pytest.approx(1.5)   # buy+close = fecha LONG (vende); sem quoteVolume → qty×preço
     assert f100["fee"] == pytest.approx(-0.0012) and f100["fee_coin"] == "BGB" and f100["profit"] == 0.1 and f100["role"] == "maker"
     # 2ª chamada com limite menor pára na 1ª página
     assert len(conn.get_fills(limit=50)) == 50
+
+
+def test_bitget_hedge_closes_filter_match_and_export_on_their_own_side(tmp_path, monkeypatch):
+    """Pernas LONG e SHORT do mesmo par, do fill cru da Bitget até a rota: cada fechamento fica com o lado e o trade da sua perna."""
+    import tests.test_bitget_client as tb
+    from trading_bot.core.trade_store import TradeStore
+    from trading_bot.web.app import create_app
+    store = TradeStore(str(tmp_path / "h.db"))
+    for side, opened, closed in (("LONG", "10:00:00", "11:00:00"), ("SHORT", "10:30:00", "12:00:00")):
+        store.record_open({"timestamp": f"2026-11-21T{opened}+00:00", "symbol": "ADAUSDT", "side": side, "qty": 100.0, "value": 14.0,
+                           "entry_price": 0.14, "strategy_name": "m", "strategy_type": "martingale_hedge"})
+        store.record_close(symbol="ADAUSDT", side=side, entry_price=0.14, exit_price=0.141, exit_at=f"2026-11-21T{closed}+00:00",
+                           pnl_gross=0.1, pnl_net=0.08, fees=0.02, close_reason="tp", strategy_name="m")
+    ids = {t["side"]: t["id"] for t in store.closed_trades(None, limit=10)}
+    t0 = 1795255200000   # 2026-11-21T10:00:00Z
+    conn = tb._make(monkeypatch)
+    conn.http.routes[("GET", "/api/v2/mix/order/fills")] = {"code": "00000", "data": {"endId": "", "fillList": [
+        {"tradeId": tid, "orderId": "o" + tid, "symbol": "ADAUSDT", "price": "0.14", "baseVolume": "100", "side": side,
+         "tradeSide": trade_side, "profit": "0", "tradeScope": "taker", "cTime": str(t0 + minute * 60_000)}
+        for tid, side, trade_side, minute in (("sc", "sell", "close", 120), ("lc", "buy", "close", 60), ("so", "sell", "open", 30), ("lo", "buy", "open", 0))]}}
+    bot = _make_bot()
+    bot.trade_store, bot.exchange = store, conn
+    client = create_app(bot)[0].test_client()
+    _login(client)
+    url = "/api/fills?from=2026-11-21&to=2026-11-21"
+    assert {f["trade_id"]: f["bot_trade_id"] for f in client.get(url).get_json()["fills"]} == {
+        "lo": ids["LONG"], "lc": ids["LONG"], "so": ids["SHORT"], "sc": ids["SHORT"]}
+    assert [f["trade_id"] for f in client.get(url + "&side=LONG").get_json()["fills"]] == ["lc", "lo"]
+    assert [f["trade_id"] for f in client.get(url + "&side=SHORT").get_json()["fills"]] == ["sc", "so"]
+    rows = [line.split(",") for line in client.get(url + "&format=csv").data.decode().splitlines()[1:]]
+    assert [(r[13], r[2], r[3], r[4]) for r in rows] == [("sc", "SHORT", "close", "buy"), ("lc", "LONG", "close", "sell"),
+                                                         ("so", "SHORT", "open", "sell"), ("lo", "LONG", "open", "buy")]
 
 
 def test_fills_page_and_menu_item_are_wired(tmp_path):

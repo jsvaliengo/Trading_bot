@@ -21,7 +21,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from decimal import ROUND_FLOOR, Decimal
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlencode
 
 import requests
@@ -107,6 +107,19 @@ def _f(value: Any, default: float = 0.0) -> float:
 
 def _is_close(side: str, position_side: str) -> bool:
     return (side, position_side) in (("SELL", "LONG"), ("BUY", "SHORT"))
+
+
+def _fill_side(fill: Dict[str, Any]) -> Tuple[str, bool, str]:
+    """(LONG/SHORT, fechamento?, BUY/SELL executado) de um fill cru. Em hedge o `side` da Bitget é a direção da
+    POSIÇÃO (buy=long, sell=short); abrir/fechar vai em tradeSide, que na liquidação/ADL já diz o lado (burst_close_long).
+    shortcut: one-way (buy_single…) sai como abertura do lado comprado/vendido; tratar se o robô deixar de usar hedge."""
+    trade_side = str(fill.get("tradeSide") or "").lower()
+    closing = "close" in trade_side
+    if trade_side.endswith(("_long", "_short")):
+        is_long = trade_side.endswith("_long")
+    else:
+        is_long = str(fill.get("side") or "").lower() == "buy"
+    return "LONG" if is_long else "SHORT", closing, "BUY" if is_long != closing else "SELL"
 
 
 class BitgetConnection:
@@ -625,7 +638,7 @@ class BitgetConnection:
     def get_fills(self, symbol: Optional[str] = None, start_ms: Optional[int] = None, end_ms: Optional[int] = None,
                   limit: int = 500) -> List[Dict[str, Any]]:
         """Execuções da conta (/api/v2/mix/order/fills), mais recente primeiro, paginadas por idLessThan.
-        Cada fill: time, symbol, side (buy/sell), action (open/close), position_side (LONG/SHORT), price, qty,
+        Cada fill: time, symbol, side (buy/sell executado), action (open/close), position_side (LONG/SHORT), price, qty,
         notional, fee (negativo = pago), fee_coin, profit (realizado no fill), role (taker/maker), ids."""
         params: Dict[str, Any] = {"productType": self.product_type, "limit": PAGE}
         if symbol:
@@ -644,15 +657,12 @@ class BitgetConnection:
             params["idLessThan"] = data["endId"]
         out = []
         for r in rows[:limit]:
-            side, trade_side = str(r.get("side") or "").lower(), str(r.get("tradeSide") or "").lower()
-            action = "close" if "close" in trade_side else "open"
-            # hedge: abre LONG comprando / SHORT vendendo; fecha LONG vendendo / SHORT comprando
-            position_side = "LONG" if (side == "buy") == (action == "open") else "SHORT"
+            position_side, closing, side = _fill_side(r)
             fee = sum(_f(d.get("totalFee")) for d in (r.get("feeDetail") or []))
             fee_coin = next((d.get("feeCoin") for d in (r.get("feeDetail") or []) if d.get("feeCoin")), self.margin_coin)
             qty, price = _f(r.get("baseVolume")), _f(r.get("price"))
             out.append({"time": int(r.get("cTime") or 0), "symbol": self.from_bitget(r.get("symbol") or ""),
-                        "side": side, "action": action, "position_side": position_side, "price": price, "qty": qty,
+                        "side": side.lower(), "action": "close" if closing else "open", "position_side": position_side, "price": price, "qty": qty,
                         "notional": _f(r.get("quoteVolume")) or qty * price, "fee": fee, "fee_coin": fee_coin,
                         "profit": _f(r.get("profit")), "role": str(r.get("tradeScope") or ""),
                         "order_id": str(r.get("orderId") or ""), "trade_id": str(r.get("tradeId") or "")})
@@ -784,9 +794,7 @@ class BitgetConnection:
         rows.sort(key=lambda r: int(r.get("cTime") or 0))
         out = []
         for r in rows[:limit]:
-            # hedge: side = direção da posição; tradeSide open/close diz se comprou ou vendeu de fato
-            pos_side = "LONG" if str(r.get("side", "")).lower() == "buy" else "SHORT"
-            closing = "close" in str(r.get("tradeSide", ""))
+            pos_side, _closing, side = _fill_side(r)
             # A taxa vem em feeDetail[{feeCoin, totalFee}], não no topo do fill (fees=0 no DB, 17/11/26)
             fee_det = r.get("feeDetail") or [r]
             out.append({"id": r.get("tradeId"), "orderId": r.get("orderId"), "symbol": symbol,
@@ -794,8 +802,7 @@ class BitgetConnection:
                         "realizedPnl": r.get("profit") or "0",
                         "commission": str(abs(sum(_f(d.get("totalFee")) for d in fee_det))),
                         "commissionAsset": fee_det[0].get("feeCoin") or "USDT",
-                        "side": ("SELL" if closing else "BUY") if pos_side == "LONG" else ("BUY" if closing else "SELL"),
-                        "positionSide": pos_side, "maker": r.get("tradeScope") == "maker"})
+                        "side": side, "positionSide": pos_side, "maker": r.get("tradeScope") == "maker"})
         return out
 
     # ---- stubs do que o caminho martingale chama sem hasattr ----
