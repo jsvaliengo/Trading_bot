@@ -73,7 +73,7 @@ def _make_bot(*, username: str = "admin", password: str = "secret", **overrides)
         _regime_committed=overrides.get("_regime_committed", {}),
         _regime_observations=overrides.get("_regime_observations", {}),
         _positions_lock=None,
-        _close_all_positions_daily_target=MagicMock(),
+        _close_all_positions_daily_target=MagicMock(return_value=""),
         close_position_manual=MagicMock(return_value=True),
     )
     return bot
@@ -1339,7 +1339,7 @@ def test_close_position_calls_bot_with_symbol_and_manual_reason():
     app, _ = create_app(bot)
     r = _close_position(_logged(app), "BTCUSDT", {"confirm": "BTCUSDT"})
     body = r.get_json()
-    assert r.status_code == 200 and body.pop("server_time") and body == {"ok": True, "symbol": "BTCUSDT"}
+    assert r.status_code == 200 and body.pop("server_time") and body == {"ok": True, "symbol": "BTCUSDT", "note": ""}
     bot.close_position_manual.assert_called_once_with("BTCUSDT", "Manual (dashboard)", side=None)
 
 
@@ -1362,6 +1362,18 @@ def test_close_position_passes_side_and_rejects_bad_side():
     bot.close_position_manual.assert_called_once_with("ADAUSDT", "Manual (dashboard)", side="SHORT")
     r = _close_position(_logged(app), "ADAUSDT", {"confirm": "ADAUSDT", "side": "both"})
     assert r.status_code == 400 and bot.close_position_manual.call_count == 1
+
+
+def test_close_answers_tell_what_may_be_left():
+    from trading_bot.web.app import create_app
+    bot = _make_bot()
+    bot.close_position_manual = MagicMock(return_value="pode restar uma parte")
+    bot._close_all_positions_daily_target.return_value = "não fecharam: ADAUSDT LONG"
+    client = _logged(create_app(bot)[0])
+    r = _close_position(client, "BTCUSDT", {"confirm": "BTCUSDT"})
+    assert r.status_code == 200 and r.get_json()["note"] == "pode restar uma parte"
+    r = _post(client, "/api/control/close_all", {})
+    assert r.status_code == 502 and r.get_json()["error"] == "não fecharam: ADAUSDT LONG"
 
 
 def test_close_position_reports_unconfirmed_close():

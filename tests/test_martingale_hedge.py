@@ -145,6 +145,7 @@ def _bot(ex, pairs=("ADAUSDT",)):
     def close(pos, reason):
         closed.append((pos["symbol"], pos["side"], reason))
         ex.positions = [p for p in ex.positions if (p["symbol"], p["side"]) != (pos["symbol"], pos["side"])]
+        bot.known_positions.pop(f"{pos['symbol']}_{pos['side']}", None)   # como o close_position de verdade
         return True
 
     bot.close_position = close
@@ -432,9 +433,16 @@ def _scored(r, **colors):
     return scores
 
 
+def _forget_closed(ex, bot):
+    """O que o monitor faz ao confirmar um fechamento (aqui ele não roda): tira a posição do rastreamento."""
+    live = {f"{p['symbol']}_{p['side']}" for p in ex.positions}
+    bot.known_positions = {k: v for k, v in bot.known_positions.items() if k in live}
+
+
 def _tp_closed_all(ex, r):
     """Simula as pernas fechadas por TP: exchange sem posição e pernas locais resetadas."""
     ex.positions = []
+    _forget_closed(ex, r.bot)
     for plan in r.pairs.values():
         for leg in plan.legs.values():
             leg.reset()
@@ -772,9 +780,7 @@ def test_swap_start_choice_only_when_paused_and_current_pair_is_flat(_one_slot_a
     bot.paused = True
     r.tick()                                  # ADA com perna aberta: a troca espera
     assert list(r.pairs) == ["ADAUSDT"]
-    ex.positions = []
-    for leg in r.pairs["ADAUSDT"].legs.values():
-        leg.reset()
+    _tp_closed_all(ex, r)
     r.tick()
     assert list(r.pairs) == ["TRXUSDT"] and r.applied_start == ["TRXUSDT"]
 
@@ -1491,9 +1497,11 @@ def test_more_pairs_than_slots_keeps_everything_and_only_blocks_new_ones(_one_sl
     assert set(r.pairs) == {"BNBUSDT", "ADAUSDT", "TRXUSDT"} and bot.closed == []
     assert [o["symbol"] for o in ex.orders] == ["BNBUSDT"] * 2
     ex.positions = [p for p in ex.positions if p["symbol"] != "BNBUSDT"]   # BNB zerou: reabre nela mesma
+    _forget_closed(ex, bot)
     _tick_at(ex, r, 100.0, n=2)
     assert [o["symbol"] for o in ex.orders] == ["BNBUSDT"] * 4 and "XRPUSDT" not in r.pairs
     ex.positions = [p for p in ex.positions if p["symbol"] == "BNBUSDT"]   # as drenadas fecharam: 1 par em 1 vaga
+    _forget_closed(ex, bot)
     _scored(r, XRP="green", BNB="green")
     _tick_at(ex, r, 100.0, n=3)
     assert list(r.pairs) == ["BNBUSDT"]
@@ -2017,6 +2025,7 @@ def test_rejected_base_never_drops_a_pair_whose_other_leg_is_open(_one_slot_auto
     bot, r = _runner(ex)
     r.tick()
     ex.positions = [p for p in ex.positions if p["side"] == "SHORT"]   # LONG fechou no alvo
+    _forget_closed(ex, bot)
     real, sent = _reject(ex, code, msg, only=("ADAUSDT", "LONG"))
     for _ in range(12):
         r.tick()
