@@ -1007,10 +1007,14 @@ class ExecutionEngine:
                 left.append(f"{symbol} {side}")
                 logger.error(f"   ❌ Erro ao fechar {side} {symbol}: {e}")
         left += [f"{p['symbol']} {p['side']}" for p in unread if not bot._close_unread(p, reason)]
+        waiting = [f"{p['symbol']} {p['side']}" for p in unread
+                   if bot.awaiting_close(p) and f"{p['symbol']} {p['side']}" not in left]
 
-        if left:
-            logger.error(f"❌ Não fecharam: {', '.join(left)} - {reason}")
-            return f"não fecharam: {', '.join(left)}. Confira no app da corretora"
+        if left or waiting:
+            text = "; ".join(([f"não fecharam: {', '.join(left)}"] if left else [])
+                             + ([f"aguardando a corretora confirmar o fechamento: {', '.join(waiting)}"] if waiting else []))
+            logger.error(f"❌ Fechar tudo ({reason}): {text}")
+            return f"{text}. Confira no app da corretora"
         logger.info(f"✅ Posições fechadas - {reason}")
         return ""
 

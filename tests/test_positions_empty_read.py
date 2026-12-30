@@ -48,6 +48,7 @@ class Exchange:
         self.runner = None
         self.doubled = []         # base aberta em cima de posição viva
         self.last_order_error = None
+        self.false_gone = lambda _key: False   # 22002 com a posição viva
         self.refuse = lambda _key: False   # ordem de fechar recusada (falta de resposta, limite), sem dizer que a posição não existe
 
     # ---- posição real
@@ -105,7 +106,7 @@ class Exchange:
         opening = (side == "BUY") == (position_side == "LONG")
         self.whole = whole
         self.last_order_error = None if opening else BitgetApiError("429", "Too many requests", "/order") if self.refuse(key) \
-            else None if key in self.pos else BitgetApiError("22002", "No position to close", "/order")
+            else None if key in self.pos and not self.false_gone(key) else BitgetApiError("22002", "No position to close", "/order")
         if self.last_order_error:
             return None
         self.orders.append((int(self.clock.t), key, "open" if opening else "close", quantity))
@@ -480,9 +481,9 @@ def test_panel_close_of_a_position_that_is_really_gone_releases_it_without_inven
     tick(w, 20)
     assert sorted(w.bot.known_positions) == KEYS
     for side in ("LONG", "SHORT"):
-        assert w.bot.close_position_manual("ADAUSDT", side=side) is True
+        assert "não há posição" in w.bot.close_position_manual("ADAUSDT", side=side)
     w.ex.fills_error = ConnectionError("429")
-    tick(w, 20)                                                  # sem resposta dos fills não larga, nem depois do prazo
+    tick(w, int(bot_module.CLOSE_CONFIRM_GONE_S / TICK_S) + 10)  # sem resposta dos fills não larga, nem depois do prazo
     assert sorted(w.bot.known_positions) == KEYS
     w.ex.fills_error = None
     tick(w, int(bot_module.CLOSE_CONFIRM_FAIL_S / TICK_S) + 2)
@@ -491,7 +492,7 @@ def test_panel_close_of_a_position_that_is_really_gone_releases_it_without_inven
         w.bot.close_position_manual("ADAUSDT", side="LONG")
 
 
-@pytest.mark.parametrize("late_s", [0, 20])
+@pytest.mark.parametrize("late_s", [0, 45])
 def test_panel_click_right_after_the_close_in_the_app_records_the_real_pnl(world, late_s):
     """A corretora responde 22002 porque a posição acabou de fechar: o fill (às vezes atrasado) ainda registra o resultado."""
     w = world
@@ -501,7 +502,7 @@ def test_panel_click_right_after_the_close_in_the_app_records_the_real_pnl(world
     fill = w.ex.fills[-1]
     if late_s:
         w.ex.fills.pop()
-    assert w.bot.close_position_manual("ADAUSDT", side="LONG") is True
+    assert "não há posição" in w.bot.close_position_manual("ADAUSDT", side="LONG")
     if late_s:
         tick(w, int(late_s / TICK_S))
         assert "ADAUSDT_LONG" in w.bot.known_positions
@@ -519,10 +520,46 @@ def test_double_click_out_of_the_read_records_one_close(world):
     tick(w)
     w.ex.prices["ADAUSDT"] = 100.6
     assert "0.05" in w.bot.close_position_manual("ADAUSDT", side="LONG")      # aviso: pode restar uma parte
-    assert w.bot.close_position_manual("ADAUSDT", side="LONG") is True        # 2º clique: 22002
+    assert "não há posição" in w.bot.close_position_manual("ADAUSDT", side="LONG")   # 2º clique: 22002
     tick(w, 20)
     (key, gross, _reason), = closed(w)
     assert key == "ADAUSDT_LONG" and gross == pytest.approx(w.ex.fills[2]["realizedPnl"])
+
+
+def test_false_no_position_answer_does_not_release_a_live_leg(world):
+    w = world
+    tick(w)
+    w.ex.blind = w.ex.false_gone = ALL
+    w.bot.close_position_manual("ADAUSDT", side="LONG")
+    tick(w, 20)                                                  # 60 s de cegueira
+    w.ex.blind = w.ex.false_gone = lambda _k: False
+    tick(w, 3)
+    assert w.ex.doubled == [] and len(w.ex.orders) == 2 and closed(w) == [] and sorted(w.ex.pos) == KEYS
+    assert not w.bot.awaiting_close({"symbol": "ADAUSDT", "side": "LONG"})
+
+
+def test_accepted_order_cancels_an_earlier_no_position_answer(world):
+    """22002 falso e depois a ordem entra, com resto por o dono ter aumentado: o resto não pode ser largado pelo prazo."""
+    w = world
+    tick(w)
+    w.ex.blind = w.ex.false_gone = ALL
+    tick(w, 20)
+    w.bot.close_position_manual("ADAUSDT", side="LONG")
+    w.ex.false_gone = lambda _k: False
+    w.ex._fill("ADAUSDT", "LONG", True, 0.03, own=False)
+    assert "pode restar" in w.bot.close_position_manual("ADAUSDT", side="LONG")
+    tick(w, int(bot_module.CLOSE_CONFIRM_GONE_S / TICK_S) + 5)
+    assert "ADAUSDT_LONG" in w.bot.known_positions and w.ex.doubled == []
+
+
+def test_close_out_of_the_read_never_sends_a_zero_size(world):
+    w = world
+    w.ex.blind = ALL
+    tick(w)
+    for leg in w.r.pairs["ADAUSDT"].legs.values():
+        leg.reset()                                              # escada zerada por um stop
+        leg.last_add_ts = w.clock.t
+    assert w.bot.close_position_manual("ADAUSDT", side="LONG") and w.ex.orders[-1][3] == pytest.approx(0.05)
 
 
 def test_insisting_on_the_panel_does_not_postpone_the_release(world):
@@ -530,10 +567,10 @@ def test_insisting_on_the_panel_does_not_postpone_the_release(world):
     tick(w)
     w.bot.paused = True
     w.ex.pos.clear()
-    for _ in range(14):
+    for _ in range(int(bot_module.CLOSE_CONFIRM_GONE_S / TICK_S) + 4):
         tick(w)
         if "ADAUSDT_LONG" in w.bot.known_positions:
-            assert w.bot.close_position_manual("ADAUSDT", side="LONG") is True
+            w.bot.close_position_manual("ADAUSDT", side="LONG")
     assert "ADAUSDT_LONG" not in w.bot.known_positions and closed(w) == []
 
 
@@ -764,6 +801,45 @@ def test_portfolio_stop_closes_the_legs_out_of_the_read_at_once(world, monkeypat
     assert {c[0]: c[1] for c in closed(w)} == real
 
 
+def test_portfolio_stop_does_not_take_a_false_no_position_answer_as_closed(world, monkeypatch):
+    w = world
+    monkeypatch.setattr(mg, "TRANSFER_CONFIRM_SECONDS", 0.0)
+    tick(w)
+    peak = w.r.peak
+    w.ex.wallet, w.ex.blind, w.ex.false_gone = 300.0, ALL, ALL
+    tick(w, 30)
+    assert sorted(w.ex.pos) == KEYS and w.r._stop_pending and w.r.stops == 0 and w.bot.paused and w.r.peak == peak
+    assert [leg.level for leg in w.r.pairs["ADAUSDT"].legs.values()] == [1, 1]
+    w.ex.blind = w.ex.false_gone = lambda _k: False              # a leitura volta: fecha as duas e termina
+    tick(w, 2)
+    last = w.bot.telegram.send_message.call_args.args[0]
+    assert w.ex.pos == {} and w.r.stops == 1 and not w.r._stop_pending and len(closed(w)) == 2 and "restou alguma parte" in last
+
+
+@pytest.mark.parametrize("fills_known", [True, False])
+def test_portfolio_stop_ends_when_the_positions_are_really_gone(world, monkeypatch, fills_known):
+    """Com fill termina logo; sem fill nenhum, quando o prazo larga as pernas. Nunca em laço eterno."""
+    w = world
+    monkeypatch.setattr(mg, "TRANSFER_CONFIRM_SECONDS", 0.0)
+    tick(w)
+    w.ex.wallet = 300.0
+    if fills_known:
+        real = w.ex.place_market_order
+        w.ex.place_market_order = lambda **k: [w.ex.close_outside(x) for x in list(w.ex.pos)] and None or real(**k)   # fecham no app antes da ordem
+        w.ex.blind = ALL
+    else:
+        w.ex.pos.clear()
+    tick(w, 1)
+    assert w.r._stop_pending and w.r.stops == 0
+    tick(w, 3)
+    assert (w.r.stops == 1) is fills_known
+    tick(w, int(bot_module.CLOSE_CONFIRM_GONE_S / TICK_S) + 5)
+    orders = len(w.ex.orders)
+    tick(w, 5)
+    assert w.r.stops == 1 and not w.r._stop_pending and w.bot.known_positions == {} and len(w.ex.orders) == orders
+    assert len(closed(w)) == (2 if fills_known else 0)
+
+
 def _stop_with_a_blind_leg(w, monkeypatch):
     monkeypatch.setattr(mg, "TRANSFER_CONFIRM_SECONDS", 0.0)
     tick(w)
@@ -843,12 +919,29 @@ def test_close_all_reaches_the_legs_out_of_the_read(world, blind):
     assert [f"{p['symbol']}_{p['side']}" for p in w.bot.unread_positions(w.ex.get_open_positions())] == [k for k in KEYS if blind(k)]
     assert w.bot._close_all_positions_daily_target("x") == "não fecharam: ADAUSDT LONG. Confira no app da corretora"
     w.ex.refuse = lambda _k: False
+    tick(w)
     assert w.bot._close_all_positions_daily_target("x") == "" and w.ex.pos == {}
     assert len(w.ex.orders) == 4                                 # 2 bases e 1 fechamento por perna
     tick(w, 2)
     assert w.bot.known_positions == {}
     w.ex.get_open_positions = MagicMock(side_effect=ConnectionError("fora"))
     assert "não respondeu" in w.bot._close_all_positions_daily_target("x")
+
+
+def test_close_all_does_not_say_closed_on_a_no_position_answer(world):
+    from trading_bot.services.telegram_commands import TelegramCommandHandler
+    w = world
+    tick(w)
+    w.bot.paused, w.ex.blind, w.ex.false_gone = True, ALL, ALL
+    assert w.bot._close_all_positions_daily_target("x") == (
+        "aguardando a corretora confirmar o fechamento: ADAUSDT LONG, ADAUSDT SHORT. Confira no app da corretora")
+    handler = TelegramCommandHandler.__new__(TelegramCommandHandler)
+    handler.bot, handler.config, handler.send_message = w.bot, SimpleNamespace(PANIC_GUARD_ENABLED=False), MagicMock()
+    handler.cmd_close_all(["confirm"])
+    text = handler.send_message.call_args.args[0]
+    assert "0/2" in text and "aguardando a corretora" in text
+    w.ex.refuse = ALL                                            # agora recusada: falha, sem repetir a perna como em espera
+    assert w.bot._close_all_positions_daily_target("x") == "não fecharam: ADAUSDT LONG, ADAUSDT SHORT. Confira no app da corretora"
 
 
 def test_telegram_closeall_reaches_the_legs_out_of_the_read(world):
@@ -885,10 +978,12 @@ def _rank(w, **colors):
     w.r.score_cache = SimpleNamespace(get=lambda: {"scores": scores, "updated_at": None})
 
 
-def simulate(w, seed, ticks, blanks, lengths=(1, 2, 3, 4, 8)):
+def simulate(w, seed, ticks, blanks, lengths=(1, 2, 3, 4, 8), false_gone=0.0):
     """Preço, dono (drenar, trocar, manter, pausar, fechar no painel e no app), ranking e reinícios saem de um sorteio;
     as leituras vazias de outro, para o mercado ser o mesmo com e sem elas."""
     market, blank = random.Random(seed), random.Random(seed + 10_000)
+    liar = random.Random(seed + 20_000)
+    w.ex.false_gone = lambda k: false_gone > 0 and w.ex.blind(k) and liar.random() < false_gone
     left, outside, colors = 0, 0, dict(ADA="green", BNB="green", TRX="yellow", XRP="red")
     _rank(w, **colors)
     for i in range(ticks):
@@ -944,7 +1039,7 @@ def simulate(w, seed, ticks, blanks, lengths=(1, 2, 3, 4, 8)):
 @pytest.mark.parametrize("seed", range(4))
 def test_simulation_with_random_empty_reads(monkeypatch, tmp_path, seed, lengths):
     w = build_world(monkeypatch, tmp_path, pairs=("ADA", "BNB"), auto=True)
-    simulate(w, seed, 600, blanks=True, lengths=lengths)
+    simulate(w, seed, 600, blanks=True, lengths=lengths, false_gone=0.0 if 120 in lengths else 0.5)
     w.ex.blind = lambda _k: False
     tick(w, 4)
     # cada fechamento real vira exatamente 1 registro, e as linhas abertas são as posições abertas

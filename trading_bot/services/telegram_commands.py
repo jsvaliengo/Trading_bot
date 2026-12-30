@@ -2086,6 +2086,9 @@ class TelegramCommandHandler:
                 try:
                     if pos in unread:
                         result = self.bot._close_unread(pos, "Telegram /closeall")
+                        if result and self.bot.awaiting_close(pos):
+                            failures.append(f"{side} {symbol}: aguardando a corretora confirmar o fechamento")
+                            continue
                     elif side == 'LONG':
                         result = self.bot.exchange.place_market_order(
                             symbol=symbol,

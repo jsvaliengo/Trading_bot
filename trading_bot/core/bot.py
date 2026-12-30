@@ -63,7 +63,7 @@ CLOSE_CONFIRM_RETRY_S = 5.0              # intervalo entre consultas de fills en
 CLOSE_CONFIRM_BUDGET_S = 1.0             # passou disto no tick: os outros símbolos ficam para o próximo
 CLOSE_CONFIRM_FAIL_S = 30.0              # espera mínima depois de consulta que falhou
 CLOSE_CONFIRM_SLOW_FACTOR = 10.0         # consulta que segurou o tick por N s só se repete N × isto depois (timeout: ~20 s)
-CLOSE_CONFIRM_GONE_S = 30.0              # a corretora disse que não há posição: tempo para o fill aparecer antes de desistir dela
+CLOSE_CONFIRM_GONE_S = 600.0             # a corretora disse que não há posição: tempo para o fill aparecer antes de desistir dela
 CLOSE_CONFIRM_WARN_S = 600.0             # sumida este tempo todo e sem fill: avisa o dono (a perna segue presa)
 CLOSE_CONFIRM_SPAN_MS = 6 * 24 * 3600 * 1000   # a consulta de fills aceita até 7 dias
 
@@ -4902,6 +4902,10 @@ class TradingBot:
         with self._positions_lock:
             return [dict(p) for k, p in self.known_positions.items() if k not in read]
 
+    def awaiting_close(self, pos: Dict[str, Any]) -> bool:
+        """A corretora disse que a perna não existe (22002), mas nenhum fill provou o fechamento: ainda não conta como fechada."""
+        return bool(self.positions.get(f"{pos['symbol']}_{pos['side']}").get("no_position_at"))
+
     def _close_unread(self, pos: Dict[str, Any], reason: str) -> bool | str:
         """Fecha a perna que a leitura não traz: manda a ordem com o tamanho rastreado e devolve o aviso para quem pediu.
         Quem registra é o monitor, pelo fill, com o P&L real. Também quando a corretora diz que não há posição (22002): ela
@@ -4911,19 +4915,21 @@ class TradingBot:
         plan = self.martingale.pairs.get(symbol)
         leg = plan.legs[side] if plan else None
         # degrau comprado depois da última leitura: só a escada sabe a quantidade inteira (round: soma de floats)
-        qty = round(leg.qty, 8) if leg and leg.last_add_ts >= pos["last_seen"].timestamp() else pos["quantity"]
+        qty = round(leg.qty, 8) if leg and leg.qty > 0 and leg.last_add_ts >= pos["last_seen"].timestamp() else pos["quantity"]
         logger.warning(f"🖐️ Fechando {side} {symbol} fora da leitura de posições: {reason}")
         order = self.exchange.place_market_order(symbol=symbol, side="SELL" if side == "LONG" else "BUY", position_side=side,
                                                  quantity=qty)
         if not order and str(getattr(getattr(self.exchange, "last_order_error", None), "code", "")) != "22002":
             return False
-        if not order:
-            with self._positions_lock:
-                if key in self.known_positions:   # a 1ª resposta conta: o stop pendente pergunta de novo a cada ciclo
-                    self.known_positions[key].setdefault("no_position_at", time.time())
+        with self._positions_lock:
+            if order:   # havia posição: um 22002 anterior era falso
+                self.known_positions.get(key, {}).pop("no_position_at", None)
+            elif key in self.known_positions:   # a 1ª resposta conta: o stop pendente pergunta de novo a cada ciclo
+                self.known_positions[key].setdefault("no_position_at", time.time())
         self._confirm_next.pop(symbol, None)   # confere já no próximo ciclo
         if not order:
-            return True
+            return (f"A corretora respondeu que não há posição. O robô espera o registro do fechamento por até {CLOSE_CONFIRM_GONE_S / 60:.0f} "
+                    "min; até lá ela segue na lista. Confira no app da corretora.")
         return (f"A corretora não está mostrando esta posição. A ordem saiu com o tamanho que o robô conhece ({qty:g}); se você "
                 "aumentou a posição por fora, pode restar uma parte. Confira no app da corretora.")
 

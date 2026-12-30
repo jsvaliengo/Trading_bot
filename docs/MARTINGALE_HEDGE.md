@@ -310,9 +310,10 @@ lucro diária, stop loss global, regime swap, scoring/rotação de pares do pull
   rodízio; a que falha ou demora espera mais). Sem fill ela fica presa; aos 10 min sai um aviso único (log, Telegram e marca
   no painel). Destrava quando ela volta à leitura ou quando é fechada: no app, no Fechar do painel, em Fechar tudo ou pelo
   stop de portfólio. Os três últimos mandam a ordem direto, com o tamanho rastreado, e o fill dá o P&L. Se a corretora responde
-  que não há posição (22002), os fills ainda têm 30 s para mostrar o fechamento; sem ele a perna sai do rastreamento sem P&L.
+  que não há posição (22002), os fills ainda têm 10 min para mostrar o
+  fechamento; até lá ela não conta como fechada (o stop segue pendente), e sem fill sai do rastreamento sem P&L.
   Fora isso, só é largada a que foi vista pela última vez há mais de 6 dias, fora do alcance dos fills.
-- Stop de portfólio com perna que a corretora não mostra nem deixa fechar fica pendente (`martingale_stop_pending` no
+- Stop de portfólio com perna cujo fechamento a corretora não mostra nem confirma fica pendente (`martingale_stop_pending` no
   `bot_state`): pausa e tenta fechar a cada ciclo, também depois de reiniciar ou de o saldo se recuperar.
 - Não há fechamento intrabar: o gatilho é avaliado no intervalo do monitor, a mercado (slippage real > simulado).
 
