@@ -2489,14 +2489,14 @@ def test_info_buttons_open_a_popover_instead_of_a_native_title():
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     css = open("trading_bot/web/static/css/style.css", encoding="utf-8").read()
     shell = open("trading_bot/web/static/css/shell.css", encoding="utf-8").read()
-    assert ('{% macro info(text) %}<button type="button" class="info" aria-label="Mais informações" aria-expanded="false"'
-            ' data-info="{{ text }}">i</button>{% endmacro %}') in tpl
+    assert ('{% macro info(text, tip=\'\') %}<button type="button" class="info" aria-label="Mais informações" aria-expanded="false"'
+            ' data-info="{{ text }}"{% if tip %} data-tip="{{ tip }}"{% endif %}>i</button>{% endmacro %}') in tpl
     # todo título de card leva o botão (ficam de fora só a manchete da página e um título só para leitor de tela)
     bare = [h for h in re.findall(r"<h2[^>]*>.*?</h2>", tpl.split('<template id="app-tpl">')[0], flags=re.S) if "{{ info(" not in h]
     assert bare == ['<h2 class="headline-t" id="page-title">Sua banca, em foco.</h2>', '<h2 id="ov-chart-h" class="sr-only">Gráfico do par</h2>']
     for hid in ("sum-h", "risk-h", "report-h", "eq-h", "ft-h"):   # os componentes novos também
         assert re.search(r'<h2 id="%s">[^<{]+\{\{ info\("' % hid, tpl), hid
-    texts = re.findall(r'\{\{ info\("([^"]*)"\) \}\}', tpl)
+    texts = re.findall(r'\{\{ info\("([^"]*)"(?:, .*?)?\) \}\}', tpl)   # 2º argumento opcional: a dica do tutorial (data-tip)
     assert len(texts) == tpl.count("{{ info(") >= 47 and all(40 <= len(t) <= 320 and t.endswith(".") for t in texts)
     # cards de saldo e itens do painel de risco: o texto saiu do title do bloco e foi para o botão ao lado do rótulo
     assert not re.search(r'<(?:article class="kpi"|div class="risk-i")[^>]*\btitle=', tpl)
@@ -2506,8 +2506,10 @@ def test_info_buttons_open_a_popover_instead_of_a_native_title():
     client = app.test_client()
     _login(client)
     html = client.get("/").data.decode()
-    served = re.findall(r'<button type="button" class="info" aria-label="Mais informações" aria-expanded="false" data-info="([^"]*)">i</button>', html)
+    served = re.findall(r'<button type="button" class="info" aria-label="Mais informações" aria-expanded="false" data-info="([^"]*)"(?: data-tip="[^"]*")?>i</button>', html)
     assert len(served) == html.count('class="info"') >= 30 and all(t and "{{" not in t and "<" not in t for t in served)
+    tips = re.findall(r'class="info"[^>]* data-tip="([^"]*)">i</button>', html)   # a dica sai pronta (variáveis do template resolvidas)
+    assert len(tips) >= 6 and all(t and "{{" not in t and "tip_" not in t and "<" not in t for t in tips)
     assert "{{ info(" not in html and "macro info" not in html
     # sem o "i" decorativo de antes (pseudo-elemento que não recebia foco nem toque)
     assert "h2::after" not in css and ".kpi-l::after" not in shell
@@ -3566,6 +3568,20 @@ def test_start_coin_new_account_needs_choice_blocks_play_validates_and_swaps_onl
     assert _post(joao, f"/api/accounts/{aid}/start_coins", {"coins": ["ADA"]}).status_code == 404
     js = open("trading_bot/web/static/js/main.js", encoding="utf-8").read()
     assert "/start_coins`" in js and "Escolha a moeda inicial" in js and "Trocar moeda inicial" in js
+
+
+def test_worker_with_the_slot_reserved_by_a_swap_does_not_ask_for_the_start_coin(monkeypatch, tmp_path):
+    """Conta com worker, sem par e sem moeda inicial: o runner iniciado diz se espera a escolha. Troca com a vaga reservada
+    não espera (o play funciona); conta nova, worker que recusou iniciar e state antigo continuam pedindo a moeda."""
+    from trading_bot.web import accounts as acc_mod
+    monkeypatch.setattr(acc_mod, "STATE_TTL_S", -1.0)
+    app, maria, aid, _, d, _ = _worker_account(monkeypatch, tmp_path)
+    needed = lambda: maria.get(f"/api/live?account={aid}").get_json()["start_coin"]["needed"]   # noqa: E731
+    for view, want in (({}, True), ({"enabled": True, "awaiting_start": True}, True), ({"enabled": False, "awaiting_start": False}, True),
+                       ({"enabled": True, "awaiting_start": False}, False)):
+        _edit_state(d, martingale_pairs=[], martingale_swaps={"ADAUSDT": "ETHUSDT"}, martingale_view={**_worker_view(), **view})
+        assert needed() is want, view
+        assert _post(maria, f"/api/control/resume?account={aid}", {}).status_code == (409 if want else 200)
 
 
 def test_start_coins_column_migrates_old_db_as_not_chosen(tmp_path):

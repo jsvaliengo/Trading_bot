@@ -310,6 +310,8 @@ def set_pair_swap(bot: Any, symbol: str, target: str, via: str) -> List[str]:
         raise ValueError(f"o robô já opera {target[:-4]}: escolha outra moeda")
     if target in [dst for src, dst in list(runner.swaps.items()) if src != symbol]:
         raise ValueError(f"{target[:-4]} já é o destino de outra troca")
+    if runner.swaps.get(target, symbol) != symbol:   # voltar atrás (A → B e agora B → A) pode: drop_swap desfaz a primeira
+        raise ValueError(f"{target[:-4]} está sendo trocada por {runner.swaps[target][:-4]}: cancele essa troca antes ou escolha outra moeda")
     if target[:-4] not in strategy_universe(bot.exchange):
         raise ValueError(f"{target[:-4]} está fora das moedas da estratégia")
     why = runner.swap_refusal(target)
@@ -497,7 +499,7 @@ class MartingaleRunner:
     def snapshot(self) -> Dict[str, Any]:
         c = config
         return {
-            "enabled": self.enabled, "base_notional": self.base, "capital": self.capital,
+            "enabled": self.enabled, "awaiting_start": self.awaiting_start, "base_notional": self.base, "capital": self.capital,
             "peak_equity": self.peak, "portfolio_stops": self.stops,
             "draining": sorted(s for s in self.pairs if s in self.excluded),   # inclui as bloqueadas pelo dono (o painel as rotula pelo blocked_coins do /api/live)
             "swaps": [{"from": s, "to": d, "wait": self._swap_wait.get(s, "")} for s, d in list(self.swaps.items())],
@@ -548,7 +550,7 @@ class MartingaleRunner:
         # > nada (aguarda a escolha, pausado). A env MARTINGALE_PAIRS não é mais default. Posição aberta na exchange
         # entra sempre, pra seguir gerenciada (TP/adições) mesmo fora da escolha.
         choice = self._start_choice()
-        if choice and (choice != self.applied_start or not self.saved_pairs):
+        if choice and (choice != self.applied_start or not (self.saved_pairs or self.swaps)):   # troca esperando a vaga não é conta vazia
             if choice != self.applied_start:   # escolha feita com o robô desligado: mais nova que a troca salva
                 self.swaps.clear()
             symbols, self.applied_start = list(choice), list(choice)
@@ -565,7 +567,7 @@ class MartingaleRunner:
             logger.warning(f"🔁 Martingale: {sym} estava marcado como inexistente, mas tem posição aberta — volta a ser gerido")
             ex.unmark_missing(sym)
         symbols = list(dict.fromkeys(symbols + held))
-        self.awaiting_start = not symbols
+        self.awaiting_start = not (symbols or self.swaps)
         self.first_order, self.double_first, self.stop_usdt = (c.MARTINGALE_FIRST_ORDER_USDT, c.MARTINGALE_DOUBLE_FIRST,
                                                                c.MARTINGALE_STOP_LOSS_USDT)
         self.stop_pct = c.MARTINGALE_PORTFOLIO_STOP_PERCENT
@@ -604,7 +606,7 @@ class MartingaleRunner:
         c, ex = config, self.bot.exchange
         fixed = self.first_order > 0
         if not fixed:
-            self.base = base_notional(capital=self.capital, leverage=c.MARTINGALE_LEVERAGE, n_pairs=len(symbols),
+            self.base = base_notional(capital=self.capital, leverage=c.MARTINGALE_LEVERAGE, n_pairs=len(symbols) or len(self.swaps),
                                       m=c.MARTINGALE_MULTIPLIER, n=c.MARTINGALE_MAX_LEVELS,
                                       double_first=self.double_first)
         for sym in symbols:

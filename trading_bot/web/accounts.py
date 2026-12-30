@@ -416,7 +416,9 @@ def start_coin_status(store, account_id: int, bot) -> Optional[Dict[str, Any]]:
         pairs, waiting = list(runner.pairs), bool(runner.awaiting_start)
     elif isinstance(bot, WorkerAccount):
         pairs = list(bot._state.get("martingale_pairs") or [])
-        waiting = not pairs   # worker que ainda não salvou state (conta nova) também espera
+        view = bot._state.get("martingale_view") or {}
+        # worker que ainda não salvou state (conta nova) também espera; já iniciado, quem diz é o runner (vaga reservada por troca não espera)
+        waiting = not pairs and not (view.get("enabled") and view.get("awaiting_start") is False)
     else:
         return None
     chosen = store.account_start_coins(account_id)
