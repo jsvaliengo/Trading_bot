@@ -189,8 +189,15 @@ def test_worker_ack_invalidates_the_panel_client(http, monkeypatch, tmp_path):
     http.books["k1"] = []
     monkeypatch.setattr(accounts.control_file, "append_command", lambda *a, **k: "c1")
     monkeypatch.setattr(accounts.control_file, "find_ack", lambda *a: {"ok": True})
-    w.close_position_manual("ADAUSDT", side="LONG")
+    assert w.close_position_manual("ADAUSDT", side="LONG") is True
     assert w.exchange_positions() == {} and data._panel_positions(w.exchange) == []
+
+
+def test_worker_ack_note_reaches_who_asked_for_the_close(monkeypatch, tmp_path):
+    w = accounts.WorkerAccount(SimpleNamespace(invalidate_positions_cache=lambda: None), str(tmp_path), 2)
+    monkeypatch.setattr(accounts.control_file, "append_command", lambda *a, **k: "c1")
+    monkeypatch.setattr(accounts.control_file, "find_ack", lambda *a: {"ok": True, "note": "pode restar uma parte"})
+    assert w.close_position_manual("ADAUSDT", side="LONG") == "pode restar uma parte"
 
 
 def test_close_ack_waits_for_a_read_in_flight(monkeypatch, tmp_path):

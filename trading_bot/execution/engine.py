@@ -968,10 +968,11 @@ class ExecutionEngine:
     # Fechamento em massa — meta diária
     # ------------------------------------------------------------------
 
-    def close_all_for_daily_target(self, reason: str) -> None:
+    def close_all_for_daily_target(self, reason: str) -> str:
         """
         Fecha TODAS as posições abertas quando a meta diária é atingida.
         Não atualiza stats aqui — é fechamento "bruto" pra realizar P&L.
+        Devolve o que não fechou, em texto ("" = tudo fechado).
         """
         bot = self._bot
         try:
@@ -982,13 +983,15 @@ class ExecutionEngine:
                 f"❌ API indisponível ao tentar fechar posições para meta diária: {exc}. "
                 f"Tarefa abortada — será retentada no próximo tick."
             )
-            return
+            return f"nenhuma posição foi fechada: a corretora não respondeu ({exc})"
 
-        if not positions:
+        unread = bot.unread_positions(positions)
+        if not positions and not unread:
             logger.info("📭 Nenhuma posição aberta para fechar")
-            return
+            return ""
 
-        logger.info(f"🔒 Fechando {len(positions)} posições - Motivo: {reason}")
+        logger.info(f"🔒 Fechando {len(positions) + len(unread)} posições - Motivo: {reason}")
+        left = []
 
         for pos in positions:
             symbol = pos['symbol']
@@ -996,13 +999,24 @@ class ExecutionEngine:
 
             try:
                 logger.info(f"   Fechando {side} {symbol}...")
-                bot.exchange.close_position(symbol, side)
-
-                bot.positions.close(f"{symbol}_{side}")
+                if bot.exchange.close_position(symbol, side):
+                    bot.positions.close(f"{symbol}_{side}")
+                else:   # recusada ou não encontrada: segue rastreada
+                    left.append(f"{symbol} {side}")
             except Exception as e:
+                left.append(f"{symbol} {side}")
                 logger.error(f"   ❌ Erro ao fechar {side} {symbol}: {e}")
+        left += [f"{p['symbol']} {p['side']}" for p in unread if not bot._close_unread(p, reason)]
+        waiting = [f"{p['symbol']} {p['side']}" for p in unread
+                   if bot.awaiting_close(p) and f"{p['symbol']} {p['side']}" not in left]
 
+        if left or waiting:
+            text = "; ".join(([f"não fecharam: {', '.join(left)}"] if left else [])
+                             + ([f"aguardando a corretora confirmar o fechamento: {', '.join(waiting)}"] if waiting else []))
+            logger.error(f"❌ Fechar tudo ({reason}): {text}")
+            return f"{text}. Confira no app da corretora"
         logger.info(f"✅ Posições fechadas - {reason}")
+        return ""
 
     # ------------------------------------------------------------------
     # Stop Loss Global

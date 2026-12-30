@@ -919,7 +919,8 @@
     // Fechar posição: o botão vira Confirmar/Cancelar inline; o próximo poll remove o card.
     // perna → hora do servidor em que ela fechou (Infinity até a rota responder); renderLive solta o botão
     const closing = new Map();
-    const closeCell = (p) => !accountHasBot() ? '' : `<span class="pr-close" data-symbol="${esc(p.symbol)}" data-side="${esc(p.side)}" data-pnl="${esc(fmt.money(p.unrealized_pnl_usd, { signed: true }))}">${
+    const unread = (p) => p.unconfirmed ? '<small class="dim" title="A corretora não mostra esta posição e não há registro de fechamento. O robô não mexe nela até a corretora responder.">sem confirmação da corretora</small> ' : '';
+    const closeCell = (p) => !accountHasBot() ? '' : `${unread(p)}<span class="pr-close" data-symbol="${esc(p.symbol)}" data-side="${esc(p.side)}" data-pnl="${esc(fmt.money(p.unrealized_pnl_usd, { signed: true }))}">${
         closing.has(legKey(p)) ? '<small class="dim">fechando…</small>' : '<button type="button" class="btn btn-quiet btn-xs" data-close="ask">Fechar</button>'
     }</span>`;
     const onClose = async (e) => {
@@ -937,6 +938,7 @@
             try {
                 const r = await apiPost(`/api/positions/${encodeURIComponent(sym)}/close`, { confirm: sym, side }, 'POST', code);
                 closing.set(key, Date.parse(r.server_time));
+                if (r.note) failModal(`${sym}: ordem de fechamento enviada`, esc(r.note));
             } catch (err) {
                 closing.delete(key);
                 cell.innerHTML = '<button type="button" class="btn btn-quiet btn-xs" data-close="ask">Fechar</button>';
