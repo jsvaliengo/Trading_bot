@@ -996,9 +996,8 @@ class ExecutionEngine:
 
             try:
                 logger.info(f"   Fechando {side} {symbol}...")
-                bot.exchange.close_position(symbol, side)
-
-                bot.positions.close(f"{symbol}_{side}")
+                if bot.exchange.close_position(symbol, side):   # recusada ou não encontrada: segue rastreada
+                    bot.positions.close(f"{symbol}_{side}")
             except Exception as e:
                 logger.error(f"   ❌ Erro ao fechar {side} {symbol}: {e}")
 

@@ -791,8 +791,11 @@ class BitgetConnection:
         out = []
         for r in rows[:limit]:
             # hedge: side = direção da posição; tradeSide open/close diz se comprou ou vendeu de fato
-            pos_side = "LONG" if str(r.get("side", "")).lower() == "buy" else "SHORT"
-            closing = "close" in str(r.get("tradeSide", ""))
+            # (liquidação e ADL trazem o lado no próprio tradeSide: burst_close_long, reduce_close_short...)
+            trade_side = str(r.get("tradeSide", "")).lower()
+            long = trade_side.endswith("_long") or (str(r.get("side", "")).lower() == "buy" and not trade_side.endswith("_short"))
+            pos_side = "LONG" if long else "SHORT"
+            closing = "close" in trade_side
             # A taxa vem em feeDetail[{feeCoin, totalFee}], não no topo do fill (fees=0 no DB, 17/11/26)
             fee_det = r.get("feeDetail") or [r]
             out.append({"id": r.get("tradeId"), "orderId": r.get("orderId"), "symbol": symbol,
