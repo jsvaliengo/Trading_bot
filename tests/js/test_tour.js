@@ -217,13 +217,13 @@ assert.ok(/body:has\(> \.tour-invite\) \{ padding-bottom:\d+px; \}/.test(css), '
 assert.ok(/\{% macro info\(text, tip=''\) %\}.*\{% if tip %\} data-tip="\{\{ tip \}\}"\{% endif %\}/.test(html));
 const set = (n) => html.match(new RegExp(`\\{% set ${n} = "([^"]+)" %\\}`))[1];
 const swap = set('tip_swap'), close = set('tip_close'), robot = set('tip_robot');
-assert.ok(swap.indexOf('Drenar') < swap.indexOf('espere ela fechar') && swap.indexOf('espere ela fechar') < swap.indexOf('bloqueie') && /Bloquear antes de fechar trava os degraus/.test(swap), 'Drenar, esperar fechar, só então bloquear');
+assert.ok(swap.indexOf('toque em Trocar') > 0 && swap.indexOf('toque em Trocar') < swap.indexOf('Drenar') && swap.indexOf('Drenar') < swap.indexOf('espere ela fechar') && swap.indexOf('espere ela fechar') < swap.indexOf('bloqueie') && /Bloquear antes de fechar trava os degraus/.test(swap), 'Trocar (ou Drenar), esperar fechar, só então bloquear');
 assert.ok(/não pausa o robô/.test(close) && /pause antes de fechar/.test(close) && !/vende/i.test(close), 'short não se vende: encerra');
 assert.ok(/não volta sozinho/.test(robot) && /Sem créditos/.test(robot));
 const infoOf = (id) => { const i = html.indexOf(`id="${id}"`); return html.slice(i, html.indexOf('</h2>', i)); };
 assert.ok(/também para os degraus/.test(infoOf('ctl-h')) && /nas moedas atuais/.test(infoOf('ctl-h')), 'pausado não faz degraus; moeda inicial pede todas as atuais zeradas');
 assert.ok(/, tip_swap\) \}\}/.test(infoOf('legs-h')) && /, tip_robot\) \}\}/.test(infoOf('bot-st-h')) && /tip_close/.test(infoOf('ctl-h')));
-assert.ok(/primeiro toque em Drenar|Primeiro toque em Drenar/.test(infoOf('coins-h')) && /bloqueie só depois que ela fechar/.test(infoOf('coins-h')) && /modo Completo; no celular, na aba Posições/.test(infoOf('coins-h')));
+assert.ok(/Primeiro toque em Trocar ou Drenar/.test(infoOf('coins-h')) && /bloqueie só depois que ela fechar/.test(infoOf('coins-h')) && /modo Completo; no celular, na aba Posições/.test(infoOf('coins-h')));
 assert.ok(/21h no horário de Brasília/.test(html.slice(html.indexOf('id="kpi-pnl"'), html.indexOf('id="kpi-net"'))));
 assert.ok(/stop do perfil novo ficar acima do saldo/.test(html) && /sem permissão de saque/.test(infoOf('accounts-h')) && /meses Completos/.test(infoOf('tax-months-h')));
 for (const m of html.matchAll(/data-tip="([^"]*)"|data-tour-tip="([^"]*)"/g)) assert.ok((m[1] || m[2]).trim(), 'dica vazia');
