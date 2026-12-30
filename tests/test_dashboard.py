@@ -3558,6 +3558,20 @@ def test_start_coin_new_account_needs_choice_blocks_play_validates_and_swaps_onl
     assert "/start_coins`" in js and "Escolha a moeda inicial" in js and "Trocar moeda inicial" in js
 
 
+def test_worker_with_the_slot_reserved_by_a_swap_does_not_ask_for_the_start_coin(monkeypatch, tmp_path):
+    """Conta com worker, sem par e sem moeda inicial: o runner iniciado diz se espera a escolha. Troca com a vaga reservada
+    não espera (o play funciona); conta nova, worker que recusou iniciar e state antigo continuam pedindo a moeda."""
+    from trading_bot.web import accounts as acc_mod
+    monkeypatch.setattr(acc_mod, "STATE_TTL_S", -1.0)
+    app, maria, aid, _, d, _ = _worker_account(monkeypatch, tmp_path)
+    needed = lambda: maria.get(f"/api/live?account={aid}").get_json()["start_coin"]["needed"]   # noqa: E731
+    for view, want in (({}, True), ({"enabled": True, "awaiting_start": True}, True), ({"enabled": False, "awaiting_start": False}, True),
+                       ({"enabled": True, "awaiting_start": False}, False)):
+        _edit_state(d, martingale_pairs=[], martingale_swaps={"ADAUSDT": "ETHUSDT"}, martingale_view={**_worker_view(), **view})
+        assert needed() is want, view
+        assert _post(maria, f"/api/control/resume?account={aid}", {}).status_code == (409 if want else 200)
+
+
 def test_start_coins_column_migrates_old_db_as_not_chosen(tmp_path):
     import sqlite3
     from trading_bot.services.martingale_pair_score import COINTECH2U_GREEN
