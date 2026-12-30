@@ -219,6 +219,32 @@ Posições, badge do anel esmaecido. O dono da conta drena/mantém pelo botão *
 `control.json`, validado pelo worker; admin em conta de terceiro recebe 403; grava o `bot_state` na hora e desfaz a
 drenagem antes de a moeda fechar).
 
+### Trocar de moeda (drenagem com destino)
+
+Botão **Trocar** do card Posições abertas, ao lado do Drenar (`POST /api/control/swap {symbol, to}`; em conta com worker,
+comando `swap` no `control.json`; mesmas regras de acesso do Drenar). A moeda atual drena exatamente como acima; a
+diferença é quem entra depois: no Drenar é a melhor do ranking, no Trocar é a moeda que o dono escolheu. Código:
+`set_pair_swap` e `MartingaleRunner._run_swaps` (`core/martingale.py`).
+
+- **Nada é vendido pela troca**: a moeda atual segue a escada e fecha no alvo. A saída a mercado no zero-a-zero da regra 8
+  não vale para ela. Fechar na mão adianta a troca. Trocar **não evita prejuízo**: até fechar, a posição corre o mesmo
+  risco de antes, inclusive o do stop de portfólio;
+- **a vaga fica reservada**: a escolhida não entra por outra vaga e o ranking não preenche a dela. Entra no tick em que a
+  atual sai. Moeda bloqueada na página Moedas, que normalmente libera a vaga, também a segura se havia troca pedida;
+- **depois de abrir a 1ª posição, é um par como os outros**: o ranking pode trocá-la quando ficar vermelha e zerada, com
+  o intervalo de `TRADING_BOT_MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES` contado dessa abertura;
+- **quando a escolhida não pode entrar** (bloqueada, sem contrato, recusada pela corretora, 1ª ordem abaixo do mínimo, faixa
+  sem vaga), a vaga espera: aviso no Telegram e no topo do card, com **Mudar** e **Cancelar**. O robô não escolhe outra
+  sozinho. As mesmas condições já são conferidas no pedido, e aí a recusa volta na hora;
+- **pausa, falta de crédito e freio de mercado** seguram a 1ª ordem da escolhida, não a troca. O **stop de portfólio**
+  cancela a troca (`Troca cancelada: ADA → ETH` no aviso);
+- **desfazer**: Cancelar (`/api/control/drain` com `on: false`) antes de a atual fechar volta ao normal; depois, devolve a
+  vaga ao ranking. Mudar troca só o destino. Drenar, `/drain`, `/undrain` e uma moeda inicial nova também valem por cima;
+- **persistência**: `martingale_swaps` (`{"ADAUSDT": "ETHUSDT"}`) no `bot_state`; o restart continua a troca, mesmo sem
+  nenhum par na conta: a vaga segue reservada, a moeda inicial não entra no lugar e a conta não fica pausada à espera dela;
+- **uma troca por moeda**: a que está saindo em outra troca não pode ser escolhida como destino. No painel,
+  `swaps: [{from, to, wait}]` no JSON do martingale (`wait` = por que a escolhida ainda não entrou).
+
 ### Moedas bloqueadas pelo dono da conta (página Moedas)
 
 Cada conta tem a própria lista de moedas que o **dono** tirou do robô (`accounts.blocked_coins` no `platform.db`,

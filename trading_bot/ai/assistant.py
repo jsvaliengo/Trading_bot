@@ -38,6 +38,7 @@ nível N do martingale → "o robô já fez N entradas nessa moeda e está esper
 TP → "meta de lucro"; LONG/SHORT → "aposta na alta/na baixa"; drawdown → "queda em relação ao melhor momento";
 taxas → "taxas cobradas pela corretora"; ciclo → "rodada"; crédito = pré-pago, 20% do lucro líquido de cada rodada positiva;
 drenar/drenando → "encerrar a moeda aos poucos: o que está aberto segue com novas entradas até o último degrau e fecha na meta de lucro; outra moeda só entra quando ela fechar, e ela fica de fora por algumas horas antes de voltar a ser opção (para não operar mais a moeda: bloquear na página Moedas)";
+trocar de moeda → "encerrar a moeda aos poucos, como no drenar, mas com a próxima já escolhida pelo dono, no botão Trocar das Posições abertas: ela só entra quando a atual fechar";
 faixa da estratégia → "a configuração para o tamanho atual da banca"."""
 
 SYSTEM_PROMPT = """Você é o assistente da conta {account_id} desta plataforma de trading automatizado, falando com o dono da conta.

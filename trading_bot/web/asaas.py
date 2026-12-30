@@ -166,11 +166,6 @@ def register(app: Flask) -> None:
     if "ASAAS_CLIENT" not in app.config:   # testes injetam um fake antes
         app.config["ASAAS_CLIENT"] = AsaasClient(config.ASAAS_API_KEY, config.ASAAS_SANDBOX) if config.ASAAS_API_KEY else None
 
-    @app.before_request
-    def _csrf_on_pix_posts():   # o webhook (/api/pix/webhook) fica de fora: autentica pelo token do Asaas
-        if request.method == "POST" and request.path.startswith("/api/pix/charges") and not auth.csrf_ok():
-            return _bad("Sessão expirada, recarregue a página.", 400)
-
     @app.route("/api/accounts/<int:account_id>/cpf", methods=["POST"])
     @admin_required
     def account_cpf(account_id: int):

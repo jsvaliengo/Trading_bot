@@ -337,6 +337,16 @@ class WorkerAccount(ReadOnlyAccount):
         self._command("drain" if on else "undrain", symbol=symbol)
         return list((self._state.get("martingale_view") or {}).get("draining") or [])
 
+    @property
+    def swapping(self) -> List[str]:
+        """Pares com troca pedida, inclusive os que já fecharam e só esperam a moeda escolhida entrar."""
+        return list(self._state.get("martingale_swaps") or {})
+
+    def swap_pair(self, symbol: str, to: str) -> List[str]:
+        """Trocar no worker (é ele que confere a moeda de destino); devolve os pares drenando."""
+        self._command("swap", symbol=symbol, to=to)
+        return list((self._state.get("martingale_view") or {}).get("draining") or [])
+
 
 def _owned(store, account_id: int) -> Optional[Dict[str, Any]]:
     """Conta se existe e é do usuário logado (admin: qualquer); None caso contrário."""
@@ -405,7 +415,9 @@ def start_coin_status(store, account_id: int, bot) -> Optional[Dict[str, Any]]:
         pairs, waiting = list(runner.pairs), bool(runner.awaiting_start)
     elif isinstance(bot, WorkerAccount):
         pairs = list(bot._state.get("martingale_pairs") or [])
-        waiting = not pairs   # worker que ainda não salvou state (conta nova) também espera
+        view = bot._state.get("martingale_view") or {}
+        # worker que ainda não salvou state (conta nova) também espera; já iniciado, quem diz é o runner (vaga reservada por troca não espera)
+        waiting = not pairs and not (view.get("enabled") and view.get("awaiting_start") is False)
     else:
         return None
     chosen = store.account_start_coins(account_id)
@@ -428,11 +440,6 @@ def _keys(body: Dict[str, Any]) -> Optional[Dict[str, str]]:
 
 def register(app: Flask) -> None:
     app.config.setdefault("HANDLES", {})   # account_id → ReadOnlyAccount (descartado ao trocar as chaves)
-
-    @app.before_request
-    def _csrf_on_account_posts():
-        if request.method == "POST" and request.path.startswith("/api/accounts") and not auth.csrf_ok():
-            return _bad("Sessão expirada, recarregue a página.", 400)
 
     @app.route("/api/accounts")
     @login_required
@@ -614,7 +621,8 @@ def register(app: Flask) -> None:
             current = set(st["pairs"]) | {c + "USDT" for c in st["chosen"] or []}
             held = sorted({k.rsplit("_", 1)[0] for k in handle.known_positions} & current)
             if held:
-                return _bad(f"feche as posições abertas em {', '.join(s[:-4] for s in held)} antes de trocar a moeda", 409)
+                return _bad(f"{', '.join(s[:-4] for s in held)} ainda tem posição aberta. Para trocar sem fechar agora, use o botão "
+                            "Trocar em Posições abertas: a moeda nova entra quando esta fechar", 409)
             try:
                 clean = store.set_account_start_coins(account_id, (request.get_json(silent=True) or {}).get("coins"),
                                                       set(_process_universe()) - blocked, slots)

@@ -51,11 +51,6 @@ def _target_user(store, user_id: int):
 
 def register(app: Flask) -> None:
 
-    @app.before_request
-    def _csrf_on_platform_posts():
-        if request.method in ("POST", "DELETE") and request.path.startswith(("/api/users", "/api/me/", "/api/plan")) and not auth.csrf_ok():
-            return _bad("Sessão expirada, recarregue a página.", 400)
-
     @app.route("/api/users")
     @admin_required
     def list_users():

@@ -9,9 +9,10 @@ const path = require('path');
 const main = fs.readFileSync(path.join(__dirname, '../../trading_bot/web/static/js/main.js'), 'utf8');
 const konst = (n) => { const m = main.match(new RegExp(`    const ${n} = [^\\n]+\\n`)); assert.ok(m, n); return m[0]; };
 const fn = (n) => { const m = main.match(new RegExp(`    function ${n}\\([\\s\\S]+?\\n    }\\n`)); assert.ok(m, n); return m[0]; };
-const src = ['esc', 'sgn', 'cls', 'pl', 'sum', 'coinBase', 'mgOf', 'activePairs', 'SUM_COLOR'].map(konst).join('') + fn('sumFacts');
+const src = ['esc', 'sgn', 'clsN', 'cls', 'pl', 'sum', 'coinBase', 'mgOf', 'activePairs', 'SUM_COLOR'].map(konst).join('') + fn('sumFacts');
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 const fmt = {   // US$ com sinal, como o fmt.money do painel (sem a troca para R$)
+    cur: (v) => v,
     money: (v, o = {}) => (v < 0 ? '−' : o.signed && v > 0 ? '+' : '') + '$' + Math.abs(v).toFixed(2),
     pct: (v, d = 2, signed = true) => (v < 0 ? '−' : signed && v > 0 ? '+' : '') + Math.abs(v).toFixed(d).replace('.', ',') + '%',
 };

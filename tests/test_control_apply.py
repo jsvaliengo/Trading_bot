@@ -136,9 +136,26 @@ def test_defensive_without_martingale_is_409_material(bot):
 
 
 def _drain_bot(bot):
-    bot.martingale = SimpleNamespace(pairs={"ADAUSDT": {}, "BCHUSDT": {}}, drain={"BCHUSDT"}, _announce=MagicMock())
+    bot.martingale = SimpleNamespace(pairs={"ADAUSDT": {}, "BCHUSDT": {}}, drain={"BCHUSDT"}, drop_swap=MagicMock(), _announce=MagicMock())
     bot.save_state = MagicMock()
     return bot.martingale
+
+
+def test_swap_command_passes_the_target_and_acks_the_refusal(bot, tmp_path, monkeypatch):
+    from trading_bot.core import bot as bot_module
+    calls = []
+
+    def swap(b, symbol, to, via):
+        calls.append((b, symbol, to, via))
+        if to != "ETHUSDT":
+            raise ValueError("a corretora recusou esta moeda")
+    monkeypatch.setattr(bot_module, "set_pair_swap", swap)
+    ids = [cf.append_command(str(tmp_path), "swap", symbol="ADAUSDT", to=to) for to in ("ETHUSDT", "XYZUSDT", None)]
+    bot._apply_control_file()
+    acks = {a["id"]: a for a in _acks(tmp_path)}
+    assert calls == [(bot, "ADAUSDT", to, "dashboard") for to in ("ETHUSDT", "XYZUSDT", "")]
+    assert [acks[i]["ok"] for i in ids] == [True, False, False] and "recusou" in acks[ids[1]]["error"]
+    assert _control(tmp_path)["commands"] == []
 
 
 def test_drain_and_undrain_commands_ack_persist_and_never_close(bot, tmp_path, monkeypatch):
@@ -155,6 +172,7 @@ def test_drain_and_undrain_commands_ack_persist_and_never_close(bot, tmp_path, m
     acks = {a["id"]: a for a in _acks(tmp_path)}
     assert runner.drain == {"BCHUSDT"} and acks["u1"]["ok"] is True
     assert "blacklist" in acks["u2"]["error"] and "par ativo" in acks["u3"]["error"] and acks["u4"]["ok"] is False
+    runner.drop_swap.assert_called_with("ADAUSDT")                        # Manter desfaz também a troca pedida
     assert "u5" not in acks                                              # comando desconhecido: ignorado, sem efeito
     bot.close_position_manual.assert_not_called()
     bot._close_all_positions_daily_target.assert_not_called()

@@ -39,7 +39,7 @@
 {% macro info(text, tip='') %}<button type="button" class="info" aria-label="Mais informações" aria-expanded="false" data-info="{{ text }}"{% if tip %} data-tip="{{ tip }}"{% endif %}>i</button>{% endmacro %}
 {# dicas usadas em mais de um lugar (computador e casca de celular) #}
 {% set tip_robot = "Quando o stop da conta dispara, o robô fecha todas as posições, fica pausado e não volta sozinho: só toque em Retomar depois de decidir se continua. Sem créditos, ele deixa de abrir rodadas novas, mas as posições abertas seguem com os degraus; recarregue antes de zerar." %}
-{% set tip_swap = "Para trocar de moeda, a ordem importa: 1) toque em Drenar na moeda que vai sair; 2) espere ela fechar no alvo: com o robô funcionando, a moeda nova entra sozinha na vaga; 3) só então bloqueie a antiga em Moedas, se não quiser que ela volte depois de algumas horas. Bloquear antes de fechar trava os degraus (a posição pode ficar presa longe do alvo) e libera a vaga na hora: uma moeda nova abre enquanto a antiga continua aberta, e as duas dividem a margem da conta." %}
+{% set tip_swap = "Para trocar de moeda, a ordem importa: 1) toque em Trocar na moeda que vai sair e escolha a próxima (em Drenar, quem escolhe é o ranking); 2) espere ela fechar no alvo: com o robô funcionando, a moeda nova entra sozinha na vaga; 3) só então bloqueie a antiga em Moedas, se não quiser que ela volte depois de algumas horas. Bloquear antes de fechar trava os degraus (a posição pode ficar presa longe do alvo) e, sem uma troca pedida, libera a vaga na hora: uma moeda nova abre enquanto a antiga continua aberta, e as duas dividem a margem da conta." %}
 {% set tip_close = "Fechar tudo encerra todas as posições a preço de mercado, na hora: o que estiver em aberto vira resultado de verdade, inclusive o prejuízo. E não pausa o robô: com ele funcionando, uma rodada nova pode abrir logo em seguida. Para parar de vez, pause antes de fechar." %}
 {% macro gauge_card() %}{% if layout == 'orbita' %}
 <section class="card mg-only orb-gauge" id="gauge-card" aria-labelledby="gauge-h" hidden>
@@ -108,7 +108,7 @@
         <h1 class="top-title" id="top-title">Orbe</h1>
         <a class="chip" id="profile-tag" href="#sheet" data-page="sheet" hidden title="Perfil de estratégia desta conta (trocar na página Estratégia)"></a>
         <span class="tag warn" id="ro-tag" hidden title="Conta sem bot neste processo: saldo e posições lidos da corretora; sem Pausar/Retomar/Fechar">Só leitura</span>
-        <span class="tag warn" id="observer-tag" hidden title="Conta de outro usuário: o painel mostra tudo, mas Pausar/Retomar/Fechar/Drenar e créditos ficam com o dono"></span>
+        <span class="tag warn" id="observer-tag" hidden title="Conta de outro usuário: o painel mostra tudo, mas Pausar/Retomar/Fechar/Trocar/Drenar e créditos ficam com o dono"></span>
         <!-- selo do BTC (regra fixa) + leitura da IA (manchetes + tendência) num balão ao clicar; só informativo -->
         <button type="button" class="chip trend" id="btc-trend" hidden aria-expanded="false" aria-controls="btc-read"></button>
         <div class="trend-pop" id="btc-read" hidden><p class="trend-pop-h"><span class="trend-ai">IA</span><b id="btc-read-bias"></b></p><p id="btc-read-text"></p><small id="btc-read-at"></small><small class="trend-pop-rule">Selo do BTC: alta se 24h acima de +1% sem queda de 0,5% na última hora; queda se 24h abaixo de −1% sem alta de 0,5% na última hora; senão lateral. Só informativo, o robô não usa.</small></div>
@@ -329,7 +329,7 @@
         </section>
         <!-- 0b. Posições abertas (pernas da escada) + ações (só no martingale) -->
         <section class="card c12" id="legs-card" aria-labelledby="legs-h" hidden>
-            <header class="ch card-head"><h2 id="legs-h">Posições abertas{{ info("Cada posição aberta, com o resultado de agora. A escada mostra quantas entradas já foram feitas: com o preço contra, o robô aumenta a posição para melhorar o preço médio. A régua mostra a próxima entrada e o alvo. Drenar encerra a moeda aos poucos: segue até o último degrau, fecha no alvo e fica fora por algumas horas.", tip_swap) }}</h2><span class="cs" id="legs-sum">—</span></header>
+            <header class="ch card-head"><h2 id="legs-h">Posições abertas{{ info("Cada posição aberta, com o resultado de agora. A escada mostra quantas entradas já foram feitas; a régua, a próxima entrada e o alvo. Para sair de uma moeda, use Trocar (você escolhe a próxima) ou Drenar (o ranking escolhe): a atual segue até o último degrau, fecha no alvo e só então a outra entra.", tip_swap) }}</h2><span class="cs" id="legs-sum">—</span></header>
             <div class="pills">
                 <button class="btn" id="btn-pause" data-action="pause" title="Pausar novas entradas">Pausar</button>
                 <button class="btn" id="btn-resume" data-action="resume" title="Retomar entradas">Retomar</button>
@@ -340,6 +340,7 @@
                 <button type="button" class="chip" data-legs-mode="detailed" aria-pressed="false" title="Todos os cards abertos, com régua de saída e métricas">Detalhado</button>
             </div>
             <p class="legs-flag" id="legs-flag" hidden title="Amarelo: a perna já perde 1% ou mais do seu saldo, ou está na 4ª entrada da escada. Vermelho: perde 3% ou mais, ou está na 6ª entrada. Quanto mais fundo na escada, maior a próxima ordem e o prejuízo se o preço não voltar."></p>
+            <div class="legs-swap" id="legs-swap" hidden></div>
             <div id="mg-list"></div>
         </section>
         <!-- 2. Como a carteira anda: curva do saldo e alocação -->
@@ -792,7 +793,7 @@
     <div class="page" data-page="coins" hidden>
         <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>
         <section class="card" id="coins-card" aria-labelledby="coins-h">
-            <header class="ch card-head"><div><h2 id="coins-h">Moedas{{ info("Aqui você escolhe em quais moedas o robô pode operar nesta conta. Todas começam liberadas. Desligue as que você não quer: o robô deixa de abrir operações nelas e usa outra moeda no lugar. A escolha é só desta conta.", "Não use o bloqueio para trocar uma moeda que ainda tem posição aberta: bloqueada, ela para de fazer degraus, continua aberta e ainda libera a vaga na hora, então outra moeda entra e as duas dividem a margem da conta. Primeiro toque em Drenar na posição dela (no Início, modo Completo; no celular, na aba Posições) e bloqueie só depois que ela fechar no alvo. Nada muda antes de tocar em Salvar.") }}</h2><p class="cs" id="coins-sub">Marcada = o robô pode operar · Desmarcada = o robô não opera · A escolha vale só para esta conta</p></div>
+            <header class="ch card-head"><div><h2 id="coins-h">Moedas{{ info("Aqui você escolhe em quais moedas o robô pode operar nesta conta. Todas começam liberadas. Desligue as que você não quer: o robô deixa de abrir operações nelas e usa outra moeda no lugar. A escolha é só desta conta.", "Não use o bloqueio para trocar uma moeda que ainda tem posição aberta: bloqueada, ela para de fazer degraus, continua aberta e ainda libera a vaga na hora, então outra moeda entra e as duas dividem a margem da conta. Primeiro toque em Trocar ou Drenar na posição dela (no Início, modo Completo; no celular, na aba Posições) e bloqueie só depois que ela fechar no alvo. Nada muda antes de tocar em Salvar.") }}</h2><p class="cs" id="coins-sub">Marcada = o robô pode operar · Desmarcada = o robô não opera · A escolha vale só para esta conta</p></div>
                 <span class="tag" id="coins-count" aria-live="polite">—</span></header>
             <p class="cs coins-info" id="coins-info" hidden></p>
             <div class="coins-tools">
@@ -850,7 +851,7 @@
     <div class="page" data-page="fills" hidden>
         <p class="empty page-empty" hidden>Sem dados do martingale para esta página neste processo.</p>
         <section class="card" id="fills-card" aria-labelledby="fills-h">
-            <header class="ch card-head"><div><h2 id="fills-h">Histórico de execuções da conta{{ info("Cada ordem executada na corretora, com preço, quantidade, taxa e resultado. A marca bot indica a execução que corresponde a uma operação do robô.") }}</h2><p class="cs" id="fills-sub">Cada ordem executada na corretora (abertura/fechamento por lado, taxa e resultado realizado) · "bot" = execução que bate com uma operação do robô</p></div>
+            <header class="ch card-head"><div><h2 id="fills-h">Histórico de execuções da conta{{ info("Cada ordem executada na corretora, com preço, quantidade, taxa e resultado. A marca Kepi indica a execução que corresponde a uma operação do robô.") }}</h2><p class="cs" id="fills-sub">Cada ordem executada na corretora (abertura/fechamento por lado, taxa e resultado realizado) · "Kepi" = execução que bate com uma operação do robô</p></div>
                 <a class="btn btn-quiet btn-xs" id="fills-csv" href="/api/fills?format=csv" download>Exportar CSV</a></header>
             <form class="filters fills-filters" id="fills-filters">
                 <label>Par <select id="fl-symbol"><option value="">Todos</option></select></label>
@@ -1141,11 +1142,11 @@
         <button type="button" class="btn btn-primary" id="app-start-coin" hidden>Escolher moeda</button>
     </div>
     <div class="app-sec"><h2>Posições</h2><a href="#positions">Ver todas</a></div>
-    <div id="app-home-pos" data-tour-title="Posições" data-tour-text="As posições abertas agora, com o resultado de cada uma. Toque numa posição para ver a escada de entradas, o alvo e o botão Drenar." data-tour-tip="{{ tip_swap }}"></div>
+    <div id="app-home-pos" data-tour-title="Posições" data-tour-text="As posições abertas agora, com o resultado de cada uma. Toque numa posição para ver a escada de entradas, o alvo e os botões Trocar e Drenar." data-tour-tip="{{ tip_swap }}"></div>
 </section>
 <div class="page" data-page="positions" data-title="Posições" hidden>
     <p class="app-legs-note" id="app-legs-note"></p>
-    <div id="app-pos" data-tour-title="Posições abertas" data-tour-text="Cada posição aberta, com o resultado de agora. Toque numa para ver a escada de entradas, o alvo e o botão Drenar." data-tour-tip="{{ tip_swap }}"></div>
+    <div id="app-pos" data-tour-title="Posições abertas" data-tour-text="Cada posição aberta, com o resultado de agora. Toque numa para ver a escada de entradas, o alvo e os botões Trocar e Drenar." data-tour-tip="{{ tip_swap }}"></div>
     <button type="button" class="btn btn-danger app-wide" id="app-close-all" data-action="close_all" data-tour-title="Fechar todas as posições" data-tour-text="Encerra todas as posições abertas a preço de mercado, agora." data-tour-tip="{{ tip_close }}">Fechar todas as posições</button>
 </div>
 <div class="page" data-page="chart" data-title="Gráfico" hidden><p class="empty page-empty" hidden>Esta conta não tem moedas em operação para mostrar. Os preços ficam em Mais, Mercado.</p></div>

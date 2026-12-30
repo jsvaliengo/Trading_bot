@@ -42,7 +42,7 @@ const run = async () => {
     const ov = { sym: 'BTCUSDT', tf: '1m', g: { id: 1 }, shown: null, req: 0 };
     const pending = {}, drawn = [];
     const fetch = (url) => new Promise(res => { pending[url.split('/').pop().split('?')[0]] = (body) => res({ ok: true, json: async () => body }); });
-    const deps = { $: (id) => dom[id], ov, fetch, fmt: { price: String, pct: String }, isNum, sgn: Math.sign, cls: () => '', window: {},
+    const deps = { $: (id) => dom[id], ov, fetch, fmt: { price: String, pct: String }, isNum, sgn: Math.sign, clsN: () => '', window: {},
         buildChart: () => ({}), chartFill: (g, candles) => drawn.push(candles[0].c), chartLevels: () => {} };
     const ovFetchChart = new Function(...Object.keys(deps), `${fnSrc}return ovFetchChart;`)(...Object.values(deps));
     const btc = ovFetchChart();
