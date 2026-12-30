@@ -13,7 +13,7 @@ const src = ['mgOf', 'ovChartSyms', 'rankedPairs', 'tv', 'watchFilter', 'watchSy
 function setup(live) {
     const tb = { innerHTML: '' }, state = { live };
     const el = { querySelector: () => tb, classList: { contains: () => true } };
-    const f = new Function('isNum', 'state', '$', 'coinBase', 'palette', 'tableView', 'dropCharts', 'ov', 'cls', 'fmt', 'esc', 'coinCell', 'sparkline', `${src}return { tv, watchSyms, renderWatch };`)(
+    const f = new Function('isNum', 'state', '$', 'coinBase', 'palette', 'tableView', 'dropCharts', 'ov', 'clsN', 'fmt', 'esc', 'coinCell', 'sparkline', `${src}return { tv, watchSyms, renderWatch };`)(
         (v) => typeof v === 'number', state, () => el, (s) => s.replace('USDT', ''), () => ({}), (_, rows) => rows, () => {}, { mini: {} }, () => '', { price: () => '', pct: () => '' }, String, String, () => {});
     return { ...f, tb, state };
 }
