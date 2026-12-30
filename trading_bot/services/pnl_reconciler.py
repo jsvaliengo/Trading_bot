@@ -94,13 +94,21 @@ def round_trips(fills: Iterable[dict]) -> List[Dict[str, Any]]:
     return trips
 
 
-def closed_qty(fills: Iterable[dict], side: str, since_ms: int) -> float:
-    """Quanto da perna fechou de `since_ms` em diante, contado depois da última abertura dela na janela."""
-    total = 0.0
-    for f in sorted(fills, key=lambda x: int(x["time"])):
-        if f.get("positionSide") == side and int(f["time"]) >= since_ms:
-            total = 0.0 if f["side"] == ("BUY" if side == "LONG" else "SELL") else total + float(f["qty"])
-    return total
+def leg_closed(fills: Iterable[dict], side: str, qty: float, since_ms: int, seen_ms: int) -> bool:
+    """A perna vista com `qty` em `seen_ms` zerou? Sim quando, dali em diante, o que fechou menos o que abriu dá `qty`
+    (reduzir e aumentar no meio também conta). Um fill entre `since_ms` e `seen_ms` pode já estar em `qty` ou não
+    (relógio, leitura atrasada): vale qualquer ponto de partida nesse trecho."""
+    opening = "BUY" if side == "LONG" else "SELL"
+    rows = sorted(((int(f["time"]), float(f["qty"]) * (-1 if f["side"] == opening else 1)) for f in fills
+                   if f.get("positionSide") == side and int(f["time"]) >= since_ms), key=lambda r: r[0])
+    net = sum(q for _, q in rows)
+    for t, q in rows:
+        if abs(net - qty) <= qty * 0.001:
+            return True
+        if t > seen_ms:
+            return False
+        net -= q
+    return False
 
 
 def attribute(
