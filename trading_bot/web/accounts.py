@@ -308,8 +308,8 @@ class WorkerAccount(ReadOnlyAccount):
     trail_floors = property(lambda self: dict(self._state.get("trail_floors") or {}))
     trailing_activated = property(lambda self: dict(self._state.get("trailing_activated") or {}))
 
-    def _command(self, cmd: str, **fields: Any) -> None:
-        """Escreve o comando no control.json e espera o ack do worker. RuntimeError com o erro do worker;
+    def _command(self, cmd: str, **fields: Any) -> str:
+        """Escreve o comando no control.json e espera o ack do worker, de que devolve o aviso (se houver). RuntimeError com o erro do worker;
         TimeoutError se não respondeu em ACK_TIMEOUT_S (worker parado ou ciclo lento)."""
         cmd_id = control_file.append_command(self.runtime_dir, cmd, **fields)
         deadline = time.monotonic() + ACK_TIMEOUT_S
@@ -321,7 +321,7 @@ class WorkerAccount(ReadOnlyAccount):
                 with self._lock:   # espera a leitura em curso, que senão regravaria o cache com o dado de antes
                     self._state_at = self._positions_at = float("-inf")   # o worker já gravou o efeito: a próxima leitura não usa o cache
                     self.exchange.invalidate_positions_cache()
-                return
+                return str(ack.get("note") or "")
             if time.monotonic() >= deadline:
                 raise TimeoutError(f"o worker da conta não respondeu em {ACK_TIMEOUT_S:.0f} s (comando {cmd} fica na fila)")
             time.sleep(ACK_POLL_S)
@@ -329,9 +329,8 @@ class WorkerAccount(ReadOnlyAccount):
     def _close_all_positions_daily_target(self, reason: str) -> None:
         self._command("close_all", reason=reason)
 
-    def close_position_manual(self, symbol: str, reason: str = "Manual (dashboard)", side: Optional[str] = None) -> bool:
-        self._command("close_position", symbol=symbol, side=side, reason=reason)
-        return True
+    def close_position_manual(self, symbol: str, reason: str = "Manual (dashboard)", side: Optional[str] = None) -> bool | str:
+        return self._command("close_position", symbol=symbol, side=side, reason=reason) or True
 
     def drain_pair(self, symbol: str, on: bool) -> List[str]:
         """Drenar/Manter no worker (validação e save do lado de lá); devolve os pares drenando."""
@@ -405,6 +404,7 @@ def blocklist_payload(store, acc: Dict[str, Any]) -> Dict[str, Any]:
                        "rank": rank.get(c)} for c in coins],
             "avoided": [p[:-4] for p in config.PAIR_BLACKLIST or [] if p.endswith("USDT")] + list(COINTECH2U_RED),
             "scores_updated_at": sc["updated_at"],
+            "auto_rotate": store.account_auto_rotate(acc["id"]),
             "has_bot": has_bot(acc["id"]), "can_edit": acc["user_id"] == auth.current_user()["id"]}
 
 
@@ -597,6 +597,34 @@ def register(app: Flask) -> None:
             logger.info(f"🚫 Conta {account_id}: moedas bloqueadas {'todas, inclusive as novas' if every else clean or 'nenhuma'} "
                         f"por {auth.current_user()['username']!r}")
         return jsonify(blocklist_payload(store, acc))
+
+    @app.route("/api/accounts/<int:account_id>/auto_rotate", methods=["POST"])
+    @login_required
+    def account_auto_rotate(account_id: int):
+        """Troca automática de moedas pelo ranking (core/martingale_rotation.py): POST {on: bool}, só o dono da conta (admin
+        observando → 403). Ligar exige 2FA ativo e o código em X-2FA-Code; desligar, não. O robô relê em ≤30 s."""
+        store = current_app.config["PLATFORM"]
+        acc = _owned(store, account_id)
+        if acc is None:
+            return _bad("conta não existe", 404)
+        user = auth.current_user()
+        if acc["user_id"] != user["id"]:
+            return _bad("só o dono da conta liga ou desliga a troca automática", 403)
+        body = request.get_json(silent=True)
+        on = body.get("on") if isinstance(body, dict) else None
+        if not isinstance(on, bool):
+            return _bad("on precisa ser true ou false")
+        if on:
+            if not has_bot(account_id):
+                return _bad("esta conta ainda não tem robô ligado", 409)
+            if not user.get("totp_enabled"):
+                return _bad("ative o 2FA primeiro", 403)
+            refused = auth.require_2fa_code(lambda: None)()
+            if refused is not None:
+                return refused
+        store.set_account_auto_rotate(account_id, on)
+        logger.info(f"🔄 Conta {account_id}: troca automática {'ligada' if on else 'desligada'} no painel por {user['username']!r}")
+        return jsonify({"ok": True, "on": on})
 
     @app.route("/api/accounts/<int:account_id>/start_coins", methods=["GET", "POST"])
     @login_required

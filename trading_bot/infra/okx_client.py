@@ -363,9 +363,9 @@ class OkxConnection:
                         "leverage": int(_f(p.get("lever"), self.config.LEVERAGE))})
         return out
 
-    def place_market_order(self, symbol: str, side: str, position_side: str, quantity: float) -> Optional[Dict]:
+    def place_market_order(self, symbol: str, side: str, position_side: str, quantity: float, whole: bool = False) -> Optional[Dict]:
         """side BUY/SELL + position_side LONG/SHORT (hedge). Devolve dict Binance-like
-        (orderId, avgPrice, executedQty) ou None se falhou."""
+        (orderId, avgPrice, executedQty) ou None se falhou. `whole`: só a Bitget usa."""
         self.last_order_error = None
         try:
             inst = self._instrument(symbol)

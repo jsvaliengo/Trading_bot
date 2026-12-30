@@ -15,7 +15,7 @@ const T = (s) => new Date(Date.UTC(2026, 11, 30, 12, 0, s)).toISOString();
 function boot() {
     const log = { posts: [], fails: [], refresh: 0 };
     // cada POST fica pendente até o teste responder
-    const apiPost = (url, body) => new Promise((ok, fail) => log.posts.push({ url, body, ok: (s) => ok({ ok: true, server_time: T(s) }), fail: () => fail(new Error('recusada')) }));
+    const apiPost = (url, body) => new Promise((ok, fail) => log.posts.push({ url, body, ok: (s, note = '') => ok({ ok: true, server_time: T(s), note }), fail: () => fail(new Error('recusada')) }));
     const f = new Function('accountHasBot', 'esc', 'fmt', 'askCode', 'apiPost', 'failModal', 'reqRefresh', src + 'return { closeCell, onClose, read };')(
         () => true, String, { money: String }, async () => '', apiPost, (t) => log.fails.push(t), () => { log.refresh++; });
     const p = (side, symbol = 'BNBUSDT') => ({ symbol, side, unrealized_pnl_usd: 1 });
@@ -26,10 +26,15 @@ function boot() {
         await new Promise(setImmediate);
         return { post: log.posts[log.posts.length - 1], done, cell };
     };
-    return { log, p, has, confirm, read: (s, ...positions) => f.read({ server_time: T(s), positions }) };
+    return { closeCell: f.closeCell, log, p, has, confirm, read: (s, ...positions) => f.read({ server_time: T(s), positions }) };
 }
 
 const cases = {
+    async 'posição sem confirmação da corretora leva o aviso ao lado do Fechar'() {
+        const { closeCell, p } = boot();
+        assert.ok(/sem confirmação da corretora/.test(closeCell({ ...p('LONG'), unconfirmed: true })));
+        assert.ok(!/sem confirmação/.test(closeCell(p('LONG'))));
+    },
     async 'fechar LONG mantém o Fechar do SHORT'() {
         const { p, has, confirm, read, log } = boot();
         const c = await confirm('LONG');
@@ -37,6 +42,12 @@ const cases = {
         assert.deepStrictEqual([has('LONG'), has('SHORT')], [false, true]);
         c.post.ok(10); await c.done; assert.strictEqual(log.refresh, 1);
         read(11, p('SHORT')); assert.strictEqual(has('SHORT'), true);
+    },
+    async 'aviso da rota aparece e a perna segue fechando'() {
+        const { has, confirm, log } = boot();
+        const c = await confirm('LONG');
+        c.post.ok(10, 'pode restar uma parte'); await c.done;
+        assert.deepStrictEqual([log.fails, has('LONG'), log.refresh], [['BNBUSDT: ordem de fechamento enviada'], false, 1]);
     },
     async 'os dois lados ao mesmo tempo: cada um solta na sua vez'() {
         const { p, has, confirm, read } = boot();

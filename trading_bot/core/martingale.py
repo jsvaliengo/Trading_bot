@@ -32,6 +32,7 @@ from ..services.pair_blocklist import AccountBlocklist
 from ..services.strategy_profiles import AccountProfile, profile_row
 from .config import config
 from .equity import simulated_balance
+from .martingale_rotation import NO_CONTRACT, Rotation
 
 if TYPE_CHECKING:
     from .bot import TradingBot
@@ -285,6 +286,7 @@ def set_pair_drain(bot: Any, symbol: str, on: bool, via: str) -> List[str]:
         raise ValueError("símbolo não é um par ativo do martingale")
     if not on and symbol in (config.PAIR_BLACKLIST or []):
         raise ValueError(f"{symbol} está na blacklist da plataforma: não sai da drenagem")
+    runner.rotation.owner_acted(symbol, keep=not on)
     (runner.drain.add if on else runner.drain.discard)(symbol)
     runner.drop_swap(symbol)   # Drenar sem destino e Manter valem por cima de uma troca pedida antes
     try:
@@ -318,6 +320,7 @@ def set_pair_swap(bot: Any, symbol: str, target: str, via: str) -> List[str]:
     if why:
         raise ValueError(f"não dá para trocar por {target[:-4]}: {why}")
     runner.drain.discard(target)   # escolher a moeda vale como Manter: não espera a drenagem dela (swap_refusal já barrou a fixa)
+    runner.rotation.owner_acted(symbol, keep=False)
     runner.drop_swap(symbol)
     runner.drain.add(symbol)
     runner.swaps[symbol] = target
@@ -359,6 +362,8 @@ class MartingaleRunner:
         self.profile = AccountProfile(_platform_store, account_id)
         # moedas que o DONO da conta tirou do robô (página Moedas; platform.db, relido a cada 30 s)
         self.blocklist = AccountBlocklist(_platform_store, account_id)
+        # troca automática pelo ranking (chave da conta no platform.db, desligada por padrão)
+        self.rotation = Rotation(self, _platform_store, account_id)
         self._profile: Optional[str] = None     # perfil em uso (None = ainda não aplicado)
         self._sheet_row: Optional[int] = None
         self._stop_row: Optional[int] = None    # faixa do pico (stop)
@@ -404,7 +409,10 @@ class MartingaleRunner:
         self._saved_legs: Optional[Tuple[Any, ...]] = None   # pernas e trocas no último save (_save_if_moved)
         self._base_rejects: Dict[str, int] = {}   # rejeições seguidas da ordem base por par (zera ao abrir)
         self._base_retry_at: Dict[str, float] = {}   # par → monotonic até o qual a base não é retentada
-        self._held: set = set()   # símbolos com posição na última leitura da exchange (start e cada tick)
+        self._held: set = set()   # símbolos com posição na última leitura da exchange (start e cada tick), com os de _unseen
+        # "SYM_LADO" que o bot rastreia e a leitura do tick não trouxe: aberta até o monitor confirmar o fechamento
+        self._unseen: set = set()
+        self._stop_pending = False   # stop de portfólio disparou e perna fora da leitura não fechou: repete até fechar tudo
 
     @staticmethod
     def _fixed_drain() -> set:
@@ -434,13 +442,17 @@ class MartingaleRunner:
         """Vagas presas por troca: a antiga já saiu e a escolhida ainda não entrou."""
         return sum(src not in self.pairs and dst not in self.pairs for src, dst in list(self.swaps.items()))
 
+    def occupied(self) -> int:
+        """Vagas da faixa em uso, contando a que uma troca com a antiga já fechada segura para a moeda escolhida."""
+        return sum(self._holds_slot(s) for s in self.pairs) + self._reserved()
+
     def _holds_slot(self, symbol: str) -> bool:
         """Par que ocupa vaga da faixa. Bloqueada e blacklist não ocupam, a menos que o dono já tenha dito quem entra no lugar:
         sem isto o ranking preencheria a vaga e a escolhida não caberia mais."""
         return self._can_add(symbol) or symbol in self.swaps
 
-    def swap_refusal(self, target: str) -> str:
-        """Por que `target` não pode ocupar a vaga agora; "" = pode."""
+    def swap_refusal(self, target: str, contract: bool = True) -> str:
+        """Por que `target` não pode ocupar a vaga agora; "" = pode. `contract` False não consulta o contrato na corretora."""
         ex = self.bot.exchange
         if target in self._fixed_drain():
             return "a plataforma não opera esta moeda"
@@ -450,9 +462,11 @@ class MartingaleRunner:
             return "a corretora recusou esta moeda"
         if target in self._held:
             return "já tem posição aberta fora do robô"
+        if not contract:
+            return ""
         info = ex.get_symbol_info(target)
         if not info:
-            return "a corretora não informou o contrato"
+            return NO_CONTRACT
         first, least = level_notional(self.base, config.MARTINGALE_MULTIPLIER, 0, self.double_first), float(info.get("minNotional", 0) or 0)
         return f"a 1ª ordem (${first:.2f}) é menor que o mínimo da corretora (${least:.2f})" if first < least else ""
 
@@ -503,6 +517,7 @@ class MartingaleRunner:
             "peak_equity": self.peak, "portfolio_stops": self.stops,
             "draining": sorted(s for s in self.pairs if s in self.excluded),   # inclui as bloqueadas pelo dono (o painel as rotula pelo blocked_coins do /api/live)
             "swaps": [{"from": s, "to": d, "wait": self._swap_wait.get(s, "")} for s, d in list(self.swaps.items())],
+            "rotation": self.rotation.payload(),
             "pairs": {s: {side: {k: getattr(leg, k) for k in LEG_STATE} for side, leg in p.legs.items()}
                       for s, p in list(self.pairs.items())},   # list(): o dashboard lê noutra thread
             "params": {
@@ -761,14 +776,16 @@ class MartingaleRunner:
         self._note_equity(wallet, equity)
         self._breaker_tick()
         self._follow_sheet(equity)   # stop novo vale já neste tick; base nova só em ciclo novo (Leg.base)
-        if portfolio_stop_hit(equity, self.peak, self.stop_pct, self.stop_usdt):
-            if not self._stop_is_transfer(wallet, equity):
+        by_key = {f"{p['symbol']}_{p['side']}": p for p in positions}
+        self._unseen = {k for k in list(self.bot.known_positions) if k not in by_key}
+        if self._stop_pending or portfolio_stop_hit(equity, self.peak, self.stop_pct, self.stop_usdt):
+            if self._stop_pending or not self._stop_is_transfer(wallet, equity):
                 self._portfolio_stop(positions, equity)
             return
         self._last_ok, self._stop_hit_at = self._last[:2], None
-        by_key = {f"{p['symbol']}_{p['side']}": p for p in positions}
-        busy = self._held = {k.rsplit("_", 1)[0] for k in by_key}
-        for sym in [s for s, p in self.pairs.items() if s in self.excluded and s not in busy
+        busy = self._held = {k.rsplit("_", 1)[0] for k in by_key.keys() | self._unseen}
+        self.rotation.sync()
+        for sym in [s for s, p in self.pairs.items() if s in self.excluded and s != self.rotation.coin and s not in busy
                     and all(leg.level == 0 for leg in p.legs.values())]:
             del self.pairs[sym]
             why = "drenado" if sym in self.drain else "bloqueado pelo dono da conta"
@@ -779,6 +796,8 @@ class MartingaleRunner:
             bot.paused = True   # sem moeda escolhida: nem /resume do Telegram faz o ranking escolher por ele
         elif c.MARTINGALE_AUTO_PAIRS and not bot.paused and not self.breaker.active:   # defensivo: sem par novo
             self._rebalance(by_key, equity)   # antes do loop: a base do par novo abre neste tick
+        else:
+            self.rotation.review(equity, act=False)
         self._release_drained(busy)
         for sym, plan in list(self.pairs.items()):
             try:
@@ -924,7 +943,7 @@ class MartingaleRunner:
         worker lê posições e escada do bot_state, e o save periódico (minutos) as mostraria atrasadas. Nunca levanta
         pro tick; gravação que falha é tentada de novo no próximo."""
         legs = ({s: [(leg.level, leg.qty, leg.last_fill) for leg in p.legs.values()] for s, p in self.pairs.items()},
-                dict(self.swaps), dict(self._swap_wait))
+                dict(self.swaps), dict(self._swap_wait), self.rotation.state(), self.rotation.view, self._stop_pending)
         if legs == self._saved_legs:
             return
         try:
@@ -936,6 +955,8 @@ class MartingaleRunner:
     def _leg_tick(self, plan: PairPlan, leg: Leg, pos: Optional[Dict[str, Any]], price: float) -> None:
         c = config
         if pos is None:
+            if f"{plan.symbol}_{leg.side}" in self._unseen:
+                return   # leitura vazia não é fechamento: nem zera a perna nem abre base em cima da posição
             leg.reset()
             if not getattr(self.bot, "allow_new_cycles", True):   # pré-pago sem crédito: só a base não reabre
                 if plan.symbol not in self._no_credit_logged:
@@ -974,20 +995,22 @@ class MartingaleRunner:
     def _rebalance(self, by_key: Dict[str, Dict[str, Any]], equity: float) -> None:
         """Par vermelho zerado (ambas as pernas) → melhor candidato verde/amarelo; par vermelho com
         perna aberta sai no zero-a-zero (RED_EXIT_AT_BREAKEVEN); nº de vagas = moedas da faixa da
-        planilha; vaga livre sem verde/amarelo vai pro 1º vermelho do ranking. Sem score, nada muda."""
+        planilha; vaga livre sem verde/amarelo vai pro 1º vermelho do ranking. Sem score, nada muda. Com a troca automática
+        ligada, as duas saídas por cor dão lugar a ela (Rotation) nos pares em operação: nunca duas regras tirando moeda."""
         c = config
         scores = self.score_cache.get()["scores"] if self.score_cache else {}
         if not scores:
             return
+        self.rotation.review(equity, act=True)
         out = self.excluded                                                # drenando ou bloqueado pelo dono: uma leitura por passada
         normal = lambda: sum(s not in out for s in self.pairs)             # noqa: E731  em operação
         # a drenada pelo operador segura a vaga até zerar (a perna segue até o último degrau: a substituta somaria na
         # mesma margem); bloqueada e blacklist não ocupam. Pode passar de `slots`: ninguém sai, só não entra par novo.
         # A troca com a antiga já fechada também segura a vaga, até a moeda escolhida entrar.
-        active = lambda: sum(self._holds_slot(s) for s in self.pairs) + self._reserved()   # noqa: E731
+        active = self.occupied
         row = sheet_row_index(equity)
         slots = COINTECH2U_SHEET[row][8] if row is not None else active()
-        busy = {k.rsplit("_", 1)[0] for k in by_key}                      # símbolo com posição na exchange
+        busy = {k.rsplit("_", 1)[0] for k in by_key.keys() | self._unseen}   # símbolo com posição na exchange
         order = rank_pairs({b + "USDT": scores.get(b + "USDT", {"color": "unknown"}) for b in strategy_universe(self.bot.exchange)})
         pos = {s: i for i, s in enumerate(order)}
         color = lambda s: scores.get(s, {}).get("color", "unknown")  # noqa: E731
@@ -1007,7 +1030,7 @@ class MartingaleRunner:
             del self.pairs[sym]
             self._announce(f"soltando vaga de {sym} (faixa da planilha pede {slots} moeda(s))")
         for sym in flat:
-            if active() > slots:   # drenadas em excesso: trocar traria par novo sem caber
+            if self.rotation.on or active() > slots:   # drenadas em excesso: trocar traria par novo sem caber
                 break
             if sym not in self.pairs or color(sym) != "red" or now - self.pairs[sym].since < c.MARTINGALE_PAIR_SWAP_COOLDOWN_MINUTES * 60:
                 continue
@@ -1026,7 +1049,11 @@ class MartingaleRunner:
                     continue
                 if sym in self.swaps:   # o dono escolheu o destino e pediu para fechar no alvo, não a mercado
                     continue
+                if self.rotation.on and self._can_add(sym):   # em operação ou drenada: sai no alvo, pela troca automática ou pelo dono
+                    continue
                 if sym not in out and active() > slots:   # idem; a drenada vermelha sai mesmo assim e libera a vaga
+                    continue
+                if any(f"{sym}_{side}" in self._unseen for side in SIDES):   # fecharia só um lado e soltaria o par com o outro aberto
                     continue
                 open_legs = [by_key[k] for k in (f"{sym}_{side}" for side in SIDES) if k in by_key]
                 pnl = sum(float(p.get("unrealized_pnl") or 0) for p in open_legs)
@@ -1110,11 +1137,23 @@ class MartingaleRunner:
         self.bot.telegram.send_message(f"🎰 <b>Martingale</b>: {msg}")
 
     def _portfolio_stop(self, positions: List[Dict[str, Any]], equity: float) -> None:
-        self.stops += 1
         floor = self.stop_floor()
+        unseen = [dict(p) for k, p in list(self.bot.known_positions.items()) if k in self._unseen]
+        positions = positions + unseen
         logger.error(f"🛑 Martingale: STOP DE PORTFÓLIO — equity ${equity:.2f} ≤ piso ${floor:.2f} "
                      f"(pico ${self.peak:.2f}). Fechando {len(positions)} posição(ões) e pausando o bot.")
-        failed = [p for p in positions if not self.bot.close_position(p, "Stop de portfólio")]
+        failed = [p for p in positions if not (self.bot._close_unread if p in unseen else self.bot.close_position)(p, "Stop de portfólio")
+                  or (p in unseen and self.bot.awaiting_close(p))]
+        resumed = self._stop_pending
+        if any(resumed or p in unseen for p in failed):   # fora da leitura: o stop só termina com ela fechada
+            self.bot.paused = True
+            if not self._stop_pending:
+                self._stop_pending = True
+                self._announce(f"stop de portfólio disparou, mas a corretora não mostra nem confirmou o fechamento de {', '.join(p['symbol'] + ' ' + p['side'] for p in failed)}. "
+                               "Robô pausado e tentando fechar a cada ciclo.")
+            return
+        self._stop_pending = False
+        self.stops += 1
         for plan in self.pairs.values():
             for leg in plan.legs.values():
                 leg.reset()
@@ -1122,13 +1161,15 @@ class MartingaleRunner:
         dropped = [f"{src[:-4]} → {dst[:-4]}" for src, dst in list(self.swaps.items())]
         self.swaps.clear()                        # quem retomar decide de novo; a moeda de saída segue drenada
         self._swap_wait.clear()
+        self.rotation.cancel("stop")
         peak, self.peak = self.peak, equity       # próximo ciclo (se um humano retomar) mede do zero
         self._reset_transfer_reference()
         self.bot.telegram.send_message(
             f"🛑 <b>MARTINGALE — STOP DE PORTFÓLIO</b>\nEquity ${equity:.2f} caiu ${peak - equity:.2f} "
-            f"do pico ${peak:.2f}. {len(positions) - len(failed)} posição(ões) fechadas a mercado"
+            f"do pico ${peak:.2f}. " + ("Todas as posições estão fechadas" if resumed else f"{len(positions) - len(failed)} posição(ões) fechadas a mercado")
             + (f", {len(failed)} FALHARAM ({', '.join(p['symbol'] + ' ' + p['side'] for p in failed)}) — verifique na exchange"
                if failed else "")
+            + (".\nA corretora chegou a não mostrar posição: confira no app se restou alguma parte" if unseen or resumed else "")
             + (f".\nTroca cancelada: {', '.join(dropped)}" if dropped else "")
             + ".\nBot PAUSADO: retome com /resume só depois de decidir se continua."
         )

@@ -14,6 +14,7 @@ from trading_bot.web import accounts, data as dash
 def _runner(peak, stop_pct, stop_usdt):
     """MartingaleRunner de verdade só com os campos que snapshot()/stop_floor() leem."""
     r = mg.MartingaleRunner.__new__(mg.MartingaleRunner)
+    r.rotation = SimpleNamespace(payload=lambda: {})
     r.__dict__.update(bot=SimpleNamespace(), enabled=True, base=5.0, capital=peak, peak=peak, stops=0, pairs={}, first_order=5.0,
                       awaiting_start=False, double_first=True, stop_usdt=stop_usdt, stop_pct=stop_pct, _profile="aggressive", swaps={}, _swap_wait={})
     return r

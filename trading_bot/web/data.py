@@ -898,6 +898,7 @@ def collect_positions(bot) -> List[Dict[str, Any]]:
                 "custom_take_profit": payload.get("custom_take_profit"),
                 "last_seen": _iso(payload.get("last_seen")),
                 "entry_time": _iso(payload.get("entry_time")),
+                "unconfirmed": bool(payload.get("unconfirmed")) and not live,   # fora da leitura e sem fill (bot._confirm_closes)
                 # Donchian não tem trailing: stop na exchange + saída no canal de 20.
                 **(_donchian_position_risk(bot, payload, mark_price, unrealized_pnl)
                    if payload.get("strategy_type") == "donchian_4h"

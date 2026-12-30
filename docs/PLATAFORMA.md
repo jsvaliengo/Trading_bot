@@ -504,6 +504,9 @@ Só existe com `TRADING_BOT_WEBPUSH_ENABLED=true` **e** as duas chaves VAPID: se
   prefixo `DEMO · ` em conta demo. Admin recebe só das contas dele. 404/410 apaga a assinatura; outro erro soma
   `fail_count` (apaga em 5) e avisa 1× no log. O valor é o `pnl_net` no momento do fechamento (o reconciler pode
   ajustar depois; o painel mostra o final).
+- **Avisos de segurança** (`web/security_alerts.py`, só admin ativo): login bloqueado por tentativas, muitas senhas erradas de
+  vários endereços ou contra vários usuários, código do autenticador errado várias vezes depois da senha certa (no máximo um
+  aviso de cada tipo por hora) e usuário criado como admin ou promovido no painel (sempre avisa).
 - **iPhone**: Safari só entrega push a site instalado na Tela de Início (iOS 16.4+); o menu avisa.
 - **Gerar as chaves** (na VM, dentro do repo; anexa ao `.env` sem exibir):
 
@@ -545,8 +548,10 @@ Página **Moedas** (`#coins`, grupo Trading): as moedas que o robô pode escolhe
 `PAIR_BLACKLIST` da plataforma, hoje 27), todas marcadas por padrão. Desmarcar =
 bloquear **nesta conta** (regra do robô em `docs/MARTINGALE_HEDGE.md`, "Moedas bloqueadas pelo dono da conta").
 
+- **Troca automática**: `POST /api/accounts/<id>/auto_rotate {on}`, só o dono; ligar pede 2FA ativo e `X-2FA-Code`
+  (`docs/MARTINGALE_HEDGE.md`, "Troca automática").
 - **Rotas** (`web/accounts.py`): `GET /api/accounts/<id>/blocklist` → `{blocked, all, coins: [{coin, color, reasons,
-  rank}], avoided, scores_updated_at, has_bot, can_edit}` (quem vê a conta lê); `POST {blocked: ["ADA", ...], all}` substitui a
+  rank}], avoided, auto_rotate, scores_updated_at, has_bot, can_edit}` (quem vê a conta lê); `POST {blocked: ["ADA", ...], all}` substitui a
   lista inteira e só o **dono** grava (admin observando → 403, como no perfil; CSRF pelo `X-CSRF-Token`). Moeda fora da
   estratégia ou `all` que não é booleano → 400 (sem teto: dá para bloquear todas). `all: true` = marca "bloquear todas,
   inclusive as novas" (`accounts.blocked_all`; ausente = desligada). `/api/live` devolve `blocked_coins` e `blocked_all`

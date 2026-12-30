@@ -164,6 +164,8 @@ class BotStatePersistence:
             'martingale_peak_equity': (
                 float(bot.martingale.peak or 0.0) if getattr(bot, 'martingale', None) is not None else None
             ),
+            # stop de portfólio disparado e ainda com perna fora da leitura: o reinício continua fechando
+            'martingale_stop_pending': bool(getattr(getattr(bot, 'martingale', None), '_stop_pending', False)),
             # transferências já descontadas do pico: no mesmo save que o pico, senão um restart aplicaria duas vezes
             'martingale_transfers': (
                 bot.martingale.transfer_state() if getattr(bot, 'martingale', None) is not None else None
@@ -198,6 +200,10 @@ class BotStatePersistence:
             # Trocar: drenada → moeda que o dono escolheu para a vaga dela (a troca continua depois do restart)
             'martingale_swaps': (
                 dict(bot.martingale.swaps) if getattr(bot, 'martingale', None) is not None else None
+            ),
+            # troca automática: chave lida por último, moeda saindo e desde quando cada par ocupa a vaga
+            'martingale_rotation': (
+                bot.martingale.rotation.state() if getattr(bot, 'martingale', None) is not None else None
             ),
             # moedas bloqueadas pelo dono (fonte = platform.db): cópia pro restart não liberar moeda com o banco ilegível
             'martingale_blocked_pairs': (

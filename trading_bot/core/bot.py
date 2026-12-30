@@ -51,9 +51,21 @@ from .strategy import HedgeStrategy, RangeScalpingStrategy, RiskManager, Technic
 from ..services.kill_switch import KillSwitchMonitor
 from ..services.notifications import TelegramNotifier
 from ..services.pair_selector import PairSelector
+from ..services.pnl_reconciler import leg_closed
 from ..services.telegram_commands import TelegramCommandHandler
 
 logger = logging.getLogger(__name__)
+
+
+# Martingale: posição que some da leitura só conta como fechada com o fill de fechamento da corretora (_confirm_closes)
+CLOSE_CONFIRM_LOOKBACK_S = 30.0          # fills desde este tanto antes da última vez que a posição foi vista (relógio, leitura atrasada)
+CLOSE_CONFIRM_RETRY_S = 5.0              # intervalo entre consultas de fills enquanto ela segue sumida
+CLOSE_CONFIRM_BUDGET_S = 1.0             # passou disto no tick: os outros símbolos ficam para o próximo
+CLOSE_CONFIRM_FAIL_S = 30.0              # espera mínima depois de consulta que falhou
+CLOSE_CONFIRM_SLOW_FACTOR = 10.0         # consulta que segurou o tick por N s só se repete N × isto depois (timeout: ~20 s)
+CLOSE_CONFIRM_GONE_S = 600.0             # a corretora disse que não há posição: tempo para o fill aparecer antes de desistir dela
+CLOSE_CONFIRM_WARN_S = 600.0             # sumida este tempo todo e sem fill: avisa o dono (a perna segue presa)
+CLOSE_CONFIRM_SPAN_MS = 6 * 24 * 3600 * 1000   # a consulta de fills aceita até 7 dias
 
 
 def _format_pair_interval(minutes: int) -> str:
@@ -363,6 +375,9 @@ class TradingBot:
         # Chaves com ordem de fechamento em voo (engine). O monitor não as trata
         # como "fechadas pela Binance": a posição some da exchange antes do registro.
         self.closing_keys: set = set()
+        # _confirm_closes: (chave, última vez vista) sumida e sem confirmação → monotonic; símbolo → próxima consulta
+        self._missing_since: Dict[Tuple[str, Any], float] = {}
+        self._confirm_next: Dict[str, float] = {}
         self.double_first_used = {}
         self.commission_rates = None
         self.pair_selector = None
@@ -851,6 +866,8 @@ class TradingBot:
             if getattr(self, 'martingale', None) is not None and state.get('martingale_peak_equity'):
                 self.martingale.peak = float(state['martingale_peak_equity'])
                 self.martingale.load_transfer_state(state.get('martingale_transfers'), state.get('saved_at'))
+            if getattr(self, 'martingale', None) is not None:
+                self.martingale._stop_pending = bool(state.get('martingale_stop_pending'))
             if getattr(self, 'martingale', None) is not None and state.get('martingale_legs'):
                 self.martingale.saved_legs = dict(state['martingale_legs'])
             if getattr(self, 'martingale', None) is not None and state.get('martingale_pairs'):
@@ -862,6 +879,8 @@ class TradingBot:
                 self.martingale.drain_closed = {str(s): float(t) for s, t in (state.get('martingale_drain_closed') or {}).items()}
             if getattr(self, 'martingale', None) is not None and state.get('martingale_swaps'):
                 self.martingale.swaps = {str(s): str(t) for s, t in state['martingale_swaps'].items()}
+            if getattr(self, 'martingale', None) is not None and state.get('martingale_rotation'):
+                self.martingale.rotation.load(state['martingale_rotation'])
             if getattr(self, 'martingale', None) is not None and (state.get('martingale_blocked_pairs') or state.get('martingale_blocked_all')):
                 self.martingale.blocklist.seed(state.get('martingale_blocked_pairs'), bool(state.get('martingale_blocked_all')))
             saved_max_drawdown = state.get('max_drawdown_from_peak_percent')
@@ -2351,6 +2370,7 @@ class TradingBot:
         # com posições abertas na Binance. Drop entries do state sem contraparte
         # (foram fechadas enquanto bot estava off); cria entries novas com
         # defaults + warn quando Binance tem posição sem metadata no state.
+        read_at = time.time()
         try:
             existing_positions = self.exchange.get_open_positions(force_refresh=True)
         except Exception as exc:
@@ -2394,6 +2414,7 @@ class TradingBot:
                 'range_entry_side': state_entry.get('range_entry_side'),
                 'trailing_activation_pct': state_entry.get('trailing_activation_pct'),
                 'trailing_distance_pct': state_entry.get('trailing_distance_pct'),
+                'reduced_at': self._reduced_at(state_entry, pos['quantity'], read_at),
             }
             if state_entry:
                 logger.info(
@@ -2407,8 +2428,9 @@ class TradingBot:
                 )
                 positions_without_metadata.append(position_key)
 
-        # Drop entries do state que não correspondem a posições abertas
-        stale_known_keys = [
+        # Drop entries do state que não correspondem a posições abertas. Martingale: quem decide é o monitor, com o
+        # fill de fechamento; largar aqui por uma leitura vazia faria o runner abrir base em cima da posição viva.
+        stale_known_keys = [] if self.martingale is not None else [
             k for k in list(self.known_positions.keys()) if k not in api_keys
         ]
         for key in stale_known_keys:
@@ -2554,9 +2576,9 @@ class TradingBot:
         
         return False
     
-    def _close_all_positions_daily_target(self, reason: str):
-        """Delegador — lógica real em ExecutionEngine."""
-        self.execution_engine.close_all_for_daily_target(reason)
+    def _close_all_positions_daily_target(self, reason: str) -> str:
+        """Delegador — lógica real em ExecutionEngine. Devolve o que não fechou, em texto ("" = tudo fechado)."""
+        return self.execution_engine.close_all_for_daily_target(reason)
 
     @staticmethod
     def _build_transfer_event_id(item: dict) -> str:
@@ -4087,6 +4109,82 @@ class TradingBot:
             return (closes[0] < mid_price and closes[1] < mid_price and closes[1] <= closes[0])
         return (closes[0] > mid_price and closes[1] > mid_price and closes[1] >= closes[0])
     
+    @staticmethod
+    def _reduced_at(previous: Dict[str, Any], quantity: float, read_at: float) -> Optional[float]:
+        """Epoch do pedido da última leitura que mostrou a posição menor (redução parcial). Os fills de antes dela já estão na
+        quantidade e não provam fechamento (_confirm_closes)."""
+        if float(quantity) < float(previous.get('quantity') or 0) * 0.999:
+            return read_at
+        return previous.get('reduced_at')
+
+    def _confirm_closes(self, missing: Dict[str, Dict[str, Any]]) -> Dict[str, bool]:
+        """Quais posições sumidas da leitura fecharam mesmo: {chave: True = registrar o fechamento | False = desistir sem
+        registrar}. Fora do dict = sem confirmação, segue como aberta, sem ordem nova.
+
+        A Bitget pode responder a lista vazia (ou sem um lado) com sucesso e a posição viva. No martingale isso soltava o
+        par ou abria base em cima dela, então o fechamento precisa aparecer nos fills (leg_closed). Consulta que falha não
+        confirma nada; sem fill a perna fica presa até voltar à leitura ou o dono fechar (app ou painel). Só desiste da que
+        a corretora disse não existir a uma ordem de fechar ou da vista pela última vez antes da janela de fills."""
+        if getattr(self, "martingale", None) is None or not hasattr(self.exchange, "get_account_trades"):
+            return dict.fromkeys(missing, True)
+        now, wall = time.monotonic(), time.time()
+        gone: Dict[Tuple[str, Any], float] = {}   # a última vez vista na chave: revista ou reaberta, o prazo recomeça
+        for key, info in missing.items():
+            episode = (key, info.get("last_seen"))
+            if episode not in self._missing_since:
+                logger.warning(f"🔎 {key} sumiu da leitura de posições: conferindo os fills antes de dar como fechada")
+            gone[episode] = self._missing_since.get(episode, now)
+            if now - gone[episode] >= CLOSE_CONFIRM_WARN_S and not info.get("unconfirmed"):
+                self._warn_unconfirmed(key)
+        self._missing_since = gone
+        self._confirm_next = {s: self._confirm_next.get(s, now) for s in {info["symbol"] for info in missing.values()}}
+        out: Dict[str, bool] = {}
+        # a mais atrasada primeiro: a que não coube neste tick abre o próximo, e a que demorou volta para o fim da fila
+        for symbol in sorted((s for s, due in list(self._confirm_next.items()) if due <= now), key=lambda s: (self._confirm_next.get(s, now), s)):
+            started = time.monotonic()
+            if started - now > CLOSE_CONFIRM_BUDGET_S:
+                break
+            legs = {}
+            for key, info in missing.items():
+                if info["symbol"] == symbol:
+                    seen = (info.get("last_seen") or info.get("entry_time") or datetime.now()).timestamp()
+                    since = max(seen - CLOSE_CONFIRM_LOOKBACK_S, float(info.get("reduced_at") or 0))
+                    if info.get("strategy_type") == MARTINGALE and info.get("entry_time"):
+                        # o fechamento do ciclo anterior, logo antes desta base, não vale por esta perna
+                        since = max(since, info["entry_time"].timestamp() - 1.0)
+                    legs[key] = (info, int(since * 1000), int(seen * 1000))
+            oldest, wait = int(wall * 1000) - CLOSE_CONFIRM_SPAN_MS, CLOSE_CONFIRM_RETRY_S
+            try:
+                fills = self.exchange.get_account_trades(
+                    symbol=symbol, start_time=max(min(leg[1] for leg in legs.values()), oldest), end_time=int(wall * 1000))
+                for key, (info, since_ms, seen_ms) in legs.items():
+                    if leg_closed(fills, info["side"], float(info["quantity"]), since_ms, seen_ms):
+                        out[key] = True
+                    elif info.get("no_position_at") and wall - info["no_position_at"] >= CLOSE_CONFIRM_GONE_S:
+                        out[key] = False
+                    elif seen_ms < oldest and now - gone[(key, info.get("last_seen"))] >= CLOSE_CONFIRM_WARN_S:
+                        out[key] = False
+            except Exception as exc:
+                logger.warning(f"⚠️ Fills de {symbol} indisponíveis ({exc}): a posição segue como aberta")
+                wait = CLOSE_CONFIRM_FAIL_S
+            ended = time.monotonic()
+            self._confirm_next[symbol] = ended + max(wait, (ended - started) * CLOSE_CONFIRM_SLOW_FACTOR)
+        return out
+
+    def _warn_unconfirmed(self, position_key: str) -> None:
+        """Aviso único da posição sumida sem fill; a marca vai para o state (painel, reinício) e some quando ela é revista."""
+        with self._positions_lock:
+            if position_key not in self.known_positions:
+                return
+            self.known_positions[position_key]["unconfirmed"] = True
+        logger.error(f"❌ {position_key} fora da leitura da corretora há {CLOSE_CONFIRM_WARN_S / 60:.0f} min e sem registro de "
+                     "fechamento: segue como aberta, sem ordem nova")
+        self.telegram.send_message(
+            f"⚠️ <b>{position_key}</b>: a corretora não mostra esta posição há {CLOSE_CONFIRM_WARN_S / 60:.0f} min e não há registro de "
+            "fechamento. O robô não mexe nela até a corretora responder. Confira no app da corretora; se quiser encerrar, feche no "
+            "app ou pelo painel.")
+        self.save_state()
+
     def monitor_positions(self):
         """
         Monitora posições abertas e gerencia o risco.
@@ -4102,6 +4200,7 @@ class TradingBot:
         # Tratar erro como "todas as posições fecharam" corrompe stats e envia
         # notificações falsas. Incidente reproduzido em 2026-04-20 com erro
         # transitório -1021 (timestamp skew) — documentado em commit dedicado.
+        read_at = time.time()
         try:
             positions = self.exchange.get_open_positions()
         except Exception as exc:
@@ -4142,8 +4241,15 @@ class TradingBot:
                     'range_entry_side': previous.get('range_entry_side'),
                     'trailing_activation_pct': previous.get('trailing_activation_pct'),
                     'trailing_distance_pct': previous.get('trailing_distance_pct'),
+                    'reduced_at': self._reduced_at(previous, pos['quantity'], read_at),
                 }
 
+            missing = {pk: dict(info) for pk, info in self.known_positions.items()
+                       if pk not in current_position_keys and pk not in self.closing_keys}
+
+        confirmed = self._confirm_closes(missing)   # fora do lock: pode consultar a corretora
+
+        with self._positions_lock:
             # Verifica se alguma posição conhecida sumiu (snapshot sob lock).
             # CLAIM ATÔMICO: remove de known_positions JÁ aqui, dentro do lock.
             # Antes a remoção era depois do processamento (fora do lock); um
@@ -4152,13 +4258,20 @@ class TradingBot:
             # remover no snapshot, o "visto como fechado" vira one-shot. A
             # limpeza de trailing (positions.close) ainda roda após processar.
             closed_by_binance = []
-            for pk in list(self.known_positions.keys()):
-                if pk not in current_position_keys and pk not in self.closing_keys:
+            for pk in confirmed:
+                if pk in self.known_positions and pk not in self.closing_keys:
                     closed_by_binance.append((pk, dict(self.known_positions[pk])))
                     self.known_positions.pop(pk, None)
 
         # Processa posições fechadas pela Binance (fora do lock — pode fazer chamadas de API)
         for position_key, pos_info in closed_by_binance:
+            if not confirmed[position_key]:
+                # sem fill não há P&L real: registrar inventaria um resultado, que ainda viraria consumo de créditos
+                logger.error(f"❌ {position_key} não está na corretora e os fills não mostram o fechamento: "
+                             "sai do rastreamento sem registro de P&L")
+                self.telegram.send_message(f"⚠️ <b>{position_key}</b> não está mais na corretora e não há registro do fechamento. Saiu do robô sem P&amp;L; confira no app.")
+                self.positions.close(position_key)
+                continue
             logger.warning(f"⚠️ Posição {position_key} foi FECHADA pela Binance (SL/TP)")
 
             # Busca o P&L real da Binance
@@ -4766,15 +4879,61 @@ class TradingBot:
         self.exchange.cancel_open_orders(pos["symbol"])
         return True
 
-    def close_position_manual(self, symbol: str, reason: str = "Manual (dashboard)", side: str | None = None) -> bool:
+    def close_position_manual(self, symbol: str, reason: str = "Manual (dashboard)", side: str | None = None) -> bool | str:
         """Fechamento manual (dashboard). LookupError se o símbolo (e o lado, quando dado) não tem posição aberta.
-        No hedge há LONG e SHORT do mesmo símbolo: `side` escolhe a perna; sem `side` fecha a 1ª (caminho legado)."""
-        live = [p for p in self.exchange.get_open_positions(force_refresh=True)
-                if p["symbol"] == symbol and (side is None or p["side"] == side)]
+        No hedge há LONG e SHORT do mesmo símbolo: `side` escolhe a perna; sem `side` fecha a 1ª (caminho legado).
+        Martingale: a perna rastreada que a leitura não traz fecha pela ordem direta, e a resposta é um aviso (_close_unread)."""
+        def wanted(positions):
+            return [p for p in positions if p["symbol"] == symbol and (side is None or p["side"] == side)]
+
+        read = self.exchange.get_open_positions(force_refresh=True)
+        live = wanted(read)
         if not live:
+            unread = wanted(self.unread_positions(read))
+            if unread:
+                return self._close_unread(unread[0], reason)
             raise LookupError(f"{symbol}{' ' + side if side else ''} não tem posição aberta")
         logger.warning(f"🖐️ Fechamento manual de {live[0]['side']} {symbol}: {reason}")
         return self.close_position(live[0], reason)
+
+    def unread_positions(self, positions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Pernas do martingale rastreadas que `positions` (leitura da corretora) não traz: fecham por _close_unread."""
+        if getattr(self, "martingale", None) is None:
+            return []
+        read = {f"{p['symbol']}_{p['side']}" for p in positions}
+        with self._positions_lock:
+            return [dict(p) for k, p in self.known_positions.items() if k not in read]
+
+    def awaiting_close(self, pos: Dict[str, Any]) -> bool:
+        """A corretora disse que a perna não existe (22002), mas nenhum fill provou o fechamento: ainda não conta como fechada."""
+        return bool(self.positions.get(f"{pos['symbol']}_{pos['side']}").get("no_position_at"))
+
+    def _close_unread(self, pos: Dict[str, Any], reason: str) -> bool | str:
+        """Fecha a perna que a leitura não traz: manda a ordem com o tamanho rastreado e devolve o aviso para quem pediu.
+        Quem registra é o monitor, pelo fill, com o P&L real. Também quando a corretora diz que não há posição (22002): ela
+        pode ter acabado de fechar, e só sai sem registro se os fills não mostrarem nada (_confirm_closes)."""
+        symbol, side = pos["symbol"], pos["side"]
+        key = f"{symbol}_{side}"
+        plan = self.martingale.pairs.get(symbol)
+        leg = plan.legs[side] if plan else None
+        # degrau comprado depois da última leitura: só a escada sabe a quantidade inteira (round: soma de floats)
+        qty = round(leg.qty, 8) if leg and leg.qty > 0 and leg.last_add_ts >= pos["last_seen"].timestamp() else pos["quantity"]
+        logger.warning(f"🖐️ Fechando {side} {symbol} fora da leitura de posições: {reason}")
+        order = self.exchange.place_market_order(symbol=symbol, side="SELL" if side == "LONG" else "BUY", position_side=side,
+                                                 quantity=qty, whole=True)
+        if not order and str(getattr(getattr(self.exchange, "last_order_error", None), "code", "")) != "22002":
+            return False
+        with self._positions_lock:
+            if order:   # havia posição: um 22002 anterior era falso
+                self.known_positions.get(key, {}).pop("no_position_at", None)
+            elif key in self.known_positions:   # a 1ª resposta conta: o stop pendente pergunta de novo a cada ciclo
+                self.known_positions[key].setdefault("no_position_at", time.time())
+        self._confirm_next.pop(symbol, None)   # confere já no próximo ciclo
+        if not order:
+            return (f"A corretora respondeu que não há posição. O robô espera o registro do fechamento por até {CLOSE_CONFIRM_GONE_S / 60:.0f} "
+                    "min; até lá ela segue na lista. Confira no app da corretora.")
+        return (f"A corretora não está mostrando esta posição. A ordem saiu com o tamanho que o robô conhece ({qty:g}); se você "
+                "aumentou a posição por fora, pode restar uma parte. Confira no app da corretora.")
 
     def _apply_control_file(self) -> None:
         """Aplica RUNTIME_DIR/control.json (escrito pelo dashboard pro worker da conta): pausa,
@@ -4806,20 +4965,21 @@ class TradingBot:
                                else "🪫 Créditos esgotados: sem ciclos novos via control.json")
             acks = []
             for cmd in ctl["commands"]:
-                error = ""
+                error, note = "", ""
                 try:
                     if cmd["cmd"] == "close_all":
-                        self._close_all_positions_daily_target(cmd["reason"])
+                        error = self._close_all_positions_daily_target(cmd["reason"])
                     elif cmd["cmd"] in ("drain", "undrain"):
                         set_pair_drain(self, cmd["symbol"], cmd["cmd"] == "drain", "dashboard")
                     elif cmd["cmd"] == "swap":
                         set_pair_swap(self, cmd["symbol"], cmd["to"] or "", "dashboard")
                     else:
-                        self.close_position_manual(cmd["symbol"], cmd["reason"], cmd["side"])
+                        closed = self.close_position_manual(cmd["symbol"], cmd["reason"], cmd["side"])
+                        error, note = ("" if closed else "a exchange não confirmou o fechamento"), closed if isinstance(closed, str) else ""
                 except Exception as exc:
                     error = str(exc) or type(exc).__name__
                     logger.warning(f"⚠️ control.json: comando {cmd['cmd']} ({cmd['id']}) falhou: {error}")
-                acks.append({"id": cmd["id"], "ok": not error, "error": error,
+                acks.append({"id": cmd["id"], "ok": not error, "error": error, "note": note,
                              "at": datetime.now(timezone.utc).isoformat()})
             if acks:
                 write_ack(config.RUNTIME_DIR, acks)

@@ -73,7 +73,7 @@ def _make_bot(*, username: str = "admin", password: str = "secret", **overrides)
         _regime_committed=overrides.get("_regime_committed", {}),
         _regime_observations=overrides.get("_regime_observations", {}),
         _positions_lock=None,
-        _close_all_positions_daily_target=MagicMock(),
+        _close_all_positions_daily_target=MagicMock(return_value=""),
         close_position_manual=MagicMock(return_value=True),
     )
     return bot
@@ -893,7 +893,9 @@ def test_mobile_first_pwa_metas_hero_and_tabbar():
     tabbar = re.findall(r'<nav class="tabbar"[^>]*>(.*?)</nav>', html, re.S)[0]
     for page in re.findall(r'data-page="([^"]+)"', tabbar):
         assert f'<div class="page" data-page="{page}"' in html
-    icons = client.get("/static/manifest.webmanifest").get_json(force=True)["icons"]
+    manifest = client.get("/static/manifest.webmanifest").get_json(force=True)
+    assert manifest["orientation"] == "portrait"   # instalado no Android, não gira; o iPhone ignora
+    icons = manifest["icons"]
     assert {i.get("purpose") for i in icons} == {None, "any", "maskable"}
     for icon in icons:   # existe, tem o tamanho declarado e é opaco (o iOS pinta transparência de preto)
         resp = client.get(icon["src"])
@@ -1186,7 +1188,7 @@ def _close_position(client, symbol, body):
 
 def _drain_bot():
     bot = _make_bot()
-    r = bot.martingale = SimpleNamespace(pairs={"ADAUSDT": {}, "BNBUSDT": {}}, drain={"BNBUSDT"}, swaps={}, _announce=MagicMock(),
+    r = bot.martingale = SimpleNamespace(pairs={"ADAUSDT": {}, "BNBUSDT": {}}, drain={"BNBUSDT"}, swaps={}, _announce=MagicMock(), rotation=MagicMock(),
                                          _can_add=lambda s: True, swap_refusal=lambda s: "está bloqueada na página Moedas" if s == "LINKUSDT" else "")
     r.drop_swap = lambda s: r.swaps.pop(s, None)
     bot.exchange = SimpleNamespace()
@@ -1332,7 +1334,7 @@ def test_close_position_calls_bot_with_symbol_and_manual_reason():
     app, _ = create_app(bot)
     r = _close_position(_logged(app), "BTCUSDT", {"confirm": "BTCUSDT"})
     body = r.get_json()
-    assert r.status_code == 200 and body.pop("server_time") and body == {"ok": True, "symbol": "BTCUSDT"}
+    assert r.status_code == 200 and body.pop("server_time") and body == {"ok": True, "symbol": "BTCUSDT", "note": ""}
     bot.close_position_manual.assert_called_once_with("BTCUSDT", "Manual (dashboard)", side=None)
 
 
@@ -1355,6 +1357,18 @@ def test_close_position_passes_side_and_rejects_bad_side():
     bot.close_position_manual.assert_called_once_with("ADAUSDT", "Manual (dashboard)", side="SHORT")
     r = _close_position(_logged(app), "ADAUSDT", {"confirm": "ADAUSDT", "side": "both"})
     assert r.status_code == 400 and bot.close_position_manual.call_count == 1
+
+
+def test_close_answers_tell_what_may_be_left():
+    from trading_bot.web.app import create_app
+    bot = _make_bot()
+    bot.close_position_manual = MagicMock(return_value="pode restar uma parte")
+    bot._close_all_positions_daily_target.return_value = "não fecharam: ADAUSDT LONG"
+    client = _logged(create_app(bot)[0])
+    r = _close_position(client, "BTCUSDT", {"confirm": "BTCUSDT"})
+    assert r.status_code == 200 and r.get_json()["note"] == "pode restar uma parte"
+    r = _post(client, "/api/control/close_all", {})
+    assert r.status_code == 502 and r.get_json()["error"] == "não fecharam: ADAUSDT LONG"
 
 
 def test_close_position_reports_unconfirmed_close():
@@ -4408,3 +4422,65 @@ def test_chart_symbol_check_accepts_non_ascii_base_and_rejects_separators(sym, o
     # perpétuo cripto com nome chinês da Bitget (22/12/26): mesmo formato do pair_blocklist; vai como query param
     from trading_bot.web import klines, market
     assert bool(klines._SYMBOL.match(sym)) is ok and bool(market.SYMBOL_RE.match(sym)) is ok
+
+
+def test_auto_rotate_route_needs_owner_and_2fa_to_turn_on_and_nothing_to_turn_off(monkeypatch, tmp_path):
+    """Troca automática: padrão desligada; ligar exige 2FA ativo e código certo; desligar não pede código; observador 403,
+    conta de terceiro 404 e invisível; conta sem robô 409."""
+    import pyotp
+    app, maria, aid, plain, _, _ = _worker_account(monkeypatch, tmp_path)
+    store, url, secret = app.config["PLATFORM"], f"/api/accounts/{aid}/auto_rotate", pyotp.random_base32()
+    state = lambda: maria.get(f"/api/accounts/{aid}/blocklist").get_json()["auto_rotate"]   # noqa: E731
+    assert state() is False
+    r = _post(maria, url, {"on": True})
+    assert r.status_code == 403 and r.get_json()["error"] == "ative o 2FA primeiro" and state() is False
+    store.enable_totp(store.account(aid)["user_id"], secret, [])
+
+    def post(client, path, on, code=""):
+        return client.post(path, json={"on": on}, headers={"X-CSRF-Token": _csrf(client), "X-2FA-Code": code})
+    for code in ("", "000000", "abc"):
+        r = post(maria, url, True, code)
+        assert r.status_code == 403 and r.get_json()["need_2fa"] is True and state() is False
+    assert maria.post(url, json={"on": True}, headers={"X-2FA-Code": pyotp.TOTP(secret).now()}).status_code == 400   # sem CSRF
+    assert post(maria, f"/api/accounts/{plain}/auto_rotate", True, pyotp.TOTP(secret).now()).status_code == 409      # sem robô
+    for bad in ("sim", 1, None):
+        assert post(maria, url, bad, pyotp.TOTP(secret).now()).status_code == 400
+    for body in ([1], "on", 123, None):                                                                              # corpo que não é objeto
+        assert _post(maria, url, body).status_code == 400
+    r = post(maria, url, True, pyotp.TOTP(secret).now())
+    assert r.status_code == 200 and r.get_json() == {"ok": True, "on": True} and state() is True
+    assert store.account_auto_rotate(plain) is False                                                                 # por conta
+    admin = app.test_client()
+    _login(admin)
+    assert admin.get(f"/api/accounts/{aid}/blocklist").get_json()["can_edit"] is False
+    assert _post(admin, url, {"on": False}).status_code == 403 and _post(admin, url, {"on": True}).status_code == 403
+    store.create_user("joao", "senha-forte")
+    joao = app.test_client()
+    _login(joao, "joao", "senha-forte")
+    assert _post(joao, url, {"on": False}).status_code == 404
+    assert app.test_client().post(url, json={"on": False}).status_code == 401
+    assert store.account_auto_rotate(aid) is True
+    assert _post(maria, url, {"on": False}).status_code == 200 and state() is False                                  # desligar: sem código
+
+
+def test_auto_rotate_column_is_added_to_an_old_database(tmp_path):
+    import sqlite3
+    from trading_bot.web.platform import PlatformStore
+    db = str(tmp_path / "platform.db")
+    store = PlatformStore(db, secret="s")
+    aid = store.create_account(store.create_user("maria", "senha-forte"), "bitget", "c", environment="demo", **_FAKE_KEYS)
+    store._conn.close()
+    with sqlite3.connect(db) as conn:
+        conn.execute("ALTER TABLE accounts DROP COLUMN auto_rotate")
+    assert PlatformStore(db, secret="s").account_auto_rotate(aid) is False
+
+
+def test_live_carries_the_rotation_of_the_worker(monkeypatch, tmp_path):
+    """Conta com worker: o cartão lê `rotation` do martingale_view gravado no bot_state."""
+    import json
+    app, maria, aid, _, _, _ = _worker_account(monkeypatch, tmp_path)
+    path = tmp_path / "rt" / "accounts" / str(aid) / "bot_state.prod.mainnet.json"
+    rot = {"on": True, "coin": "ADAUSDT", "view": None, "log": []}
+    path.write_text(json.dumps({**json.loads(path.read_text()), "martingale_view": {"rotation": rot, "draining": ["ADAUSDT"]}}))
+    monkeypatch.setattr(global_config, "STRATEGY", "martingale_hedge", raising=False)
+    assert maria.get(f"/api/live?account={aid}").get_json()["ladder"]["rotation"] == rot
