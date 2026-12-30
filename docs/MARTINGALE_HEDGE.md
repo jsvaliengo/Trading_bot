@@ -102,7 +102,7 @@ sem resultado anterior a moeda fica cinza (`unknown`). Código: `services/martin
 **Universo** (`strategy_universe`, 15/12/26): as 28 verdes da planilha (sem prefiltro de volume) ∪ todo perpétuo
 USDT-M de cripto da exchange (sem RWA, `isRwa=YES`) com volume 24h ≥
 `MARTINGALE_SCORE_MIN_VOLUME_USD` (1 chamada de tickers, cache 1h), menos vermelhas fixas, `PAIR_BLACKLIST` e
-`missing_symbols` (40034); falha ou lista vazia → `COINTECH2U_GREEN`. Klines da rodada com pausa de 0,25 s por moeda.
+`missing_symbols` (40034); falha ou lista vazia → a última lista boa (sem nenhuma, `COINTECH2U_GREEN`). Klines da rodada com pausa de 0,25 s por moeda.
 
 | critério | como | verde | vermelho | env `TRADING_BOT_MARTINGALE_SCORE_*` |
 |---|---|---|---|---|
