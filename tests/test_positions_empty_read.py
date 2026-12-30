@@ -2,6 +2,8 @@
 dobrar a posição, e fechamento de verdade segue reconhecido. Usa monitor, engine, ledger, state e runner de verdade."""
 from __future__ import annotations
 
+import importlib
+import inspect
 import json
 import os
 import random
@@ -464,7 +466,7 @@ def test_panel_close_out_of_the_read_includes_the_step_just_bought(world):
     whole = w.r.pairs["ADAUSDT"].legs["LONG"].qty
     w.r.pairs["ADAUSDT"].legs["LONG"].qty -= 1e-15               # soma de floats: cortada no passo do contrato perderia um pedaço
     assert w.bot.close_position_manual("ADAUSDT", side="LONG") and "ADAUSDT_LONG" not in w.ex.pos
-    assert w.ex.orders[-1][3] == round(whole, 8)
+    assert w.ex.orders[-1][3] == round(whole, 8) and w.ex.whole
     tick(w)
     assert "ADAUSDT_LONG" in [c[0] for c in closed(w)]
 
@@ -511,6 +513,12 @@ def test_panel_click_right_after_the_close_in_the_app_records_the_real_pnl(world
     (key, gross, _reason), = closed(w)
     assert key == "ADAUSDT_LONG" and gross == pytest.approx(fill["realizedPnl"])
     assert sorted(f"{t['symbol']}_{t['side']}" for t in w.store.open_trades()) == sorted(w.ex.pos)
+
+
+@pytest.mark.parametrize("module,name", [("bitget_client", "BitgetConnection"), ("okx_client", "OkxConnection"), ("binance_client", "BinanceConnection")])
+def test_every_exchange_takes_the_order_sent_for_a_leg_out_of_the_read(module, name):
+    client = getattr(importlib.import_module(f"trading_bot.infra.{module}"), name)
+    inspect.signature(client.place_market_order).bind(None, symbol="A", side="SELL", position_side="LONG", quantity=1.0, whole=True)
 
 
 def test_double_click_out_of_the_read_records_one_close(world):

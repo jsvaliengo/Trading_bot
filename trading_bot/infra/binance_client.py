@@ -1786,7 +1786,8 @@ class BinanceConnection:
         symbol: str, 
         side: str,  # 'BUY' ou 'SELL'
         position_side: str,  # 'LONG' ou 'SHORT' (para Hedge Mode)
-        quantity: float
+        quantity: float,
+        whole: bool = False,  # só a Bitget usa
     ) -> Optional[Dict]:
         """
         Coloca uma ordem a mercado.

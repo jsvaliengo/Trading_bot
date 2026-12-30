@@ -4920,7 +4920,7 @@ class TradingBot:
         qty = round(leg.qty, 8) if leg and leg.qty > 0 and leg.last_add_ts >= pos["last_seen"].timestamp() else pos["quantity"]
         logger.warning(f"🖐️ Fechando {side} {symbol} fora da leitura de posições: {reason}")
         order = self.exchange.place_market_order(symbol=symbol, side="SELL" if side == "LONG" else "BUY", position_side=side,
-                                                 quantity=qty)
+                                                 quantity=qty, whole=True)
         if not order and str(getattr(getattr(self.exchange, "last_order_error", None), "code", "")) != "22002":
             return False
         with self._positions_lock:
