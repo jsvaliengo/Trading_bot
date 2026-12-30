@@ -28,6 +28,7 @@ from .auth import login_required
 from .data import (_deploy_info, collect_forward_test, collect_history, collect_live, collect_martingale, collect_positions,
                    collect_snapshot, collect_summary, income_since, income_totals)
 from .platform import LAYOUTS, PlatformStore
+from .security_alerts import LoginWatch
 from . import api_usage
 
 logger = logging.getLogger(__name__)
@@ -106,6 +107,7 @@ def create_app(bot) -> tuple[Flask, SocketIO]:
     platform = PlatformStore(db_path, str(getattr(config, "PLATFORM_SECRET", "") or "") or secret_key)
     seeded = platform.seed_from_env(config)
     app.config["PLATFORM"] = platform
+    app.config["LOGIN_WATCH"] = LoginWatch(platform)   # avisa os admins de ataque ao login
     app.config["SOCKETS"] = {}   # socket conectado → sid da sessão que o abriu (broadcast confere antes de cada envio)
     app.session_interface = auth.SessionCookies()
     app.config["BOTS"] = {seeded["account_id"] or 1: bot}
@@ -259,6 +261,7 @@ def _register_routes(app: Flask, socketio: SocketIO) -> None:
                 return redirect(auth.safe_next(request.form.get("next")))
             else:
                 logger.warning(f"Login do dashboard falhou: usuário={user!r} ip={ip}")
+                app.config["LOGIN_WATCH"].password_failed(ip, user, limiter.blocked(*keys))
                 error, status = "Usuário ou senha inválidos.", 200
         return render_template(
             "login.html",
