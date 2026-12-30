@@ -623,7 +623,6 @@ def simulate(seed, steps, clock, tmp_path, *, on=True, actions=True):
             bot.paused, r.score_cache = paused, rng.choice([cache, None])
         ex.get_symbol_info = (lambda s: {}) if rng.random() < 0.03 else type(ex).get_symbol_info.__get__(ex)   # corretora falha
         coin, taken, had, n_closed = r.rotation.coin, r.occupied(), set(r.pairs), len(bot.closed)
-        leaving = {s for s in r.pairs if s in r.excluded}
         _tick_at(ex, r, price)
         if r.stops:
             r.stops, bot.paused = 0, False
