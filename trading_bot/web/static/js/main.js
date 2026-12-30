@@ -917,13 +917,14 @@
         </div>`;
     }
     // Fechar posição: o botão vira Confirmar/Cancelar inline; o próximo poll remove o card.
-    const closing = new Set();
+    // perna → hora do servidor em que ela fechou (Infinity até a rota responder); renderLive solta o botão
+    const closing = new Map();
     const closeCell = (p) => !accountHasBot() ? '' : `<span class="pr-close" data-symbol="${esc(p.symbol)}" data-side="${esc(p.side)}" data-pnl="${esc(fmt.money(p.unrealized_pnl_usd, { signed: true }))}">${
-        closing.has(p.symbol) ? '<small class="dim">fechando…</small>' : '<button type="button" class="btn btn-quiet btn-xs" data-close="ask">Fechar</button>'
+        closing.has(legKey(p)) ? '<small class="dim">fechando…</small>' : '<button type="button" class="btn btn-quiet btn-xs" data-close="ask">Fechar</button>'
     }</span>`;
     const onClose = async (e) => {
         const btn = e.target.closest('[data-close]'); if (!btn) return;
-        const cell = btn.closest('.pr-close'), sym = cell.dataset.symbol, side = cell.dataset.side;
+        const cell = btn.closest('.pr-close'), sym = cell.dataset.symbol, side = cell.dataset.side, key = legKey(cell.dataset);
         if (btn.dataset.close === 'ask') {
             cell.innerHTML = `<small>fechar ${esc(side)} ${esc(sym)} a mercado (${esc(cell.dataset.pnl)})?</small>
                 <button type="button" class="btn btn-danger btn-xs" data-close="yes">Confirmar</button>
@@ -932,11 +933,12 @@
             cell.innerHTML = '<button type="button" class="btn btn-quiet btn-xs" data-close="ask">Fechar</button>';
         } else {
             const code = await askCode(); if (code === null) return;
-            closing.add(sym); cell.innerHTML = '<small class="dim">fechando…</small>';
+            closing.set(key, Infinity); cell.innerHTML = '<small class="dim">fechando…</small>';
             try {
-                await apiPost(`/api/positions/${encodeURIComponent(sym)}/close`, { confirm: sym, side }, 'POST', code);
+                const r = await apiPost(`/api/positions/${encodeURIComponent(sym)}/close`, { confirm: sym, side }, 'POST', code);
+                closing.set(key, Date.parse(r.server_time));
             } catch (err) {
-                closing.delete(sym);
+                closing.delete(key);
                 cell.innerHTML = '<button type="button" class="btn btn-quiet btn-xs" data-close="ask">Fechar</button>';
                 failModal(`${sym} não foi fechada`, esc(err.message), err.stale);   // na linha, a leitura seguinte (5 s) apagava o motivo
                 return;
@@ -1790,7 +1792,8 @@
         renderStatus(s, ft, e, pos);
         renderForwardTest(ft);
         renderPerf(ft);
-        for (const sym of closing) if (!pos.some(p => p.symbol === sym)) closing.delete(sym);   // símbolo já saiu: libera o botão numa reentrada
+        // a perna saiu, ou a leitura começou depois do fechamento (o que aparece nela é reentrada): libera o botão
+        for (const [key, at] of closing) if (!pos.some(p => legKey(p) === key) || Date.parse(l.server_time) > at) closing.delete(key);
         renderMartingale(l.martingale || l.ladder, s, pos, l.sheet, !!l.martingale);
         renderMarketPairs(l);
         renderEngine(e, pos);

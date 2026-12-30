@@ -318,8 +318,9 @@ class WorkerAccount(ReadOnlyAccount):
             if ack is not None:
                 if not ack.get("ok"):
                     raise RuntimeError(str(ack.get("error") or "o worker recusou o comando"))
-                self._state_at = self._positions_at = float("-inf")   # o worker já gravou o efeito: a próxima leitura não usa o cache
-                self.exchange.invalidate_positions_cache()
+                with self._lock:   # espera a leitura em curso, que senão regravaria o cache com o dado de antes
+                    self._state_at = self._positions_at = float("-inf")   # o worker já gravou o efeito: a próxima leitura não usa o cache
+                    self.exchange.invalidate_positions_cache()
                 return
             if time.monotonic() >= deadline:
                 raise TimeoutError(f"o worker da conta não respondeu em {ACK_TIMEOUT_S:.0f} s (comando {cmd} fica na fila)")
