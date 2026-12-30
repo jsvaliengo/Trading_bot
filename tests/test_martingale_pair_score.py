@@ -191,6 +191,20 @@ def test_strategy_universe_falls_back_to_sheet_greens_and_retries(monkeypatch, c
     assert ps.strategy_universe(ex) == sorted(set(greens) - {"ADA"}) and ex.calls == 2   # vazio → planilha
 
 
+def test_strategy_universe_keeps_the_last_good_list_when_a_read_fails(monkeypatch):
+    monkeypatch.setattr(ps, "_universe_cache", {})
+    ex = _Tickers({"BTCUSDT": {"quoteVolume": "1e12"}})
+    good = ps.strategy_universe(ex)
+    assert "BTC" in good and ps.universe_loaded(ex)
+    for broken in (RuntimeError("timeout"), {}):
+        ex.tickers = broken
+        ps._universe_cache[id(ex)] = (-1e9, *ps._universe_cache[id(ex)][1:])
+        assert ps.strategy_universe(ex) == good and ps.universe_loaded(ex)
+    never = _Tickers({})
+    ps.strategy_universe(never)
+    assert not ps.universe_loaded(never) and ps.universe_loaded(None)
+
+
 def test_cache_rereads_callable_universe_and_drops_coins_that_left(monkeypatch):
     monkeypatch.setattr(ps, "KLINE_THROTTLE_S", 0.0)
     universe = ["ADAUSDT", "TRXUSDT"]

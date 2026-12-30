@@ -205,7 +205,7 @@ def test_coin_without_score_never_leaves_and_never_enters(_clock):
 def test_cancels_when_the_coin_is_back_among_the_best_without_margin(_clock):
     ex, bot, r = _two(clock=_clock)
     r.tick()
-    _rank(r, ETH=("yellow", 1.0), HYPE=("yellow", 1.19), ADA=("yellow", 1.2))
+    _rank(r, ETH=("yellow", 1.0), HYPE=("yellow", 1.19), ADA=("yellow", 1.2), LINK=("red", 2.0))
     r.tick()
     assert r.rotation.coin == "" and r.drain == set() and _kinds(r)[-1] == ("cancel", "HYPE", "back")
     _close(ex, r, HYPE)
@@ -287,6 +287,116 @@ def test_telegram_drain_and_undrain_count_as_the_owner(_clock):
     h.cmd_drain([HYPE], undrain=True)
     r.tick()
     assert r.rotation.coin == "" and r.rotation.view["wait"] == "age"
+
+
+# ───────────── leitura que falha não vale como "voltou às melhores" ─────────────
+@pytest.mark.parametrize("failure", ["contract", "all_contracts", "universe", "score"])
+def test_failed_read_never_cancels_nor_opens_a_base_on_the_leaving_coin(_clock, monkeypatch, failure):
+    rank = dict(ETH=("yellow", 1.0), ADA=("yellow", 1.2), LINK=("red", 3.5), HYPE=("red", 3.0))
+    ex, bot, r = _two(clock=_clock, **rank)
+    r.tick()
+    ex.positions = [p for p in ex.positions if (p["symbol"], p["side"]) != (HYPE, "SHORT")]
+    r.pairs[HYPE].legs["SHORT"].reset()                        # com a troca cancelada, abriria base nova aqui
+    r.tick()
+    with monkeypatch.context() as m:
+        if failure == "contract":
+            info = ex.get_symbol_info
+            m.setattr(ex, "get_symbol_info", lambda s: {} if s == ADA else info(s))
+        elif failure == "all_contracts":
+            m.setattr(ex, "contracts_ready", lambda renew: False, raising=False)
+        elif failure == "universe":
+            m.setattr("trading_bot.core.martingale_rotation.strategy_universe", lambda ex: ["ETH", "HYPE"])
+        else:
+            _rank(r, **{k: v for k, v in rank.items() if k != "ADA"})
+        _tick_at(ex, r, 100.0, n=3)
+        assert r.rotation.coin == HYPE and ex.orders == [] and _kinds(r) == [("start", "HYPE", "ADAU")]
+    _rank(r, **{**rank, "ADA": ("red", 3.1)})                  # leitura completa: ADA piorou mesmo
+    r.tick()
+    assert r.rotation.coin == "" and _kinds(r)[-1] == ("cancel", "HYPE", "back")
+
+
+def test_failed_read_right_after_a_restart_does_not_cancel_either(_clock, tmp_path):
+    ex, bot, r = _two(clock=_clock)
+    r.tick()
+    bot, r = _restart(bot, ex, tmp_path / "bot_state.json")
+    _fast(r)
+    _rank(r, ETH=("yellow", 1.0), HYPE=("red", 3.0))           # a nota de ADA, que motivou a troca, não veio
+    r.tick()
+    assert r.rotation.coin == HYPE
+
+
+def test_a_coin_that_really_left_the_universe_does_not_block_the_cancel(_clock, monkeypatch):
+    ex, bot, r = _two(clock=_clock, ETH=("yellow", 1.0), ADA=("yellow", 1.2), HYPE=("red", 3.0))
+    r.tick()
+    monkeypatch.setattr("trading_bot.core.martingale_rotation.strategy_universe", lambda ex: ["ETH", "HYPE"])
+    _rank(r, ETH=("yellow", 1.0), HYPE=("red", 3.0))
+    r.tick()
+    assert r.rotation.coin == "" and _kinds(r)[-1] == ("cancel", "HYPE", "back")
+
+
+def test_off_never_asks_the_exchange_and_redoes_the_view_only_when_something_changes(_clock, monkeypatch):
+    ex, bot, r = _two(on=False, clock=_clock, ETH=("yellow", 1.0), ADA=("yellow", 1.2), HYPE=("yellow", 3.0))
+    asked = []
+    monkeypatch.setattr(ex, "get_symbol_info", lambda s: asked.append(s) or {})
+    _clock[0] = 60_000.0
+    _tick_at(ex, r, 100.0, n=5)
+    first = r.rotation.view
+    assert asked == [] and first["enters"] == ADA
+    _tick_at(ex, r, 100.0)
+    assert r.rotation.view is first                            # nada mudou: não recalcula
+    _rank(r, ETH=("yellow", 1.0), LINK=("yellow", 1.1), HYPE=("yellow", 3.0))
+    _tick_at(ex, r, 100.0)
+    assert asked == [] and r.rotation.view["enters"] == LINK
+
+
+# ───────────── gravação e corrida com o painel ─────────────
+def test_start_and_cancel_are_saved_in_the_same_tick(_clock, tmp_path):
+    ex, bot, r = _two(clock=_clock)
+    bot.kill_switch, bot._state_file_path = None, str(tmp_path / "s.json")
+    saved = lambda: json.loads((tmp_path / "s.json").read_text())["martingale_rotation"]   # noqa: E731
+    r.tick()
+    assert saved()["coin"] == HYPE and [e["kind"] for e in saved()["log"]] == ["start"]
+    _rank(r, ETH=("yellow", 1.0), HYPE=("yellow", 1.1), ADA=("yellow", 1.2), LINK=("red", 2.0))
+    r.tick()
+    assert saved()["coin"] == "" and [e["kind"] for e in saved()["log"]] == ["start", "cancel"]
+
+
+@pytest.mark.parametrize("action,pairs", [("keep", {ETH, HYPE}), ("drain", {ETH, ADA}), ("swap", {ETH, "BNBUSDT"})])
+def test_owner_acting_while_the_new_coin_enters_wins(_clock, action, pairs):
+    """O painel roda noutra thread: a ação cai durante a chamada de alavancagem da que está entrando."""
+    ex, bot, r = _two(clock=_clock)
+    r.tick()
+    _close(ex, r, HYPE)
+    acted = []
+
+    def leverage(sym, _l):
+        if not acted:
+            acted.append(sym)
+            if action == "swap":
+                mg.set_pair_swap(bot, HYPE, "BNBUSDT", "dashboard")
+            else:
+                mg.set_pair_drain(bot, HYPE, action == "drain", "dashboard")
+        return True
+    ex.set_leverage = leverage
+    r.tick()
+    assert acted == [ADA] and set(r.pairs) == {ETH, HYPE}      # a que entrava saiu de novo, sem ordem
+    assert all(o["symbol"] == HYPE for o in ex.orders) and r.rotation.coin == ""
+    _tick_at(ex, r, 100.0, n=3)
+    assert set(r.pairs) == pairs and r.occupied() == 2
+
+
+def test_on_suspends_the_market_exit_and_the_instant_red_swap(_clock):
+    """Ligada: drenar a que já sai não a fecha a mercado, e o par vermelho já zerado não é trocado na hora."""
+    ex, bot, r = _two(clock=_clock)
+    r.tick()
+    mg.set_pair_drain(bot, HYPE, True, "dashboard")
+    _tick_at(ex, r, 100.0, n=3)
+    assert bot.closed == [] and HYPE in r.pairs and r.drain == {HYPE}
+    for on in (True, False):
+        ex, bot, r = _two(on=on, opened=False, clock=_clock, age=0.0)   # 6 h na vaga ainda não passaram para a troca automática
+        bot.allow_new_cycles = False                                    # as pernas ficam zeradas
+        r.tick()
+        assert (HYPE in r.pairs) is on
 
 
 # ───────────── conclusão ─────────────
@@ -511,6 +621,7 @@ def simulate(seed, steps, clock, tmp_path, *, on=True, actions=True):
             bot, r = _restart(bot, ex, path)
             _fast(r)
             bot.paused, r.score_cache = paused, rng.choice([cache, None])
+        ex.get_symbol_info = (lambda s: {}) if rng.random() < 0.03 else type(ex).get_symbol_info.__get__(ex)   # corretora falha
         coin, taken, had, n_closed = r.rotation.coin, r.occupied(), set(r.pairs), len(bot.closed)
         leaving = {s for s in r.pairs if s in r.excluded}
         _tick_at(ex, r, price)
@@ -531,7 +642,7 @@ def simulate(seed, steps, clock, tmp_path, *, on=True, actions=True):
             assert r.occupied() <= max(slots, taken) and entered[-1]["to"] not in had, step
         for sym, _, why in bot.closed[n_closed:]:                                           # fechar a mercado: nunca por causa da troca
             assert why.startswith("Martingale TP") or why == "Stop de portfólio" or not rot.on \
-                or (sym in leaving and (sym != coin or sym[:-4] in BLOCKED["coins"])), (step, sym, why)   # drenada ou bloqueada pelo dono: regra de sempre
+                or sym[:-4] in BLOCKED["coins"], (step, sym, why)                               # bloqueada pelo dono: regra de sempre
         assert set(rot.since) <= had | set(r.pairs)
     return ex.orders, closed + bot.closed, done
 

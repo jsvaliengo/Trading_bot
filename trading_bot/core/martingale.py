@@ -32,7 +32,7 @@ from ..services.pair_blocklist import AccountBlocklist
 from ..services.strategy_profiles import AccountProfile, profile_row
 from .config import config
 from .equity import simulated_balance
-from .martingale_rotation import Rotation
+from .martingale_rotation import NO_CONTRACT, Rotation
 
 if TYPE_CHECKING:
     from .bot import TradingBot
@@ -448,8 +448,8 @@ class MartingaleRunner:
         sem isto o ranking preencheria a vaga e a escolhida não caberia mais."""
         return self._can_add(symbol) or symbol in self.swaps
 
-    def swap_refusal(self, target: str) -> str:
-        """Por que `target` não pode ocupar a vaga agora; "" = pode."""
+    def swap_refusal(self, target: str, contract: bool = True) -> str:
+        """Por que `target` não pode ocupar a vaga agora; "" = pode. `contract` False não consulta o contrato na corretora."""
         ex = self.bot.exchange
         if target in self._fixed_drain():
             return "a plataforma não opera esta moeda"
@@ -459,9 +459,11 @@ class MartingaleRunner:
             return "a corretora recusou esta moeda"
         if target in self._held:
             return "já tem posição aberta fora do robô"
+        if not contract:
+            return ""
         info = ex.get_symbol_info(target)
         if not info:
-            return "a corretora não informou o contrato"
+            return NO_CONTRACT
         first, least = level_notional(self.base, config.MARTINGALE_MULTIPLIER, 0, self.double_first), float(info.get("minNotional", 0) or 0)
         return f"a 1ª ordem (${first:.2f}) é menor que o mínimo da corretora (${least:.2f})" if first < least else ""
 
@@ -1041,7 +1043,7 @@ class MartingaleRunner:
                     continue
                 if sym in self.swaps:   # o dono escolheu o destino e pediu para fechar no alvo, não a mercado
                     continue
-                if sym == self.rotation.coin or (self.rotation.on and sym not in out):   # quem tira é a troca automática, no alvo
+                if self.rotation.on and self._can_add(sym):   # em operação ou drenada: sai no alvo, pela troca automática ou pelo dono
                     continue
                 if sym not in out and active() > slots:   # idem; a drenada vermelha sai mesmo assim e libera a vaga
                     continue
