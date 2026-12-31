@@ -300,6 +300,8 @@
 #fills-table .bot { font-size:12px; font-weight:700; padding:1px 8px; border-radius:var(--radius-sm); background:var(--good-soft); color:var(--good); }
 #fills-table .nobot { color:var(--text-muted); }
 @media (max-width: 600px) { .fills-filters label { width:100%; } .fills-filters input { min-height:40px; } }
+/* iOS: a aparência nativa do campo de data força content-box e o campo passa da coluna; sem ela vale o border-box do painel */
+@media (max-width: 760px) { .fills-filters input[type=date] { -webkit-appearance:none; appearance:none; } }
 
 /* Relatórios › Relatório Impostos: os 2 resultados do ano grandes na 1ª linha, os 5 componentes embaixo */
 #tax-kpis { grid-template-columns:repeat(10, minmax(0,1fr)); margin-top:12px; } #tax-kpis:empty { display:none; }
