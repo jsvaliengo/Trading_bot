@@ -496,8 +496,10 @@ Opt-in por usuário, sem Telegram. `web/webpush.py` + `static/sw.js` (servido em
 Só existe com `TRADING_BOT_WEBPUSH_ENABLED=true` **e** as duas chaves VAPID: sem isso não há rota, botão nem thread.
 
 - **Assinar**: menu do perfil → **Ativar notificações** → permissão do navegador → `pushManager.subscribe(chave pública)`
-  → `POST /api/push/subscribe` (login + CSRF) grava em `push_subscriptions(user_id, endpoint UNIQUE, p256dh, auth, …)`.
+  → `POST /api/push/subscribe` (login + CSRF) grava em `push_subscriptions(user_id, endpoint UNIQUE, p256dh, auth, currency, …)`.
   **Desativar** → `DELETE /api/push/subscribe {endpoint}`. O menu mostra ativas / desativadas / bloqueadas pelo navegador.
+- **Moeda**: a escolha US$/R$ do painel fica no navegador; ele a manda em `PATCH /api/push/subscribe {endpoint, currency}` ao
+  abrir o painel e a cada troca. Cada aparelho recebe na moeda dele (`fx.usd_brl`); sem cotação, o valor sai em dólar.
 - **Disparo**: thread `webpush-notify` do dashboard a cada 10 s lê os trades fechados novos de cada conta com bot/worker
   (`exit_at` depois do cursor da conta; cursor em memória + `runtime/push_cursor.json`, inicial = agora, então restart
   não re-envia nem manda histórico) e envia a cada assinatura do **dono da conta**: `"Fechou UNI LONG +$2,01 · conta X"`,
