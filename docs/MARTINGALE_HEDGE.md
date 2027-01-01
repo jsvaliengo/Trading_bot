@@ -388,6 +388,26 @@ linha 3.000 original (10); banca mínima e nº de moedas inalterados. Em **todas
 **stop = 60 × 1ª ordem** (assert no módulo). Os números abaixo (3/180) são a planilha original.
 **Double first por perfil (17/12/26):** Conservador e Moderado seguem a coluna da planilha; o **Agressivo** usa
 double first **ON em todas as faixas** (`ALWAYS_DOUBLE_FIRST` em `services/strategy_profiles.py`).
+**1ª ordem por perfil (01/01/27):** a tabela abaixo é a da planilha (Agressivo). O **Moderado** usa **$5 em todas as faixas
+abaixo de 3.000** e a planilha dali em diante; o Conservador usa metade (mínimo $5). Faixas e moedas são iguais nos três.
+
+| Faixa (banca ≥) | Conservador (stop 15%) | Moderado (stop 25%) | Agressivo (stop 60 × 1ª ordem) |
+|---|---|---|---|
+| 90–150 | 5 | 5 | 5 |
+| 300 | 5 | 5 | 6 |
+| 500 | 5 | 5 | 7 |
+| 1.000 | 5 | 5 | 8 |
+| 2.000 | 5 | 5 | 9 |
+| 3.000 | 5 | 10 | 10 |
+| 4.000 | 6 | 12 | 12 |
+| 5.000 | 8 | 15 | 15 |
+| 6.000 | 9 | 17 | 17 |
+| 7.000 | 10 | 20 | 20 |
+| 8.000 | 11 | 21 | 21 |
+| 9.000 | 12 | 24 | 24 |
+| 10.000 | 14 | 28 | 28 |
+
+Tabela da planilha:
 
 | Faixa (banca ≥) | 1ª ordem L/S | Stop | Double first | Moedas |
 |---|---|---|---|---|

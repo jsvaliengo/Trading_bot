@@ -145,6 +145,11 @@ def test_tools_on_worker_account(monkeypatch, tmp_path, on):
     tp = tools.tool_taxas_planilha()
     assert tp["equity"] == 96.5 and tp["faixa_planilha"]["banca"] == "90–150" and tp["faixa_planilha"]["alavancagem"] == 20
     assert tp["taxas"][0]["symbol"] == "ADAUSDT" and tp["taxas"][0]["stale"] is True   # exchange fake sem taxas: fail-open
+    with monkeypatch.context() as m:   # faixa no perfil da conta, não na planilha crua
+        m.setattr("trading_bot.web.data.collect_summary", lambda _bot: {"last_balance": 1000.0})
+        for profile, first in (("moderate", 5.0), ("aggressive", 8.0)):
+            app.config["PLATFORM"].set_account_profile(aid, profile)
+            assert tools.tool_taxas_planilha()["faixa_planilha"]["primeira_ordem_long"] == first
     cred = tools.tool_creditos()
     assert cred["credit_pct"] == 20.0 and "balance" in cred and "ledger" in cred
     assert ai.AccountTools(bot, app.config["PLATFORM"], 1).tool_creditos() == {}

@@ -4,7 +4,7 @@ Perfis de estratégia da planilha (decisão do dono, 05/12/26): mesma tabela de 
 
 | Perfil       | 1ª ordem                      | Stop de portfólio            |
 | conservative | metade da planilha (ceil $1)  | 15% da banca (piso = pico × 0,85) |
-| moderate     | planilha                      | 25% da banca (piso = pico × 0,75) |
+| moderate     | $5 até a faixa 2.000; planilha de 3.000 em diante | 25% da banca (piso = pico × 0,75) |
 | aggressive   | planilha                      | 60 × 1ª ordem (coluna da planilha, como hoje) |
 
 Double first: o da planilha, exceto no agressivo, que é ON em todas as faixas (dono, 17/12/26; a planilha
@@ -31,12 +31,13 @@ PROFILES: Dict[str, Dict[str, str]] = {
     "conservative": {"name": "Conservador",
                      "description": "Entradas menores e corte cedo: protege a banca, ganha menos por ciclo."},
     "moderate": {"name": "Moderado",
-                 "description": "Entradas da estratégia e corte em 25%: equilíbrio entre ganho e proteção."},
+                 "description": "Entradas menores até 3.000 USDT de banca e corte em 25%: equilíbrio entre ganho e proteção."},
     "aggressive": {"name": "Agressivo",
                    "description": "Estratégia completa e corte tardio: ganha mais por ciclo, mas uma queda forte "
                                   "pode levar boa parte da banca."},
 }
 STOP_PCT = {"conservative": 15.0, "moderate": 25.0}   # ausente = stop em $ da planilha
+MODERATE_MIN_ORDER_BELOW_USDT = 3000.0   # moderado: 1ª ordem mínima nas faixas abaixo desta (dono, 01/01/27)
 ALWAYS_DOUBLE_FIRST = {"aggressive"}   # double first ON em toda faixa (dono, 17/12/26); demais seguem a planilha
 AUTO_PROFILE_THRESHOLD_USDT = 2000.0   # perfil inicial pela banca (dono, 05/12/26): abaixo = moderate, a partir = aggressive
 
@@ -59,6 +60,8 @@ def profile_row(profile: str, equity: Optional[float]) -> Optional[Dict[str, Any
     label, min_bank, _, first, _, lev, stop, double, coins = COINTECH2U_SHEET[idx]
     if profile == "conservative":
         first = max(MIN_FIRST_ORDER_USDT, math.ceil(first / 2))
+    elif profile == "moderate" and min_bank < MODERATE_MIN_ORDER_BELOW_USDT:
+        first = MIN_FIRST_ORDER_USDT
     pct = STOP_PCT.get(profile)
     return {"profile": profile, "label": label, "min_bank": min_bank, "first_order": float(first),
             "double_first": bool(double) or profile in ALWAYS_DOUBLE_FIRST, "coins": coins, "stop_usdt": 0.0 if pct else float(stop), "stop_pct": pct,

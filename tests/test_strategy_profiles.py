@@ -19,7 +19,7 @@ def test_default_profile_for_splits_at_2000_and_skips_unknown_equity():
 @pytest.mark.parametrize("profile, equity, first, stop_usdt, stop_pct", [
     ("conservative", 300.0, 5.0, 0.0, 15.0),      # planilha 6 → ceil(3) → piso $5 (minNotional Bitget)
     ("conservative", 10_000.0, 14.0, 0.0, 15.0),  # 28 / 2
-    ("moderate", 300.0, 6.0, 0.0, 25.0),
+    ("moderate", 300.0, 5.0, 0.0, 25.0),      # $5 abaixo da faixa 3.000
     ("moderate", 10_000.0, 28.0, 0.0, 25.0),
     ("aggressive", 300.0, 6.0, 360.0, None),      # como hoje: stop 60 × 1ª ordem
     ("aggressive", 10_000.0, 28.0, 1680.0, None),
@@ -29,6 +29,23 @@ def test_profile_row_first_order_and_stop_mode(profile, equity, first, stop_usdt
     assert (row["first_order"], row["stop_usdt"], row["stop_pct"]) == (first, stop_usdt, stop_pct)
     assert (row["leverage"], row["levels"], row["mult"], row["profile"]) == (20, 9, 2, profile)
     assert row["coins"] == COINTECH2U_SHEET[1 if equity == 300.0 else -1][8]   # faixas/pares são os da planilha
+
+
+@pytest.mark.parametrize("profile, firsts, stop_pct", [
+    ("conservative", [5, 5, 5, 5, 5, 5, 6, 8, 9, 10, 11, 12, 14], 15.0),
+    ("moderate", [5, 5, 5, 5, 5, 10, 12, 15, 17, 20, 21, 24, 28], 25.0),   # $5 até 2.000 (dono, 01/01/27)
+    ("aggressive", [5, 6, 7, 8, 9, 10, 12, 15, 17, 20, 21, 24, 28], None),
+])
+def test_first_order_table_per_profile(profile, firsts, stop_pct):
+    rows = [profile_row(profile, row[1]) for row in COINTECH2U_SHEET]
+    assert [r["first_order"] for r in rows] == firsts
+    assert all(r["stop_pct"] == stop_pct for r in rows)
+    assert [r["coins"] for r in rows] == [row[8] for row in COINTECH2U_SHEET]
+    assert [r["stop_usdt"] for r in rows] == ([0.0] * 13 if stop_pct else [60.0 * f for f in firsts])
+
+
+def test_moderate_first_order_changes_exactly_at_3000():
+    assert (profile_row("moderate", 2999.99)["first_order"], profile_row("moderate", 3000.0)["first_order"]) == (5.0, 10.0)
 
 
 def test_profile_row_conservative_rounds_half_up_and_keeps_double_first():
