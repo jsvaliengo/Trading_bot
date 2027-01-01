@@ -229,18 +229,18 @@ class AccountTools:
         return {k: r.get(k) for k in ("from", "to", "today_pnl", "windows", "period", "totals", "daily")}
 
     def tool_taxas_planilha(self) -> Dict[str, Any]:
-        from ..services.martingale_pair_score import COINTECH2U_SHEET, sheet_row_index
+        from ..services.strategy_profiles import profile_row
         from ..web.data import collect_summary
         from ..web.fees import build_fees
         equity = _num(collect_summary(self.bot).get("last_balance"))
-        idx = sheet_row_index(equity)
-        row = COINTECH2U_SHEET[idx] if idx is not None else None
+        row = profile_row(self.platform.account_profile(self.account_id), equity)
         fees = build_fees(self.bot)
         return {
             "equity": equity,
             "faixa_planilha": None if row is None else {
-                "banca": row[0], "banca_minima_usdt": row[1], "primeira_ordem_long": row[3], "primeira_ordem_short": row[4],
-                "alavancagem": row[5], "primeira_ordem_dobrada": row[7], "moedas": row[8]},
+                "banca": row["label"], "banca_minima_usdt": row["min_bank"], "primeira_ordem_long": row["first_order"],
+                "primeira_ordem_short": row["first_order"], "alavancagem": row["leverage"],
+                "primeira_ordem_dobrada": row["double_first"], "moedas": row["coins"]},
             "taxas": [{k: r.get(k) for k in ("symbol", "maker_pct", "taker_pct", "fee_source", "funding_pct", "next_funding", "stale")}
                       for r in fees.get("rows", [])],
             "aviso": fees.get("warning"),
