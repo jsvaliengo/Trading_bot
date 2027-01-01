@@ -155,7 +155,8 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
     auth TEXT NOT NULL,
     created_at TEXT NOT NULL,
     last_ok_at TEXT,
-    fail_count INTEGER NOT NULL DEFAULT 0
+    fail_count INTEGER NOT NULL DEFAULT 0,
+    currency TEXT NOT NULL DEFAULT 'USD'   -- moeda do painel naquele aparelho (USD | BRL)
 );
 -- Uma linha por sessão aberta no painel (o cookie leva o sid); sem a linha o cookie não vale.
 -- shortcut: cookie abandonado vence sozinho mas a linha fica; limpar por data se a tabela crescer.
@@ -254,7 +255,8 @@ class PlatformStore:
             for table, cols in (("assistant_messages", ("model TEXT", "cost_usd REAL")), ("assistant_reports", ("cost_usd REAL",)),
                                 ("credit_ledger", ("amount_brl REAL", "rate REAL")),
                                 ("income_ledger", ("balance REAL", "key_id TEXT NOT NULL DEFAULT ''")),
-                                ("withdraw_plans", ("reserve_pct REAL NOT NULL DEFAULT 20",))):
+                                ("withdraw_plans", ("reserve_pct REAL NOT NULL DEFAULT 20",)),
+                                ("push_subscriptions", ("currency TEXT NOT NULL DEFAULT 'USD'",))):
                 have = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
                 for ddl in cols:
                     if ddl.split()[0] not in have:
@@ -792,14 +794,18 @@ class PlatformStore:
             return cur.rowcount > 0
 
     # ---- Web Push (assinaturas do navegador por usuário) ----
-    def push_subscribe(self, user_id: int, endpoint: str, p256dh: str, auth: str) -> None:
+    def push_subscribe(self, user_id: int, endpoint: str, p256dh: str, auth: str, currency: str = "USD") -> None:
         """Upsert por endpoint: o mesmo navegador re-assinado (ou logado como outro usuário) fica com 1 linha, zerada."""
         with self._lock, self._conn:
             self._conn.execute(
-                "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)"
+                "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, created_at, currency) VALUES (?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh,"
-                " auth = excluded.auth, fail_count = 0",
-                (user_id, endpoint, p256dh, auth, datetime.now(timezone.utc).isoformat()))
+                " auth = excluded.auth, fail_count = 0, currency = excluded.currency",
+                (user_id, endpoint, p256dh, auth, datetime.now(timezone.utc).isoformat(), currency))
+
+    def push_set_currency(self, user_id: int, endpoint: str, currency: str) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE push_subscriptions SET currency = ? WHERE user_id = ? AND endpoint = ?", (currency, user_id, endpoint))
 
     def push_unsubscribe(self, user_id: int, endpoint: str) -> bool:
         with self._lock, self._conn:

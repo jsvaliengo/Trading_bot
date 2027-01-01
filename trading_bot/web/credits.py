@@ -164,7 +164,8 @@ def _alert_admin_if_bad(platform, account_id: int, out: Dict[str, Any]) -> None:
         from . import webpush
         label = (platform.account(account_id) or {}).get("label") or f"#{account_id}"
         how = "sem crédito" if out["exhausted"] else f"em {out['pct_of_topup']:g}% da recarga"
-        webpush.notify_admins(platform, f"Créditos: conta {label} {how} (saldo ${out['balance']:.2f})", f"credits-bad-{account_id}", "/#credits")
+        webpush.notify_admins(platform, lambda rate: f"Créditos: conta {label} {how} (saldo "
+                              + (webpush.brl(out["balance"], rate) if rate else f"${out['balance']:.2f}") + ")", f"credits-bad-{account_id}", "/#credits")
     except Exception as exc:
         logger.warning(f"⚠️ Alerta de crédito da conta {account_id} falhou: {exc}")
 

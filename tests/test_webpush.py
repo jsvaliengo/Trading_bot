@@ -1,4 +1,5 @@
 """Web Push a cada trade fechado (web/webpush.py): flag, rotas, tabela e thread de disparo com pywebpush falso."""
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -72,7 +73,7 @@ def test_subscribe_routes_need_login_csrf_and_bind_to_owner(monkeypatch, tmp_pat
     rows = store.push_subscriptions_for(maria_id)
     assert len(rows) == 1 and rows[0]["endpoint"] == SUB["endpoint"] and rows[0]["fail_count"] == 0
     cols = {r[1] for r in store._conn.execute("PRAGMA table_info(push_subscriptions)")}
-    assert cols == {"id", "user_id", "endpoint", "p256dh", "auth", "created_at", "last_ok_at", "fail_count"}
+    assert cols == {"id", "user_id", "endpoint", "p256dh", "auth", "created_at", "last_ok_at", "fail_count", "currency"}
     # outro usuário (admin) não apaga a assinatura alheia; a dona apaga
     admin = app.test_client()
     _login(admin)
@@ -108,6 +109,77 @@ def test_tick_sends_once_per_new_trade_to_owner_only_and_persists_cursor(monkeyp
     assert (tmp_path / "rt" / "push_cursor.json").exists()
     assert webpush.tick(app, send=fake) == 0 and len(sent) == 2
     ts.close()
+
+
+def _sub(endpoint, **extra):
+    return {"endpoint": endpoint, "keys": SUB["keys"], **extra}
+
+
+def _patch(client, body):
+    from tests.test_dashboard import _csrf
+    return client.patch("/api/push/subscribe", json=body, headers={"X-CSRF-Token": _csrf(client)})
+
+
+@pytest.mark.parametrize("rate,brl_body", [(5.5, "Fechou HYPE LONG +R$\u00a06.787,00 · conta com worker"),
+                                           (None, "Fechou HYPE LONG +$1234,00 · conta com worker")])
+def test_trade_push_follows_the_currency_of_each_device(monkeypatch, tmp_path, rate, brl_body):
+    """Cada aparelho recebe na moeda que está no painel dele; sem cotação cai para dólar e o push sai do mesmo jeito."""
+    app, client, aid, plain, d, _ = _worker_account(monkeypatch, tmp_path, trades=False)
+    monkeypatch.setattr("trading_bot.web.fx.usd_brl", lambda: {"usd_brl": rate})
+    client.get("/")
+    assert _post(client, "/api/push/subscribe", _sub("https://push.example/real", currency="BRL")).status_code == 200
+    assert _post(client, "/api/push/subscribe", _sub("https://push.example/dolar", currency="USD")).status_code == 200
+    assert _post(client, "/api/push/subscribe", _sub("https://push.example/antigo")).status_code == 200   # página de antes: sem moeda
+    sent = {}
+    fake = lambda sub, data, **kw: sent.update({sub["endpoint"].rsplit("/", 1)[1]: json.loads(data)["body"]})   # noqa: E731
+    ts = TradeStore(str(d / "trades.prod.mainnet.db"))
+    webpush.tick(app, send=fake)
+    _close(ts, 1234.0, symbol="HYPEUSDT")
+    assert webpush.tick(app, send=fake) == 3
+    usd = "Fechou HYPE LONG +$1234,00 · conta com worker"
+    assert sent == {"real": brl_body, "dolar": usd, "antigo": usd}
+    ts.close()
+
+
+def test_changing_the_panel_currency_updates_only_the_own_subscription(monkeypatch, tmp_path):
+    app, client, aid, plain, d, _ = _worker_account(monkeypatch, tmp_path, trades=False)
+    store = app.config["PLATFORM"]
+    maria_id = store.account(aid)["user_id"]
+    client.get("/")
+    _post(client, "/api/push/subscribe", SUB)
+    store.push_mark(store.push_subscriptions_for(maria_id)[0]["id"], False)
+    admin = app.test_client()
+    _login(admin)
+    admin.get("/")
+    _patch(admin, {"endpoint": SUB["endpoint"], "currency": "BRL"})   # outro login no mesmo navegador: não toma nem altera a assinatura
+    assert [s["currency"] for s in store.push_subscriptions_for(maria_id)] == ["USD"]
+    assert _patch(client, {"endpoint": SUB["endpoint"], "currency": "BRL"}).status_code == 200
+    row = store.push_subscriptions_for(maria_id)[0]
+    assert row["currency"] == "BRL" and row["fail_count"] == 1          # só a moeda muda
+    _patch(client, {"endpoint": SUB["endpoint"], "currency": "xyz"})
+    assert store.push_subscriptions_for(maria_id)[0]["currency"] == "USD"
+    assert _patch(client, {"endpoint": "https://push.example/nova", "currency": "BRL"}).status_code == 200
+    assert len(store.push_subscriptions_for(maria_id)) == 1             # assinatura desconhecida não é criada
+
+
+def test_old_database_gains_currency_and_keeps_subscriptions(tmp_path):
+    import sqlite3
+
+    from trading_bot.web.platform import PlatformStore
+    path = str(tmp_path / "platform.db")
+    PlatformStore(path)._conn.close()
+    with sqlite3.connect(path) as db:
+        db.execute("ALTER TABLE push_subscriptions DROP COLUMN currency")
+        db.execute("INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, created_at) VALUES (1, 'https://push.example/a', 'P', 'A', '')")
+    for _ in range(2):   # reabrir de novo não falha nem apaga
+        store = PlatformStore(path)
+        assert [(s["endpoint"], s["currency"]) for s in store.push_subscriptions_for(1)] == [("https://push.example/a", "USD")]
+        store._conn.close()
+
+
+@pytest.mark.parametrize("usd,signed,text", [(-1.5, True, "−R$\u00a08,25"), (0.0004, True, "R$\u00a00,00"), (2.0, False, "R$\u00a011,00")])
+def test_brl_matches_the_panel_format(usd, signed, text):
+    assert webpush.brl(usd, 5.5, signed) == text
 
 
 def test_tick_drops_gone_subscription_and_counts_failures(monkeypatch, tmp_path):
