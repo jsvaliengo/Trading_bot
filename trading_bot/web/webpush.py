@@ -15,12 +15,12 @@ import os
 import threading
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict, Set
+from typing import Any, Callable, Dict, Optional, Set, Union
 
 from flask import Flask, current_app, jsonify, request, send_from_directory
 
 from ..core.config import config
-from . import auth
+from . import auth, fx
 from .auth import login_required
 
 logger = logging.getLogger(__name__)
@@ -43,7 +43,7 @@ def register(app: Flask) -> None:
     def service_worker():   # servido na raiz: o escopo do service worker é a origem inteira, não /static/
         return send_from_directory(app.static_folder, "sw.js", mimetype="application/javascript")
 
-    @app.route("/api/push/subscribe", methods=["POST", "DELETE"])
+    @app.route("/api/push/subscribe", methods=["POST", "PATCH", "DELETE"])
     @login_required
     def subscribe():
         body = request.get_json(silent=True) or {}
@@ -54,14 +54,27 @@ def register(app: Flask) -> None:
         if request.method == "DELETE":
             platform.push_unsubscribe(user["id"], endpoint)
             return jsonify({"ok": True})
+        currency = "BRL" if body.get("currency") == "BRL" else "USD"
+        if request.method == "PATCH":   # o painel abriu ou trocou de moeda: só a assinatura da própria pessoa muda
+            platform.push_set_currency(user["id"], endpoint, currency)
+            return jsonify({"ok": True})
         keys = body.get("keys") or {}
         if not keys.get("p256dh") or not keys.get("auth"):
             return jsonify({"ok": False, "error": "chaves da assinatura ausentes"}), 400
-        platform.push_subscribe(user["id"], endpoint, str(keys["p256dh"])[:256], str(keys["auth"])[:256])
+        platform.push_subscribe(user["id"], endpoint, str(keys["p256dh"])[:256], str(keys["auth"])[:256], currency)
         return jsonify({"ok": True})
 
 
-def _money(v: float) -> str:
+def brl(usd: float, rate: float, signed: bool = False) -> str:
+    """Igual ao fmt._brl do main.js: −R$ 1.234,56 (espaço fixo; o que arredonda para zero sai sem sinal)."""
+    v = usd * rate
+    sign = "" if abs(v) < 0.005 else "−" if v < 0 else "+" if signed else ""
+    return f"{sign}R$\u00a0" + f"{abs(v):,.2f}".translate(str.maketrans(",.", ".,"))
+
+
+def _money(v: float, rate: Optional[float] = None) -> str:
+    if rate:
+        return brl(v, rate, signed=True)
     return f"{'+' if v >= 0 else '−'}${abs(v):.2f}".replace(".", ",")
 
 
@@ -80,7 +93,10 @@ def _load_cursor() -> None:
 
 
 def _send(platform, sub: Dict[str, Any], payload: Dict[str, Any], send) -> None:
+    """`body` com dinheiro é função da cotação: real para assinatura em BRL; None (em dólar, ou sem cotação) = dólar."""
     from pywebpush import WebPushException
+    if callable(payload["body"]):
+        payload = {**payload, "body": payload["body"](fx.usd_brl()["usd_brl"] if sub["currency"] == "BRL" else None)}
     try:
         send({"endpoint": sub["endpoint"], "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]}}, json.dumps(payload),
              vapid_private_key=config.WEBPUSH_VAPID_PRIVATE, vapid_claims={"sub": config.WEBPUSH_CONTACT or "mailto:admin@localhost"},
@@ -97,7 +113,7 @@ def _send(platform, sub: Dict[str, Any], payload: Dict[str, Any], send) -> None:
             logger.warning(f"🔔 Push pro usuário {sub['user_id']} falhou (assinatura {sub['id']}): {str(exc)[:200]}")
 
 
-def notify_admins(platform, body: str, tag: str, url: str = "/", send=None) -> int:
+def notify_admins(platform, body: Union[str, Callable[[Optional[float]], str]], tag: str, url: str = "/", send=None) -> int:
     """Push para todos os admins ativos com assinatura (alerta da plataforma, ex.: cliente sem crédito). Devolve envios."""
     if not enabled():
         return 0
@@ -149,7 +165,8 @@ def tick(app, send=None) -> int:
             new, fresh = _fresh(key, store.closed_trades_since(48.0), lambda t: str(t.get("exit_at") or ""), now)
             changed = changed or fresh
             for t in new:
-                body = f"{prefix}Fechou {str(t['symbol']).removesuffix('USDT')} {t['side']} {_money(float(t.get('pnl_net') or 0))} · conta {acc['label']}"
+                head, pnl, tail = f"{prefix}Fechou {str(t['symbol']).removesuffix('USDT')} {t['side']} ", float(t.get("pnl_net") or 0), f" · conta {acc['label']}"
+                body = lambda rate, head=head, pnl=pnl, tail=tail: head + _money(pnl, rate) + tail   # noqa: E731
                 payloads.append({"title": "Orbe", "body": body, "url": "/", "tag": f"trade-{acc['id']}-{t['id']}"})
             # freio de mercado: eventos trip/release novos do bot/worker (bot_state.breaker.last_events)
             events = [e for e in ((getattr(handle, "breaker", None) or {}).get("last_events") or []) if e.get("kind") in ("trip", "release")]

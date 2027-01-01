@@ -3277,6 +3277,10 @@
             stateEl.textContent = denied ? 'Bloqueadas pelo navegador (libere nas configurações do site).' : sub ? 'Notificações ativas neste aparelho.' : 'Desativadas.';
         };
         show();
+        // a moeda do painel só existe neste navegador: conta ao servidor ao abrir e a cada troca, em fila para a última valer
+        let sent = Promise.resolve();
+        const sendCurrency = () => { sent = sent.then(() => sub && apiPost('/api/push/subscribe', { endpoint: sub.endpoint, currency }, 'PATCH')).catch(e => console.warn('moeda do push falhou:', e)); };
+        sendCurrency(); $('fx-toggle').addEventListener('click', sendCurrency);
         pushBtn.addEventListener('click', async () => {
             pushBtn.disabled = true;
             try {
@@ -3284,7 +3288,7 @@
                 else {
                     if (await Notification.requestPermission() !== 'granted') return show();
                     sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(PUSH_KEY) });
-                    await apiPost('/api/push/subscribe', sub.toJSON());
+                    await apiPost('/api/push/subscribe', { ...sub.toJSON(), currency });
                 }
             } catch (e) { stateEl.textContent = 'Não deu: ' + e.message; pushBtn.disabled = false; return; }
             pushBtn.disabled = false; show();

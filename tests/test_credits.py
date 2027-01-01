@@ -482,12 +482,13 @@ def test_admin_push_when_account_enters_bad_only_once(monkeypatch, tmp_path):
     store = app.config["PLATFORM"]
     monkeypatch.setattr(credits, "_last_level", {})
     calls = []
-    monkeypatch.setattr(webpush, "notify_admins", lambda platform, body, tag, url="/", send=None: calls.append((body, tag, url)) or 1)
+    monkeypatch.setattr(webpush, "notify_admins", lambda platform, body, tag, url="/", send=None: calls.append((body(None), tag, url, body(5.0))) or 1)
     store.add_credit(aid, "topup", 10.0, "manual", "")
     credits.settle_credits(store, aid, str(d))            # 10 − 0,85 = 9,15 → ok (registra)
     assert calls == []
     store.add_credit(aid, "consume", 8.5, "x@1", "")      # 0,65 = 6,5% → bad
     credits.settle_credits(store, aid, str(d))
+    assert calls[0][0].endswith("(saldo $0.65)") and calls[0][3].endswith("(saldo R$\u00a03,25)")   # admin em dólar / em real
     assert len(calls) == 1 and "6.5% da recarga" in calls[0][0] and calls[0][1] == f"credits-bad-{aid}" and calls[0][2] == "/#credits"
     credits.settle_credits(store, aid, str(d))            # continua bad: sem repetir
     assert len(calls) == 1
