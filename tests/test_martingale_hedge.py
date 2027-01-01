@@ -1169,15 +1169,15 @@ def test_follow_sheet_double_first_off_in_upper_row_keeps_open_ladder_and_applie
     PROFILE["key"] = "moderate"                                            # agressivo é double ON em toda faixa
     ex = _Ex(balance=2000.0, min_notional=5.0)
     r = mg.MartingaleRunner(_bot(ex))
-    assert r.start() and (r.base, r.double_first) == (180.0, True)        # faixa 2.000: 9 × 20x, dobrada
+    assert r.start() and (r.base, r.double_first) == (100.0, True)        # faixa 2.000 no moderado: 5 × 20x, dobrada
     r.tick()
-    assert [o["quantity"] for o in ex.orders] == [pytest.approx(3.6)] * 2  # 2 × 180 @ 100
+    assert [o["quantity"] for o in ex.orders] == [pytest.approx(2.0)] * 2  # 2 × 100 @ 100
     ex.balance = 3000.0                                                    # faixa 3.000: 10 × 20x, SEM double
     ex.price = 98.5
     r.tick()
     assert (r.base, r.double_first, r.stop_pct) == (200.0, False, 25.0)  # moderado: stop em % da banca
     add = [o for o in ex.orders if o["position_side"] == "LONG"][-1]
-    assert add["quantity"] == pytest.approx(round(360 / 98.5, 2))         # nível 1 = 2 × 180 (base da escada aberta)
+    assert add["quantity"] == pytest.approx(round(200 / 98.5, 2))         # nível 1 = 2 × 100 (base da escada aberta)
     _tp_closed_all(ex, r)
     ex.price = 100.0
     r.tick()
