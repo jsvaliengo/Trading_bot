@@ -19,9 +19,10 @@ import logging
 import os
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
-from decimal import ROUND_FLOOR, Decimal
-from typing import Any, Dict, List, Optional, Tuple
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlencode
 
 import requests
@@ -51,6 +52,10 @@ BILL_WINDOW_MS = 30 * 86_400_000  # /account/bill: startTime..endTime ≤ 30 dia
 CONTRACTS_TTL_S = 21_600.0
 DEMO_SYMBOLS_RETRY_S = 300.0   # lista do demo falhou: o dashboard pergunta a cada poll, não martela a API
 CONTRACTS_RETRY_S = 300.0      # idem para a lista de contratos: o robô pergunta por moeda a cada tick
+# ordem de fechamento já parada no alvo (docs/ORDEM_NO_ALVO.md)
+TARGET_OID = "orbe-alvo-"      # clientOid das nossas: o robô só cancela as que começam assim, nunca as do dono
+TARGET_DONE = ("filled", "canceled")
+TARGET_TRIES, TARGET_WAIT_S = 3, 0.2   # cancelar e conferir: o cancelamento da Bitget é assíncrono
 # businessType do /account/bill (extrato)
 FUNDING_TYPES = ("contract_settle_fee", "contract_main_settle_fee", "contract_margin_settle_fee")
 MARGIN_TYPES = ("append_margin", "auto_append_margin", "adjust_down_lever_append_margin", "reduce_margin")  # margem da posição: não é ganho nem perda
@@ -162,6 +167,9 @@ class BitgetConnection:
         self._recent_positions: Optional[tuple] = None
         self._recent_error: tuple = (float("-inf"), None)
         self._recent_flight = threading.Lock()   # só threads do painel esperam aqui
+        self._target_orders: Dict[str, Dict[str, Any]] = {}   # "SYM_LADO" → ordem parada no alvo
+        self._target_used = False   # já houve alguma: só então um fechamento recusado ou incompleto procura ordem nossa esquecida
+        self.on_target_fill: Optional[Callable[[Dict[str, Any]], None]] = None   # o robô anota o resultado
         self._daily_pnl_cache: Optional[Dict[str, Any]] = None
         self._cumulative_cache: Optional[Dict[str, Any]] = None
         if credentials:
@@ -358,7 +366,8 @@ class BitgetConnection:
     def get_symbol_ticker(self, symbol: str) -> Dict:
         try:
             data = self._request("GET", "/api/v2/mix/market/ticker", self._mkt(symbol), auth=False)
-            return {"price": data[0]["lastPr"], "time": int(data[0]["ts"])} if data else {}
+            return {"price": data[0]["lastPr"], "time": int(data[0]["ts"]),
+                    "bid": data[0].get("bidPr"), "ask": data[0].get("askPr")} if data else {}
         except Exception as e:
             logger.error(f"Erro ao obter preço de {symbol}: {e}")
             return {}
@@ -584,14 +593,19 @@ class BitgetConnection:
             body = {"symbol": c["symbol"], "productType": self.product_type, "marginMode": "crossed",
                     "marginCoin": self.margin_coin, "size": f"{qty:f}", "side": "buy" if position_side == "LONG" else "sell",
                     "tradeSide": "close" if closing else "open", "orderType": "market"}
+            if closing:
+                self.release_target_order(symbol, position_side)   # sem ordem no alvo não faz nada
             try:
                 try:
                     data = self._request("POST", "/api/v2/mix/order/place-order", body=body) or {}
                 except BitgetApiError as exc:
-                    if not cut:
+                    if closing and self._forgotten_target(symbol, position_side):
+                        data = self._request("POST", "/api/v2/mix/order/place-order", body=body) or {}
+                    elif not cut:
                         raise
-                    logger.warning(f"⚠️ {symbol}: fechamento de {qty} recusado ({exc}); enviando {cut}, no passo da lista de contratos")
-                    data = self._request("POST", "/api/v2/mix/order/place-order", body={**body, "size": str(cut)}) or {}
+                    else:
+                        logger.warning(f"⚠️ {symbol}: fechamento de {qty} recusado ({exc}); enviando {cut}, no passo da lista de contratos")
+                        data = self._request("POST", "/api/v2/mix/order/place-order", body={**body, "size": str(cut)}) or {}
             finally:   # também sem resposta: a ordem pode ter entrado
                 self.invalidate_positions_cache()
             if not data.get("orderId"):
@@ -631,11 +645,16 @@ class BitgetConnection:
         return order
 
     def close_position(self, symbol: str, position_side: str) -> Optional[Dict]:
+        """Fecha a perna inteira a mercado. Com ordem parada no alvo, ela sai antes e o que já preencheu entra na conta: a
+        resposta traz `closedQty` e `closeFee` do fechamento todo (sem ela, a resposta é a da ordem a mercado, como sempre)."""
         try:
+            target = self.release_target_order(symbol, position_side)
+            if target and target["state"] == "filled":
+                logger.info(f"✅ Posição fechada pela ordem no alvo: {position_side} {symbol}")
+                return self._target_result(target)
             for pos in self.get_open_positions(force_refresh=True):
                 if pos["symbol"] == symbol and pos["side"] == position_side:
-                    order = self.place_market_order(symbol=symbol, side="SELL" if position_side == "LONG" else "BUY",
-                                                    position_side=position_side, quantity=pos["quantity"], whole=True)
+                    order = self._close_at_market(symbol, position_side, pos["quantity"], target)
                     if order is None:
                         logger.error(f"❌ Ordem de fechamento falhou: {position_side} {symbol}. Posição segue aberta.")
                         return None
@@ -645,6 +664,243 @@ class BitgetConnection:
             return None
         except Exception as e:
             logger.error(f"Erro ao fechar posição: {e}")
+            return None
+
+    def _close_at_market(self, symbol: str, position_side: str, quantity: float, target: Optional[Dict[str, Any]]) -> Optional[Dict]:
+        """A ordem a mercado do close_position, somada ao que a ordem no alvo já tinha preenchido. Com uma ordem nossa
+        esquecida cobrindo parte da posição, a Bitget fecha só o resto SEM erro: a execução menor que o pedido a procura."""
+        side = "SELL" if position_side == "LONG" else "BUY"
+        order = self.place_market_order(symbol=symbol, side=side, position_side=position_side, quantity=quantity, whole=True)
+        if order is None and target and target["filled"] > 0:
+            order = self._flash_close(symbol, position_side)   # o resto pode ser menor que a ordem mínima
+        if order is None:
+            return None
+        orders, done = [order], _f(order.get("executedQty"))
+        if 0 < done < quantity * 0.999 and self._forgotten_target(symbol, position_side):
+            rest = self.place_market_order(symbol=symbol, side=side, position_side=position_side, quantity=round(quantity - done, 10))
+            if rest is None:
+                logger.error(f"❌ {position_side} {symbol}: {quantity - done:g} ainda abertos depois do fechamento; o robô volta a cuidar deles")
+            else:
+                orders.append(rest)
+        return order if len(orders) == 1 and not target else self._merge_closes(target, orders)
+
+    # ---- ordem parada no alvo (docs/ORDEM_NO_ALVO.md) ----
+    # Com uma ordem limite de fechamento ocupando a posição, a Bitget recusa o fechamento a mercado ou fecha só a parte livre
+    # (doc Place Order, hedge mode). Por isso todo fechamento passa antes por release_target_order.
+    def target_order(self, symbol: str, position_side: str) -> Optional[Dict[str, Any]]:
+        """A última situação conhecida da ordem no alvo desta perna, sem ir à corretora; None = não há."""
+        order = self._target_orders.get(f"{symbol}_{position_side}")
+        return dict(order) if order else None
+
+    def target_orders(self) -> Dict[str, Dict[str, Any]]:
+        return {k: dict(o) for k, o in list(self._target_orders.items())}
+
+    def load_target_orders(self, orders: Dict[str, Dict[str, Any]]) -> None:
+        """As do bot_state, no restart: seguem valendo, e uma que preencheu com o robô parado ainda é reconhecida."""
+        self._target_orders = {str(k): dict(o) for k, o in (orders or {}).items()}
+        self._target_used = self._target_used or bool(self._target_orders)
+
+    def place_target_order(self, symbol: str, position_side: str, quantity: float, target: float) -> Optional[Dict[str, Any]]:
+        """Ordem limite que fecha a perna INTEIRA em `target`, só como maker (post_only: a que executaria na hora é cancelada
+        pela corretora). None = não entrou. O preço é arredondado para o lado do lucro."""
+        try:
+            c = self._contract(symbol, for_order=True)
+            qty = floor_qty(quantity, c) if c else Decimal(0)
+            if qty <= 0 or qty != Decimal(str(quantity)):   # cobrindo só parte, o fechamento a mercado sairia incompleto
+                return None
+            tick = Decimal(c["priceEndStep"]) * (Decimal(10) ** -int(c["pricePlace"]))
+            away = ROUND_CEILING if position_side == "LONG" else ROUND_FLOOR
+            # o arredondamento em 1e-9 tira o ruído do float: 101.0 não pode virar 101.0000000001 e subir um passo
+            price = (Decimal(str(target)) / tick).quantize(Decimal("1e-9")).to_integral_value(away) * tick
+        except Exception as exc:
+            logger.warning(f"⚠️ {symbol}: ordem no alvo não montada ({exc})")
+            return None
+        key = f"{symbol}_{position_side}"
+        order = {"symbol": symbol, "side": position_side, "target": float(target), "price": float(price), "qty": float(qty),
+                 "cid": f"{TARGET_OID}{uuid.uuid4().hex[:20]}", "oid": "", "at": time.time(), "state": "sent",
+                 "filled": 0.0, "avg": 0.0, "fee": 0.0, "gross": 0.0}
+        self._target_used = True
+        self._target_orders[key] = order   # antes do envio: sem resposta, ela pode ter entrado
+        body = {"symbol": c["symbol"], "productType": self.product_type, "marginMode": "crossed", "marginCoin": self.margin_coin,
+                "size": f"{qty:f}", "side": "buy" if position_side == "LONG" else "sell", "tradeSide": "close",
+                "orderType": "limit", "force": "post_only", "price": f"{price.quantize(tick):f}", "clientOid": order["cid"]}
+        try:
+            order["oid"] = str((self._request("POST", "/api/v2/mix/order/place-order", body=body) or {}).get("orderId") or "")
+        except BitgetApiError as exc:
+            self._target_orders.pop(key, None)
+            logger.warning(f"⚠️ {position_side} {symbol}: ordem no alvo recusada ({exc}); o fechamento segue a mercado")
+            return None
+        except Exception as exc:
+            logger.warning(f"⚠️ {position_side} {symbol}: ordem no alvo sem resposta ({exc}); conferindo antes de mais nada")
+        return dict(order)
+
+    def refresh_target_order(self, symbol: str, position_side: str) -> Optional[Dict[str, Any]]:
+        """Pergunta à corretora como está a ordem. Consulta que falha mantém a última situação; None = não há ordem."""
+        order = self._target_orders.get(f"{symbol}_{position_side}")
+        if order is None:
+            return None
+        if order["state"] not in TARGET_DONE:
+            self._read_target(order)
+        return dict(order)
+
+    def release_target_order(self, symbol: str, position_side: str) -> Optional[Dict[str, Any]]:
+        """Cancela a ordem no alvo e a devolve com o que preencheu; None = não havia. Só a esquece quando a corretora confirma
+        o fim dela: `state` fora de TARGET_DONE = não confirmou, e ela continua registrada."""
+        key = f"{symbol}_{position_side}"
+        order = self._target_orders.get(key)
+        if order is None:
+            return None
+        for attempt in range(TARGET_TRIES):
+            if order["state"] in TARGET_DONE:
+                break
+            if attempt:
+                time.sleep(TARGET_WAIT_S)
+            refused = False
+            try:
+                self._request("POST", "/api/v2/mix/order/cancel-order",
+                              body={"symbol": self.to_bitget(symbol), "productType": self.product_type,
+                                    "marginCoin": self.margin_coin, **self._target_ref(order)})
+            except BitgetApiError:
+                refused = True   # já preencheu, já saiu ou nunca entrou: a consulta diz qual
+            except Exception as exc:
+                logger.warning(f"⚠️ {position_side} {symbol}: cancelamento da ordem no alvo sem resposta ({exc})")
+            found = self._read_target(order)
+            if found is None:
+                break   # corretora fora do ar: insistir aqui só atrasaria quem está fechando
+            if refused and not found and self._is_pending(order) is False:
+                order["state"] = "canceled"   # a corretora não conhece a ordem, e ela não está entre as pendentes
+        if order["state"] not in TARGET_DONE:
+            logger.warning(f"⚠️ {position_side} {symbol}: a corretora não confirmou o cancelamento da ordem no alvo")
+            return dict(order)
+        return self._settle_target(key, order)
+
+    def take_filled_target(self, symbol: str, position_side: str) -> Optional[Dict[str, Any]]:
+        """O fechamento feito pela ordem no alvo, no formato de close_position; None = ela não preencheu inteira."""
+        key = f"{symbol}_{position_side}"
+        self.refresh_target_order(symbol, position_side)
+        order = self._target_orders.get(key)
+        taken = self._settle_target(key, order) if order and order["state"] == "filled" else None
+        return self._target_result(taken) if taken else None
+
+    def cancel_forgotten_targets(self, symbol: Optional[str] = None, position_side: Optional[str] = None,
+                                 registered: bool = False) -> int:
+        """Cancela as ordens no alvo que o robô não tem registradas (caiu entre o envio e o save) e devolve quantas eram;
+        `registered` inclui as registradas. Levanta em falha de consulta. Sem `symbol`, a conta toda."""
+        known = set() if registered else {o["cid"] for o in list(self._target_orders.values())}
+        found: Dict[str, List[Dict[str, str]]] = {}
+        for o in self._pending_targets(symbol):
+            if o["clientOid"] not in known and (not position_side or str(o.get("posSide", "")).upper() == position_side):
+                found.setdefault(o["symbol"], []).append({"orderId": o["orderId"]})
+        for sym, ids in found.items():
+            self._request("POST", "/api/v2/mix/order/batch-cancel-orders",
+                          body={"symbol": sym, "productType": self.product_type, "marginCoin": self.margin_coin, "orderIdList": ids})
+            logger.warning(f"🧹 {sym}: {len(ids)} ordem(ns) no alvo sem registro cancelada(s)")
+        return sum(len(ids) for ids in found.values())
+
+    def _pending_targets(self, symbol: Optional[str] = None) -> List[Dict[str, Any]]:
+        """As ordens no alvo (nossas) ainda na corretora, da moeda ou da conta toda. Levanta em falha."""
+        out: List[Dict[str, Any]] = []
+        for status in ("live", "partially_filled"):   # sem `status` a doc promete só as live
+            params = {"productType": self.product_type, "status": status, **({"symbol": self.to_bitget(symbol)} if symbol else {})}
+            rows = (self._request("GET", "/api/v2/mix/order/orders-pending", params) or {}).get("entrustedList") or []
+            out += [o for o in rows if str(o.get("clientOid") or "").startswith(TARGET_OID)]
+        return out
+
+    def _is_pending(self, order: Dict[str, Any]) -> Optional[bool]:
+        try:
+            return any(o["clientOid"] == order["cid"] for o in self._pending_targets(order["symbol"]))
+        except Exception as exc:
+            logger.warning(f"⚠️ {order['side']} {order['symbol']}: ordens pendentes não lidas ({exc})")
+            return None
+
+    def _forgotten_target(self, symbol: str, position_side: str) -> bool:
+        """Um fechamento foi recusado ou saiu incompleto: era uma ordem nossa esquecida, ou com o cancelamento ainda sem
+        confirmação? True = cancelou, pode repetir."""
+        if not self._target_used:
+            return False
+        try:
+            if not self.cancel_forgotten_targets(symbol, position_side, registered=True):
+                return False
+        except Exception as exc:
+            logger.warning(f"⚠️ {symbol}: não deu para conferir ordens no alvo esquecidas ({exc})")
+            return False
+        time.sleep(TARGET_WAIT_S)
+        return True
+
+    @staticmethod
+    def _target_ref(order: Dict[str, Any]) -> Dict[str, str]:
+        return {"orderId": order["oid"]} if order["oid"] else {"clientOid": order["cid"]}
+
+    def _read_target(self, order: Dict[str, Any]) -> Optional[bool]:
+        """Atualiza `order` pela corretora. True = leu; False = ela respondeu que não conhece a ordem; None = sem resposta."""
+        try:
+            o = self._request("GET", "/api/v2/mix/order/detail", {"symbol": self.to_bitget(order["symbol"]),
+                                                                  "productType": self.product_type, **self._target_ref(order)})
+        except BitgetApiError as exc:
+            logger.warning(f"⚠️ {order['side']} {order['symbol']}: ordem no alvo não encontrada ({exc})")
+            return False
+        except Exception as exc:
+            logger.warning(f"⚠️ {order['side']} {order['symbol']}: ordem no alvo não conferida ({exc})")
+            return None
+        if not o or not o.get("state"):
+            return False
+        order.update({"oid": str(o.get("orderId") or order["oid"]), "filled": _f(o.get("baseVolume")), "avg": _f(o.get("priceAvg")),
+                      "fee": abs(_f(o.get("fee"))), "gross": _f(o.get("totalProfits")),
+                      "state": "canceled" if o["state"] == "cancelled" else str(o["state"])})
+        return True
+
+    def _settle_target(self, key: str, order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Tira do registro a ordem que terminou. None = outra thread (painel e robô) já a tirou: só uma registra o fechamento."""
+        with self._lock:
+            if self._target_orders.get(key) is not order:
+                return None
+            del self._target_orders[key]
+        if order["filled"] > 0:
+            self.invalidate_positions_cache()
+            order["avg"] = order["avg"] or order["price"]
+            with self._lock:   # o monitor lê daqui o P&L exato quando é ele quem registra
+                self._realized_close_buffer.setdefault(key, []).append(
+                    {"gross": order["gross"], "price": order["avg"], "qty": order["filled"], "ts_ms": int(time.time() * 1000)})
+            if self.on_target_fill:
+                try:
+                    self.on_target_fill(dict(order))
+                except Exception as exc:
+                    logger.warning(f"⚠️ {key}: resultado da ordem no alvo não anotado ({exc})")
+        return dict(order)
+
+    def _target_result(self, order: Dict[str, Any]) -> Dict[str, Any]:
+        return {"orderId": order["oid"], "avgPrice": str(order["avg"]), "executedQty": str(order["filled"]), "status": "FILLED",
+                "pnl": str(order["gross"]), "fee": str(order["fee"]), "symbol": order["symbol"], "positionSide": order["side"],
+                "side": "SELL" if order["side"] == "LONG" else "BUY", "closedQty": order["filled"], "closeFee": order["fee"]}
+
+    @staticmethod
+    def _merge_closes(target: Optional[Dict[str, Any]], orders: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Um fechamento feito em pedaços (ordem no alvo + mercado) como um só: preço médio, tamanho e taxa somados."""
+        fills = [(_f(o.get("executedQty")), _f(o.get("avgPrice")), abs(_f(o.get("fee")))) for o in orders]
+        if any(q <= 0 or price <= 0 for q, price, _ in fills) or (target and target["state"] not in TARGET_DONE):
+            # algum pedaço sem confirmação: vale o preço da 1ª ordem (ou o ticker) para a perna toda, que era o tamanho da ordem
+            # no alvo; a conciliação acerta depois pelos fills
+            return {**orders[0], "closedQty": target["qty"]} if target else orders[0]
+        if target and target["filled"] > 0:
+            fills.append((target["filled"], target["avg"], target["fee"]))
+        qty = sum(q for q, _, _ in fills)
+        return {**orders[0], "avgPrice": str(sum(q * price for q, price, _ in fills) / qty), "executedQty": str(qty), "closedQty": qty,
+                "closeFee": sum(fee for _, _, fee in fills) if all(fee > 0 for _, _, fee in fills) else None}
+
+    def _flash_close(self, symbol: str, position_side: str) -> Optional[Dict]:
+        """Fecha a perna pelo endpoint de posição inteira, que não recebe tamanho. Só para a sobra de uma ordem no alvo."""
+        try:
+            data = self._request("POST", "/api/v2/mix/order/close-positions",
+                                 body={**self._mkt(symbol), "holdSide": position_side.lower()}) or {}
+            self.invalidate_positions_cache()
+            done = data.get("successList") or []
+            if not done:
+                raise BitgetApiError("?", str(data.get("failureList") or "resposta vazia"), "/api/v2/mix/order/close-positions")
+            return {**self._fetch_fill(self.to_bitget(symbol), done[0]["orderId"]), "symbol": symbol, "positionSide": position_side,
+                    "side": "SELL" if position_side == "LONG" else "BUY"}
+        except Exception as exc:
+            self.last_order_error = exc
+            logger.error(f"❌ {position_side} {symbol}: a sobra da ordem no alvo não fechou ({exc})")
             return None
 
     def pop_realized_close(self, symbol: str, side: str, since_ms: Optional[int] = None) -> Optional[Dict[str, float]]:
@@ -665,7 +921,8 @@ class BitgetConnection:
             sym = self.to_bitget(symbol)
             data = self._request("GET", "/api/v2/mix/order/orders-pending",
                                  {"symbol": sym, "productType": self.product_type}) or {}
-            pending = data.get("entrustedList") or []
+            mine = {o["cid"] for o in list(self._target_orders.values())}   # a do outro lado da moeda segue: quem cuida dela é o robô
+            pending = [o for o in data.get("entrustedList") or [] if o.get("clientOid") not in mine]
             if pending:
                 self._request("POST", "/api/v2/mix/order/batch-cancel-orders",
                               body={"symbol": sym, "productType": self.product_type, "marginCoin": self.margin_coin,

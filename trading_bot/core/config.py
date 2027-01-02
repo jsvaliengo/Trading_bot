@@ -381,6 +381,12 @@ class TradingConfig:
     MARTINGALE_MAX_LEVELS: int = _env_int("TRADING_BOT_MARTINGALE_MAX_LEVELS", 7)
     MARTINGALE_PORTFOLIO_STOP_PERCENT: float = _env_float("TRADING_BOT_MARTINGALE_PORTFOLIO_STOP_PERCENT", 20.0)
     MARTINGALE_LEVERAGE: int = _env_int("TRADING_BOT_MARTINGALE_LEVERAGE", 10)
+    # Ordem pronta no alvo (docs/ORDEM_NO_ALVO.md; chave por conta no painel): a que distância do alvo, em %, ela entra na
+    # corretora. Sai ao dobro disso, sempre antes de um degrau. Limitada a [0,05; 0,8] no __post_init__.
+    MARTINGALE_TARGET_ORDER_NEAR_PERCENT: float = _env_float("TRADING_BOT_MARTINGALE_TARGET_ORDER_NEAR_PERCENT", 0.6)
+    # O alvo bateu e ela ainda não preencheu: segundos de espera antes do fechamento a mercado. 8 = até a 3ª olhada seguinte
+    # (ciclo de ~3 s). 0 = a mercado na hora. Limitada a [0; 30].
+    MARTINGALE_TARGET_ORDER_WAIT_SECONDS: float = _env_float("TRADING_BOT_MARTINGALE_TARGET_ORDER_WAIT_SECONDS", 8.0)
     # Freio independente contra cascata de adições (08/11/26: nível 3→9 em 18 s na mesma perna).
     MARTINGALE_MIN_ADD_INTERVAL_SECONDS: int = _env_int("TRADING_BOT_MARTINGALE_MIN_ADD_INTERVAL_SECONDS", 60)
     # Perfil planilha CoinTech2u (docs/MARTINGALE_HEDGE.md, "Perfil planilha"). FIRST_ORDER_USDT > 0
@@ -1225,6 +1231,8 @@ class TradingConfig:
             _raw_dr = os.getenv("TRADING_BOT_MARTINGALE_DRAIN_PAIRS", "").strip()
             self.MARTINGALE_DRAIN_PAIRS = self.normalize_pair_list([p.strip() for p in _raw_dr.split(",")]) if _raw_dr else []
         self.MARTINGALE_PORTFOLIO_STOP_PERCENT = min(25.0, max(5.0, float(self.MARTINGALE_PORTFOLIO_STOP_PERCENT)))
+        self.MARTINGALE_TARGET_ORDER_NEAR_PERCENT = min(0.8, max(0.05, float(self.MARTINGALE_TARGET_ORDER_NEAR_PERCENT)))
+        self.MARTINGALE_TARGET_ORDER_WAIT_SECONDS = min(30.0, max(0.0, float(self.MARTINGALE_TARGET_ORDER_WAIT_SECONDS)))
 
         # Pares desabilitados por padrão (safety). Ver bot.py: disabled_pairs é
         # UNIÃO config ∪ state, então este default não é desfeito por state antigo.

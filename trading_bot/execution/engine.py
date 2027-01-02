@@ -25,7 +25,7 @@ import logging
 import math
 import time
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 from ..core.config import config
 from ..observability import metrics
@@ -816,19 +816,20 @@ class ExecutionEngine:
     # Fechamento individual (com cálculo de P&L e notificação)
     # ------------------------------------------------------------------
 
-    def close_position_with_notification(self, pos: dict, reason: str) -> bool:
+    def close_position_with_notification(self, pos: dict, reason: str, close_order: Optional[dict] = None) -> bool:
         """Marca a chave como "fechando" enquanto a ordem roda, senão o monitor vê a
         posição sumir da exchange antes do registro e grava um 2º fechamento
-        "(Binance)" (30/10: BATUSDT duplicado no SQLite via fechamento manual)."""
+        "(Binance)" (30/10: BATUSDT duplicado no SQLite via fechamento manual).
+        `close_order` = o fechamento já aconteceu (ordem no alvo): só registra e avisa, igual aos outros."""
         bot = self._bot
         position_key = f"{pos['symbol']}_{pos['side']}"
         bot.closing_keys.add(position_key)
         try:
-            return self._close_position_with_notification(pos, reason)
+            return self._close_position_with_notification(pos, reason, close_order)
         finally:
             bot.closing_keys.discard(position_key)
 
-    def _close_position_with_notification(self, pos: dict, reason: str) -> bool:
+    def _close_position_with_notification(self, pos: dict, reason: str, close_order: Optional[dict] = None) -> bool:
         """
         Fecha uma posição e envia notificação com P&L líquido.
         Também atualiza o contador de trades fechados e o P&L diário.
@@ -852,15 +853,18 @@ class ExecutionEngine:
             strategy_name = profile.get('name', 'primary')
         logger.info(f"🚨 Fechando posição: {reason}")
 
-        # Ticker ANTES de fechar: só fallback se a resposta da ordem não trouxer o fill
-        current_price = bot.exchange.get_current_price(symbol)
+        if close_order:
+            current_price = entry_price   # a ordem no alvo sempre traz o preço médio
+        else:
+            # Ticker ANTES de fechar: só fallback se a resposta da ordem não trouxer o fill
+            current_price = bot.exchange.get_current_price(symbol)
 
-        # Fecha a posição e só contabiliza se o fechamento for confirmado
-        try:
-            close_order = bot.exchange.close_position(symbol, side)
-        except Exception as e:
-            logger.error(f"❌ Exceção ao fechar posição {side} {symbol}: {e}")
-            return False
+            # Fecha a posição e só contabiliza se o fechamento for confirmado
+            try:
+                close_order = bot.exchange.close_position(symbol, side)
+            except Exception as e:
+                logger.error(f"❌ Exceção ao fechar posição {side} {symbol}: {e}")
+                return False
 
         if not close_order:
             logger.error(
@@ -871,6 +875,9 @@ class ExecutionEngine:
 
         # Saída = preço médio REAL do fill, não o ticker pré-ordem (ETH #17: 2373.90 vs 2407.64)
         current_price = _fill_price(close_order, current_price, f"Fechamento {side} {symbol}")
+        # só o fechamento com ordem no alvo traz estes dois: tamanho total (a leitura pode ser de depois de um preenchimento parcial) e taxa paga
+        extra = close_order if isinstance(close_order, dict) else {}
+        quantity = extra.get("closedQty") or quantity
 
         # ============================================
         # CALCULA P&L REAL BASEADO NOS PREÇOS
@@ -887,7 +894,7 @@ class ExecutionEngine:
 
         taker_fee_rate = bot.get_taker_fee_rate()
         fee_open = entry_price * quantity * taker_fee_rate
-        fee_close = current_price * quantity * taker_fee_rate
+        fee_close = extra["closeFee"] if extra.get("closeFee") is not None else current_price * quantity * taker_fee_rate
         total_fees = fee_open + fee_close
         pnl_net = pnl_gross - total_fees
 

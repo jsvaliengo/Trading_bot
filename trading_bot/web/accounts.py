@@ -404,7 +404,7 @@ def blocklist_payload(store, acc: Dict[str, Any]) -> Dict[str, Any]:
                        "rank": rank.get(c)} for c in coins],
             "avoided": [p[:-4] for p in config.PAIR_BLACKLIST or [] if p.endswith("USDT")] + list(COINTECH2U_RED),
             "scores_updated_at": sc["updated_at"],
-            "auto_rotate": store.account_auto_rotate(acc["id"]),
+            "auto_rotate": store.account_auto_rotate(acc["id"]), "target_order": store.account_target_order(acc["id"]),
             "has_bot": has_bot(acc["id"]), "can_edit": acc["user_id"] == auth.current_user()["id"]}
 
 
@@ -607,15 +607,25 @@ def register(app: Flask) -> None:
     @app.route("/api/accounts/<int:account_id>/auto_rotate", methods=["POST"])
     @login_required
     def account_auto_rotate(account_id: int):
-        """Troca automática de moedas pelo ranking (core/martingale_rotation.py): POST {on: bool}, só o dono da conta (admin
-        observando → 403). Ligar exige 2FA ativo e o código em X-2FA-Code; desligar, não. O robô relê em ≤30 s."""
+        """Troca automática de moedas pelo ranking (core/martingale_rotation.py)."""
+        return _account_switch(account_id, "a troca automática", current_app.config["PLATFORM"].set_account_auto_rotate)
+
+    @app.route("/api/accounts/<int:account_id>/target_order", methods=["POST"])
+    @login_required
+    def account_target_order(account_id: int):
+        """Ordem pronta no alvo (core/martingale_target.py)."""
+        return _account_switch(account_id, "a ordem pronta no alvo", current_app.config["PLATFORM"].set_account_target_order)
+
+    def _account_switch(account_id: int, label: str, save):
+        """Chave do robô na conta: POST {on: bool}, só o dono (admin observando → 403). Ligar exige 2FA ativo e o código em
+        X-2FA-Code; desligar, não. O robô relê em ≤30 s."""
         store = current_app.config["PLATFORM"]
         acc = _owned(store, account_id)
         if acc is None:
             return _bad("conta não existe", 404)
         user = auth.current_user()
         if acc["user_id"] != user["id"]:
-            return _bad("só o dono da conta liga ou desliga a troca automática", 403)
+            return _bad(f"só o dono da conta liga ou desliga {label}", 403)
         body = request.get_json(silent=True)
         on = body.get("on") if isinstance(body, dict) else None
         if not isinstance(on, bool):
@@ -628,8 +638,8 @@ def register(app: Flask) -> None:
             refused = auth.require_2fa_code(lambda: None)()
             if refused is not None:
                 return refused
-        store.set_account_auto_rotate(account_id, on)
-        logger.info(f"🔄 Conta {account_id}: troca automática {'ligada' if on else 'desligada'} no painel por {user['username']!r}")
+        save(account_id, on)
+        logger.info(f"🔄 Conta {account_id}: {label} {'ligada' if on else 'desligada'} no painel por {user['username']!r}")
         return jsonify({"ok": True, "on": on})
 
     @app.route("/api/accounts/<int:account_id>/start_coins", methods=["GET", "POST"])

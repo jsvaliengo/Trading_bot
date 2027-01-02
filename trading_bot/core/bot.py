@@ -931,6 +931,8 @@ class TradingBot:
                 self.martingale.swaps = {str(s): str(t) for s, t in state['martingale_swaps'].items()}
             if getattr(self, 'martingale', None) is not None and state.get('martingale_rotation'):
                 self.martingale.rotation.load(state['martingale_rotation'])
+            if getattr(self, 'martingale', None) is not None and state.get('martingale_target_orders'):
+                self.martingale.targets.load(state['martingale_target_orders'])
             if getattr(self, 'martingale', None) is not None and (state.get('martingale_blocked_pairs') or state.get('martingale_blocked_all')):
                 self.martingale.blocklist.seed(state.get('martingale_blocked_pairs'), bool(state.get('martingale_blocked_all')))
             saved_max_drawdown = state.get('max_drawdown_from_peak_percent')
@@ -4293,7 +4295,10 @@ class TradingBot:
             missing = {pk: dict(info) for pk, info in self.known_positions.items()
                        if pk not in current_position_keys and pk not in self.closing_keys}
 
-        confirmed = self._confirm_closes(missing)   # fora do lock: pode consultar a corretora
+        # fora do lock: os dois podem consultar a corretora. A perna que a ordem no alvo fechou é registrada aqui, como alvo
+        for key in self.martingale.targets.settle(missing) if missing and getattr(self, "martingale", None) is not None else ():
+            del missing[key]
+        confirmed = self._confirm_closes(missing)
 
         with self._positions_lock:
             # Verifica se alguma posição conhecida sumiu (snapshot sob lock).
@@ -4960,6 +4965,8 @@ class TradingBot:
         pode ter acabado de fechar, e só sai sem registro se os fills não mostrarem nada (_confirm_closes)."""
         symbol, side = pos["symbol"], pos["side"]
         key = f"{symbol}_{side}"
+        if self.martingale.targets.settle({key: pos}):
+            return True   # a ordem no alvo acabou de fechá-la: já ficou registrada
         plan = self.martingale.pairs.get(symbol)
         leg = plan.legs[side] if plan else None
         # degrau comprado depois da última leitura: só a escada sabe a quantidade inteira (round: soma de floats)

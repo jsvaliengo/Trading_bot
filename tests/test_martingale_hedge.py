@@ -81,7 +81,7 @@ def _fake_platform_store(monkeypatch):
     ROTATE["on"] = False
     monkeypatch.setattr(mg, "_platform_store", lambda: SimpleNamespace(
         account_profile=lambda _id: PROFILE["key"], account_blocked=lambda _id: list(BLOCKED["coins"]),
-        account_blocked_all=lambda _id: BLOCKED["all"], account_auto_rotate=lambda _id: ROTATE["on"],
+        account_blocked_all=lambda _id: BLOCKED["all"], account_auto_rotate=lambda _id: ROTATE["on"], account_target_order=lambda _id: False,
         account_start_coins=lambda _id: None if START["coins"] is None else list(START["coins"])))
 
 
