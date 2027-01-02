@@ -7,12 +7,13 @@ nunca via a sequência real.
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from tests.test_dashboard_history import _freeze_trade_store_today
 from trading_bot.core.bot import TradingBot
 from trading_bot.core.config import config
 from trading_bot.core.trade_store import TradeStore
@@ -43,7 +44,13 @@ def _close(store, symbol, exit_at, pnl_net, fees):
     )
 
 
-TODAY = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+TODAY = "2026-10-16"
+
+
+@pytest.fixture(autouse=True)
+def _fixed_today(monkeypatch):
+    """O "hoje" do bot vem do trade_store: congelado em TODAY, a suíte pode atravessar a meia-noite UTC."""
+    assert _freeze_trade_store_today(monkeypatch, year=2026, month=10, day=16) == TODAY
 
 
 def _day(offset):
