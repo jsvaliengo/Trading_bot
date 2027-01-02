@@ -120,6 +120,11 @@ class FakeExchange:
     def get_open_positions(self, force_refresh=False):
         return self._positions()
 
+    place_target_order = None   # existir basta: o cartão "Ordem pronta no alvo" aparece como numa conta Bitget, e nada é enviado
+
+    def target_orders(self):
+        return {}
+
     def get_account_info(self):
         pos = self._positions()
         upnl, margin = sum(p["unrealized_pnl"] for p in pos), sum(p["margin"] for p in pos)

@@ -243,6 +243,7 @@ class PlatformStore:
                              ("strategy_profile_auto", "INTEGER NOT NULL DEFAULT 1"),
                              ("blocked_coins", "TEXT NOT NULL DEFAULT ''"), ("blocked_all", "INTEGER NOT NULL DEFAULT 0"),
                              ("auto_rotate", "INTEGER NOT NULL DEFAULT 0"),   # troca automática pelo ranking (só o dono liga)
+                             ("target_order", "INTEGER NOT NULL DEFAULT 0"),   # ordem pronta no alvo (só o dono liga)
                              ("start_coins", "TEXT"),   # NULL = o dono ainda não escolheu a moeda inicial
                              ("key_withdraw", "INTEGER")):   # a chave permite saque? NULL = não deu para conferir
                 if col not in acols:
@@ -525,16 +526,30 @@ class PlatformStore:
                                (",".join(clean), 1 if all_coins else 0, account_id))
         return clean
 
-    def account_auto_rotate(self, account_id: int) -> bool:
-        """Troca automática de moedas pelo ranking (conta de antes da coluna = desligada); KeyError se a conta não existe."""
-        rows = self._select("SELECT auto_rotate FROM accounts WHERE id = ?", (account_id,))
+    def _account_switch(self, column: str, account_id: int) -> bool:
+        """Chave da conta (conta de antes da coluna = desligada); KeyError se a conta não existe. `column` vem do código."""
+        rows = self._select(f"SELECT {column} AS on_ FROM accounts WHERE id = ?", (account_id,))
         if not rows:
             raise KeyError(f"conta {account_id} não existe")
-        return bool(rows[0]["auto_rotate"])
+        return bool(rows[0]["on_"])
+
+    def _set_account_switch(self, column: str, account_id: int, on: bool) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(f"UPDATE accounts SET {column} = ? WHERE id = ?", (1 if on else 0, account_id))
+
+    def account_auto_rotate(self, account_id: int) -> bool:
+        """Troca automática de moedas pelo ranking."""
+        return self._account_switch("auto_rotate", account_id)
 
     def set_account_auto_rotate(self, account_id: int, on: bool) -> None:
-        with self._lock, self._conn:
-            self._conn.execute("UPDATE accounts SET auto_rotate = ? WHERE id = ?", (1 if on else 0, account_id))
+        self._set_account_switch("auto_rotate", account_id, on)
+
+    def account_target_order(self, account_id: int) -> bool:
+        """Ordem pronta no alvo (core/martingale_target.py)."""
+        return self._account_switch("target_order", account_id)
+
+    def set_account_target_order(self, account_id: int, on: bool) -> None:
+        self._set_account_switch("target_order", account_id, on)
 
     def account_start_coins(self, account_id: int) -> Optional[List[str]]:
         """Moedas iniciais (bases, ex. "ADA") que o dono escolheu no painel; None = ainda não escolheu. KeyError se a conta

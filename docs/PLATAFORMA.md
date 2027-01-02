@@ -552,8 +552,9 @@ bloquear **nesta conta** (regra do robô em `docs/MARTINGALE_HEDGE.md`, "Moedas 
 
 - **Troca automática**: `POST /api/accounts/<id>/auto_rotate {on}`, só o dono; ligar pede 2FA ativo e `X-2FA-Code`
   (`docs/MARTINGALE_HEDGE.md`, "Troca automática").
+- **Ordem pronta no alvo**: `POST /api/accounts/<id>/target_order {on}`, com as mesmas regras (`docs/ORDEM_NO_ALVO.md`).
 - **Rotas** (`web/accounts.py`): `GET /api/accounts/<id>/blocklist` → `{blocked, all, coins: [{coin, color, reasons,
-  rank}], avoided, auto_rotate, scores_updated_at, has_bot, can_edit}` (quem vê a conta lê); `POST {blocked: ["ADA", ...], all}` substitui a
+  rank}], avoided, auto_rotate, target_order, scores_updated_at, has_bot, can_edit}` (quem vê a conta lê); `POST {blocked: ["ADA", ...], all}` substitui a
   lista inteira e só o **dono** grava (admin observando → 403, como no perfil; CSRF pelo `X-CSRF-Token`). Moeda fora da
   estratégia ou `all` que não é booleano → 400 (sem teto: dá para bloquear todas). `all: true` = marca "bloquear todas,
   inclusive as novas" (`accounts.blocked_all`; ausente = desligada). `/api/live` devolve `blocked_coins` e `blocked_all`

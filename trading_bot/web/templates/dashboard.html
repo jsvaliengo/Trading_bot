@@ -803,6 +803,15 @@
             <dl class="ar-kv"><div><dt>Em uso</dt><dd id="ar-used">—</dd></div><div><dt>Melhores agora</dt><dd id="ar-best">—</dd></div><div><dt>Vagas da sua banca</dt><dd id="ar-slots">—</dd></div></dl>
             <div id="ar-now" role="status"></div>
         </section>
+        <!-- Ordem pronta no alvo (POST /api/accounts/N/target_order; docs/ORDEM_NO_ALVO.md). Textos: targetInfo no main.js -->
+        <section class="card" id="to-card" aria-labelledby="to-h" hidden>
+            <header class="card-head"><h2 id="to-h">Ordem pronta no alvo{{ info("Sem ela, o Kepi espera o preço bater no alvo e fecha a mercado, pagando a taxa cheia da corretora. Com ela, a ordem já está na fila quando o preço chega, e a taxa costuma ser um terço (0,02% em vez de 0,06%). O alvo, os degraus e o stop continuam iguais, e qualquer outro fechamento cancela a ordem antes.", "O lado ruim: às vezes fechar a mercado na hora sairia um pouco melhor. Isso acontece quando o preço passa do alvo de uma vez, ou quando ele volta um pouco enquanto o Kepi espera a ordem (até uns 9 segundos). O resultado abaixo já desconta essas diferenças. Ela não garante lucro.") }}</h2><span class="tag" id="to-tag">—</span></header>
+            <div class="ar-top"><p class="cs" id="to-about">Quando o preço chega perto do alvo, o Kepi já deixa a ordem de fechar na corretora, com taxa menor. Quando o alvo bate, ele espera a ordem por uns 9 segundos; se ela não for executada, fecha a mercado.</p>
+                <label class="ar-sw">Deixar pronta<input type="checkbox" role="switch" id="to-on" aria-describedby="to-about to-info" disabled></label></div>
+            <p class="cs coins-info" id="to-info" hidden></p>
+            <dl class="ar-kv" id="to-kv" hidden><div><dt>Fechou pela ordem</dt><dd id="to-fills">—</dd></div><div><dt>Taxa poupada</dt><dd id="to-saved">—</dd></div><div><dt>Ganho a mais, estimado</dt><dd id="to-net">—</dd></div></dl>
+            <div id="to-now" role="status"></div>
+        </section>
         <section class="card" id="coins-card" aria-labelledby="coins-h">
             <header class="ch card-head"><div><h2 id="coins-h">Moedas{{ info("Aqui você escolhe em quais moedas o robô pode operar nesta conta. Todas começam liberadas. Desligue as que você não quer: o robô deixa de abrir operações nelas e usa outra moeda no lugar. A escolha é só desta conta.", "Não use o bloqueio para trocar uma moeda que ainda tem posição aberta: bloqueada, ela para de fazer degraus, continua aberta e ainda libera a vaga na hora, então outra moeda entra e as duas dividem a margem da conta. Primeiro toque em Trocar ou Drenar na posição dela (no Início, modo Completo; no celular, na aba Posições) e bloqueie só depois que ela fechar no alvo. Nada muda antes de tocar em Salvar.") }}</h2><p class="cs" id="coins-sub">Marcada = o robô pode operar · Desmarcada = o robô não opera · A escolha vale só para esta conta</p></div>
                 <span class="tag" id="coins-count" aria-live="polite">—</span></header>

@@ -27,9 +27,11 @@ WHY = {"back": "voltou às melhores do ranking", "off": "a troca automática foi
        "gone": "a moeda saiu da vaga"}
 
 
-class AccountAutoRotate:
-    """Chave da conta no platform.db (cache de 30 s), igual no processo do painel e no worker. Falha de leitura mantém o
-    último valor (o do bot_state no restart, via `on`) e avisa 1 vez até voltar a ler."""
+class AccountSwitch:
+    """Chave liga/desliga da conta no platform.db (cache de 30 s), igual no processo do painel e no worker. Falha de leitura
+    mantém o último valor (o do bot_state no restart, via `on`) e avisa 1 vez até voltar a ler. A subclasse diz `read` (método do
+    PlatformStore) e `label` (nome no log)."""
+    read = label = ""
 
     def __init__(self, store_factory: Callable[[], Any], account_id: int, ttl: float = 30.0):
         self._factory, self._store, self.account_id, self.ttl = store_factory, None, account_id, ttl
@@ -45,15 +47,19 @@ class AccountAutoRotate:
         try:
             if self._store is None:
                 self._store = self._factory()
-            on = bool(self._store.account_auto_rotate(self.account_id))
+            on = bool(getattr(self._store, self.read)(self.account_id))
             if on != self.on:
-                logger.info(f"🔄 Conta {self.account_id}: troca automática {'ligada' if on else 'desligada'} pelo dono")
+                logger.info(f"🔄 Conta {self.account_id}: {self.label} {'ligada' if on else 'desligada'} pelo dono")
             self.on, self._warned = on, False
         except Exception as exc:
             if not self._warned:
-                logger.warning(f"⚠️ Troca automática da conta {self.account_id} ilegível ({exc}); mantendo {self.on}")
+                logger.warning(f"⚠️ Chave de {self.label} da conta {self.account_id} ilegível ({exc}); mantendo {self.on}")
                 self._warned = True
         return self.on
+
+
+class AccountAutoRotate(AccountSwitch):
+    read, label = "account_auto_rotate", "troca automática"
 
 
 class Rotation:

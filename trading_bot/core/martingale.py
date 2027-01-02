@@ -33,6 +33,7 @@ from ..services.strategy_profiles import AccountProfile, profile_row
 from .config import config
 from .equity import simulated_balance
 from .martingale_rotation import NO_CONTRACT, Rotation
+from .martingale_target import TargetOrders
 
 if TYPE_CHECKING:
     from .bot import TradingBot
@@ -364,6 +365,8 @@ class MartingaleRunner:
         self.blocklist = AccountBlocklist(_platform_store, account_id)
         # troca automática pelo ranking (chave da conta no platform.db, desligada por padrão)
         self.rotation = Rotation(self, _platform_store, account_id)
+        # ordem de fechamento parada no alvo, com taxa de maker (chave da conta no platform.db, desligada por padrão)
+        self.targets = TargetOrders(self, _platform_store, account_id)
         self._profile: Optional[str] = None     # perfil em uso (None = ainda não aplicado)
         self._sheet_row: Optional[int] = None
         self._stop_row: Optional[int] = None    # faixa do pico (stop)
@@ -518,6 +521,7 @@ class MartingaleRunner:
             "draining": sorted(s for s in self.pairs if s in self.excluded),   # inclui as bloqueadas pelo dono (o painel as rotula pelo blocked_coins do /api/live)
             "swaps": [{"from": s, "to": d, "wait": self._swap_wait.get(s, "")} for s, d in list(self.swaps.items())],
             "rotation": self.rotation.payload(),
+            "target_order": self.targets.payload(),
             "pairs": {s: {side: {k: getattr(leg, k) for k in LEG_STATE} for side, leg in p.legs.items()}
                       for s, p in list(self.pairs.items())},   # list(): o dashboard lê noutra thread
             "params": {
@@ -784,6 +788,7 @@ class MartingaleRunner:
             return
         self._last_ok, self._stop_hit_at = self._last[:2], None
         busy = self._held = {k.rsplit("_", 1)[0] for k in by_key.keys() | self._unseen}
+        self.targets.sync()
         self.rotation.sync()
         for sym in [s for s, p in self.pairs.items() if s in self.excluded and s != self.rotation.coin and s not in busy
                     and all(leg.level == 0 for leg in p.legs.values())]:
@@ -943,7 +948,7 @@ class MartingaleRunner:
         worker lê posições e escada do bot_state, e o save periódico (minutos) as mostraria atrasadas. Nunca levanta
         pro tick; gravação que falha é tentada de novo no próximo."""
         legs = ({s: [(leg.level, leg.qty, leg.last_fill) for leg in p.legs.values()] for s, p in self.pairs.items()},
-                dict(self.swaps), dict(self._swap_wait), self.rotation.state(), self.rotation.view, self._stop_pending)
+                dict(self.swaps), dict(self._swap_wait), self.rotation.state(), self.rotation.view, self.targets.state(), self._stop_pending)
         if legs == self._saved_legs:
             return
         try:
@@ -957,6 +962,8 @@ class MartingaleRunner:
         if pos is None:
             if f"{plan.symbol}_{leg.side}" in self._unseen:
                 return   # leitura vazia não é fechamento: nem zera a perna nem abre base em cima da posição
+            if not self.targets.clear(plan.symbol, leg.side, closed=True):
+                return   # a ordem no alvo da rodada que fechou ainda está na corretora: cobriria parte da base nova
             leg.reset()
             if not getattr(self.bot, "allow_new_cycles", True):   # pré-pago sem crédito: só a base não reabre
                 if plan.symbol not in self._no_credit_logged:
@@ -981,14 +988,19 @@ class MartingaleRunner:
                         f"média {ex_avg}, qty {ex_qty})")
         elif ex_qty >= leg.qty - 1e-9 or time.time() - leg.last_add_ts >= STALE_READ_GRACE_SECONDS:
             leg.avg, leg.qty = ex_avg, ex_qty   # exchange já reflete o fill (ou passou a janela): reconcilia
-        if tp_hit(price, leg.side, tp_price(leg.avg, leg.side, c.MARTINGALE_TP_PERCENT)):
+        target, fills = tp_price(leg.avg, leg.side, c.MARTINGALE_TP_PERCENT), self.targets.stats["fills"]
+        # com ordem no alvo, o fechamento a mercado a espera por uns segundos; o close_position a cancela e fecha o que faltar
+        if self.targets.due(plan.symbol, leg, ex_qty, price, target, tp_hit(price, leg.side, target)):
             if self.bot.close_position(pos, f"Martingale TP nível {leg.level}"):
                 leg.reset()
+                self.targets.count_market(plan.symbol, leg.side, ex_qty, fills)
             return
+        self.targets.follow(plan.symbol, leg, ex_qty, price, target)
         if (not self.bot.paused and self._can_add(plan.symbol) and leg.level < c.MARTINGALE_MAX_LEVELS
                 and time.time() - leg.last_add_ts >= c.MARTINGALE_MIN_ADD_INTERVAL_SECONDS
                 and time.monotonic() >= leg.add_retry_at
-                and add_triggered(price, leg.side, next_trigger(leg.last_fill, leg.side, c.MARTINGALE_STEP_PERCENT))):
+                and add_triggered(price, leg.side, next_trigger(leg.last_fill, leg.side, c.MARTINGALE_STEP_PERCENT))
+                and self.targets.clear(plan.symbol, leg.side)):
             self._open(plan, leg, price, k=leg.level)
 
     # ---- seleção automática de pares (docs/MARTINGALE_HEDGE.md, "Seleção automática") ----
