@@ -3633,6 +3633,22 @@
                 : e.kind === 'exit' ? `${b(e.coin)} fechou e saiu: sua banca pede menos moedas agora.` : `Troca de ${b(e.coin)} cancelada: ${ROT_WHY[e.why] || 'ela segue em operação'}.`);
         return [...new Set([last, done].filter(Boolean))].map(line);
     }
+    // Ordem pronta no alvo (card da página Moedas): `t` = `target_order` do robô (TargetOrders.payload), `x` = {on, hasBot, stuck, price}; textos sem escape
+    function targetInfo(t, x) {
+        const b = (s) => String(s || '').replace(/USDT$/, ''), live = (t && t.live) || [], near = String((t && t.near) || 0.6).replace('.', ',');
+        if (!x.hasBot) return { title: 'Esta conta ainda não tem robô ligado', text: 'A ordem pronta fica disponível quando ele for ligado.' };
+        if (t && t.supported === false) return { title: 'Ainda não funciona nesta corretora', text: 'Por enquanto, só na Bitget. Aqui o Kepi fecha a mercado, como sempre.' };
+        if (x.on && x.stuck) return { title: 'Ligada, mas sem efeito agora', text: x.stuck };
+        if (live.length) return { run: true, title: live.length === 1 ? '1 ordem pronta agora' : `${live.length} ordens prontas agora`,
+            text: listPt(live.map(o => `${b(o.symbol)} ${o.side === 'SHORT' ? 'short' : 'long'} a ${x.price(o.price)}`)) + (x.on ? '.' : ': o Kepi vai cancelar.') };
+        return x.on ? { title: 'Nenhuma ordem pronta agora', text: `Ela aparece quando falta ${near}% ou menos para o alvo de uma posição.` }
+            : { title: 'Hoje o Kepi fecha a mercado', text: 'Ele espera o preço bater no alvo e fecha com a taxa cheia da corretora.' };
+    }
+    // resultado desde que a chave foi ligada; null = nenhum fechamento ainda. Na demo o preço do simulador não é o do mercado: sem estimativa
+    function targetStats(t) {
+        const s = (t && t.stats) || {}, n = (s.fills || 0) + (s.market || 0);
+        return n ? { fills: `${s.fills || 0} de ${n}`, saved: s.saved || 0, net: t.demo ? null : (s.saved || 0) - (s.missed || 0) } : null;
+    }
     const coinsSt = { data: null, saved: new Set(), draft: new Set(), savedAll: false, draftAll: false, q: '', filter: 'all', sig: '' };
     const COIN_EVAL = { green: ['l', 'Favorável', 'Oscila pouco e sem tendência forte'], yellow: ['w', 'Atenção', 'Perto do limite'], red: ['s', 'Arriscada agora', 'Oscilando demais ou em tendência forte'] };
     const coinsAcct = () => accountId() || document.body.dataset.accountId;
@@ -3646,7 +3662,7 @@
     function coinsNote(msg, kind) { const n = $('coins-note'); n.hidden = !msg; n.textContent = msg || ''; n.className = 'banner' + (kind ? ' ' + kind : ''); }
     function renderCoins() {
         const d = coinsSt.data; if (!d) return;
-        renderRotate();
+        renderRotate(); renderTarget();
         const cx = coinsCtx(), editable = coinsEditable(), off = coinsSt.draft, f = coinsSt.filter;
         coinsSt.sig = coinsSig(cx);
         const rows = d.coins.filter(c => coinMatch(c.coin, coinsSt.q) && (f === 'all' || (f === 'on' && !off.has(c.coin)) || (f === 'off' && off.has(c.coin)) || (f === 'used' && cx.used.has(c.coin)))).sort(coinsOrder(cx.used));
@@ -3709,11 +3725,38 @@
             + (on || r && r.coin ? rotateLog(r && r.log, rotateWhen).map(t => `<p class="ar-log">${esc(t[0].toUpperCase() + t.slice(1))}</p>`).join('') : '');
         if ($('ar-now').dataset.html !== html) { $('ar-now').innerHTML = html; $('ar-now').dataset.html = html; }   // sem mudança não redesenha: o foco fica no Manter
     }
-    const saveRotate = async (on, code) => {
-        const d = await apiPost(`/api/accounts/${encodeURIComponent(coinsAcct())}/auto_rotate`, { on }, 'POST', code);
-        coinsSt.data.auto_rotate = d.on; renderRotate(); reqRefresh();
+    function renderTarget() {
+        const d = coinsSt.data, m = mgOf(state.live), t = m.target_order, on = !!d.target_order, box = $('to-on'), mine = coinsEditable(), sum = (state.live || {}).summary || {};
+        const stuck = !d.has_bot ? '' : !sum.running || !m.enabled ? 'O robô desta conta está parado. A ordem pronta só funciona com ele rodando.' : '';
+        const i = targetInfo(t, { on, stuck, hasBot: d.has_bot, price: fmt.price }), st = targetStats(t), cant = t && t.supported === false;
+        $('to-card').hidden = false;
+        box.checked = on; box.disabled = !mine || (!on && (!d.has_bot || cant));
+        $('to-tag').textContent = on ? 'Ligada' : 'Desligada'; $('to-tag').className = 'tag' + (on ? ' on' : '');
+        const info = !mine ? 'Somente visualização: só o dono da conta liga ou desliga.' : cant ? '' : !on && d.has_bot && !TWOFA ? 'Para ligar, ative antes a verificação em duas etapas (2FA).'
+            : on && d.has_bot && !stuck && !(t && t.on) ? 'Ligada. O Kepi passa a seguir em até 30 segundos.'
+            : on && t && t.demo ? 'Conta demo: serve para ver a ordem funcionando. Os preços são do simulador da corretora, então os números não mostram o ganho de uma conta real.' : '';
+        $('to-info').hidden = !info; $('to-info').textContent = info;
+        $('to-kv').hidden = !st;
+        if (st) {
+            $('to-fills').textContent = st.fills; $('to-saved').textContent = fmt.money(st.saved);
+            $('to-net').textContent = st.net === null ? '—' : fmt.money(st.net, { signed: true }); $('to-net').className = st.net === null ? '' : cls(st.net);
+        }
+        const html = `<div class="leg-exit${i.run ? ' on' : ''}"><p><b>${esc(i.title)}</b><small>${esc(i.text)}</small></p></div>`;
+        if ($('to-now').dataset.html !== html) { $('to-now').innerHTML = html; $('to-now').dataset.html = html; }   // sem mudança não redesenha: o leitor de tela não repete
+    }
+    // as duas chaves da página: `field` = campo do blocklist_payload e rota de /api/accounts/N
+    const saveSwitch = (field) => async (on, code) => {
+        const d = await apiPost(`/api/accounts/${encodeURIComponent(coinsAcct())}/${field}`, { on }, 'POST', code);
+        coinsSt.data[field] = d.on; renderRotate(); renderTarget(); reqRefresh();
         return true;
     };
+    const saveRotate = saveSwitch('auto_rotate'), saveTarget = saveSwitch('target_order');
+    // ligar uma chave pede o código do app autenticador; sem 2FA ativo, oferece ativar
+    async function switchNeeds2fa(label) {
+        if (TWOFA) return false;
+        if (await formModal({ title: 'Ative o 2FA primeiro', hint: `Ligar ${label} pede o código do app autenticador do celular. Ative a verificação em duas etapas e depois volte aqui.`, submit: 'Ativar 2FA', cancel: 'Agora não', onSubmit: () => true })) twofaSetup();
+        return true;
+    }
     $('ar-on').addEventListener('change', async () => {
         const on = $('ar-on').checked; $('ar-on').checked = !on;   // só muda quando o servidor aceitar
         if (!on) {
@@ -3723,10 +3766,7 @@
                     + '<b>Volta a valer a regra de sempre:</b> uma moeda avaliada como Arriscada que estiver no empate ou no lucro pode ser encerrada a preço de mercado, logo em seguida, para dar lugar a outra.<br><br>Para ligar de novo, você vai precisar do código do 2FA.' });
             return;
         }
-        if (!TWOFA) {
-            if (await formModal({ title: 'Ative o 2FA primeiro', hint: 'Ligar a troca automática pede o código do app autenticador do celular. Ative a verificação em duas etapas e depois volte aqui.', submit: 'Ativar 2FA', cancel: 'Agora não', onSubmit: () => true })) twofaSetup();
-            return;
-        }
+        if (await switchNeeds2fa('a troca automática')) return;
         const v = (mgOf(state.live).rotation || {}).view, a = v && !v.wait && esc(coinBase(v.leaves)), b = v && esc(coinBase(v.enters));
         await formModal({ title: 'Ligar a troca automática?', submit: 'Ligar', cancel: 'Agora não', fields: [CODE_FIELD], onSubmit: (f) => saveRotate(true, f.code),
             hint: 'O Kepi vai tirar da operação a moeda que sair das melhores do ranking e pôr a melhor no lugar, uma por vez, sem perguntar de novo.<br><br>'
@@ -3734,9 +3774,21 @@
                 + `Não garante lucro nem evita prejuízo: até fechar, ${a || 'a moeda que sai'} continua fazendo degraus e contando no stop. Você pode desligar quando quiser.` });
     });
     $('ar-card').addEventListener('click', onDrain);
+    $('to-on').addEventListener('change', async () => {
+        const on = $('to-on').checked; $('to-on').checked = !on;   // só muda quando o servidor aceitar
+        if (!on) {
+            await formModal({ title: 'Desligar a ordem pronta?', submit: 'Desligar', cancel: 'Agora não', onSubmit: () => saveTarget(false),
+                hint: 'O Kepi cancela as ordens que estiverem prontas e volta a fechar a mercado quando o preço bater no alvo.<br><br>Para ligar de novo, você vai precisar do código do 2FA.' });
+            return;
+        }
+        if (await switchNeeds2fa('a ordem pronta no alvo')) return;
+        await formModal({ title: 'Ligar a ordem pronta no alvo?', submit: 'Ligar', cancel: 'Agora não', fields: [CODE_FIELD], onSubmit: (f) => saveTarget(true, f.code),
+            hint: 'Quando o preço chegar perto do alvo, o Kepi deixa a ordem de fechar na corretora, com taxa menor. Quando o alvo bate, ele espera a ordem por uns 9 segundos. Se ela não for executada, fecha a mercado.<br><br>'
+                + 'O alvo, os degraus e o stop não mudam.<br><br>Não garante lucro: em cerca de 1 a cada 3 fechamentos, vender a mercado na hora teria saído um pouco melhor. Você pode desligar quando quiser.' });
+    });
     async function loadCoins() {
         const on = document.body.dataset.strategy === 'martingale_hedge' && !!coinsAcct();
-        $('coins-card').hidden = !on; if (!on) $('ar-card').hidden = true;
+        $('coins-card').hidden = !on; if (!on) $('ar-card').hidden = $('to-card').hidden = true;
         pageEmpties();
         if (!on) return;
         try {
@@ -3753,7 +3805,7 @@
     // /api/live novo: só redesenha se mudou o que a lista mostra (posição aberta, em uso, sem contrato, vagas)
     function coinsLive() {
         if (document.body.dataset.pageNow !== 'coins' || !coinsSt.data) return;
-        if (coinsSig(coinsCtx()) !== coinsSt.sig) renderCoins(); else renderRotate();
+        if (coinsSig(coinsCtx()) !== coinsSt.sig) renderCoins(); else { renderRotate(); renderTarget(); }
     }
     async function saveCoins() {
         try {

@@ -366,7 +366,9 @@ lucro diária, stop loss global, regime swap, scoring/rotação de pares do pull
   Fora isso, só é largada a que foi vista pela última vez há mais de 6 dias, fora do alcance dos fills.
 - Stop de portfólio com perna cujo fechamento a corretora não mostra nem confirma fica pendente (`martingale_stop_pending` no
   `bot_state`): pausa e tenta fechar a cada ciclo, também depois de reiniciar ou de o saldo se recuperar.
-- Não há fechamento intrabar: o gatilho é avaliado no intervalo do monitor, a mercado (slippage real > simulado).
+- Não há fechamento intrabar: o gatilho é avaliado no intervalo do monitor, a mercado (slippage real > simulado). Com a chave **Ordem
+  pronta no alvo** ligada (por conta, só Bitget, desligada por padrão), a perna perto do alvo ganha uma ordem limite com taxa de
+  maker, e o mercado vira o plano B, uns 9 s depois de o alvo bater: `docs/ORDEM_NO_ALVO.md`.
 
 ## Incidente 2026-11-08: cascata de adições (nível 3→9 em 18 s)
 

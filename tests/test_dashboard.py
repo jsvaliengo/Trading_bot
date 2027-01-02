@@ -4424,13 +4424,14 @@ def test_chart_symbol_check_accepts_non_ascii_base_and_rejects_separators(sym, o
     assert bool(klines._SYMBOL.match(sym)) is ok and bool(market.SYMBOL_RE.match(sym)) is ok
 
 
-def test_auto_rotate_route_needs_owner_and_2fa_to_turn_on_and_nothing_to_turn_off(monkeypatch, tmp_path):
-    """Troca automática: padrão desligada; ligar exige 2FA ativo e código certo; desligar não pede código; observador 403,
+@pytest.mark.parametrize("field", ["auto_rotate", "target_order"])
+def test_account_switch_route_needs_owner_and_2fa_to_turn_on_and_nothing_to_turn_off(monkeypatch, tmp_path, field):
+    """Troca automática e ordem pronta no alvo: padrão desligada; ligar exige 2FA ativo e código certo; desligar não pede código; observador 403,
     conta de terceiro 404 e invisível; conta sem robô 409."""
     import pyotp
     app, maria, aid, plain, _, _ = _worker_account(monkeypatch, tmp_path)
-    store, url, secret = app.config["PLATFORM"], f"/api/accounts/{aid}/auto_rotate", pyotp.random_base32()
-    state = lambda: maria.get(f"/api/accounts/{aid}/blocklist").get_json()["auto_rotate"]   # noqa: E731
+    store, url, secret = app.config["PLATFORM"], f"/api/accounts/{aid}/{field}", pyotp.random_base32()
+    state = lambda: maria.get(f"/api/accounts/{aid}/blocklist").get_json()[field]   # noqa: E731
     assert state() is False
     r = _post(maria, url, {"on": True})
     assert r.status_code == 403 and r.get_json()["error"] == "ative o 2FA primeiro" and state() is False
@@ -4442,14 +4443,15 @@ def test_auto_rotate_route_needs_owner_and_2fa_to_turn_on_and_nothing_to_turn_of
         r = post(maria, url, True, code)
         assert r.status_code == 403 and r.get_json()["need_2fa"] is True and state() is False
     assert maria.post(url, json={"on": True}, headers={"X-2FA-Code": pyotp.TOTP(secret).now()}).status_code == 400   # sem CSRF
-    assert post(maria, f"/api/accounts/{plain}/auto_rotate", True, pyotp.TOTP(secret).now()).status_code == 409      # sem robô
+    assert post(maria, f"/api/accounts/{plain}/{field}", True, pyotp.TOTP(secret).now()).status_code == 409      # sem robô
     for bad in ("sim", 1, None):
         assert post(maria, url, bad, pyotp.TOTP(secret).now()).status_code == 400
     for body in ([1], "on", 123, None):                                                                              # corpo que não é objeto
         assert _post(maria, url, body).status_code == 400
     r = post(maria, url, True, pyotp.TOTP(secret).now())
     assert r.status_code == 200 and r.get_json() == {"ok": True, "on": True} and state() is True
-    assert store.account_auto_rotate(plain) is False                                                                 # por conta
+    read = {f: getattr(store, f"account_{f}") for f in ("auto_rotate", "target_order")}
+    assert read[field](plain) is False and [f for f in read if read[f](aid)] == [field]                              # por conta e por chave
     admin = app.test_client()
     _login(admin)
     assert admin.get(f"/api/accounts/{aid}/blocklist").get_json()["can_edit"] is False
@@ -4459,11 +4461,12 @@ def test_auto_rotate_route_needs_owner_and_2fa_to_turn_on_and_nothing_to_turn_of
     _login(joao, "joao", "senha-forte")
     assert _post(joao, url, {"on": False}).status_code == 404
     assert app.test_client().post(url, json={"on": False}).status_code == 401
-    assert store.account_auto_rotate(aid) is True
+    assert read[field](aid) is True
     assert _post(maria, url, {"on": False}).status_code == 200 and state() is False                                  # desligar: sem código
 
 
-def test_auto_rotate_column_is_added_to_an_old_database(tmp_path):
+@pytest.mark.parametrize("field", ["auto_rotate", "target_order"])
+def test_account_switch_column_is_added_to_an_old_database(tmp_path, field):
     import sqlite3
     from trading_bot.web.platform import PlatformStore
     db = str(tmp_path / "platform.db")
@@ -4471,16 +4474,21 @@ def test_auto_rotate_column_is_added_to_an_old_database(tmp_path):
     aid = store.create_account(store.create_user("maria", "senha-forte"), "bitget", "c", environment="demo", **_FAKE_KEYS)
     store._conn.close()
     with sqlite3.connect(db) as conn:
-        conn.execute("ALTER TABLE accounts DROP COLUMN auto_rotate")
-    assert PlatformStore(db, secret="s").account_auto_rotate(aid) is False
+        conn.execute(f"ALTER TABLE accounts DROP COLUMN {field}")
+    store = PlatformStore(db, secret="s")
+    assert getattr(store, f"account_{field}")(aid) is False
+    getattr(store, f"set_account_{field}")(aid, True)
+    assert getattr(store, f"account_{field}")(aid) is True
 
 
-def test_live_carries_the_rotation_of_the_worker(monkeypatch, tmp_path):
-    """Conta com worker: o cartão lê `rotation` do martingale_view gravado no bot_state."""
+def test_live_carries_the_switch_cards_of_the_worker(monkeypatch, tmp_path):
+    """Conta com worker: os cartões leem `rotation` e `target_order` do martingale_view gravado no bot_state."""
     import json
     app, maria, aid, _, _, _ = _worker_account(monkeypatch, tmp_path)
     path = tmp_path / "rt" / "accounts" / str(aid) / "bot_state.prod.mainnet.json"
     rot = {"on": True, "coin": "ADAUSDT", "view": None, "log": []}
-    path.write_text(json.dumps({**json.loads(path.read_text()), "martingale_view": {"rotation": rot, "draining": ["ADAUSDT"]}}))
+    target = {"on": True, "supported": True, "stats": {"fills": 2}, "live": [{"symbol": "ADAUSDT", "side": "LONG", "price": 1.01}]}
+    path.write_text(json.dumps({**json.loads(path.read_text()), "martingale_view": {"rotation": rot, "target_order": target, "draining": ["ADAUSDT"]}}))
     monkeypatch.setattr(global_config, "STRATEGY", "martingale_hedge", raising=False)
-    assert maria.get(f"/api/live?account={aid}").get_json()["ladder"]["rotation"] == rot
+    ladder = maria.get(f"/api/live?account={aid}").get_json()["ladder"]
+    assert ladder["rotation"] == rot and ladder["target_order"] == target
